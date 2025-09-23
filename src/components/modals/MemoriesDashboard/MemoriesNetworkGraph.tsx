@@ -1644,9 +1644,40 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
 
         <div
           ref={containerRef}
-          className="absolute inset-0 w-full h-full bg-background overflow-hidden"
-          style={{ visibility: isReady ? "visible" : "hidden" }}
-        />
+          className="absolute inset-0 w-full h-full overflow-hidden"
+          style={{
+            visibility: isReady ? "visible" : "hidden",
+            background: `
+              radial-gradient(circle at 20% 80%, rgba(120, 119, 198, 0.15) 0%, transparent 50%),
+              radial-gradient(circle at 80% 20%, rgba(255, 255, 255, 0.1) 0%, transparent 50%),
+              radial-gradient(circle at 40% 40%, rgba(59, 130, 246, 0.08) 0%, transparent 50%),
+              radial-gradient(circle at 60% 60%, rgba(168, 85, 247, 0.08) 0%, transparent 50%),
+              linear-gradient(135deg, 
+                rgba(255, 255, 255, 0.05) 0%, 
+                rgba(255, 255, 255, 0.02) 25%, 
+                rgba(120, 119, 198, 0.03) 50%, 
+                rgba(255, 255, 255, 0.02) 75%, 
+                rgba(255, 255, 255, 0.05) 100%
+              ),
+              hsl(var(--background))
+            `,
+            backdropFilter: "blur(0.5px)",
+            position: "relative",
+          }}
+        >
+          {/* Subtle glass overlay */}
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: `
+                radial-gradient(circle at 10% 20%, rgba(255, 255, 255, 0.08) 0%, transparent 30%),
+                radial-gradient(circle at 90% 90%, rgba(255, 255, 255, 0.06) 0%, transparent 40%),
+                radial-gradient(circle at 70% 10%, rgba(147, 197, 253, 0.04) 0%, transparent 35%)
+              `,
+              mixBlendMode: "soft-light",
+            }}
+          />
+        </div>
 
         {/* Card View */}
         {viewMode === "cards" && (

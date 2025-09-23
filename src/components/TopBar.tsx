@@ -35,12 +35,14 @@ const TopBar: React.FC = () => {
           tooltip="Feedback"
           onClick={modal.createOpenHandler("feedback")}
           ariaLabel="Send feedback"
+          iconClassName="h-5 w-5 text-yellow-400 group-hover:text-yellow-300 transition-colors"
         />
         <TopBarIconButton
           icon={Brain}
           tooltip="Memories"
           onClick={modal.createOpenHandler("memories")}
           ariaLabel="Open memories dashboard"
+          iconClassName="h-5 w-5 text-cyan-400 group-hover:text-cyan-300 transition-colors"
         />
       </TopBarButtonGroup>
 
@@ -61,6 +63,7 @@ const TopBar: React.FC = () => {
           tooltip="Settings"
           onClick={modal.createOpenHandler("settings")}
           ariaLabel="Open settings"
+          iconClassName="h-5 w-5 text-green-400 group-hover:text-green-300 transition-colors"
         />
       </TopBarButtonGroup>
     </header>
