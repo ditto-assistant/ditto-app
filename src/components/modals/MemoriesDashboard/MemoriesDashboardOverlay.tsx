@@ -520,7 +520,7 @@ export default function MemoriesDashboardOverlay() {
         {/* Network Visualization */}
         <div className="flex-1 relative overflow-hidden">
           {statsLoading || networkState.isInitialLoad ? (
-            <div className="neural-dashboard-loading absolute inset-0 flex flex-col items-center justify-center bg-background/90 backdrop-blur-sm z-30">
+            <div className="neural-dashboard-loading absolute inset-0 flex flex-col items-center justify-center z-30">
               <div className="flex flex-col items-center gap-4 text-center max-w-md p-8">
                 <div className="relative">
                   <Brain className="h-16 w-16 text-primary neural-pulse" />
