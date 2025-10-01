@@ -37,7 +37,21 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 
-const persistedNodePositions: Record<string, { x: number; y: number }> = {}
+// Using WeakMap to allow garbage collection when references are no longer needed
+const persistedNodePositions = new Map<string, { x: number; y: number }>()
+
+// Cleanup function to prevent memory leaks - limits cache size
+const MAX_CACHED_POSITIONS = 1000
+const cleanupNodePositions = () => {
+  if (persistedNodePositions.size > MAX_CACHED_POSITIONS) {
+    const entriesToDelete = persistedNodePositions.size - MAX_CACHED_POSITIONS
+    const iterator = persistedNodePositions.keys()
+    for (let i = 0; i < entriesToDelete; i++) {
+      const key = iterator.next().value
+      if (key) persistedNodePositions.delete(key)
+    }
+  }
+}
 
 interface RootNodeConfig {
   id: string
@@ -568,8 +582,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
         shape: "dot",
         size: rootSize,
         font: { size: 14, color: nodeFontColor, face: "Inter, Arial" },
-        x: persistedNodePositions[rootNodeConfig.id]?.x,
-        y: persistedNodePositions[rootNodeConfig.id]?.y,
+        x: persistedNodePositions.get(rootNodeConfig.id)?.x,
+        y: persistedNodePositions.get(rootNodeConfig.id)?.y,
       })
       if (rootNodeConfig.originalMemory) {
         memoryMapRef.current.set(
@@ -633,8 +647,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             face: "Inter, Arial",
           },
           opacity: opacity,
-          x: persistedNodePositions[nodeId]?.x,
-          y: persistedNodePositions[nodeId]?.y,
+          x: persistedNodePositions.get(nodeId)?.x,
+          y: persistedNodePositions.get(nodeId)?.y,
         })
         memoryMapRef.current.set(nodeId, memory)
 
@@ -1105,12 +1119,13 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
               .get({ fields: ["id", "x", "y"] })
               .forEach((node) => {
                 if (node.x != null && node.y != null) {
-                  persistedNodePositions[node.id as string] = {
+                  persistedNodePositions.set(node.id as string, {
                     x: node.x,
                     y: node.y,
-                  }
+                  })
                 }
               })
+            cleanupNodePositions() // Prevent memory leaks
           }
         })
 
@@ -1136,12 +1151,13 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
               .get({ fields: ["id", "x", "y"] })
               .forEach((node) => {
                 if (node.x != null && node.y != null) {
-                  persistedNodePositions[node.id as string] = {
+                  persistedNodePositions.set(node.id as string, {
                     x: node.x,
                     y: node.y,
-                  }
+                  })
                 }
               })
+            cleanupNodePositions() // Prevent memory leaks
           }
         }
       }

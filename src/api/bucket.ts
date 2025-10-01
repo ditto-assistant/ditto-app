@@ -69,7 +69,7 @@ export async function createUploadURL(userID: string, contentType?: string) {
     throw new Error("No token")
   }
 
-  const body: any = { userID }
+  const body: { userID: string; contentType?: string } = { userID }
   if (contentType) {
     body.contentType = contentType
   }
