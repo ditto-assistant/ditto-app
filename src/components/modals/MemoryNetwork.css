@@ -13,22 +13,14 @@
 }
 
 /* Light mode version */
-:not(.dark) .memoryNetwork .flex.flex-col.h-full.w-full.p-0.m-0 {
-  /* Minimal, elegant light gradient (less color wash) */
-  background:
-    radial-gradient(900px 480px at 20% 15%, rgba(64, 224, 208, 0.04), transparent 60%),
-    radial-gradient(800px 420px at 85% 80%, rgba(147, 197, 253, 0.05), transparent 60%),
-    linear-gradient(180deg, #ffffff 0%, #f6f8fb 100%) !important;
+:not(.dark) .memoryNetwork .flex.flex-col.h-full.w-full.p-0.m-0,
+[data-theme="light"] .memoryNetwork .neural-dashboard-container {
+  background: #ffffff !important;
 }
 
 /* Neural Dashboard Specific Styles - Dark Mode */
 .neural-dashboard-container {
-  background: linear-gradient(
-    135deg,
-    rgba(114, 137, 218, 0.3) 0%,
-    rgba(46, 204, 113, 0.3) 50%,
-    rgba(241, 196, 15, 0.3) 100%
-  );
+  background: #121212 !important;
   border-radius: 0;
   overflow: hidden;
   height: 100%;
@@ -37,11 +29,62 @@
 }
 
 /* Light Mode Neural Dashboard */
-[data-theme="light"] .neural-dashboard-container {
-  background: 
-    radial-gradient(900px 480px at 20% 15%, rgba(64, 224, 208, 0.04), transparent 60%),
-    radial-gradient(800px 420px at 85% 80%, rgba(147, 197, 253, 0.05), transparent 60%),
-    linear-gradient(180deg, #ffffff 0%, #f6f8fb 100%);
+[data-theme="light"] .neural-dashboard-container,
+[data-theme="light"] .neural-dashboard-container.flex.flex-col,
+[data-theme="light"] div.neural-dashboard-container.bg-background {
+  background: #ffffff !important;
+}
+
+/* Make vis-network canvas transparent in light mode */
+.light .vis-network canvas,
+:root:not(.dark) .vis-network canvas,
+.light canvas,
+:root:not(.dark) canvas {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Target the vis-network container div as well */
+.light #memory-network-container,
+:root:not(.dark) #memory-network-container,
+.light .memory-network-container,
+:root:not(.dark) .memory-network-container {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Target any divs that might have backgrounds in the graph area */
+.light .flex-1.relative.overflow-hidden,
+:root:not(.dark) .flex-1.relative.overflow-hidden {
+  background: transparent !important;
+}
+
+/* Target the Modal wrapper itself for memories dashboard */
+.light .memories.bg-background,
+.light div.memories.bg-background,
+:root:not(.dark) .memories.bg-background {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(100, 120, 200, 0.35) 0%,
+      rgba(60, 180, 120, 0.35) 50%,
+      rgba(200, 160, 50, 0.35) 100%
+    ),
+    rgba(255, 255, 255, 0.98) !important;
+}
+
+/* Target the Modal wrapper for memory network */
+.light .memoryNetwork.bg-background,
+.light div.memoryNetwork.bg-background,
+:root:not(.dark) .memoryNetwork.bg-background {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(100, 120, 200, 0.35) 0%,
+      rgba(60, 180, 120, 0.35) 50%,
+      rgba(200, 160, 50, 0.35) 100%
+    ),
+    rgba(255, 255, 255, 0.98) !important;
 }
 
 .neural-dashboard-header {
@@ -329,6 +372,72 @@
   flex-direction: column;
 }
 
+/* Light mode memory preview card */
+[data-theme="light"] .memory-preview-card {
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  box-shadow:
+    0 20px 40px rgba(0, 0, 0, 0.15),
+    0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+
+/* Light mode text colors for memory preview card */
+[data-theme="light"] .memory-preview-card .memory-preview-header {
+  border-bottom-color: rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="light"] .memory-preview-card .memory-preview-title {
+  color: #1a1a1a !important;
+}
+
+[data-theme="light"] .memory-preview-card .memory-preview-content {
+  color: rgba(0, 0, 0, 0.85) !important;
+}
+
+[data-theme="light"] .memory-preview-card .memory-preview-content * {
+  color: rgba(0, 0, 0, 0.85) !important;
+}
+
+[data-theme="light"] .memory-preview-card .memory-preview-content .markdown-content {
+  color: rgba(0, 0, 0, 0.9) !important;
+}
+
+[data-theme="light"] .memory-preview-card .memory-preview-content .markdown-content h4 {
+  color: rgba(0, 0, 0, 0.85) !important;
+}
+
+[data-theme="light"] .memory-preview-card .memory-preview-content .markdown-content p {
+  color: rgba(0, 0, 0, 0.9) !important;
+}
+
+/* Override any ChatMessage component text colors */
+[data-theme="light"] .memory-preview-card .chat-message,
+[data-theme="light"] .memory-preview-card .message-pair,
+[data-theme="light"] .memory-preview-card .prose,
+[data-theme="light"] .memory-preview-card .prose-invert {
+  color: rgba(0, 0, 0, 0.85) !important;
+}
+
+[data-theme="light"] .memory-preview-card .chat-message *,
+[data-theme="light"] .memory-preview-card .message-pair *,
+[data-theme="light"] .memory-preview-card .prose *,
+[data-theme="light"] .memory-preview-card .prose-invert * {
+  color: inherit !important;
+}
+
+/* Light mode scrollbar for memory preview */
+[data-theme="light"] .memory-preview-content::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="light"] .memory-preview-content::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+[data-theme="light"] .memory-preview-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.3);
+}
+
 /* Ensure chat message modal has highest priority */
 .memory-preview-card.chat-message-modal {
   z-index: 100000 !important;
@@ -588,6 +697,16 @@
   );
   border-radius: 16px;
   z-index: -1;
+}
+
+/* Light mode memory preview card border gradient */
+[data-theme="light"] .memory-preview-card::before {
+  background: linear-gradient(
+    135deg,
+    rgba(100, 120, 200, 0.35) 0%,
+    rgba(60, 180, 120, 0.35) 50%,
+    rgba(200, 160, 50, 0.35) 100%
+  );
 }
 
 .memory-preview-header {
@@ -1810,6 +1929,13 @@
   transition: all 0.3s ease;
 }
 
+/* Light mode toggle container */
+.light .view-toggle-container,
+:root:not(.dark) .view-toggle-container {
+  background: rgba(0, 0, 0, 0.08);
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+
 .view-toggle-option {
   padding: 6px 12px;
   border-radius: 18px;
@@ -1825,8 +1951,20 @@
   text-align: center;
 }
 
+/* Light mode toggle option */
+.light .view-toggle-option,
+:root:not(.dark) .view-toggle-option {
+  color: rgba(0, 0, 0, 0.7);
+}
+
 .view-toggle-option:hover {
   color: rgba(255, 255, 255, 0.9);
+}
+
+/* Light mode toggle option hover */
+.light .view-toggle-option:hover,
+:root:not(.dark) .view-toggle-option:hover {
+  color: rgba(0, 0, 0, 0.95);
 }
 
 .view-toggle-option.active {
@@ -1834,6 +1972,14 @@
   color: white;
   box-shadow: 0 2px 8px rgba(114, 137, 218, 0.4);
   transform: scale(1.05);
+}
+
+/* Light mode active toggle */
+.light .view-toggle-option.active,
+:root:not(.dark) .view-toggle-option.active {
+  background: rgba(37, 99, 235, 0.9);
+  color: white;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
 }
 
 /* Mobile optimizations for toggle */
@@ -2474,6 +2620,59 @@
   z-index: auto !important;
 }
 
+/* Light mode memory card view */
+[data-theme="light"] .memory-card-view {
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  box-shadow:
+    0 20px 40px rgba(0, 0, 0, 0.12),
+    0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+
+/* Light mode text colors for memory card view */
+[data-theme="light"] .memory-card-view .memory-preview-header {
+  border-bottom-color: rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="light"] .memory-card-view .memory-preview-title {
+  color: #1a1a1a !important;
+}
+
+[data-theme="light"] .memory-card-view .memory-preview-content {
+  color: rgba(0, 0, 0, 0.85) !important;
+}
+
+[data-theme="light"] .memory-card-view .memory-preview-content * {
+  color: rgba(0, 0, 0, 0.85) !important;
+}
+
+[data-theme="light"] .memory-card-view .memory-preview-content .markdown-content {
+  color: rgba(0, 0, 0, 0.9) !important;
+}
+
+[data-theme="light"] .memory-card-view .memory-preview-content .markdown-content h4 {
+  color: rgba(0, 0, 0, 0.85) !important;
+}
+
+[data-theme="light"] .memory-card-view .memory-preview-content .markdown-content p {
+  color: rgba(0, 0, 0, 0.9) !important;
+}
+
+/* Override any ChatMessage component text colors in card view */
+[data-theme="light"] .memory-card-view .chat-message,
+[data-theme="light"] .memory-card-view .message-pair,
+[data-theme="light"] .memory-card-view .prose,
+[data-theme="light"] .memory-card-view .prose-invert {
+  color: rgba(0, 0, 0, 0.85) !important;
+}
+
+[data-theme="light"] .memory-card-view .chat-message *,
+[data-theme="light"] .memory-card-view .message-pair *,
+[data-theme="light"] .memory-card-view .prose *,
+[data-theme="light"] .memory-card-view .prose-invert * {
+  color: inherit !important;
+}
+
 .memory-card-view::before {
   content: "";
   position: absolute;
@@ -2489,6 +2688,16 @@
   );
   border-radius: 16px;
   z-index: -1;
+}
+
+/* Light mode memory card view border gradient */
+[data-theme="light"] .memory-card-view::before {
+  background: linear-gradient(
+    135deg,
+    rgba(100, 120, 200, 0.35) 0%,
+    rgba(60, 180, 120, 0.35) 50%,
+    rgba(200, 160, 50, 0.35) 100%
+  );
 }
 
 /* Ensure card view content is properly sized */
