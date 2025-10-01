@@ -35,14 +35,14 @@ const TopBar: React.FC = () => {
           tooltip="Feedback"
           onClick={modal.createOpenHandler("feedback")}
           ariaLabel="Send feedback"
-          iconClassName="h-5 w-5 text-yellow-400 group-hover:text-yellow-300 transition-colors"
+          iconClassName="h-5 w-5 text-black dark:text-yellow-400 group-hover:text-gray-800 dark:group-hover:text-yellow-300 transition-colors"
         />
         <TopBarIconButton
           icon={Brain}
           tooltip="Memories"
           onClick={modal.createOpenHandler("memories")}
           ariaLabel="Open memories dashboard"
-          iconClassName="h-5 w-5 text-cyan-400 group-hover:text-cyan-300 transition-colors"
+          iconClassName="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
         />
       </TopBarButtonGroup>
 
@@ -56,14 +56,14 @@ const TopBar: React.FC = () => {
           tooltip="My Personality"
           onClick={modal.createOpenHandler("personalityAssessments")}
           ariaLabel="View personality assessments"
-          iconClassName="h-5 w-5 text-purple-600 group-hover:text-purple-500 transition-colors"
+          iconClassName="h-5 w-5 text-black dark:text-purple-600 group-hover:text-gray-800 dark:group-hover:text-purple-500 transition-colors"
         />
         <TopBarIconButton
           icon={Settings}
           tooltip="Settings"
           onClick={modal.createOpenHandler("settings")}
           ariaLabel="Open settings"
-          iconClassName="h-5 w-5 text-green-400 group-hover:text-green-300 transition-colors"
+          iconClassName="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
         />
       </TopBarButtonGroup>
     </header>
@@ -95,8 +95,9 @@ const TopBarIconButton: React.FC<TopBarIconButtonProps> = ({
           onClick={onClick}
           aria-label={ariaLabel}
           className={cn(
-            "h-10 w-10 rounded-full hover:bg-accent hover:scale-105",
-            "transition-all duration-200 group"
+            "h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
+            "hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80",
+            "transition-all hover:bg-transparent focus:bg-transparent group"
           )}
         >
           <Icon className={iconClassName} />

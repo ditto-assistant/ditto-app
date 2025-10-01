@@ -1,11 +1,33 @@
 /* Memory Network Styles - Award-Winning Neural Interface */
 
-/* Neural Dashboard Specific Styles */
+/* Memory Network Modal Background - responsive to theme */
+.memoryNetwork .flex.flex-col.h-full.w-full.p-0.m-0 {
+  background: 
+    linear-gradient(
+      135deg,
+      rgba(114, 137, 218, 0.3) 0%,
+      rgba(46, 204, 113, 0.3) 50%,
+      rgba(241, 196, 15, 0.3) 100%
+    ),
+    rgb(25, 25, 25) !important;
+}
+
+/* Light mode version */
+:not(.dark) .memoryNetwork .flex.flex-col.h-full.w-full.p-0.m-0 {
+  /* Minimal, elegant light gradient (less color wash) */
+  background:
+    radial-gradient(900px 480px at 20% 15%, rgba(64, 224, 208, 0.04), transparent 60%),
+    radial-gradient(800px 420px at 85% 80%, rgba(147, 197, 253, 0.05), transparent 60%),
+    linear-gradient(180deg, #ffffff 0%, #f6f8fb 100%) !important;
+}
+
+/* Neural Dashboard Specific Styles - Dark Mode */
 .neural-dashboard-container {
   background: linear-gradient(
     135deg,
-    rgba(114, 137, 218, 0.05) 0%,
-    rgba(46, 204, 113, 0.05) 100%
+    rgba(114, 137, 218, 0.3) 0%,
+    rgba(46, 204, 113, 0.3) 50%,
+    rgba(241, 196, 15, 0.3) 100%
   );
   border-radius: 0;
   overflow: hidden;
@@ -14,12 +36,26 @@
   position: relative;
 }
 
+/* Light Mode Neural Dashboard */
+[data-theme="light"] .neural-dashboard-container {
+  background: 
+    radial-gradient(900px 480px at 20% 15%, rgba(64, 224, 208, 0.04), transparent 60%),
+    radial-gradient(800px 420px at 85% 80%, rgba(147, 197, 253, 0.05), transparent 60%),
+    linear-gradient(180deg, #ffffff 0%, #f6f8fb 100%);
+}
+
 .neural-dashboard-header {
   backdrop-filter: blur(20px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(0, 0, 0, 0.4);
   min-height: 0;
   transition: all 0.3s ease;
+}
+
+/* Light mode header */
+[data-theme="light"] .neural-dashboard-header {
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+  background: rgba(255, 255, 255, 0.7);
 }
 
 .neural-dashboard-search-input {
@@ -156,29 +192,81 @@
   opacity: 0.6;
 }
 
-/* Neuron-inspired network styling */
+/* Neuron-inspired network styling - Enhanced glowing effects */
 .vis-network .vis-node {
-  border: 2px solid rgba(255, 255, 255, 0.8);
-  box-shadow:
-    0 0 15px rgba(255, 255, 255, 0.3),
-    inset 0 0 10px rgba(255, 255, 255, 0.1);
-  filter: drop-shadow(0 0 8px rgba(114, 137, 218, 0.4));
+  border: none !important;
+  filter: saturate(1.4) brightness(1.2) drop-shadow(0 0 8px rgba(255, 255, 255, 0.3)) !important;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Universal hover glow - works for all node colors in dark mode */
 .vis-network .vis-node:hover {
-  box-shadow:
-    0 0 25px rgba(255, 255, 255, 0.5),
-    inset 0 0 15px rgba(255, 255, 255, 0.2);
-  filter: drop-shadow(0 0 12px rgba(114, 137, 218, 0.6));
-  transform: scale(1.05);
+  filter: 
+    saturate(1.8) 
+    brightness(1.4) 
+    drop-shadow(0 0 20px currentColor) 
+    drop-shadow(0 0 40px currentColor) 
+    drop-shadow(0 0 60px currentColor) !important;
+  transform: scale(1.15);
 }
 
-/* Enhanced edge styling with dynamic thickness */
+/* Light mode node styling - black borders */
+[data-theme="light"] .vis-network .vis-node {
+  border: 1.5px solid #000000 !important;
+  filter: saturate(1.3) brightness(0.95) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.3)) !important;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Light mode hover - neon purple glow */
+[data-theme="light"] .vis-network .vis-node:hover {
+  border: 3px solid rgba(157, 78, 221, 0.6) !important;
+  filter: 
+    saturate(1.3)
+    brightness(1.05)
+    drop-shadow(0 4px 16px rgba(0, 0, 0, 0.3))
+    drop-shadow(0 0 20px rgba(157, 78, 221, 0.8))
+    drop-shadow(0 0 35px rgba(157, 78, 221, 0.5)) !important;
+  transform: scale(1.15);
+}
+
+/* Enhanced edge styling with turquoise color */
 .vis-network .vis-edge {
-  stroke-width: 2px;
-  filter: drop-shadow(0 0 3px rgba(160, 160, 160, 0.3));
+  stroke: #40E0D0 !important;
+  stroke-width: 2px !important;
+  filter: drop-shadow(0 0 3px rgba(64, 224, 208, 0.5)) !important;
+}
+
+.vis-network .vis-edge:hover {
+  stroke: #FFFFFF !important;
+  stroke-width: 3px !important;
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.8)) !important;
   transition: all 0.3s ease;
+}
+
+/* Light mode edge styling - black with neon purple hover */
+[data-theme="light"] .vis-network .vis-edge {
+  stroke: #000000 !important;
+  stroke-width: 1.5px !important;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.2)) !important;
+  opacity: 0.6;
+}
+
+[data-theme="light"] .vis-network .vis-edge:hover {
+  stroke: #9D4EDD !important;
+  stroke-width: 3px !important;
+  filter: drop-shadow(0 0 10px rgba(157, 78, 221, 0.8)) !important;
+  opacity: 1;
+  transition: all 0.3s ease;
+}
+
+/* Connected nodes turn white when edge is hovered */
+.vis-network .vis-edge:hover ~ .vis-node,
+.vis-network .vis-node.vis-selected {
+  filter: 
+    saturate(0) 
+    brightness(2) 
+    drop-shadow(0 0 20px rgba(255, 255, 255, 0.9)) 
+    drop-shadow(0 0 40px rgba(255, 255, 255, 0.7)) !important;
 }
 
 .vis-network .vis-edge.strong-connection {
@@ -211,7 +299,14 @@
 /* Floating memory preview - now works as a modal */
 .memory-preview-card {
   position: fixed;
-  background: rgba(0, 0, 0, 0.95);
+  background: 
+    linear-gradient(
+      135deg,
+      rgba(114, 137, 218, 0.3) 0%,
+      rgba(46, 204, 113, 0.3) 50%,
+      rgba(241, 196, 15, 0.3) 100%
+    ),
+    rgba(0, 0, 0, 0.85);
   backdrop-filter: blur(15px);
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 16px;
