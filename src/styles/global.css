@@ -93,6 +93,19 @@ code {
     @apply bg-background text-foreground;
   }
 
+  /* Global keyboard focus indicators for accessibility */
+  *:focus-visible {
+    @apply outline-2 outline-offset-2 outline-primary;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    @apply ring-2 ring-primary ring-offset-2 ring-offset-background;
+  }
+
   /* Global gradient title classes */
   .gradient-title {
     @apply text-transparent bg-clip-text;

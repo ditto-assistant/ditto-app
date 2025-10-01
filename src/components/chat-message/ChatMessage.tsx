@@ -161,7 +161,7 @@ export default function ChatMessage({
         )}
       >
         {/* Avatar */}
-        <div className="flex-shrink-0">
+        <div className="flex-shrink-0" role="img" aria-label={isUser ? "User message" : "Ditto assistant message"}>
           <Avatar className="h-7 w-7 ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50">
             <AvatarImage
               src={avatar}
@@ -169,7 +169,7 @@ export default function ChatMessage({
               className="object-cover"
               draggable={false}
             />
-            <AvatarFallback>{isUser ? "U" : "D"}</AvatarFallback>
+            <AvatarFallback aria-hidden="true">{isUser ? "U" : "D"}</AvatarFallback>
           </Avatar>
         </div>
 
