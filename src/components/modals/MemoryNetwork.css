@@ -169,6 +169,13 @@
   backdrop-filter: blur(10px);
 }
 
+/* Light mode loading screen */
+.light .neural-dashboard-loading,
+:root:not(.dark) .neural-dashboard-loading {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(10px);
+}
+
 .neural-dashboard-stats-card {
   background: rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(15px);
