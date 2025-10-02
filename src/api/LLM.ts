@@ -196,8 +196,13 @@ export async function prompt(opts: {
         } catch (e) {
           console.error("Error parsing SSE event:", e, message.data)
           // Propagate critical parsing errors to the error handler
-          if (e instanceof SyntaxError || (e instanceof Error && e.message.includes("JSON"))) {
-            throw new Error(`Failed to parse server response: ${e instanceof Error ? e.message : String(e)}`)
+          if (
+            e instanceof SyntaxError ||
+            (e instanceof Error && e.message.includes("JSON"))
+          ) {
+            throw new Error(
+              `Failed to parse server response: ${e instanceof Error ? e.message : String(e)}`
+            )
           }
           // Log but continue for non-critical errors
         }

@@ -11,6 +11,7 @@
     "@tailwindcss/postcss",
     "caniuse-lite",
     "vite-env",
-    "babel-plugin-react-compiler"
+    "babel-plugin-react-compiler",
+    "pdfjs-dist"
   ]
 } 
