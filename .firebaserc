@@ -1,0 +1,7 @@
+{
+  "projects": {
+    "default": "ditto-app-dev",
+    "staging": "ditto-app-dev"
+  }
+}
+
