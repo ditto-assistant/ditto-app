@@ -87,7 +87,7 @@ export default function FeedbackModal() {
               className={cn(
                 "h-12 relative overflow-hidden transition-all duration-200 active:scale-95 cursor-pointer",
                 selectedType === "bug"
-                  ? "bg-gradient-to-r from-red-950/70 to-red-900/50 border border-red-500/30 text-white"
+                  ? "bg-red-500 dark:bg-gradient-to-r dark:from-red-950/70 dark:to-red-900/50 border border-red-600 dark:border-red-500/30 text-white"
                   : "border border-border/50 hover:bg-background/80 hover:border-border/70"
               )}
             >
@@ -96,14 +96,14 @@ export default function FeedbackModal() {
                   className={cn(
                     "h-5 w-5 transition-colors duration-200",
                     selectedType === "bug"
-                      ? "text-red-400"
+                      ? "text-white dark:text-red-400"
                       : "text-muted-foreground group-hover:text-red-400/70"
                   )}
                 />
                 <span>Report Bug</span>
               </div>
               {selectedType === "bug" && (
-                <div className="absolute inset-0 bg-gradient-to-r from-red-600/10 to-red-400/5 pointer-events-none" />
+                <div className="absolute inset-0 bg-gradient-to-r from-red-600/30 to-red-500/20 dark:from-red-600/10 dark:to-red-400/5 pointer-events-none" />
               )}
             </Button>
 

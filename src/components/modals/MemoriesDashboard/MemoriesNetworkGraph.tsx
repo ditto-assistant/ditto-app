@@ -827,6 +827,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
       if (container) {
         const options: Options = {
           layout: { hierarchical: false },
+          // Make canvas background transparent so parent gradient shows through
+          autoResize: true,
           physics: {
             enabled: true,
             solver: "forceAtlas2Based",
@@ -939,15 +941,39 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           },
         }
 
+        // Function to make canvas transparent
+        const makeCanvasTransparent = () => {
+          const canvas = container.querySelector('canvas')
+          if (canvas) {
+            canvas.style.setProperty('background', 'transparent', 'important')
+            canvas.style.setProperty('background-color', 'transparent', 'important')
+          }
+        }
+
         if (networkRef.current) {
           networkRef.current.setData({ nodes, edges })
           networkRef.current.setOptions(options)
+          // Reapply transparency after update in light mode
+          if (effectiveTheme === 'light') {
+            makeCanvasTransparent()
+            setTimeout(makeCanvasTransparent, 50)
+            setTimeout(makeCanvasTransparent, 200)
+          }
         } else {
           networkRef.current = new VisNetwork(
             container,
             { nodes, edges },
             options
           )
+
+          // Make canvas background transparent for light mode gradient
+          if (effectiveTheme === 'light') {
+            makeCanvasTransparent()
+            setTimeout(makeCanvasTransparent, 0)
+            setTimeout(makeCanvasTransparent, 50)
+            setTimeout(makeCanvasTransparent, 200)
+            setTimeout(makeCanvasTransparent, 500)
+          }
 
           // Ensure mobile-specific settings are applied immediately
           if (isMobile) {
@@ -1165,21 +1191,38 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   return (
     <div className="flex flex-col w-full h-full relative" data-theme={effectiveTheme}>
       {/* Unified Header Controls - now part of the graph component */}
-      <div className="neural-dashboard-header flex-shrink-0 bg-background/95 backdrop-blur-sm border-b border-border/50">
+      <div 
+        className="neural-dashboard-header flex-shrink-0 backdrop-blur-md border-b border-border/50"
+        style={{
+          background: effectiveTheme === 'light'
+            ? 'linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)'
+            : 'rgba(18, 18, 18, 0.9)'
+        }}
+      >
         {/* Top Row - Compact Controls */}
         <div className="flex items-center justify-between p-3">
           {/* Left Side - View Toggle */}
           <div className="flex items-center gap-2 flex-1">
-            <div className="view-toggle-container">
+            <div className="flex bg-white dark:bg-transparent rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 p-1 h-10">
               <button
                 onClick={() => setViewMode("cards")}
-                className={`view-toggle-option ${viewMode === "cards" ? "active" : ""}`}
+                className={cn(
+                  "px-3 py-1 rounded-full text-xs font-medium transition-all",
+                  viewMode === "cards"
+                    ? "bg-blue-500 text-white shadow-md"
+                    : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
+                )}
               >
                 Cards
               </button>
               <button
                 onClick={() => setViewMode("graph")}
-                className={`view-toggle-option ${viewMode === "graph" ? "active" : ""}`}
+                className={cn(
+                  "px-3 py-1 rounded-full text-xs font-medium transition-all",
+                  viewMode === "graph"
+                    ? "bg-blue-500 text-white shadow-md"
+                    : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
+                )}
               >
                 Graph
               </button>
@@ -1188,9 +1231,9 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
 
           {/* Center - Query Title */}
           <div className="flex-1 flex justify-center">
-            <div className="neural-dashboard-stats-card text-sm text-primary font-semibold bg-primary/10 border border-primary/30 rounded-full px-4 md:px-5 py-1.5 neural-glow flex items-center gap-2 max-w-[85vw] md:max-w-xl whitespace-nowrap">
-              <Target className="h-4 w-4 neural-pulse" />
-              <span className="query-label truncate max-w-[60vw] md:max-w-none">
+            <div className="h-10 px-4 md:px-5 rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 bg-white dark:bg-transparent flex items-center gap-2 max-w-[85vw] md:max-w-xl">
+              <Target className="h-4 w-4 text-cyan-400 dark:text-cyan-400" />
+              <span className="query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-black dark:text-cyan-400">
                 {getQueryIndicatorText()}
               </span>
             </div>
@@ -1201,26 +1244,26 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             {onReset && (
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon"
                 onClick={handleReset}
-                className="neural-dashboard-compact-button text-primary hover:text-primary/80 hover:bg-primary/10 neural-glow px-2 py-1 h-8"
+                className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
                 title="Reset to Top Subjects"
               >
-                <RotateCcw className="h-4 w-4 neural-pulse" />
+                <RotateCcw className="h-5 w-5 text-black dark:text-muted-foreground" />
               </Button>
             )}
             {onSearch && (
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon"
                 onClick={() => setSearchExpanded(!searchExpanded)}
-                className="neural-dashboard-search-toggle text-muted-foreground hover:text-foreground px-2 py-1 h-8"
+                className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
                 title={searchExpanded ? "Hide Search" : "Show Search"}
               >
                 {searchExpanded ? (
-                  <ChevronUp className="h-4 w-4" />
+                  <ChevronUp className="h-5 w-5 text-black dark:text-muted-foreground" />
                 ) : (
-                  <Search className="h-4 w-4" />
+                  <Search className="h-5 w-5 text-black dark:text-muted-foreground" />
                 )}
               </Button>
             )}

@@ -34,6 +34,7 @@ import { usePlatform } from "@/hooks/usePlatform"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useUser } from "@/hooks/useUser"
 import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
+import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -78,6 +79,7 @@ export default function SendMessage({
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
   const preferences = useModelPreferences()
   const { setMediaUrl } = useMediaViewer()
+  const { theme } = useTheme()
   const balance = useBalance()
   const { isMobile, isIOS, isPWA, safeAreaBottom } = usePlatform()
 
@@ -646,10 +648,18 @@ export default function SendMessage({
     debouncedResize()
   }, [message])
 
+  // Calculate effective theme
+  const effectiveTheme = theme === "system"
+    ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+    : theme
+
   return (
     <div
-      className="w-full z-[200] backdrop-blur-md border-t border-border bg-[var(--footer-background)]"
+      className="w-full z-[200] backdrop-blur-md border-t border-border"
       style={{
+        background: effectiveTheme === 'light'
+          ? 'linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)'
+          : 'rgba(18, 18, 18, 0.9)',
         paddingBottom:
           isIOS && isPWA
             ? `0px`
@@ -743,6 +753,9 @@ export default function SendMessage({
                 onChange={handleTextareaChange}
                 placeholder="Message Ditto"
                 className={textareaClassName}
+                style={{
+                  backgroundColor: effectiveTheme === 'light' ? '#ffffff' : undefined
+                }}
               />
             </div>
 
@@ -757,7 +770,7 @@ export default function SendMessage({
                       size="icon"
                       onClick={handleExpandClick}
                       aria-label="Expand message"
-                      className="h-10 w-10 rounded-full bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all"
+                      className="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all"
                     >
                       <Expand className="h-5 w-5" />
                     </Button>
@@ -774,7 +787,7 @@ export default function SendMessage({
                           variant="ghost"
                           size="icon"
                           aria-label="Add media"
-                          className="h-10 w-10 rounded-full bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all"
+                          className="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all"
                           onPointerDown={vibrateLight}
                         >
                           <Plus className="h-5 w-5" />
@@ -843,7 +856,7 @@ export default function SendMessage({
                         aria-label={
                           isUploading ? "Uploading image..." : "Send message"
                         }
-                        className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all hover:bg-transparent focus:bg-transparent"
+                        className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
                         onPointerDown={vibrateLight}
                       >
                         <SendHorizonal className="h-5 w-5" />

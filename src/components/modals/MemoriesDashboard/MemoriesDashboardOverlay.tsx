@@ -514,7 +514,9 @@ export default function MemoriesDashboardOverlay() {
 
   return (
     <Modal id="memories" title="Neural Memory Network">
-      <div className="neural-dashboard-container flex flex-col h-full bg-background text-foreground relative overflow-hidden">
+      <div 
+        className="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background"
+      >
         {/* Network Visualization */}
         <div className="flex-1 relative overflow-hidden">
           {statsLoading || networkState.isInitialLoad ? (
