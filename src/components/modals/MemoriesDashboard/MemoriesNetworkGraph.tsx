@@ -162,6 +162,14 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   const { isMobile } = usePlatform()
   const { theme } = useTheme()
 
+  // Calculate effective theme for rendering (after theme hook)
+  const effectiveTheme = useMemo(() => {
+    if (theme === "system") {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+    }
+    return theme
+  }, [theme])
+
   // Use external pair details if provided, otherwise fall back to context
   const pairDetails = externalPairDetails || contextPairDetails
 
@@ -225,7 +233,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
         rootLabel: rootNodeConfig.label,
         pairDetailsKeys: Object.keys(pairDetails).sort().join(","),
         pairDetailsLength: Object.keys(pairDetails).length, // Track pair details count
-        theme,
+        effectiveTheme, // Use effectiveTheme instead of theme
       })
 
       if (lastDataRef.current !== dataHash) {
@@ -234,7 +242,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
       }
 
       return false
-    }, [])
+    }, [effectiveTheme]) // Add effectiveTheme as dependency
   }
 
   const shouldRebuildNetwork = useNetworkInitialization()
@@ -515,7 +523,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           ? "dark"
           : "light"
       }
-      const nodeFontColor = effectiveTheme === "dark" ? "#FFFFFF" : "#333333"
+      const nodeFontColor = effectiveTheme === "dark" ? "#FFFFFF" : "#000000"
 
       const container = containerRef.current
       if (!container) return
@@ -550,8 +558,11 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           background:
             rootNodeConfig.color ||
             (rootNodeConfig.isQueryNode ? "#ED4245" : "#3498DB"),
-          border: "#ffffff",
-          highlight: { background: "#7289da", border: "#ffffff" },
+          border: effectiveTheme === "light" ? "#000000" : "#ffffff",
+          highlight: { 
+            background: "#7289da", 
+            border: effectiveTheme === "light" ? "#9D4EDD" : "#ffffff" 
+          },
         },
         level: 0,
         shape: "dot",
@@ -593,13 +604,13 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             (cleanPrompt.length > 20 ? "..." : "")
           : "Memory"
 
-        // Enhanced node with depth-based sizing and opacity
+        // Enhanced node with depth-based sizing - fully opaque for better glow
         // L1 memory nodes (depth = 1) are 30% larger for better visibility
         let nodeSize = Math.max(28 - depth * 4, 12)
         if (depth === 1) {
           nodeSize = Math.floor(nodeSize * 1.3) // 30% larger for L1 memories
         }
-        const opacity = Math.max(1 - depth * 0.15, 0.6)
+        const opacity = 1.0 // Make all nodes fully opaque for better glow effects
 
         nodes.add({
           id: nodeId,
@@ -607,8 +618,11 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           title: `${memoryType.type.toUpperCase()}\n${cleanPrompt ? `Prompt: ${cleanPrompt}` : "Memory"}\n\nDepth: Level ${depth + 1}`,
           color: {
             background: nodeColor,
-            border: "#ffffff",
-            highlight: { background: "#7289da", border: "#ffffff" },
+            border: effectiveTheme === "light" ? "#000000" : "#ffffff",
+            highlight: { 
+              background: "#7289da", 
+              border: effectiveTheme === "light" ? "#9D4EDD" : "#ffffff" 
+            },
           },
           level: depth + 1,
           shape: "dot",
@@ -636,9 +650,11 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             length: 80 + depth * 30,
             width: edgeWidth,
             color: {
-              color: `rgba(160, 160, 160, ${opacity})`,
-              highlight: "#66afe9",
-              hover: "#66afe9",
+              color: effectiveTheme === "light" 
+                ? `rgba(0, 0, 0, ${opacity * 0.6})`  // Black for light mode
+                : `rgba(64, 224, 208, ${opacity})`,   // Turquoise for dark mode
+              highlight: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
+              hover: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
             },
             smooth: { enabled: true, type: "dynamic", roundness: 0.3 },
           })
@@ -753,19 +769,22 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           title: `Subject: ${subj.subject_text}\nConnected to ${connections} memories across network\n${subj.is_key_subject ? "⭐ Key Subject" : "Regular Subject"}${subj.description ? `\n\n${subj.description}` : ""}`,
           color: {
             background: subjectColor,
-            border: subj.is_key_subject ? "#FFD700" : "#2ECC71",
-            highlight: { background: "#7289da", border: "#ffffff" },
+            border: effectiveTheme === "light" ? "#000000" : (subj.is_key_subject ? "#FFD700" : "#2ECC71"),
+            highlight: { 
+              background: "#7289da", 
+              border: effectiveTheme === "light" ? "#9D4EDD" : "#ffffff" 
+            },
           },
           level: 10, // High level to keep subjects on the periphery
           shape: "dot",
           size: subjectSize,
           font: {
             size: Math.min(10 + Math.log(connections), 14), // Dynamic font size
-            color: "#ffffff",
+            color: nodeFontColor,
             face: "Inter, Arial",
             multi: "md",
             strokeWidth: 1,
-            strokeColor: "#000000",
+            strokeColor: effectiveTheme === "light" ? "#ffffff" : "#000000",
           },
           x: finalX,
           y: finalY,
@@ -778,14 +797,20 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
         data.connectedMemoryNodes.forEach((memoryNodeId) => {
           const connectionStrength = Math.min(connections, 5) // Cap edge thickness
 
+          // Determine edge color based on theme
+          const keySubjectColor = effectiveTheme === "light" 
+            ? `rgba(0, 0, 0, ${0.4 + connectionStrength * 0.1})`  // Black for light mode
+            : `rgba(255, 215, 0, ${0.3 + connectionStrength * 0.1})`   // Yellow for dark mode
+          const regularSubjectColor = effectiveTheme === "light"
+            ? `rgba(0, 0, 0, ${0.3 + connectionStrength * 0.1})`  // Black for light mode
+            : `rgba(143, 217, 168, ${0.3 + connectionStrength * 0.1})`  // Green for dark mode
+          
           edges.add({
             from: memoryNodeId,
             to: subjectNodeId,
             color: {
-              color: subj.is_key_subject
-                ? `rgba(255, 215, 0, ${0.3 + connectionStrength * 0.1})`
-                : `rgba(143, 217, 168, ${0.3 + connectionStrength * 0.1})`,
-              highlight: "#66afe9",
+              color: subj.is_key_subject ? keySubjectColor : regularSubjectColor,
+              highlight: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
             },
             dashes: [3, 7], // Distinctive dashed pattern for subject connections
             arrows: { to: { enabled: false } },
@@ -853,6 +878,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             selectable: true,
             selectConnectedEdges: true,
             hoverConnectedEdges: true,
+            navigationButtons: false,
             // Mobile-specific improvements
             ...(isMobile && {
               tooltipDelay: 0, // Immediate tooltip on mobile
@@ -863,23 +889,52 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           // Click to use should be at top level, not in interaction
           clickToUse: false,
           nodes: {
-            borderWidth: 2,
+            borderWidth: effectiveTheme === "light" ? 1 : 0,
+            borderWidthSelected: effectiveTheme === "light" ? 2 : 0,
             font: { color: nodeFontColor, size: 12, face: "Inter, Arial" },
+            color: {
+              border: effectiveTheme === "light" ? "#000000" : "transparent",
+            },
+            shadow: {
+              enabled: true,
+              color: effectiveTheme === "light" ? "rgba(0, 0, 0, 0.25)" : "rgba(0, 0, 0, 0.8)",
+              size: effectiveTheme === "light" ? 15 : 25,
+              x: 0,
+              y: 3,
+            },
+            opacity: 1.0,
+            chosen: {
+              node: function(values: any, id: string, selected: boolean, hovering: boolean) {
+                if (hovering) {
+                  values.color = "#FFFFFF";
+                  values.shadow = true;
+                  values.shadowColor = "rgba(255, 255, 255, 0.8)";
+                  values.shadowSize = 30;
+                }
+              }
+            },
             // Mobile-specific node improvements
             ...(isMobile && {
               size: 20, // Ensure minimum size for touch
-              borderWidth: 3, // Thicker borders for better visibility
-              shadow: true, // Enable shadows for better depth perception
+              borderWidth: effectiveTheme === "light" ? 1 : 0,
+              opacity: 1.0,
+              shadow: {
+                enabled: true,
+                color: effectiveTheme === "light" ? "rgba(0, 0, 0, 0.3)" : "rgba(0, 0, 0, 0.85)",
+                size: effectiveTheme === "light" ? 18 : 30,
+                x: 0,
+                y: 3,
+              },
             }),
           },
           edges: {
             smooth: { enabled: true, type: "dynamic", roundness: 0.4 },
             color: {
-              color: "#a0a0a0",
-              highlight: "#66afe9",
-              hover: "#66afe9",
+              color: effectiveTheme === "light" ? "#000000" : "#40E0D0",
+              highlight: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
+              hover: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
               inherit: "from",
-              opacity: 0.7,
+              opacity: effectiveTheme === "light" ? 0.6 : 0.8,
             },
           },
         }
@@ -1075,6 +1130,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     fitAllNodes,
     isMobile,
     onRootNodeClick,
+    effectiveTheme,
   ])
 
   useEffect(() => {
@@ -1107,7 +1163,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   }
 
   return (
-    <div className="flex flex-col w-full h-full relative">
+    <div className="flex flex-col w-full h-full relative" data-theme={effectiveTheme}>
       {/* Unified Header Controls - now part of the graph component */}
       <div className="neural-dashboard-header flex-shrink-0 bg-background/95 backdrop-blur-sm border-b border-border/50">
         {/* Top Row - Compact Controls */}
@@ -1647,20 +1703,16 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           className="absolute inset-0 w-full h-full overflow-hidden"
           style={{
             visibility: isReady ? "visible" : "hidden",
-            background: `
-              radial-gradient(circle at 20% 80%, rgba(120, 119, 198, 0.15) 0%, transparent 50%),
-              radial-gradient(circle at 80% 20%, rgba(255, 255, 255, 0.1) 0%, transparent 50%),
-              radial-gradient(circle at 40% 40%, rgba(59, 130, 246, 0.08) 0%, transparent 50%),
-              radial-gradient(circle at 60% 60%, rgba(168, 85, 247, 0.08) 0%, transparent 50%),
-              linear-gradient(135deg, 
-                rgba(255, 255, 255, 0.05) 0%, 
-                rgba(255, 255, 255, 0.02) 25%, 
-                rgba(120, 119, 198, 0.03) 50%, 
-                rgba(255, 255, 255, 0.02) 75%, 
-                rgba(255, 255, 255, 0.05) 100%
-              ),
-              hsl(var(--background))
-            `,
+            background:
+              effectiveTheme === "light"
+                ? "linear-gradient(180deg, #fafafa 0%, #ffffff 100%)"
+                : `linear-gradient(
+                    135deg,
+                    rgba(114, 137, 218, 0.25) 0%,
+                    rgba(46, 204, 113, 0.25) 50%,
+                    rgba(241, 196, 15, 0.25) 100%
+                  ),
+                  rgb(25, 25, 25)`,
             backdropFilter: "blur(0.5px)",
             position: "relative",
           }}
