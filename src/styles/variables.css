@@ -144,8 +144,18 @@
   /* UI element colors - light mode */
   --border-color: var(--border);
   --border-strong: rgba(61, 54, 41, 0.2); /* Warmer strong border */
-  --header-background: rgba(255, 255, 255, 0.95); /* Paper white header background */
-  --footer-background: rgba(255, 255, 255, 0.95); /* Paper white footer background */
+  --header-background: rgba(
+    255,
+    255,
+    255,
+    0.95
+  ); /* Paper white header background */
+  --footer-background: rgba(
+    255,
+    255,
+    255,
+    0.95
+  ); /* Paper white footer background */
   --hover-overlay: rgba(61, 54, 41, 0.05); /* Warmer hover overlay */
   --hover-element: rgba(61, 54, 41, 0.05); /* Warmer hover element */
 

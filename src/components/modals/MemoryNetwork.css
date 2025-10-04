@@ -2,7 +2,7 @@
 
 /* Memory Network Modal Background - responsive to theme */
 .memoryNetwork .flex.flex-col.h-full.w-full.p-0.m-0 {
-  background: 
+  background:
     linear-gradient(
       135deg,
       rgba(114, 137, 218, 0.3) 0%,
@@ -245,34 +245,30 @@
 /* Neuron-inspired network styling - Enhanced glowing effects */
 .vis-network .vis-node {
   border: none !important;
-  filter: saturate(1.4) brightness(1.2) drop-shadow(0 0 8px rgba(255, 255, 255, 0.3)) !important;
+  filter: saturate(1.4) brightness(1.2)
+    drop-shadow(0 0 8px rgba(255, 255, 255, 0.3)) !important;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* Universal hover glow - works for all node colors in dark mode */
 .vis-network .vis-node:hover {
-  filter: 
-    saturate(1.8) 
-    brightness(1.4) 
-    drop-shadow(0 0 20px currentColor) 
-    drop-shadow(0 0 40px currentColor) 
-    drop-shadow(0 0 60px currentColor) !important;
+  filter: saturate(1.8) brightness(1.4) drop-shadow(0 0 20px currentColor)
+    drop-shadow(0 0 40px currentColor) drop-shadow(0 0 60px currentColor) !important;
   transform: scale(1.15);
 }
 
 /* Light mode node styling - black borders */
 [data-theme="light"] .vis-network .vis-node {
   border: 1.5px solid #000000 !important;
-  filter: saturate(1.3) brightness(0.95) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.3)) !important;
+  filter: saturate(1.3) brightness(0.95)
+    drop-shadow(0 3px 8px rgba(0, 0, 0, 0.3)) !important;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* Light mode hover - neon purple glow */
 [data-theme="light"] .vis-network .vis-node:hover {
   border: 3px solid rgba(157, 78, 221, 0.6) !important;
-  filter: 
-    saturate(1.3)
-    brightness(1.05)
+  filter: saturate(1.3) brightness(1.05)
     drop-shadow(0 4px 16px rgba(0, 0, 0, 0.3))
     drop-shadow(0 0 20px rgba(157, 78, 221, 0.8))
     drop-shadow(0 0 35px rgba(157, 78, 221, 0.5)) !important;
@@ -281,13 +277,13 @@
 
 /* Enhanced edge styling with turquoise color */
 .vis-network .vis-edge {
-  stroke: #40E0D0 !important;
+  stroke: #40e0d0 !important;
   stroke-width: 2px !important;
   filter: drop-shadow(0 0 3px rgba(64, 224, 208, 0.5)) !important;
 }
 
 .vis-network .vis-edge:hover {
-  stroke: #FFFFFF !important;
+  stroke: #ffffff !important;
   stroke-width: 3px !important;
   filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.8)) !important;
   transition: all 0.3s ease;
@@ -302,7 +298,7 @@
 }
 
 [data-theme="light"] .vis-network .vis-edge:hover {
-  stroke: #9D4EDD !important;
+  stroke: #9d4edd !important;
   stroke-width: 3px !important;
   filter: drop-shadow(0 0 10px rgba(157, 78, 221, 0.8)) !important;
   opacity: 1;
@@ -312,10 +308,8 @@
 /* Connected nodes turn white when edge is hovered */
 .vis-network .vis-edge:hover ~ .vis-node,
 .vis-network .vis-node.vis-selected {
-  filter: 
-    saturate(0) 
-    brightness(2) 
-    drop-shadow(0 0 20px rgba(255, 255, 255, 0.9)) 
+  filter: saturate(0) brightness(2)
+    drop-shadow(0 0 20px rgba(255, 255, 255, 0.9))
     drop-shadow(0 0 40px rgba(255, 255, 255, 0.7)) !important;
 }
 
@@ -349,7 +343,7 @@
 /* Floating memory preview - now works as a modal */
 .memory-preview-card {
   position: fixed;
-  background: 
+  background:
     linear-gradient(
       135deg,
       rgba(114, 137, 218, 0.3) 0%,
@@ -405,15 +399,26 @@
   color: rgba(0, 0, 0, 0.85) !important;
 }
 
-[data-theme="light"] .memory-preview-card .memory-preview-content .markdown-content {
+[data-theme="light"]
+  .memory-preview-card
+  .memory-preview-content
+  .markdown-content {
   color: rgba(0, 0, 0, 0.9) !important;
 }
 
-[data-theme="light"] .memory-preview-card .memory-preview-content .markdown-content h4 {
+[data-theme="light"]
+  .memory-preview-card
+  .memory-preview-content
+  .markdown-content
+  h4 {
   color: rgba(0, 0, 0, 0.85) !important;
 }
 
-[data-theme="light"] .memory-preview-card .memory-preview-content .markdown-content p {
+[data-theme="light"]
+  .memory-preview-card
+  .memory-preview-content
+  .markdown-content
+  p {
   color: rgba(0, 0, 0, 0.9) !important;
 }
 
@@ -2653,15 +2658,26 @@
   color: rgba(0, 0, 0, 0.85) !important;
 }
 
-[data-theme="light"] .memory-card-view .memory-preview-content .markdown-content {
+[data-theme="light"]
+  .memory-card-view
+  .memory-preview-content
+  .markdown-content {
   color: rgba(0, 0, 0, 0.9) !important;
 }
 
-[data-theme="light"] .memory-card-view .memory-preview-content .markdown-content h4 {
+[data-theme="light"]
+  .memory-card-view
+  .memory-preview-content
+  .markdown-content
+  h4 {
   color: rgba(0, 0, 0, 0.85) !important;
 }
 
-[data-theme="light"] .memory-card-view .memory-preview-content .markdown-content p {
+[data-theme="light"]
+  .memory-card-view
+  .memory-preview-content
+  .markdown-content
+  p {
   color: rgba(0, 0, 0, 0.9) !important;
 }
 

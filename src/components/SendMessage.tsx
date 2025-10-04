@@ -649,17 +649,21 @@ export default function SendMessage({
   }, [message])
 
   // Calculate effective theme
-  const effectiveTheme = theme === "system"
-    ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-    : theme
+  const effectiveTheme =
+    theme === "system"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : theme
 
   return (
     <div
       className="w-full z-[200] backdrop-blur-md border-t border-border"
       style={{
-        background: effectiveTheme === 'light'
-          ? 'linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)'
-          : 'rgba(18, 18, 18, 0.9)',
+        background:
+          effectiveTheme === "light"
+            ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
+            : "rgba(18, 18, 18, 0.9)",
         paddingBottom:
           isIOS && isPWA
             ? `0px`
@@ -754,7 +758,8 @@ export default function SendMessage({
                 placeholder="Message Ditto"
                 className={textareaClassName}
                 style={{
-                  backgroundColor: effectiveTheme === 'light' ? '#ffffff' : undefined
+                  backgroundColor:
+                    effectiveTheme === "light" ? "#ffffff" : undefined,
                 }}
               />
             </div>

@@ -12,9 +12,12 @@ export default function MemoryNetworkModal() {
   const { theme } = useTheme()
 
   // Calculate effective theme for rendering (same as MemoriesNetworkGraph)
-  const effectiveTheme = theme === "system" 
-    ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-    : theme
+  const effectiveTheme =
+    theme === "system"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : theme
 
   useEffect(() => {
     if (!loading && currentRootMemory && memories !== undefined) {
@@ -76,8 +79,8 @@ export default function MemoryNetworkModal() {
 
   return (
     <Modal id="memoryNetwork" title="Memory Network">
-      <div 
-        className="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background" 
+      <div
+        className="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background"
         data-theme={effectiveTheme}
       >
         {isReady ? (
