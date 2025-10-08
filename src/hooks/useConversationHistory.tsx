@@ -326,26 +326,85 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       const currentOutput = prev.output || []
       const lastIndex = currentOutput.length - 1
 
-      // Check if the last item is already a tool call with the same ID
-      if (
-        lastIndex >= 0 &&
-        currentOutput[lastIndex]?.type === "tool_call" &&
-        currentOutput[lastIndex]?.toolCall?.id === toolCallData.id
-      ) {
-        // Update existing tool call block with raw streaming text
+      // Check if we have an ID (first event) or if we're appending to the most recent tool call
+      const hasID = toolCallData.id && toolCallData.id !== ""
+      const isLastItemToolCall =
+        lastIndex >= 0 && currentOutput[lastIndex]?.type === "tool_call"
+
+      // If we have an ID, check for existing tool call with that ID
+      // Otherwise, append to the most recent tool call
+      if (hasID) {
+        // First event with ID - find or create tool call with this ID
+        let existingIndex = -1
+        for (let i = currentOutput.length - 1; i >= 0; i--) {
+          if (
+            currentOutput[i].type === "tool_call" &&
+            currentOutput[i].toolCall?.id === toolCallData.id
+          ) {
+            existingIndex = i
+            break
+          }
+        }
+
+        if (existingIndex >= 0) {
+          // Update existing tool call
+          const updatedOutput = [...currentOutput]
+          if (updatedOutput[existingIndex].toolCall) {
+            updatedOutput[existingIndex].toolCall.rawArguments =
+              toolCallData.arguments || ""
+            if (toolCallData.name) {
+              updatedOutput[existingIndex].toolCall.name = toolCallData.name
+            }
+          }
+
+          if (import.meta.env.DEV) {
+            console.log(
+              "🔗 [useConversationHistory] Updated existing tool call block with progress (by ID)"
+            )
+          }
+
+          return {
+            ...prev,
+            output: updatedOutput,
+          }
+        } else {
+          // Create new tool call block
+          const toolCallContentEntry: ContentV2 = {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: toolCallData.id,
+              name: toolCallData.name || "",
+              rawArguments: toolCallData.arguments || "",
+              args: {},
+            },
+          }
+
+          if (import.meta.env.DEV) {
+            console.log(
+              "🆕 [useConversationHistory] Created new tool call block with progress"
+            )
+          }
+
+          return {
+            ...prev,
+            output: [...currentOutput, toolCallContentEntry],
+          }
+        }
+      } else if (isLastItemToolCall) {
+        // No ID - append to the most recent tool call (subsequent streaming events)
         const updatedOutput = [...currentOutput]
         if (updatedOutput[lastIndex].toolCall) {
-          // Store raw arguments text during streaming, don't parse JSON yet
+          // Append to existing rawArguments to build the pretty-printed JSON
+          const currentArgs =
+            updatedOutput[lastIndex].toolCall.rawArguments || ""
           updatedOutput[lastIndex].toolCall.rawArguments =
-            toolCallData.arguments || ""
-          if (toolCallData.name) {
-            updatedOutput[lastIndex].toolCall.name = toolCallData.name
-          }
+            currentArgs + (toolCallData.arguments || "")
         }
 
         if (import.meta.env.DEV) {
           console.log(
-            "🔗 [useConversationHistory] Updated existing tool call block with progress"
+            "🔗 [useConversationHistory] Appended to most recent tool call block"
           )
         }
 
@@ -354,29 +413,13 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           output: updatedOutput,
         }
       } else {
-        // Create new tool call block with raw streaming data
-        const toolCallContentEntry: ContentV2 = {
-          type: "tool_call",
-          content: "",
-          toolCall: {
-            id: toolCallData.id || "",
-            name: toolCallData.name || "",
-            // Store raw arguments during streaming
-            rawArguments: toolCallData.arguments || "",
-            args: {}, // Will be populated when tool call finishes
-          },
-        }
-
+        // No ID and no recent tool call - this shouldn't happen but handle gracefully
         if (import.meta.env.DEV) {
-          console.log(
-            "🆕 [useConversationHistory] Created new tool call block with progress"
+          console.warn(
+            "⚠️ [useConversationHistory] Received tool call progress without ID and no recent tool call"
           )
         }
-
-        return {
-          ...prev,
-          output: [...currentOutput, toolCallContentEntry],
-        }
+        return prev
       }
     })
   }

@@ -155,7 +155,12 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
         if (!part.toolCall) return null
         const { name, args } = part.toolCall
         const toolCallKey = `${key}-tool-call`
-        const isToolCallOpen = collapsedStates[toolCallKey] || false
+        // Auto-open when streaming (has rawArguments), auto-close when completed (only has args)
+        const isStreaming = !!part.toolCall.rawArguments
+        const isToolCallOpen =
+          collapsedStates[toolCallKey] !== undefined
+            ? collapsedStates[toolCallKey]
+            : isStreaming
         return (
           <Collapsible
             key={key}
@@ -186,7 +191,7 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
                   <pre className="whitespace-pre-wrap break-words font-mono">
                     {
                       part.toolCall.rawArguments
-                        ? part.toolCall.rawArguments // Show raw streaming text
+                        ? part.toolCall.rawArguments // Show raw streaming text (already pretty-printed by backend)
                         : JSON.stringify(args, null, 2) // Show pretty-printed JSON when finished
                     }
                   </pre>
