@@ -30,9 +30,10 @@ export default function MemoryNodeModal() {
           <>
             <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 max-h-[calc(100%-60px)]">
               <div className="flex flex-col gap-6 pb-8 w-full">
-                {/* User prompt message */}
+                {/* User prompt message - use v2 input array or fallback to legacy prompt */}
                 <ChatMessage
-                  content={nodeData.prompt || "No prompt content available"}
+                  content={nodeData.prompt}
+                  inputParts={nodeData.input}
                   timestamp={nodeData.timestamp}
                   isUser={true}
                   menuProps={{
@@ -41,9 +42,10 @@ export default function MemoryNodeModal() {
                   }}
                 />
 
-                {/* Response message */}
+                {/* Response message - use v2 output array or fallback to legacy response */}
                 <ChatMessage
-                  content={nodeData.response || "No response content available"}
+                  content={nodeData.response}
+                  outputParts={nodeData.output}
                   timestamp={nodeData.timestamp}
                   isUser={false}
                   menuProps={{

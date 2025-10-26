@@ -70,3 +70,64 @@ merge-dependabot:
 
 generate:
 	bun generate:icons
+
+# Firebase Configuration Management
+# =================================
+
+# Check if user is authenticated with gcloud and project is set
+check-gcloud:
+	#!/usr/bin/env bash
+	# Load Firebase config
+	if [ ! -f ".env.firebase" ]; then
+		echo "❌ .env.firebase not found!"
+		echo ""
+		echo "Please copy .env.firebase.example to .env.firebase"
+		exit 1
+	fi
+	source .env.firebase
+
+	if ! gcloud auth list --filter=status:ACTIVE --format="value(account)" | grep -q .; then
+		echo "❌ Not authenticated with gcloud. Run: gcloud auth login"
+		exit 1
+	fi
+	CURRENT_PROJECT=$(gcloud config get-value project 2>/dev/null)
+	if [ "$CURRENT_PROJECT" != "$FIREBASE_PROJECT_ID" ]; then
+		echo "⚠️  Current project is '$CURRENT_PROJECT', switching to $FIREBASE_PROJECT_ID..."
+		gcloud config set project "$FIREBASE_PROJECT_ID"
+	fi
+	echo "✅ Authenticated as: $(gcloud auth list --filter=status:ACTIVE --format='value(account)')"
+	echo "✅ Project: $FIREBASE_PROJECT_ID"
+
+# Pull Firebase config and create .env.development.local for local development
+setup-dev-env: check-gcloud
+	./scripts/setup-firebase-dev.sh
+
+# Show current Firebase configuration
+show-firebase-config: check-gcloud
+	#!/usr/bin/env bash
+	source .env.firebase
+	echo "🔍 Current Firebase Configuration:"
+	echo ""
+	echo "Project ID: $FIREBASE_PROJECT_ID"
+	echo ""
+	echo "Production API Key:"
+	gcloud services api-keys describe "$FIREBASE_PROD_API_KEY_ID" \
+		--location=global \
+		--format="table(keyString,restrictions.browserKeyRestrictions.allowedReferrers)"
+	echo ""
+	echo "Development API Key (localhost only):"
+	gcloud services api-keys list \
+		--filter="displayName:'${FIREBASE_DEV_API_KEY_NAME}'" \
+		--format="table(keyString,restrictions.browserKeyRestrictions.allowedReferrers)" \
+		--project="$FIREBASE_PROJECT_ID"
+
+# Complete setup for new developers
+dev-setup: check-gcloud setup-dev-env
+	#!/usr/bin/env bash
+	echo ""
+	echo "🎉 Development environment ready!"
+	echo ""
+	echo "Next steps:"
+	echo "  1. Install dependencies: bun install"
+	echo "  2. Start dev server: just start"
+	echo ""

@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/collapsible"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useState, useRef, useEffect } from "react"
+import { MemoryResultCard } from "./MemoryResultCard"
 
 interface MessagePartsRendererProps {
   parts: ContentV2[]
@@ -189,12 +190,207 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
               <CollapsibleContent className="px-3 pb-3">
                 <div className="text-xs text-muted-foreground">
                   <pre className="whitespace-pre-wrap break-words font-mono">
-                    {
-                      part.toolCall.rawArguments
-                        ? part.toolCall.rawArguments // Show raw streaming text (already pretty-printed by backend)
-                        : JSON.stringify(args, null, 2) // Show pretty-printed JSON when finished
-                    }
+                    {part.toolCall.rawArguments ||
+                      (typeof args === "string"
+                        ? args
+                        : JSON.stringify(args, null, 2))}
                   </pre>
+                </div>
+              </CollapsibleContent>
+            </div>
+          </Collapsible>
+        )
+      case "tool_result":
+        if (!part.toolCallResponse) return null
+        const { output } = part.toolCallResponse
+        const toolResultKey = `${key}-tool-result`
+
+        // Parse output
+        let parsedOutput: any
+        let isStringFallback = false
+        try {
+          parsedOutput = JSON.parse(output)
+        } catch {
+          parsedOutput = output
+          isStringFallback = true
+        }
+
+        // Handle 2D query structure for search_web and search_memories: {queries: [{query, rationale, reasoning, results: [...]}]}
+        if (parsedOutput.queries && Array.isArray(parsedOutput.queries)) {
+          return (
+            <div key={key} className="space-y-2">
+              {parsedOutput.queries.map((queryData: any, qIdx: number) => {
+                const queryKey = `${toolResultKey}-q${qIdx}`
+                const isQueryOpen = collapsedStates[queryKey] ?? false
+                const resultCount = queryData.results?.length || 0
+                const resultType = queryData.results?.[0]?.id ? "memory" : "url"
+
+                return (
+                  <Collapsible
+                    key={qIdx}
+                    open={isQueryOpen}
+                    onOpenChange={() => toggleCollapsed(queryKey)}
+                  >
+                    <div className="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
+                      <CollapsibleTrigger asChild>
+                        <div className="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
+                          <FileText
+                            size={16}
+                            className="text-green-600 dark:text-green-400"
+                          />
+                          <div className="flex-1 text-left">
+                            <div className="text-sm font-medium text-green-700 dark:text-green-300">
+                              {queryData.query}
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {resultCount}{" "}
+                              {resultCount === 1 ? "result" : "results"}
+                            </div>
+                          </div>
+                          {isQueryOpen ? (
+                            <ChevronDown
+                              size={16}
+                              className="text-green-600 dark:text-green-400"
+                            />
+                          ) : (
+                            <ChevronRight
+                              size={16}
+                              className="text-green-600 dark:text-green-400"
+                            />
+                          )}
+                        </div>
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="px-3 pb-3">
+                        <div className="text-xs text-muted-foreground mb-2 italic">
+                          {queryData.rationale}
+                        </div>
+                        <div className="space-y-2">
+                          {queryData.results?.map(
+                            (result: any, rIdx: number) => (
+                              <MemoryResultCard
+                                key={rIdx}
+                                result={result}
+                                type={resultType}
+                              />
+                            )
+                          )}
+                        </div>
+                      </CollapsibleContent>
+                    </div>
+                  </Collapsible>
+                )
+              })}
+            </div>
+          )
+        }
+
+        // Handle simple array structure for read_links: {reasoning, results: [{url, summary}]}
+        if (parsedOutput.results && Array.isArray(parsedOutput.results)) {
+          const isReadLinksOpen = collapsedStates[toolResultKey] ?? false
+          const resultCount = parsedOutput.results.length
+
+          return (
+            <Collapsible
+              key={key}
+              open={isReadLinksOpen}
+              onOpenChange={() => toggleCollapsed(toolResultKey)}
+            >
+              <div className="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
+                <CollapsibleTrigger asChild>
+                  <div className="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
+                    <FileText
+                      size={16}
+                      className="text-green-600 dark:text-green-400"
+                    />
+                    <div className="flex-1 text-left">
+                      <div className="text-sm font-medium text-green-700 dark:text-green-300">
+                        Link Reading Results
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {resultCount} {resultCount === 1 ? "link" : "links"}
+                      </div>
+                    </div>
+                    {isReadLinksOpen ? (
+                      <ChevronDown
+                        size={16}
+                        className="text-green-600 dark:text-green-400"
+                      />
+                    ) : (
+                      <ChevronRight
+                        size={16}
+                        className="text-green-600 dark:text-green-400"
+                      />
+                    )}
+                  </div>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="px-3 pb-3">
+                  {parsedOutput.reasoning && (
+                    <div className="text-xs text-muted-foreground mb-2 italic">
+                      {parsedOutput.reasoning}
+                    </div>
+                  )}
+                  <div className="space-y-2">
+                    {parsedOutput.results.map((result: any, rIdx: number) => (
+                      <MemoryResultCard key={rIdx} result={result} type="url" />
+                    ))}
+                  </div>
+                </CollapsibleContent>
+              </div>
+            </Collapsible>
+          )
+        }
+
+        // Fallback for old formats or plain text
+        const isXML = isStringFallback && output.trim().startsWith("<")
+        const toolName = isXML ? "Memory Search" : "Research"
+        const isResultOpen = collapsedStates[toolResultKey] ?? false
+
+        return (
+          <Collapsible
+            key={key}
+            open={isResultOpen}
+            onOpenChange={() => toggleCollapsed(toolResultKey)}
+          >
+            <div className="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
+              <CollapsibleTrigger asChild>
+                <div className="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
+                  <FileText
+                    size={16}
+                    className="text-green-600 dark:text-green-400"
+                  />
+                  <div className="flex-1">
+                    <span className="text-sm font-medium text-green-700 dark:text-green-300">
+                      {toolName} Results
+                    </span>
+                  </div>
+                  {isResultOpen ? (
+                    <ChevronDown
+                      size={16}
+                      className="text-green-600 dark:text-green-400"
+                    />
+                  ) : (
+                    <ChevronRight
+                      size={16}
+                      className="text-green-600 dark:text-green-400"
+                    />
+                  )}
+                </div>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="px-3 pb-3">
+                <div className="text-sm text-green-800 dark:text-green-200">
+                  {isStringFallback ? (
+                    isXML ? (
+                      <pre className="whitespace-pre-wrap break-words font-mono text-xs overflow-auto max-h-96">
+                        {output}
+                      </pre>
+                    ) : (
+                      <MarkdownRenderer>{output}</MarkdownRenderer>
+                    )
+                  ) : (
+                    <pre className="whitespace-pre-wrap break-words font-mono text-xs overflow-auto max-h-96">
+                      {JSON.stringify(parsedOutput, null, 2)}
+                    </pre>
+                  )}
                 </div>
               </CollapsibleContent>
             </div>

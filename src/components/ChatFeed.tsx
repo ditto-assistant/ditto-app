@@ -890,7 +890,7 @@ const ChatFeed: React.FC = () => {
   useEffect(() => {
     let isMounted = true
 
-    if (!isLoading && messages.length > 0) {
+    if (!isLoading && (messages.length > 0 || optimisticMessage)) {
       requestAnimationFrame(() => {
         if (!isMounted) return
         if (isMobile && isIOS) {
@@ -911,7 +911,7 @@ const ChatFeed: React.FC = () => {
     return () => {
       isMounted = false
     }
-  }, [isLoading, messages, isMobile, isIOS, addTimeout])
+  }, [isLoading, messages, isMobile, isIOS, addTimeout, optimisticMessage])
 
   const handleScrollToTop = useCallback(() => {
     if (
@@ -1006,7 +1006,7 @@ const ChatFeed: React.FC = () => {
           <div className="loading-spinner"></div>
           <p>Loading conversation...</p>
         </div>
-      ) : messages && messages.length > 0 ? (
+      ) : messages.length > 0 || optimisticMessage ? (
         <CustomScrollToBottom
           className="messages-container"
           scrollViewClassName="messages-scroll-view"
@@ -1085,25 +1085,21 @@ const ChatFeed: React.FC = () => {
                   />
                 )}
 
-              {/* Assistant message (output) - always render if there's output content */}
-              {optimisticMessage.output &&
-                optimisticMessage.output.length > 0 && (
-                  <ChatMessage
-                    outputParts={optimisticMessage.output}
-                    timestamp={optimisticMessage.timestamp}
-                    isUser={false}
-                    isOptimistic={true}
-                    imagePartial={optimisticMessage.generatedImagePartial}
-                    imageURL={optimisticMessage.generatedImageURL}
-                    menuProps={{
-                      id: optimisticMessage.id,
-                      onShowMemories: () =>
-                        handleShowMemories(optimisticMessage),
-                    }}
-                    showSyncIndicator={false}
-                    syncStage={1}
-                  />
-                )}
+              {/* Assistant message (output) - render immediately for streaming */}
+              <ChatMessage
+                outputParts={optimisticMessage.output}
+                timestamp={optimisticMessage.timestamp}
+                isUser={false}
+                isOptimistic={true}
+                imagePartial={optimisticMessage.generatedImagePartial}
+                imageURL={optimisticMessage.generatedImageURL}
+                menuProps={{
+                  id: optimisticMessage.id,
+                  onShowMemories: () => handleShowMemories(optimisticMessage),
+                }}
+                showSyncIndicator={false}
+                syncStage={1}
+              />
             </div>
           )}
         </CustomScrollToBottom>

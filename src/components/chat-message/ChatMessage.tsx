@@ -99,8 +99,11 @@ export default function ChatMessage({
             {/* Responsive padding */}
             {/* Tool label: Positioned above message with background color */}
             {toolType && <ToolLabel toolType={toolType} />}
-            {/* Loading indicator for optimistic bot messages */}
-            {isOptimistic && !isUser && content === "" ? (
+            {/* Loading indicator for optimistic bot messages (only if no output parts yet) */}
+            {isOptimistic &&
+            !isUser &&
+            content === "" &&
+            (!outputParts || outputParts.length === 0) ? (
               <LoadingIndicator />
             ) : (
               // Message content with markdown rendering
@@ -205,9 +208,31 @@ export default function ChatMessage({
               hideActions={hideActions}
               onCopy={() => {
                 triggerHaptic(HapticPattern.Light)
-                function copyWithToast(content: string) {
+
+                // Collect all text content first
+                let textToCopy = ""
+
+                if (inputParts) {
+                  for (let i = 0; i < inputParts.length; i++) {
+                    if (inputParts[i].type === "text") {
+                      textToCopy += inputParts[i].content
+                    }
+                  }
+                } else if (outputParts) {
+                  for (let i = 0; i < outputParts.length; i++) {
+                    if (outputParts[i].type === "text") {
+                      textToCopy += outputParts[i].content
+                    }
+                  }
+                } else if (content) {
+                  // legacy support, todo remove this once we've migrated all messages
+                  textToCopy = content
+                }
+
+                // Copy once with single toast
+                if (textToCopy) {
                   navigator.clipboard
-                    .writeText(content)
+                    .writeText(textToCopy)
                     .then(() => {
                       toast.success("Copied to clipboard")
                     })
@@ -215,29 +240,6 @@ export default function ChatMessage({
                       console.error("Failed to copy to clipboard", e)
                       toast.error("Failed to copy to clipboard")
                     })
-                }
-                if (inputParts) {
-                  for (let i = 0; i < inputParts.length; i++) {
-                    if (inputParts[i].type !== "text") {
-                      continue
-                    }
-                    copyWithToast(inputParts[i].content)
-                  }
-                  return
-                }
-                if (outputParts) {
-                  for (let i = 0; i < outputParts.length; i++) {
-                    if (outputParts[i].type !== "text") {
-                      continue
-                    }
-                    copyWithToast(outputParts[i].content)
-                  }
-                  return
-                }
-                if (content) {
-                  // legacy support, todo remove this once we've migrated all messages
-                  copyWithToast(content)
-                  return
                 }
               }}
               onDelete={onDelete}

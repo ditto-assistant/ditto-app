@@ -87,14 +87,41 @@ export const routes = {
   pairDetails: PG_VECTOR_API_URL + "/pairs/details",
 }
 
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+// Firebase Configuration
+// =======================
+// This configuration is loaded from environment variables to keep credentials secure.
+//
+// For Local Development:
+//   Run `just dev-setup` to automatically pull the Firebase config from gcloud
+//   This creates .env.development.local with a localhost-only API key
+//
+// For Production Builds:
+//   GitHub Actions uses repository secrets (VITE_FIREBASE_*)
+//   The production API key is restricted to heyditto.ai domains only
+//
+// Security Note:
+//   - Development key: Only works on localhost (http://localhost:* and http://127.0.0.1:*)
+//   - Production key: Only works on *.heyditto.ai and Firebase hosting domains
+//   - Both keys are protected by Firebase Security Rules on the backend
+
 export const firebaseConfig = {
-  apiKey: "AIzaSyAoYFV3Br2ryvGVXHJDRzEiixosd2VunU8",
-  authDomain: "ditto-app-dev.firebaseapp.com",
-  projectId: "ditto-app-dev",
-  storageBucket: "ditto-app-dev.appspot.com",
-  messagingSenderId: "22790208601",
-  appId: "1:22790208601:web:b6ee532b2e8a048d1a0548",
-  measurementId: "G-KJFMK6PHML",
-  webSocketURL: "wss://websocket-server-m4cg7rn54q-uc.a.run.app",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+  webSocketURL: import.meta.env.VITE_WEBSOCKET_URL,
+}
+
+// Validate configuration at startup
+if (
+  !firebaseConfig.apiKey ||
+  !firebaseConfig.authDomain ||
+  !firebaseConfig.projectId
+) {
+  console.error(
+    "❌ Firebase configuration is incomplete. Did you run `just dev-setup`?"
+  )
 }

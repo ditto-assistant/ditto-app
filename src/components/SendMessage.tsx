@@ -92,6 +92,7 @@ export default function SendMessage({
     addToolCalls,
     addToolCallProgress,
     addToolCallCompleted,
+    addToolResult,
     addReasoningContent,
     setReasoningComplete,
   } = useConversationHistory()
@@ -379,6 +380,14 @@ export default function SendMessage({
               console.log("✅ [SendMessage] Tool call completed", { id, name })
             }
             addToolCallCompleted(id, name)
+          },
+          onToolResult: (toolResult) => {
+            if (import.meta.env.DEV) {
+              console.log("📊 [SendMessage] Tool result received", {
+                id: toolResult.id,
+              })
+            }
+            addToolResult(toolResult)
           },
           onReasoningContent: (content) => {
             if (import.meta.env.DEV) {

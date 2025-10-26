@@ -9,6 +9,7 @@ export type ContentTypeV2 =
   | "audio/wav"
   | "audio/mp3"
   | "tool_call"
+  | "tool_result"
   | "reasoning"
 
 export interface ToolCallData {
@@ -18,11 +19,17 @@ export interface ToolCallData {
   rawArguments?: string // Raw streaming text before JSON parsing
 }
 
+export interface ToolCallResponse {
+  id: string
+  output: string // JSON string or plain text
+}
+
 export interface ContentV2 {
   type: ContentTypeV2
   content: string
   // optional fields present in some tool/file responses
   toolCall?: ToolCallData
+  toolCallResponse?: ToolCallResponse
   annotations?: unknown
   id?: string
   originalFilename?: string

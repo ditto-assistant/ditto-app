@@ -1,4 +1,10 @@
-import { createContext, useContext, ReactNode, useState } from "react"
+import {
+  createContext,
+  useContext,
+  ReactNode,
+  useState,
+  useCallback,
+} from "react"
 import {
   useInfiniteQuery,
   useQueryClient,
@@ -28,6 +34,12 @@ type InfiniteQueryResult = ReturnType<
   typeof useInfiniteQuery<ConversationResponse>
 >
 
+interface ToolCallProgressData {
+  id?: string
+  name?: string
+  arguments?: string
+}
+
 interface ConversationContextType {
   messages: Memory[]
   optimisticMessage: OptimisticMemory | null
@@ -42,8 +54,9 @@ interface ConversationContextType {
   setImagePartial: (index: number, b64: string) => void
   setImageCompleted: (url: string, alt?: string) => void
   addToolCalls: (toolCalls: ToolCallInfo[]) => void
-  addToolCallProgress: (toolCallData: any) => void
+  addToolCallProgress: (toolCallData: ToolCallProgressData) => void
   addToolCallCompleted: (id: string, name: string) => void
+  addToolResult: (toolResult: { id: string; output: string }) => void
   addReasoningContent: (reasoningContent: string) => void
   setReasoningComplete: () => void
   cancelPrompt: () => Promise<boolean>
@@ -250,7 +263,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       return {
         ...prev,
         generatedImagePartial: undefined, // Clear the partial when final image arrives
-        generatedImageURL: url,
+        // Don't set generatedImageURL - image is now in outputParts to avoid duplication
         output: [...(prev.output || []), imageContent],
       }
     })
@@ -314,60 +327,28 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     })
   }
 
-  const addToolCallProgress = (toolCallData: any) => {
-    if (!toolCallData) return
-    if (import.meta.env.DEV) {
-      console.log("🔧 [useConversationHistory] Adding tool call progress data")
-    }
+  const addToolCallProgress = useCallback(
+    (toolCallData: ToolCallProgressData) => {
+      if (!toolCallData) return
 
-    setOptimisticMessage((prev) => {
-      if (!prev) return prev
+      setOptimisticMessage((prev) => {
+        if (!prev) return prev
 
-      const currentOutput = prev.output || []
-      const lastIndex = currentOutput.length - 1
+        const currentOutput = prev.output || []
+        const lastIndex = currentOutput.length - 1
 
-      // Check if we have an ID (first event) or if we're appending to the most recent tool call
-      const hasID = toolCallData.id && toolCallData.id !== ""
-      const isLastItemToolCall =
-        lastIndex >= 0 && currentOutput[lastIndex]?.type === "tool_call"
-
-      // If we have an ID, check for existing tool call with that ID
-      // Otherwise, append to the most recent tool call
-      if (hasID) {
-        // First event with ID - find or create tool call with this ID
-        let existingIndex = -1
-        for (let i = currentOutput.length - 1; i >= 0; i--) {
-          if (
-            currentOutput[i].type === "tool_call" &&
-            currentOutput[i].toolCall?.id === toolCallData.id
-          ) {
-            existingIndex = i
-            break
-          }
-        }
-
-        if (existingIndex >= 0) {
-          // Update existing tool call
-          const updatedOutput = [...currentOutput]
-          if (updatedOutput[existingIndex].toolCall) {
-            updatedOutput[existingIndex].toolCall.rawArguments =
-              toolCallData.arguments || ""
-            if (toolCallData.name) {
-              updatedOutput[existingIndex].toolCall.name = toolCallData.name
-            }
+        // Strategy: First event has ID+name → create block
+        // Subsequent events have no ID → append to most recent block
+        if (toolCallData.id) {
+          // First event with ID - check if already exists to prevent duplicates in Strict Mode
+          const exists = currentOutput.some(
+            (c) => c.type === "tool_call" && c.toolCall?.id === toolCallData.id
+          )
+          if (exists) {
+            // Already created, skip
+            return prev
           }
 
-          if (import.meta.env.DEV) {
-            console.log(
-              "🔗 [useConversationHistory] Updated existing tool call block with progress (by ID)"
-            )
-          }
-
-          return {
-            ...prev,
-            output: updatedOutput,
-          }
-        } else {
           // Create new tool call block
           const toolCallContentEntry: ContentV2 = {
             type: "tool_call",
@@ -375,14 +356,15 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
             toolCall: {
               id: toolCallData.id,
               name: toolCallData.name || "",
-              rawArguments: toolCallData.arguments || "",
               args: {},
+              rawArguments: toolCallData.arguments || "",
             },
           }
 
           if (import.meta.env.DEV) {
             console.log(
-              "🆕 [useConversationHistory] Created new tool call block with progress"
+              "🆕 [useConversationHistory] Created new tool call block",
+              { id: toolCallData.id, name: toolCallData.name }
             )
           }
 
@@ -390,39 +372,53 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
             ...prev,
             output: [...currentOutput, toolCallContentEntry],
           }
-        }
-      } else if (isLastItemToolCall) {
-        // No ID - append to the most recent tool call (subsequent streaming events)
-        const updatedOutput = [...currentOutput]
-        if (updatedOutput[lastIndex].toolCall) {
-          // Append to existing rawArguments to build the pretty-printed JSON
-          const currentArgs =
-            updatedOutput[lastIndex].toolCall.rawArguments || ""
-          updatedOutput[lastIndex].toolCall.rawArguments =
-            currentArgs + (toolCallData.arguments || "")
-        }
+        } else {
+          // No ID - append arguments to the most recent tool call
+          if (
+            lastIndex >= 0 &&
+            currentOutput[lastIndex]?.type === "tool_call"
+          ) {
+            const currentArgs =
+              currentOutput[lastIndex].toolCall?.rawArguments || ""
+            const newArgs = toolCallData.arguments || ""
 
-        if (import.meta.env.DEV) {
-          console.log(
-            "🔗 [useConversationHistory] Appended to most recent tool call block"
-          )
-        }
+            // Check if this delta was already appended (Strict Mode protection)
+            if (currentArgs.endsWith(newArgs)) {
+              // Already appended, skip
+              return prev
+            }
 
-        return {
-          ...prev,
-          output: updatedOutput,
+            const updatedOutput = [...currentOutput]
+            if (updatedOutput[lastIndex].toolCall) {
+              updatedOutput[lastIndex].toolCall.rawArguments =
+                currentArgs + newArgs
+            }
+
+            if (import.meta.env.DEV) {
+              console.log(
+                "🔗 [useConversationHistory] Appended to most recent tool call",
+                { args: newArgs }
+              )
+            }
+
+            return {
+              ...prev,
+              output: updatedOutput,
+            }
+          } else {
+            // No recent tool call
+            if (import.meta.env.DEV) {
+              console.warn(
+                "⚠️ [useConversationHistory] Received tool call progress without ID and no recent tool call"
+              )
+            }
+            return prev
+          }
         }
-      } else {
-        // No ID and no recent tool call - this shouldn't happen but handle gracefully
-        if (import.meta.env.DEV) {
-          console.warn(
-            "⚠️ [useConversationHistory] Received tool call progress without ID and no recent tool call"
-          )
-        }
-        return prev
-      }
-    })
-  }
+      })
+    },
+    []
+  )
 
   const addToolCallCompleted = (id: string, name: string) => {
     if (!id) return
@@ -445,13 +441,13 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           updatedOutput[i].type === "tool_call" &&
           updatedOutput[i].toolCall?.id === id
         ) {
-          // Parse the raw arguments if they exist
+          // Parse the raw arguments if they exist and populate args
           const toolCall = updatedOutput[i].toolCall
           if (toolCall?.rawArguments) {
             try {
               const args = JSON.parse(toolCall.rawArguments)
               toolCall.args = args
-              delete toolCall.rawArguments // Clean up raw arguments
+              // Keep rawArguments - it's already formatted for display
             } catch (e) {
               console.warn("Failed to parse tool call arguments", e)
             }
@@ -545,6 +541,37 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  const addToolResult = (toolResult: { id: string; output: string }) => {
+    if (!toolResult || !toolResult.id) return
+    if (import.meta.env.DEV) {
+      console.log("📊 [useConversationHistory] Adding tool result", {
+        id: toolResult.id,
+      })
+    }
+
+    setOptimisticMessage((prev) => {
+      if (!prev) return prev
+
+      const toolResultContent: ContentV2 = {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: toolResult.id,
+          output: toolResult.output,
+        },
+      }
+
+      if (import.meta.env.DEV) {
+        console.log("✅ [useConversationHistory] Created tool result block")
+      }
+
+      return {
+        ...prev,
+        output: [...(prev.output || []), toolResultContent],
+      }
+    })
+  }
+
   const value = {
     messages,
     optimisticMessage,
@@ -561,6 +588,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     addToolCalls,
     addToolCallProgress,
     addToolCallCompleted,
+    addToolResult,
     addReasoningContent,
     setReasoningComplete,
     cancelPrompt,

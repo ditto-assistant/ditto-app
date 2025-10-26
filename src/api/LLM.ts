@@ -70,6 +70,7 @@ export async function prompt(opts: {
   onToolCalls?: (toolCalls: ToolCallInfo[]) => void
   onToolCallProgress?: (toolCallData: any) => void
   onToolCallCompleted?: (id: string, name: string) => void
+  onToolResult?: (toolResult: { id: string; output: string }) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
   personalitySummary: string
@@ -155,6 +156,16 @@ export async function prompt(opts: {
                 const id = String(toolCallCompletedData.id || "")
                 const name = String(toolCallCompletedData.name || "")
                 if (id) opts.onToolCallCompleted(id, name)
+              }
+              break
+
+            case "tool.result":
+              // Backend sends: EventContent{Data: ToolCallResponse{ID, Output}} -> {"data": {"id": "...", "output": "..."}}
+              const toolResultData = eventData?.data
+              if (toolResultData && opts.onToolResult) {
+                const id = String(toolResultData.id || "")
+                const output = String(toolResultData.output || "")
+                if (id && output) opts.onToolResult({ id, output })
               }
               break
 
