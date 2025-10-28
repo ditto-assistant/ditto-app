@@ -14,6 +14,7 @@ export interface UseReadAloud {
   pause: () => void
   resume: () => void
   stop: () => void
+  isMessagePlaying: (pairID: string, target: ReadTarget) => boolean
 }
 
 export function useReadAloud(): UseReadAloud {
@@ -71,6 +72,13 @@ export function useReadAloud(): UseReadAloud {
     setCurrentTarget(null)
     setAudioUrl(null)
   }, [])
+
+  const isMessagePlaying = useCallback(
+    (pairID: string, target: ReadTarget) => {
+      return currentPairId === pairID && currentTarget === target
+    },
+    [currentPairId, currentTarget]
+  )
 
   const play = useCallback(
     async (pairID: string, target: ReadTarget = "response") => {
@@ -149,5 +157,6 @@ export function useReadAloud(): UseReadAloud {
     pause,
     resume,
     stop,
+    isMessagePlaying,
   }
 }
