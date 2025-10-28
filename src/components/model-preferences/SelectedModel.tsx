@@ -3,28 +3,19 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { Badge } from "../ui/badge"
 import { useModelDetails } from "@/hooks/useModelDetails"
 import { Model } from "@/types/llm"
-import { ImageModel } from "@/api/modelServices"
 
-interface SelectedModelProps {
-  modelType: "mainModel" | "programmerModel" | "imageGeneration"
-}
-
-export function SelectedModel({ modelType }: SelectedModelProps) {
+export function SelectedModel() {
   const { preferences } = useModelPreferences()
 
   // Get the selected model ID
   const selectedModelId = useMemo(() => {
     if (!preferences) return undefined
-    return modelType === "imageGeneration"
-      ? (preferences.imageGeneration.model as Model)
-      : (preferences[modelType] as Model)
-  }, [preferences, modelType])
+    return preferences.mainModel as Model
+  }, [preferences])
 
-  // Use the combined hook with isImageModel flag
-  const isImageModel = modelType === "imageGeneration"
   const { data: selectedModel, isLoading } = useModelDetails(
     selectedModelId,
-    isImageModel
+    false
   )
 
   if (isLoading) {
@@ -35,13 +26,9 @@ export function SelectedModel({ modelType }: SelectedModelProps) {
         <div className="font-medium text-transparent select-none">
           Loading...
         </div>
-        {/* Size placeholder for image models */}
-        {isImageModel && (
-          <div className="text-xs text-transparent select-none">Loading...</div>
-        )}
         {/* Badges placeholder row */}
         <div className="flex items-center gap-1 mt-1">
-          {/* Flavor or size badge placeholder */}
+          {/* Flavor badge placeholder */}
           <Badge variant="outline" className="invisible text-xs">
             placeholder
           </Badge>
@@ -72,18 +59,9 @@ export function SelectedModel({ modelType }: SelectedModelProps) {
       <div className="font-medium">{selectedModel.displayName}</div>
 
       <div className="flex items-center gap-1 mt-1">
-        {/* Show specific badges based on model type */}
-        {isImageModel && (
-          <Badge variant="outline" className="text-xs">
-            {(selectedModel as ImageModel).imageSize}
-          </Badge>
-        )}
-
-        {!isImageModel && (
-          <Badge variant="outline" className="text-xs">
-            {selectedModel.modelFlavor}
-          </Badge>
-        )}
+        <Badge variant="outline" className="text-xs">
+          {selectedModel.modelFlavor}
+        </Badge>
 
         {/* Always show provider badge */}
         {selectedModel.provider && (

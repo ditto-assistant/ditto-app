@@ -1,8 +1,6 @@
 // Main imports
 import { LLMModel, ImageModel } from "@/api/services"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { Model, Vendor } from "@/types/llm"
-import { IMAGE_GENERATION_SIZES } from "@/constants"
+import { Vendor } from "@/types/llm"
 import { triggerHaptic, HapticPattern } from "@/lib/haptics"
 import {
   Card,
@@ -32,7 +30,7 @@ import {
   Rocket,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import React, { useMemo } from "react"
+import React from "react"
 // Vendor color mappings for visual consistency
 const VENDOR_COLORS: Record<Vendor, string> = {
   google: "#4285F4",
@@ -80,12 +78,8 @@ interface ModelCardProps {
   userTier: number
   onSelect: () => void
   onShowDetails: () => void
-  type: "main" | "programmer" | "image"
+  type: "main"
   redirectToSubscription?: () => void
-  /**
-   * For image models, the list of all variants (different orientations/sizes)
-   */
-  variants?: ImageModel[]
 }
 
 export const ModelCard = ({
@@ -95,35 +89,11 @@ export const ModelCard = ({
   userTier,
   onSelect,
   onShowDetails,
-  type,
+  type: _type,
   redirectToSubscription,
-  variants,
 }: ModelCardProps) => {
-  const { preferences, updatePreferences } = useModelPreferences()
-
-  // const isAccessible = isModelAccessible(model, userTier)
   const isAccessible = model.minimumTier <= userTier
   const isLLMModel = "costPerMillionInputTokens" in model
-
-  // Compute supported sizes from passed variants, covering all orientations
-  const supportedSizeVariants = useMemo(() => {
-    if (isLLMModel || !variants) return []
-    const uniqueSizes = Array.from(new Set(variants.map((m) => m.imageSize)))
-    return uniqueSizes.map(
-      (wh) => IMAGE_GENERATION_SIZES[wh] || { wh, description: wh }
-    )
-  }, [isLLMModel, variants])
-
-  const handleSizeChange = (size: { wh: string; description: string }) => {
-    if (isLLMModel || !preferences) return
-
-    updatePreferences({
-      imageGeneration: {
-        model: model.name as Model,
-        size,
-      },
-    })
-  }
 
   return (
     <Card
@@ -218,34 +188,6 @@ export const ModelCard = ({
           </Button>
         )}
       </CardFooter>
-
-      {/* Size options for image models */}
-      {type === "image" && isAccessible && variants && (
-        <div className="border-t p-4">
-          <h4 className="text-sm font-medium mb-2">Size Options</h4>
-          <div className="flex flex-wrap gap-2">
-            {supportedSizeVariants.map((size) => (
-              <Button
-                key={size.wh}
-                variant={
-                  model.name === preferences?.imageGeneration?.model &&
-                  preferences?.imageGeneration?.size?.wh === size.wh
-                    ? "default"
-                    : "outline"
-                }
-                size="sm"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  triggerHaptic(HapticPattern.Medium)
-                  handleSizeChange(size)
-                }}
-              >
-                {size.description}
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
     </Card>
   )
 }

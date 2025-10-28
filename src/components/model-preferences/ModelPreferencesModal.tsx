@@ -33,7 +33,7 @@ export const ModelPreferencesModal: React.FC = () => {
         <div className="flex flex-col h-full min-h-0">
           {/* Selected model header */}
           <div className="border-b p-4 bg-muted/5">
-            <SelectedModel modelType="mainModel" />
+            <SelectedModel />
           </div>
 
           {/* Scrollable content area for both filters and model list */}

@@ -19,7 +19,6 @@ import { uploadImage, uploadFile } from "@/api/userContent"
 import { PersonalityStorage } from "@/lib/personalityStorage"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { DEFAULT_MODELS } from "@/constants"
 import { ErrorPaymentRequired } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { useBalance } from "@/hooks/useBalance"
@@ -125,15 +124,11 @@ export default function SendMessage({
   const [autoScroll, setAutoScroll] = useState(false)
 
   const shouldShowSalesPitch = useMemo(() => {
-    if (!balance.data || !preferences.preferences) return false
+    if (!balance.data) return false
     const balanceRaw = balance.data.balanceRaw || 0
     const hasZeroBalance = balanceRaw <= 0
-    const currentModelID = preferences.preferences.mainModel
-    const selectedModel = DEFAULT_MODELS.find(
-      (model) => model.id === currentModelID
-    )
-    return hasZeroBalance && !selectedModel?.isFree
-  }, [balance.data, preferences.preferences]) // More specific dependencies
+    return hasZeroBalance
+  }, [balance.data])
 
   useEffect(() => {
     setShowSalesPitch(shouldShowSalesPitch)
@@ -440,17 +435,18 @@ export default function SendMessage({
       clearPrompt,
       setMessage,
       addOptimisticMessage,
-      memoryStats.topSubjects,
-      finalizeOptimisticMessage,
       updateOptimisticResponse,
       setImagePartial,
-      setImageCompleted,
       addToolCalls,
+      memoryStats.topSubjects,
+      finalizeOptimisticMessage,
+      triggerSync,
+      setImageCompleted,
       addToolCallProgress,
       addToolCallCompleted,
+      addToolResult,
       addReasoningContent,
       setReasoningComplete,
-      triggerSync,
       onStop,
     ]
   )

@@ -6,8 +6,6 @@ import { CheckoutForm } from "@/components/CheckoutForm"
 import Modal from "@/components/modals/Modal"
 import { useModal } from "@/hooks/useModal"
 import { CheckCircle, Coins } from "lucide-react"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
-import ModelPreferencesSelectors from "@/components/ModelPreferencesSelectors"
 import { cn } from "@/lib/utils"
 import { HapticPattern, VibrationPatterns, triggerHaptic } from "@/lib/haptics"
 
@@ -25,11 +23,6 @@ export default function TokenModal() {
   const balance = useBalance()
   const [amount, setAmount] = useState(10)
   const [showSuccess, setShowSuccess] = useState(false)
-  const {
-    preferences,
-    updatePreferences,
-    isLoading: preferencesLoading,
-  } = useModelPreferences()
 
   useEffect(() => {
     // Check if we should show the success screen
@@ -52,16 +45,6 @@ export default function TokenModal() {
 
   if (showSuccess) {
     // Token purchase success view
-    if (balance.isLoading || preferencesLoading || !preferences) {
-      return (
-        <Modal id="tokenCheckout" title="Purchase Successful">
-          <div className="flex justify-center items-center min-h-[300px] w-full">
-            <LoadingSpinner size={45} />
-          </div>
-        </Modal>
-      )
-    }
-
     return (
       <Modal id="tokenCheckout" title="Purchase Successful">
         <div className="flex flex-col items-center text-center p-10 w-full bg-[radial-gradient(circle_at_center,rgba(114,137,218,0.1),transparent_70%)]">
@@ -77,14 +60,7 @@ export default function TokenModal() {
             Your tokens have been added to your account
           </p>
 
-          <div className="w-full max-w-[360px] mb-8 animate-in slide-in-from-bottom-5 duration-300 delay-300">
-            <ModelPreferencesSelectors
-              preferences={preferences}
-              updatePreferences={updatePreferences}
-            />
-          </div>
-
-          <div className="flex flex-col gap-4 animate-in slide-in-from-bottom-5 duration-300 delay-400">
+          <div className="flex flex-col gap-4 animate-in slide-in-from-bottom-5 duration-300 delay-300">
             <Button
               onClick={closeModal}
               className="bg-gradient-to-r from-primary to-blue-400 hover:bg-gradient-to-r hover:from-blue-400 hover:to-primary px-7 py-3 text-lg shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 rounded-lg"
