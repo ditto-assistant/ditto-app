@@ -910,7 +910,7 @@ export default function SendMessage({
               id="audio-upload"
               type="file"
               multiple
-              accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mp4"
+              accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mp4, audio/x-m4a"
               style={{ display: "none" }}
               onChange={handleAudioUpload}
             />
