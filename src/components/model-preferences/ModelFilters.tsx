@@ -112,16 +112,6 @@ export const ModelFilters = ({
               <div className="flex flex-wrap gap-2">
                 <Badge
                   variant={
-                    activeFilters.pricing === "free" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("pricing", "free")}
-                >
-                  <Crown className="mr-2 h-4 w-4" style={{ opacity: 0.5 }} />{" "}
-                  Free
-                </Badge>
-                <Badge
-                  variant={
                     activeFilters.pricing === "premium" ? "default" : "outline"
                   }
                   className={`${badgeClasses}`}

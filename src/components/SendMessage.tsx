@@ -9,7 +9,6 @@ import {
   Expand,
   CreditCard,
   Crown,
-  Bolt,
   X,
   Square,
   FileText,
@@ -20,7 +19,7 @@ import { uploadImage, uploadFile } from "@/api/userContent"
 import { PersonalityStorage } from "@/lib/personalityStorage"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { DEFAULT_MODELS, FREE_MODEL_ID } from "@/constants"
+import { DEFAULT_MODELS } from "@/constants"
 import { ErrorPaymentRequired } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { useBalance } from "@/hooks/useBalance"
@@ -580,12 +579,6 @@ export default function SendMessage({
     onCameraOpen()
   }, [onCameraOpen])
 
-  const handleSwitchModel = useCallback(() => {
-    preferences.updatePreferences({ mainModel: FREE_MODEL_ID })
-    setShowSalesPitch(false)
-    toast.success("Switched to a free model")
-  }, [preferences])
-
   const handleBuyTokens = useCallback(() => {
     openTokenModal()
   }, [openTokenModal])
@@ -712,15 +705,6 @@ export default function SendMessage({
               )}
             </CardContent>
             <CardFooter className="flex flex-col gap-2 p-3 pt-0">
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full justify-start"
-                onClick={handleSwitchModel}
-              >
-                <Bolt className="mr-2 h-4 w-4" /> Switch to Free Model
-              </Button>
-
               {!user?.data?.planTier && (
                 <Button
                   variant="default"
