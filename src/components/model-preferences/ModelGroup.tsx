@@ -1,9 +1,10 @@
 import { LLMModel, ImageModel } from "@/api/services"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { ModelCard } from "./ModelCard"
-import { useState } from "react"
+import { ModelRow } from "./ModelRow"
+import { useState, useMemo } from "react"
 import { ModelDetails } from "./ModelDetails"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { ChevronUp, ChevronDown } from "lucide-react"
 
 interface ModelGroupProps {
   title: string
@@ -27,6 +28,11 @@ export const ModelGroup = ({
   const [selectedModelDetails, setSelectedModelDetails] = useState<
     LLMModel | ImageModel | null
   >(null)
+  const [sortBy, setSortBy] = useState<
+    "speed" | "intelligence" | "cost" | null
+  >(null)
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+
   // Guard until preferences are loaded
   if (!preferences) return null
 
@@ -53,23 +59,133 @@ export const ModelGroup = ({
     return false
   }
 
+  // Handle column header click for sorting
+  const handleSort = (column: "speed" | "intelligence" | "cost") => {
+    if (sortBy === column) {
+      // Toggle direction if same column
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
+    } else {
+      // New column, default to descending (highest first)
+      setSortBy(column)
+      setSortDirection("desc")
+    }
+  }
+
+  // Handle keyboard events for sortable headers
+  const handleKeyDown = (
+    e: React.KeyboardEvent,
+    column: "speed" | "intelligence" | "cost"
+  ) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault()
+      handleSort(column)
+    }
+  }
+
+  // Sort models based on active sort
+  const sortedModels = useMemo(() => {
+    if (!sortBy) return filteredModels
+
+    const sorted = [...filteredModels]
+    sorted.sort((a, b) => {
+      let aValue = 0
+      let bValue = 0
+
+      if (sortBy === "speed") {
+        aValue = a.speedLevel
+        bValue = b.speedLevel
+      } else if (sortBy === "intelligence") {
+        aValue = a.intelligenceLevel
+        bValue = b.intelligenceLevel
+      } else if (sortBy === "cost" && isLLMGroup) {
+        const aModel = a as LLMModel
+        const bModel = b as LLMModel
+        aValue =
+          (aModel.costPerMillionInputTokens +
+            aModel.costPerMillionOutputTokens) /
+          2
+        bValue =
+          (bModel.costPerMillionInputTokens +
+            bModel.costPerMillionOutputTokens) /
+          2
+      }
+
+      return sortDirection === "asc" ? aValue - bValue : bValue - aValue
+    })
+
+    return sorted
+  }, [filteredModels, sortBy, sortDirection, isLLMGroup])
+
+  // Render sort indicator
+  const SortIndicator = ({
+    column,
+  }: {
+    column: "speed" | "intelligence" | "cost"
+  }) => {
+    if (sortBy !== column) return null
+    return sortDirection === "asc" ? (
+      <ChevronUp className="inline h-3 w-3 ml-1" />
+    ) : (
+      <ChevronDown className="inline h-3 w-3 ml-1" />
+    )
+  }
+
   return (
     <div className="mb-8">
-      <h3 className="text-lg font-semibold mb-2 px-4">{title}</h3>
+      <h3 className="text-lg font-semibold mb-3 px-4">{title}</h3>
 
-      <div className="grid grid-cols-1 gap-4 px-4">
-        {filteredModels.map((item) => (
-          <ModelCard
+      <div className="model-table">
+        {/* Column Headers */}
+        <div className="model-row header-row">
+          <div>Provider</div>
+          <div>Model</div>
+          <div
+            className="sortable-header"
+            onClick={() => handleSort("speed")}
+            onKeyDown={(e) => handleKeyDown(e, "speed")}
+            role="button"
+            tabIndex={0}
+          >
+            Speed
+            <SortIndicator column="speed" />
+          </div>
+          <div
+            className="sortable-header"
+            onClick={() => handleSort("intelligence")}
+            onKeyDown={(e) => handleKeyDown(e, "intelligence")}
+            role="button"
+            tabIndex={0}
+          >
+            Intelligence
+            <SortIndicator column="intelligence" />
+          </div>
+          <div
+            className="sortable-header"
+            onClick={() => handleSort("cost")}
+            onKeyDown={(e) => handleKeyDown(e, "cost")}
+            role="button"
+            tabIndex={0}
+          >
+            Cost
+            <SortIndicator column="cost" />
+          </div>
+          <div>Features</div>
+          <div></div>
+        </div>
+
+        {/* Model Rows */}
+        {sortedModels.map((item) => (
+          <ModelRow
             key={item.name}
             model={item}
             isSelected={isModelSelected(item)}
             userTier={userTier}
+            allModels={isLLMGroup ? (sortedModels as LLMModel[]) : []}
             onSelect={() => {
               triggerHaptic(VibrationPatterns.Success)
               updatePreferences({ mainModel: item.name })
             }}
             onShowDetails={() => setSelectedModelDetails(item)}
-            type={activeTab}
             redirectToSubscription={redirectToSubscription}
           />
         ))}

@@ -74,6 +74,12 @@ export default function SendMessage({
   const [documents, setDocuments] = useState<File[]>([])
   const [audios, setAudios] = useState<File[]>([])
   const [isUploading, setIsUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<{
+    current: number
+    total: number
+    currentFileName: string
+    completedFiles: string[]
+  }>({ current: 0, total: 0, currentFileName: "", completedFiles: [] })
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
   const preferences = useModelPreferences()
   const { setMediaUrl } = useMediaViewer()
@@ -160,65 +166,120 @@ export default function SendMessage({
       // Track filenames to prevent duplicates within this chat
       const uploadedFilenames = new Set<string>()
 
-      if (fileArrays.images.length > 0) {
-        setIsUploading(true)
-        try {
-          for (const img of fileArrays.images) {
-            const res = await uploadImage(userID, img)
-            if (res instanceof Error) throw res
-            uploadedImageURIs.push(res)
-          }
-        } finally {
-          setIsUploading(false)
-        }
+      // Calculate total files
+      const totalFiles =
+        fileArrays.images.length +
+        fileArrays.documents.length +
+        fileArrays.audios.length
+
+      if (totalFiles === 0) {
+        return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
       }
 
-      if (fileArrays.documents.length > 0) {
-        setIsUploading(true)
-        try {
-          for (const doc of fileArrays.documents) {
-            // Check for duplicate filename
-            if (uploadedFilenames.has(doc.name)) {
-              throw new Error(
-                `File "${doc.name}" has already been uploaded in this chat`
-              )
-            }
-            uploadedFilenames.add(doc.name)
+      // Initialize progress tracking
+      let currentFileIndex = 0
+      const completedFiles: string[] = []
 
-            const res = await uploadFile(userID, doc, "gallery")
-            if (res instanceof Error) throw res
-            uploadedDocURIs.push({
-              url: res.downloadURL,
-              originalFilename: res.filename,
-            })
-          }
-        } finally {
-          setIsUploading(false)
+      // Create a loading toast
+      const toastId = toast.loading("Uploading files...", {
+        description: `Uploading 0 of ${totalFiles} files`,
+      })
+
+      const updateToast = (fileName: string, isComplete: boolean = false) => {
+        if (isComplete) {
+          currentFileIndex++
+          completedFiles.push(fileName)
         }
+
+        const progressText = `${currentFileIndex} of ${totalFiles} files`
+        const fileList = completedFiles
+          .map((f) => `✓ ${f}`)
+          .concat(isComplete ? [] : [`⏳ ${fileName}`])
+          .join(", ")
+
+        toast.loading(`Uploading ${progressText}`, {
+          id: toastId,
+          description: fileList.length > 100 ? `${progressText}` : fileList,
+        })
       }
 
-      if (fileArrays.audios.length > 0) {
-        setIsUploading(true)
-        try {
-          for (const audio of fileArrays.audios) {
-            // Check for duplicate filename
-            if (uploadedFilenames.has(audio.name)) {
-              throw new Error(
-                `File "${audio.name}" has already been uploaded in this chat`
-              )
-            }
-            uploadedFilenames.add(audio.name)
+      setIsUploading(true)
+      try {
+        // Upload images
+        for (const img of fileArrays.images) {
+          const fileName =
+            typeof img === "string" ? "image.jpg" : img.name || "image.jpg"
+          updateToast(fileName, false)
 
-            const res = await uploadFile(userID, audio, "audio")
-            if (res instanceof Error) throw res
-            uploadedAudioURIs.push({
-              url: res.downloadURL,
-              originalFilename: res.filename,
-            })
-          }
-        } finally {
-          setIsUploading(false)
+          const res = await uploadImage(userID, img)
+          if (res instanceof Error) throw res
+          uploadedImageURIs.push(res)
+
+          updateToast(fileName, true)
         }
+
+        // Upload documents
+        for (const doc of fileArrays.documents) {
+          // Check for duplicate filename
+          if (uploadedFilenames.has(doc.name)) {
+            throw new Error(
+              `File "${doc.name}" has already been uploaded in this chat`
+            )
+          }
+          uploadedFilenames.add(doc.name)
+
+          updateToast(doc.name, false)
+
+          const res = await uploadFile(userID, doc, "gallery")
+          if (res instanceof Error) throw res
+          uploadedDocURIs.push({
+            url: res.downloadURL,
+            originalFilename: res.filename,
+          })
+
+          updateToast(doc.name, true)
+        }
+
+        // Upload audio files
+        for (const audio of fileArrays.audios) {
+          // Check for duplicate filename
+          if (uploadedFilenames.has(audio.name)) {
+            throw new Error(
+              `File "${audio.name}" has already been uploaded in this chat`
+            )
+          }
+          uploadedFilenames.add(audio.name)
+
+          updateToast(audio.name, false)
+
+          const res = await uploadFile(userID, audio, "audio")
+          if (res instanceof Error) throw res
+          uploadedAudioURIs.push({
+            url: res.downloadURL,
+            originalFilename: res.filename,
+          })
+
+          updateToast(audio.name, true)
+        }
+
+        // Success - dismiss the loading toast
+        toast.dismiss(toastId)
+        toast.success(
+          `Successfully uploaded ${totalFiles} file${totalFiles > 1 ? "s" : ""}`
+        )
+      } catch (error) {
+        // Error - dismiss loading toast and show error
+        toast.dismiss(toastId)
+        throw error
+      } finally {
+        setIsUploading(false)
+        // Reset upload progress
+        setUploadProgress({
+          current: 0,
+          total: 0,
+          currentFileName: "",
+          completedFiles: [],
+        })
       }
 
       return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
@@ -745,10 +806,13 @@ export default function SendMessage({
                 value={message}
                 onChange={handleTextareaChange}
                 placeholder="Message Ditto"
+                disabled={isUploading}
                 className={textareaClassName}
                 style={{
                   backgroundColor:
                     effectiveTheme === "light" ? "#ffffff" : undefined,
+                  opacity: isUploading ? 0.6 : 1,
+                  cursor: isUploading ? "not-allowed" : "text",
                 }}
               />
             </div>
@@ -763,13 +827,16 @@ export default function SendMessage({
                       variant="ghost"
                       size="icon"
                       onClick={handleExpandClick}
+                      disabled={isUploading}
                       aria-label="Expand message"
-                      className="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all"
+                      className="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                     >
                       <Expand className="h-5 w-5" />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent>Expand editor</TooltipContent>
+                  <TooltipContent>
+                    {isUploading ? "Uploading files..." : "Expand editor"}
+                  </TooltipContent>
                 </Tooltip>
 
                 {/* Media dropdown menu */}
@@ -780,15 +847,18 @@ export default function SendMessage({
                         <Button
                           variant="ghost"
                           size="icon"
+                          disabled={isUploading}
                           aria-label="Add media"
-                          className="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all"
+                          className="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
                           <Plus className="h-5 w-5" />
                         </Button>
                       </DropdownMenuTrigger>
                     </TooltipTrigger>
-                    <TooltipContent>Add media</TooltipContent>
+                    <TooltipContent>
+                      {isUploading ? "Uploading files..." : "Add media"}
+                    </TooltipContent>
                   </Tooltip>
                   <DropdownMenuContent align="start">
                     <DropdownMenuItem
@@ -848,9 +918,9 @@ export default function SendMessage({
                         type="submit"
                         disabled={showSalesPitch || isUploading}
                         aria-label={
-                          isUploading ? "Uploading image..." : "Send message"
+                          isUploading ? "Uploading files..." : "Send message"
                         }
-                        className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
+                        className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                         onPointerDown={vibrateLight}
                       >
                         <SendHorizonal className="h-5 w-5" />
@@ -861,7 +931,7 @@ export default function SendMessage({
                     {showSalesPitch
                       ? "You need tokens to use this model"
                       : isUploading
-                        ? "Uploading image..."
+                        ? "Uploading files..."
                         : isWaitingForResponse
                           ? "Stop generation"
                           : "Send message"}

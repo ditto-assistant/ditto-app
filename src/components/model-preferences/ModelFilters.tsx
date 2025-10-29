@@ -1,12 +1,7 @@
 import { Switch } from "../ui/switch"
 import { Badge } from "../ui/badge"
-import {
-  SiOpenai,
-  SiGoogle,
-  SiAnthropic,
-  SiMeta,
-} from "@icons-pack/react-simple-icons"
-import { Bolt, Microchip, Flame, Clock, Bot, Crown } from "lucide-react"
+import { SiOpenai, SiGoogle, SiAnthropic } from "@icons-pack/react-simple-icons"
+import { Bolt, Microchip, Flame, Clock, Bot } from "lucide-react"
 import {
   Accordion,
   AccordionContent,
@@ -105,24 +100,6 @@ export const ModelFilters = ({
             </AccordionContent>
           </AccordionItem>
 
-          {/* Pricing Filter */}
-          <AccordionItem value="pricing" className="border-b-0">
-            <AccordionTrigger className="py-2">Pricing</AccordionTrigger>
-            <AccordionContent>
-              <div className="flex flex-wrap gap-2">
-                <Badge
-                  variant={
-                    activeFilters.pricing === "premium" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("pricing", "premium")}
-                >
-                  <Crown className="mr-2 h-4 w-4" /> Premium
-                </Badge>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-
           {/* Features Filter */}
           <AccordionItem value="features" className="border-b-0">
             <AccordionTrigger className="py-2">Features</AccordionTrigger>
@@ -188,15 +165,6 @@ export const ModelFilters = ({
                   onClick={() => toggleFilter("vendor", "mistral")}
                 >
                   <Bolt className="mr-2 h-4 w-4" /> Mistral
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.vendor === "meta" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "meta")}
-                >
-                  <SiMeta className="mr-2 h-4 w-4" /> Meta
                 </Badge>
                 <Badge
                   variant={

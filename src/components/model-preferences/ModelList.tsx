@@ -33,8 +33,8 @@ export const ModelList = ({
   }
 
   return (
-    <div className="p-4 w-full h-full overflow-auto">
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-2 gap-4 px-2 sm:px-4">
+    <div className="w-full h-full overflow-auto">
+      <div className="px-2 sm:px-4">
         {Object.entries(groupedModels).map(([family, familyModels]) => {
           // Skip empty families or those filtered out
           const filteredModels = (familyModels as LLMModel[]).filter((model) =>

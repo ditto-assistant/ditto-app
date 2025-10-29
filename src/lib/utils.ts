@@ -7,8 +7,8 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 // File size limits
-export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024 // 50MB
-export const MAX_FILE_SIZE_MB = 50
+export const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024 // 25MB
+export const MAX_FILE_SIZE_MB = 25
 
 /**
  * Validates if a file size is within the allowed limit
