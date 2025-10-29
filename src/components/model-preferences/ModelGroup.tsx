@@ -19,7 +19,7 @@ export const ModelGroup = ({
   title,
   models,
   userTier,
-  activeTab,
+  activeTab: _activeTab,
   redirectToSubscription,
   orientationFilter,
 }: ModelGroupProps) => {
@@ -33,56 +33,20 @@ export const ModelGroup = ({
   >(null)
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
 
-  // Guard until preferences are loaded
-  if (!preferences) return null
-
-  if (!models || models.length === 0) return null
-
-  const isLLMGroup = "costPerMillionInputTokens" in models[0]
+  const isLLMGroup =
+    models && models.length > 0 && "costPerMillionInputTokens" in models[0]
 
   // Filter by orientation if specified (for image API response grouping)
-  const filteredModels = orientationFilter
-    ? models.filter(
-        (model) =>
-          "imageOrientation" in model &&
-          model.imageOrientation.toLowerCase() === orientationFilter
-      )
-    : models
+  const filteredModels =
+    orientationFilter && models
+      ? models.filter(
+          (model) =>
+            "imageOrientation" in model &&
+            model.imageOrientation.toLowerCase() === orientationFilter
+        )
+      : models
 
-  if (filteredModels.length === 0) return null
-
-  // Determines if an item is selected
-  const isModelSelected = (item: LLMModel | ImageModel) => {
-    if (isLLMGroup) {
-      return item.name === preferences.mainModel
-    }
-    return false
-  }
-
-  // Handle column header click for sorting
-  const handleSort = (column: "speed" | "intelligence" | "cost") => {
-    if (sortBy === column) {
-      // Toggle direction if same column
-      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
-    } else {
-      // New column, default to descending (highest first)
-      setSortBy(column)
-      setSortDirection("desc")
-    }
-  }
-
-  // Handle keyboard events for sortable headers
-  const handleKeyDown = (
-    e: React.KeyboardEvent,
-    column: "speed" | "intelligence" | "cost"
-  ) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault()
-      handleSort(column)
-    }
-  }
-
-  // Sort models based on active sort
+  // Sort models based on active sort - must be before early returns
   const sortedModels = useMemo(() => {
     if (!sortBy) return filteredModels
 
@@ -115,6 +79,44 @@ export const ModelGroup = ({
 
     return sorted
   }, [filteredModels, sortBy, sortDirection, isLLMGroup])
+
+  // Guard until preferences are loaded - after all hooks
+  if (!preferences) return null
+
+  if (!models || models.length === 0) return null
+
+  if (!filteredModels || filteredModels.length === 0) return null
+
+  // Determines if an item is selected
+  const isModelSelected = (item: LLMModel | ImageModel) => {
+    if (isLLMGroup) {
+      return item.name === preferences.mainModel
+    }
+    return false
+  }
+
+  // Handle column header click for sorting
+  const handleSort = (column: "speed" | "intelligence" | "cost") => {
+    if (sortBy === column) {
+      // Toggle direction if same column
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
+    } else {
+      // New column, default to descending (highest first)
+      setSortBy(column)
+      setSortDirection("desc")
+    }
+  }
+
+  // Handle keyboard events for sortable headers
+  const handleKeyDown = (
+    e: React.KeyboardEvent,
+    column: "speed" | "intelligence" | "cost"
+  ) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault()
+      handleSort(column)
+    }
+  }
 
   // Render sort indicator
   const SortIndicator = ({

@@ -16,6 +16,7 @@ const VENDOR_COLORS: Record<Vendor, string> = {
   mistral: "#7A88FF",
   meta: "#0668E1",
   cerebras: "#FF4B4B",
+  xai: "#000000",
 }
 
 const getVendorIcon = (vendor: Vendor) => {
@@ -32,6 +33,8 @@ const getVendorIcon = (vendor: Vendor) => {
       return <Bolt />
     case "cerebras":
       return <Microchip />
+    case "xai":
+      return <Bolt />
     default:
       return null
   }
@@ -75,9 +78,12 @@ export const ModelRow = ({
   return (
     <div
       className={cn(
-        "model-row",
-        isSelected && "selected",
-        !isAccessible && "locked"
+        "grid grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-3 items-center min-h-14 border-b cursor-pointer transition-all",
+        "hover:bg-muted/50",
+        isSelected &&
+          "bg-primary/15 border-l-4 border-l-primary pl-[calc(1rem-4px)]",
+        isSelected && "dark:bg-primary/25",
+        !isAccessible && "opacity-70"
       )}
       onClick={handleRowClick}
     >
