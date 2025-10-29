@@ -3,15 +3,7 @@ import { Vendor } from "@/types/llm"
 import { triggerHaptic, HapticPattern } from "@/lib/haptics"
 import { Button } from "@/components/ui/button"
 import { SiOpenai, SiGoogle, SiAnthropic } from "@icons-pack/react-simple-icons"
-import {
-  Bolt,
-  Microchip,
-  Info,
-  ZapIcon,
-  ImageIcon,
-  Wrench,
-  Check,
-} from "lucide-react"
+import { Bolt, Microchip, Info, ZapIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { getSpeedMeter, getIntelligenceMeter, getCostMeter } from "./meters"
 import "./ModelRow.css"
@@ -89,24 +81,23 @@ export const ModelRow = ({
       )}
       onClick={handleRowClick}
     >
-      {/* Provider Column */}
-      <div className="col-provider">
-        <div
-          className="provider-icon"
-          style={{
-            backgroundColor:
-              VENDOR_COLORS[model.provider.toLowerCase() as Vendor] || "#999",
-          }}
-        >
-          {getVendorIcon(model.provider.toLowerCase() as Vendor)}
-        </div>
-        <span className="provider-name">{model.provider}</span>
-      </div>
-
-      {/* Model Name Column */}
+      {/* Model Name Column - NOW FIRST */}
       <div className="col-name">
-        <div className="model-title">{title ?? model.modelFlavor}</div>
-        <div className="model-subtitle">{model.modelFamily}</div>
+        <div className="model-name-row">
+          <div
+            className="provider-icon"
+            style={{
+              backgroundColor:
+                VENDOR_COLORS[model.provider.toLowerCase() as Vendor] || "#999",
+            }}
+          >
+            {getVendorIcon(model.provider.toLowerCase() as Vendor)}
+          </div>
+          <div className="model-text">
+            <div className="model-title">{title ?? model.modelFlavor}</div>
+            <div className="model-subtitle">{model.modelFamily}</div>
+          </div>
+        </div>
       </div>
 
       {/* Speed Column */}
@@ -125,16 +116,6 @@ export const ModelRow = ({
             (model as LLMModel).costPerMillionOutputTokens,
             allModels
           )}
-      </div>
-
-      {/* Features/Badges Column */}
-      <div className="col-badges">
-        {isLLMModel && (model as LLMModel).attachableImageCount > 0 && (
-          <ImageIcon className="feature-icon" name="Vision support" />
-        )}
-        {isLLMModel && (model as LLMModel).supportsTools && (
-          <Wrench className="feature-icon" name="Tool support" />
-        )}
       </div>
 
       {/* Actions Column */}
@@ -158,21 +139,18 @@ export const ModelRow = ({
                 : "Spark"}
           </Button>
         ) : (
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="info-btn"
-              onClick={(e) => {
-                e.stopPropagation()
-                triggerHaptic(HapticPattern.Light)
-                onShowDetails()
-              }}
-            >
-              <Info className="h-4 w-4" />
-            </Button>
-            {isSelected && <Check className="checkmark" />}
-          </>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="info-btn"
+            onClick={(e) => {
+              e.stopPropagation()
+              triggerHaptic(HapticPattern.Light)
+              onShowDetails()
+            }}
+          >
+            <Info className="h-4 w-4" />
+          </Button>
         )}
       </div>
     </div>

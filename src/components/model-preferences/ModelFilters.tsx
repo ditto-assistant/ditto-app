@@ -1,4 +1,3 @@
-import { Switch } from "../ui/switch"
 import { Badge } from "../ui/badge"
 import { SiOpenai, SiGoogle, SiAnthropic } from "@icons-pack/react-simple-icons"
 import { Bolt, Flame, Clock, Bot } from "lucide-react"
@@ -48,119 +47,96 @@ export const ModelFilters = ({
   const badgeClasses = "cursor-pointer h-10 py-2 text-sm"
 
   return (
-    <div className="px-4 space-y-2">
+    <div className="px-4 space-y-4">
       {filterType === "prompt" && (
-        <Accordion type="multiple" defaultValue={[]}>
+        <>
+          {/* Vendor Filter - Simple Toolbar Strip */}
+          <div className="space-y-2">
+            <div className="text-xs font-semibold uppercase text-muted-foreground tracking-wide">
+              Brand
+            </div>
+            <div className="flex gap-2">
+              <Badge
+                variant={
+                  activeFilters.vendor === "openai" ? "default" : "outline"
+                }
+                className={`${badgeClasses} justify-center flex-1`}
+                onClick={() => toggleFilter("vendor", "openai")}
+              >
+                <SiOpenai className="mr-2 h-4 w-4" /> GPT
+              </Badge>
+              <Badge
+                variant={
+                  activeFilters.vendor === "anthropic" ? "default" : "outline"
+                }
+                className={`${badgeClasses} justify-center flex-1`}
+                onClick={() => toggleFilter("vendor", "anthropic")}
+              >
+                <SiAnthropic className="mr-2 h-4 w-4" /> Claude
+              </Badge>
+              <Badge
+                variant={
+                  activeFilters.vendor === "google" ? "default" : "outline"
+                }
+                className={`${badgeClasses} justify-center flex-1`}
+                onClick={() => toggleFilter("vendor", "google")}
+              >
+                <SiGoogle className="mr-2 h-4 w-4" /> Gemini
+              </Badge>
+            </div>
+          </div>
+
           {/* Speed Filter */}
-          <AccordionItem value="speed" className="border-b-0">
-            <AccordionTrigger className="py-2">Speed</AccordionTrigger>
-            <AccordionContent>
-              <div className="flex flex-wrap gap-2">
-                <Badge
-                  variant={
-                    activeFilters.speed === "slow" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("speed", "slow")}
-                >
-                  <Clock className="mr-2 h-4 w-4" /> Slow
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.speed === "medium" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("speed", "medium")}
-                >
-                  <Bot className="mr-2 h-4 w-4" /> Medium
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.speed === "fast" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("speed", "fast")}
-                >
-                  <Bolt className="mr-2 h-4 w-4" /> Fast
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.speed === "insane" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("speed", "insane")}
-                >
-                  <Flame
-                    className="mr-2 h-4 w-4"
-                    style={{ color: "#FF0000" }}
-                  />{" "}
-                  Insane
-                </Badge>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-
-          {/* Features Filter */}
-          <AccordionItem value="features" className="border-b-0">
-            <AccordionTrigger className="py-2">Features</AccordionTrigger>
-            <AccordionContent>
-              <div className="flex items-center space-x-2 mb-2">
-                <Switch
-                  id="image-support"
-                  checked={activeFilters.imageSupport}
-                  onCheckedChange={(checked) =>
-                    setActiveFilters({
-                      ...activeFilters,
-                      imageSupport: checked,
-                    })
-                  }
-                />
-                <label
-                  htmlFor="image-support"
-                  className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-                >
-                  Image support
-                </label>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-
-          {/* Vendor Filter */}
-          <AccordionItem value="vendor" className="border-b-0">
-            <AccordionTrigger className="py-2">Vendor</AccordionTrigger>
-            <AccordionContent>
-              <div className="grid grid-cols-2 gap-2">
-                <Badge
-                  variant={
-                    activeFilters.vendor === "openai" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "openai")}
-                >
-                  <SiOpenai className="mr-2 h-4 w-4" /> OpenAI
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.vendor === "anthropic" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "anthropic")}
-                >
-                  <SiAnthropic className="mr-2 h-4 w-4" /> Claude
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.vendor === "google" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "google")}
-                >
-                  <SiGoogle className="mr-2 h-4 w-4" /> Google
-                </Badge>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-        </Accordion>
+          <Accordion type="multiple" defaultValue={[]}>
+            <AccordionItem value="speed" className="border-b-0">
+              <AccordionTrigger className="py-2">Speed</AccordionTrigger>
+              <AccordionContent>
+                <div className="flex flex-wrap gap-2">
+                  <Badge
+                    variant={
+                      activeFilters.speed === "slow" ? "default" : "outline"
+                    }
+                    className={`${badgeClasses}`}
+                    onClick={() => toggleFilter("speed", "slow")}
+                  >
+                    <Clock className="mr-2 h-4 w-4" /> Slow
+                  </Badge>
+                  <Badge
+                    variant={
+                      activeFilters.speed === "medium" ? "default" : "outline"
+                    }
+                    className={`${badgeClasses}`}
+                    onClick={() => toggleFilter("speed", "medium")}
+                  >
+                    <Bot className="mr-2 h-4 w-4" /> Medium
+                  </Badge>
+                  <Badge
+                    variant={
+                      activeFilters.speed === "fast" ? "default" : "outline"
+                    }
+                    className={`${badgeClasses}`}
+                    onClick={() => toggleFilter("speed", "fast")}
+                  >
+                    <Bolt className="mr-2 h-4 w-4" /> Fast
+                  </Badge>
+                  <Badge
+                    variant={
+                      activeFilters.speed === "insane" ? "default" : "outline"
+                    }
+                    className={`${badgeClasses}`}
+                    onClick={() => toggleFilter("speed", "insane")}
+                  >
+                    <Flame
+                      className="mr-2 h-4 w-4"
+                      style={{ color: "#FF0000" }}
+                    />{" "}
+                    Insane
+                  </Badge>
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </>
       )}
 
       {filterType === "image" && (

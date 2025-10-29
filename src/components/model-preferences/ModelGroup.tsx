@@ -137,7 +137,6 @@ export const ModelGroup = ({
       <div className="model-table">
         {/* Column Headers */}
         <div className="model-row header-row">
-          <div>Provider</div>
           <div>Model</div>
           <div
             className="sortable-header"
@@ -169,7 +168,6 @@ export const ModelGroup = ({
             Cost
             <SortIndicator column="cost" />
           </div>
-          <div>Features</div>
           <div></div>
         </div>
 
