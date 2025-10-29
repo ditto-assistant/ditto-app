@@ -1,5 +1,4 @@
 import { useAllServices } from "@/hooks/useAllServices"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
 
 import { ModelList } from "./ModelList"
 import { ModelFilters } from "./ModelFilters"
@@ -8,9 +7,6 @@ import { SelectedModel } from "./SelectedModel"
 import { ScrollArea } from "../ui/scroll-area"
 
 export const ModelPreferencesModal: React.FC = () => {
-  // Get preferences to track changes
-  const { preferences } = useModelPreferences()
-
   // Get all models data with filtering, grouping, etc.
   const {
     // Grouped data
@@ -63,7 +59,6 @@ export const ModelPreferencesModal: React.FC = () => {
                   </div>
                 ) : (
                   <ModelList
-                    key={`main-${preferences?.mainModel || "default"}`}
                     models={filteredPromptModels}
                     activeTab="main"
                     groupedModels={groupedPromptModels}

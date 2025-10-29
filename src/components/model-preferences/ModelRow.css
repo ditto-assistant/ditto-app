@@ -58,8 +58,7 @@
 
 .model-text {
   display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
+  align-items: center;
   min-width: 0;
   flex: 1;
 }
@@ -67,14 +66,6 @@
 .model-title {
   font-weight: 600;
   font-size: 0.9375rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.model-subtitle {
-  font-size: 0.75rem;
-  color: hsl(var(--muted-foreground));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

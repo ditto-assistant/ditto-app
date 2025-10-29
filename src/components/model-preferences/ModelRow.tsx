@@ -41,7 +41,6 @@ const getVendorIcon = (vendor: Vendor) => {
 }
 
 interface ModelRowProps {
-  title?: string
   model: LLMModel | ImageModel
   isSelected: boolean
   userTier: number
@@ -52,7 +51,6 @@ interface ModelRowProps {
 }
 
 export const ModelRow = ({
-  title,
   model,
   isSelected,
   userTier,
@@ -100,8 +98,7 @@ export const ModelRow = ({
             {getVendorIcon(model.provider.toLowerCase() as Vendor)}
           </div>
           <div className="model-text">
-            <div className="model-title">{title ?? model.modelFlavor}</div>
-            <div className="model-subtitle">{model.modelFamily}</div>
+            <div className="model-title">{model.displayName}</div>
           </div>
         </div>
       </div>
