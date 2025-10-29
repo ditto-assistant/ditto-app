@@ -1,7 +1,7 @@
 import { Switch } from "../ui/switch"
 import { Badge } from "../ui/badge"
 import { SiOpenai, SiGoogle, SiAnthropic } from "@icons-pack/react-simple-icons"
-import { Bolt, Microchip, Flame, Clock, Bot } from "lucide-react"
+import { Bolt, Flame, Clock, Bot } from "lucide-react"
 import {
   Accordion,
   AccordionContent,
@@ -146,7 +146,7 @@ export const ModelFilters = ({
                   className={`${badgeClasses} justify-center`}
                   onClick={() => toggleFilter("vendor", "anthropic")}
                 >
-                  <SiAnthropic className="mr-2 h-4 w-4" /> Anthropic
+                  <SiAnthropic className="mr-2 h-4 w-4" /> Claude
                 </Badge>
                 <Badge
                   variant={
@@ -156,24 +156,6 @@ export const ModelFilters = ({
                   onClick={() => toggleFilter("vendor", "google")}
                 >
                   <SiGoogle className="mr-2 h-4 w-4" /> Google
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.vendor === "mistral" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "mistral")}
-                >
-                  <Bolt className="mr-2 h-4 w-4" /> Mistral
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.vendor === "cerebras" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "cerebras")}
-                >
-                  <Microchip className="mr-2 h-4 w-4" /> Cerebras
                 </Badge>
               </div>
             </AccordionContent>
