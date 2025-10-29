@@ -134,10 +134,10 @@ export const ModelList = ({
       <div className="px-2 sm:px-4">
         <div>
           {/* Single Column Header for All Models */}
-          <div className="grid grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-2 items-center min-h-10 bg-muted/30 border-b-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="grid grid-cols-[1fr_90px_80px] md:grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-2 items-center min-h-10 bg-muted/30 border-b-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             <div>Model</div>
             <div
-              className="cursor-pointer select-none transition-colors hover:text-foreground text-center"
+              className="hidden md:block cursor-pointer select-none transition-colors hover:text-foreground text-center"
               onClick={() => handleSort("speed")}
               onKeyDown={(e) => handleKeyDown(e, "speed")}
               role="button"
@@ -153,11 +153,12 @@ export const ModelList = ({
               role="button"
               tabIndex={0}
             >
-              Intelligence
+              <span className="hidden md:inline">Intelligence</span>
+              <span className="md:hidden">IQ</span>
               <SortIndicator column="intelligence" />
             </div>
             <div
-              className="cursor-pointer select-none transition-colors hover:text-foreground text-center"
+              className="hidden md:block cursor-pointer select-none transition-colors hover:text-foreground text-center"
               onClick={() => handleSort("cost")}
               onKeyDown={(e) => handleKeyDown(e, "cost")}
               role="button"

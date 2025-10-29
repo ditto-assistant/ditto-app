@@ -1,5 +1,10 @@
 import { Badge } from "../ui/badge"
-import { SiOpenai, SiGoogle, SiAnthropic } from "@icons-pack/react-simple-icons"
+import {
+  SiOpenai,
+  SiGoogle,
+  SiAnthropic,
+  SiX,
+} from "@icons-pack/react-simple-icons"
 import {
   Accordion,
   AccordionContent,
@@ -83,7 +88,7 @@ export const ModelFilters = ({
               className={`${badgeClasses} justify-center`}
               onClick={() => toggleFilter("vendor", "xai")}
             >
-              Grok
+              <SiX className="mr-2 h-4 w-4" /> Grok
             </Badge>
           </div>
         </>

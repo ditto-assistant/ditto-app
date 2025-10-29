@@ -2,7 +2,12 @@ import { LLMModel, ImageModel } from "@/api/services"
 import { Vendor } from "@/types/llm"
 import { triggerHaptic, HapticPattern } from "@/lib/haptics"
 import { Button } from "@/components/ui/button"
-import { SiOpenai, SiGoogle, SiAnthropic } from "@icons-pack/react-simple-icons"
+import {
+  SiOpenai,
+  SiGoogle,
+  SiAnthropic,
+  SiX,
+} from "@icons-pack/react-simple-icons"
 import { Bolt, Microchip, Info, ZapIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { getSpeedMeter, getIntelligenceMeter, getCostMeter } from "./meters"
@@ -27,14 +32,14 @@ const getVendorIcon = (vendor: Vendor) => {
       return <SiOpenai />
     case "anthropic":
       return <SiAnthropic />
+    case "xai":
+      return <SiX />
     case "mistral":
       return <Bolt />
     case "meta":
       return <Bolt />
     case "cerebras":
       return <Microchip />
-    case "xai":
-      return <Bolt />
     default:
       return null
   }
@@ -76,7 +81,7 @@ export const ModelRow = ({
   return (
     <div
       className={cn(
-        "grid grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-3 items-center min-h-14 border-b cursor-pointer transition-all",
+        "grid grid-cols-[1fr_90px_80px] md:grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-3 items-center min-h-14 border-b cursor-pointer transition-all",
         "hover:bg-muted/50",
         isSelected &&
           "bg-primary/15 border-l-4 border-l-primary pl-[calc(1rem-4px)]",
@@ -103,16 +108,18 @@ export const ModelRow = ({
         </div>
       </div>
 
-      {/* Speed Column */}
-      <div className="col-speed">{getSpeedMeter(model.speedLevel)}</div>
+      {/* Speed Column - Hidden on mobile */}
+      <div className="col-speed hidden md:block">
+        {getSpeedMeter(model.speedLevel)}
+      </div>
 
-      {/* Intelligence Column */}
+      {/* Intelligence Column - Visible on all screens */}
       <div className="col-intelligence">
         {getIntelligenceMeter(model.intelligenceLevel)}
       </div>
 
-      {/* Cost Column */}
-      <div className="col-cost">
+      {/* Cost Column - Hidden on mobile */}
+      <div className="col-cost hidden md:block">
         {isLLMModel &&
           getCostMeter(
             (model as LLMModel).costPerMillionInputTokens,
