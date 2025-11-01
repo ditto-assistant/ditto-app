@@ -45,7 +45,7 @@ const TopBarAudioPlayer: React.FC = () => {
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 px-4 py-2 rounded-lg",
+        "flex flex-col gap-2 rounded-lg",
         "bg-background/80 backdrop-blur-sm border border-border/50",
         "shadow-sm relative"
       )}
@@ -63,7 +63,7 @@ const TopBarAudioPlayer: React.FC = () => {
       </Button>
 
       {/* Progress Bar and Time */}
-      <div className="flex flex-1 items-center gap-4 min-w-0">
+      <div className="flex flex-1 items-center gap-4 min-w-0 px-4 pt-2">
         <span className="text-xs font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem]">
           {formatTime(currentTime)}
         </span>
@@ -85,9 +85,10 @@ const TopBarAudioPlayer: React.FC = () => {
               (isLoading || duration === 0) && "opacity-50 cursor-not-allowed"
             )}
             style={{
-              background: duration > 0
-                ? `linear-gradient(to right, hsl(var(--primary)) 0%, hsl(var(--primary)) ${progressPercent}%, hsl(var(--muted)) ${progressPercent}%, hsl(var(--muted)) 100%)`
-                : undefined,
+              background:
+                duration > 0
+                  ? `linear-gradient(to right, hsl(var(--primary)) 0%, hsl(var(--primary)) ${progressPercent}%, hsl(var(--muted)) ${progressPercent}%, hsl(var(--muted)) 100%)`
+                  : undefined,
             }}
           />
         </div>
@@ -98,7 +99,7 @@ const TopBarAudioPlayer: React.FC = () => {
       </div>
 
       {/* Controls Row */}
-      <div className="flex items-center justify-center gap-2">
+      <div className="flex items-center justify-center gap-2 px-4 pb-2">
         {/* Left Button Group */}
         <div className="flex items-center gap-1">
           <Button
@@ -148,9 +149,7 @@ const TopBarAudioPlayer: React.FC = () => {
             <span className="text-[8px] font-semibold leading-none">15</span>
           </Button>
 
-          {transcript && (
-            <TranscriptPopover transcript={transcript} />
-          )}
+          {transcript && <TranscriptPopover transcript={transcript} />}
         </div>
       </div>
     </div>
@@ -158,4 +157,3 @@ const TopBarAudioPlayer: React.FC = () => {
 }
 
 export default TopBarAudioPlayer
-

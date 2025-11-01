@@ -66,7 +66,12 @@ const MessageActions: React.FC<MessageActionsProps> = ({
 
   return (
     <div className={cn("flex flex-col gap-2 w-full", isUser && "items-end")}>
-      <div className={cn("flex items-center gap-1.5", isUser && "flex-row-reverse")}>
+      <div
+        className={cn(
+          "flex items-center gap-1.5",
+          isUser && "flex-row-reverse"
+        )}
+      >
         {!hideActions.subjects && (
           <DropdownMenu
             onOpenChange={(open) => {

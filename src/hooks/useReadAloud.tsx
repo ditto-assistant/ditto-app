@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, createContext, useContext, ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  createContext,
+  useContext,
+  ReactNode,
+} from "react"
 import { requestReadAloud, ReadTarget } from "@/api/readAloud"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -104,26 +113,35 @@ export function ReadAloudProvider({ children }: { children: ReactNode }) {
     setDuration(0)
   }, [])
 
-  const seek = useCallback((time: number) => {
-    if (audioRef.current) {
-      audioRef.current.currentTime = Math.max(0, Math.min(time, duration))
-    }
-  }, [duration])
+  const seek = useCallback(
+    (time: number) => {
+      if (audioRef.current) {
+        audioRef.current.currentTime = Math.max(0, Math.min(time, duration))
+      }
+    },
+    [duration]
+  )
 
   const rewind = useCallback((seconds: number) => {
     if (audioRef.current) {
-      audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - seconds)
+      audioRef.current.currentTime = Math.max(
+        0,
+        audioRef.current.currentTime - seconds
+      )
     }
   }, [])
 
-  const forward = useCallback((seconds: number) => {
-    if (audioRef.current) {
-      audioRef.current.currentTime = Math.min(
-        duration,
-        audioRef.current.currentTime + seconds
-      )
-    }
-  }, [duration])
+  const forward = useCallback(
+    (seconds: number) => {
+      if (audioRef.current) {
+        audioRef.current.currentTime = Math.min(
+          duration,
+          audioRef.current.currentTime + seconds
+        )
+      }
+    },
+    [duration]
+  )
 
   const isMessagePlaying = useCallback(
     (pairID: string, target: ReadTarget) => {

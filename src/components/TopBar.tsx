@@ -16,11 +16,13 @@ import {
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import TopBarAudioPlayer from "./TopBarAudioPlayer"
+import { useReadAloud } from "@/hooks/useReadAloud"
 
 // Main TopBar Component
 const TopBar: React.FC = () => {
   const modal = useModal()
   const { theme } = useTheme()
+  const { isSupported, currentPairId } = useReadAloud()
 
   // Calculate effective theme
   const effectiveTheme =
@@ -30,64 +32,74 @@ const TopBar: React.FC = () => {
         : "light"
       : theme
 
+  const showAudioPlayer = isSupported && currentPairId
+
   return (
-    <header
-      role="banner"
-      className={cn(
-        "top-bar w-full backdrop-blur-md border-b border-border/50",
-        "px-4 py-4 flex items-center justify-between relative z-10"
-      )}
-      style={{
-        background:
-          effectiveTheme === "light"
-            ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
-            : "rgba(18, 18, 18, 0.9)",
-      }}
-    >
-      {/* Left side - Feedback and Memories buttons */}
-      <TopBarButtonGroup>
-        <TopBarIconButton
-          icon={MessageSquareWarning}
-          tooltip="Feedback"
-          onClick={modal.createOpenHandler("feedback")}
-          ariaLabel="Send feedback"
-          iconClassName="h-5 w-5 text-black dark:text-yellow-400 group-hover:text-gray-800 dark:group-hover:text-yellow-300 transition-colors"
-        />
-        <TopBarIconButton
-          icon={Brain}
-          tooltip="Memories"
-          onClick={modal.createOpenHandler("memories")}
-          ariaLabel="Open memories dashboard"
-          iconClassName="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
-        />
-      </TopBarButtonGroup>
+    <>
+      <header
+        role="banner"
+        className={cn(
+          "top-bar w-full backdrop-blur-md border-b border-border/50",
+          "px-4 py-4 flex items-center justify-between relative z-10"
+        )}
+        style={{
+          background:
+            effectiveTheme === "light"
+              ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
+              : "rgba(18, 18, 18, 0.9)",
+        }}
+      >
+        {/* Left side - Feedback and Memories buttons */}
+        <TopBarButtonGroup>
+          <TopBarIconButton
+            icon={MessageSquareWarning}
+            tooltip="Feedback"
+            onClick={modal.createOpenHandler("feedback")}
+            ariaLabel="Send feedback"
+            iconClassName="h-5 w-5 text-black dark:text-yellow-400 group-hover:text-gray-800 dark:group-hover:text-yellow-300 transition-colors"
+          />
+          <TopBarIconButton
+            icon={Brain}
+            tooltip="Memories"
+            onClick={modal.createOpenHandler("memories")}
+            ariaLabel="Open memories dashboard"
+            iconClassName="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
+          />
+        </TopBarButtonGroup>
 
-      {/* Center - Hey Ditto Combined Logo and Audio Player */}
-      <div className="flex-1 flex flex-col items-center justify-center gap-2 min-w-0 px-4">
-        <TopBarLogo />
-        <div className="w-full max-w-md">
-          <TopBarAudioPlayer />
+        {/* Center - Hey Ditto Logo */}
+        <div className="flex-1 flex items-center justify-center min-w-0 px-4">
+          <TopBarLogo />
         </div>
-      </div>
 
-      {/* Right - Personality and Settings buttons */}
-      <TopBarButtonGroup>
-        <TopBarIconButton
-          icon={UserCheck}
-          tooltip="My Personality"
-          onClick={modal.createOpenHandler("personalityAssessments")}
-          ariaLabel="View personality assessments"
-          iconClassName="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
-        />
-        <TopBarIconButton
-          icon={Settings}
-          tooltip="Settings"
-          onClick={modal.createOpenHandler("settings")}
-          ariaLabel="Open settings"
-          iconClassName="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
-        />
-      </TopBarButtonGroup>
-    </header>
+        {/* Right - Personality and Settings buttons */}
+        <TopBarButtonGroup>
+          <TopBarIconButton
+            icon={UserCheck}
+            tooltip="My Personality"
+            onClick={modal.createOpenHandler("personalityAssessments")}
+            ariaLabel="View personality assessments"
+            iconClassName="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
+          />
+          <TopBarIconButton
+            icon={Settings}
+            tooltip="Settings"
+            onClick={modal.createOpenHandler("settings")}
+            ariaLabel="Open settings"
+            iconClassName="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
+          />
+        </TopBarButtonGroup>
+      </header>
+
+      {/* Audio Player Row - Separate row below top bar */}
+      {showAudioPlayer && (
+        <div className="w-full px-4 py-2 border-b border-border/50 bg-background/50">
+          <div className="max-w-4xl mx-auto">
+            <TopBarAudioPlayer />
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 

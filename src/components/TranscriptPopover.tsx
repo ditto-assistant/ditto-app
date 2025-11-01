@@ -12,7 +12,9 @@ interface TranscriptPopoverProps {
   transcript: string
 }
 
-const TranscriptPopover: React.FC<TranscriptPopoverProps> = ({ transcript }) => {
+const TranscriptPopover: React.FC<TranscriptPopoverProps> = ({
+  transcript,
+}) => {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -41,4 +43,3 @@ const TranscriptPopover: React.FC<TranscriptPopoverProps> = ({ transcript }) => 
 }
 
 export default TranscriptPopover
-
