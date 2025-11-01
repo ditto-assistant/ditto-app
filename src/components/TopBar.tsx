@@ -15,6 +15,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import TopBarAudioPlayer from "./TopBarAudioPlayer"
 
 // Main TopBar Component
 const TopBar: React.FC = () => {
@@ -61,8 +62,13 @@ const TopBar: React.FC = () => {
         />
       </TopBarButtonGroup>
 
-      {/* Center - Hey Ditto Combined Logo */}
-      <TopBarLogo />
+      {/* Center - Hey Ditto Combined Logo and Audio Player */}
+      <div className="flex-1 flex flex-col items-center justify-center gap-2 min-w-0 px-4">
+        <TopBarLogo />
+        <div className="w-full max-w-md">
+          <TopBarAudioPlayer />
+        </div>
+      </div>
 
       {/* Right - Personality and Settings buttons */}
       <TopBarButtonGroup>
@@ -127,7 +133,7 @@ const TopBarIconButton: React.FC<TopBarIconButtonProps> = ({
 // TopBar Logo Component
 const TopBarLogo: React.FC = () => {
   return (
-    <div className="absolute left-1/2 -translate-x-1/2 flex items-center">
+    <div className="flex items-center">
       <picture>
         {/* Desktop: Large logo for wide screens */}
         <source

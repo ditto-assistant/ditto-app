@@ -5,9 +5,7 @@ import { triggerHaptic, HapticPattern } from "@/lib/haptics"
 import { getSubjectsForPairs, SubjectWithCount } from "@/api/subjects"
 import { toast } from "sonner"
 import ReadAloudButton from "../ReadAloudButton"
-import ReadAloudPlayer from "../ReadAloudPlayer"
 import { Button } from "@/components/ui/button"
-import { useReadAloud } from "@/hooks/useReadAloud"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,13 +40,6 @@ const MessageActions: React.FC<MessageActionsProps> = ({
   const [subjects, setSubjects] = useState<SubjectWithCount[]>([])
   const [isLoadingSubjects, setIsLoadingSubjects] = useState(false)
   const [errorSubjects, setErrorSubjects] = useState<string | null>(null)
-  const { isMessagePlaying } = useReadAloud()
-
-  // Check if this message has an active read-aloud player
-  const isThisMessagePlaying = isMessagePlaying(
-    pairID,
-    isUser ? "prompt" : "response"
-  )
 
   const handleFetchSubjects = async () => {
     setIsLoadingSubjects(true)
@@ -74,8 +65,8 @@ const MessageActions: React.FC<MessageActionsProps> = ({
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   return (
-    <div className="flex flex-col gap-2 w-full">
-      <div className="flex items-center gap-1.5">
+    <div className={cn("flex flex-col gap-2 w-full", isUser && "items-end")}>
+      <div className={cn("flex items-center gap-1.5", isUser && "flex-row-reverse")}>
         {!hideActions.subjects && (
           <DropdownMenu
             onOpenChange={(open) => {
@@ -194,15 +185,6 @@ const MessageActions: React.FC<MessageActionsProps> = ({
           </Button>
         )}
       </div>
-
-      {/* Full Read Aloud Player - shown when audio is loading/playing */}
-      {isThisMessagePlaying && (
-        <ReadAloudPlayer
-          pairID={pairID}
-          target={isUser ? "prompt" : "response"}
-          className="w-full"
-        />
-      )}
     </div>
   )
 }

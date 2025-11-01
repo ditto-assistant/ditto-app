@@ -1,5 +1,5 @@
 import React from "react"
-import { Pause, Play, Loader2 } from "lucide-react"
+import { Volume2, Volume, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -79,9 +79,9 @@ const ReadAloudButton: React.FC<ReadAloudButtonProps> = ({
         {isLoading && isThisAudioLoaded ? (
           <Loader2 className="animate-spin" />
         ) : isThisAudioPlaying ? (
-          <Pause />
+          <Volume2 />
         ) : (
-          <Play />
+          <Volume />
         )}
       </div>
     </Button>

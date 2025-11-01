@@ -26,6 +26,7 @@ import { PromptStorageProvider } from "@/hooks/usePromptStorage"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { MemorySyncProvider } from "@/contexts/MemorySyncContext"
 import { ServicesProvider } from "@/hooks/useServices"
+import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { initUpdateService } from "@/lib/updateService"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import UpdateNotification from "@/components/UpdateNotification"
@@ -169,26 +170,28 @@ function App() {
                             <PromptStorageProvider>
                               <ComposeProvider>
                                 <MemorySyncProvider>
-                                  <ThemeProvider
-                                    defaultTheme="system"
-                                    storageKey="ditto-ui-theme"
-                                  >
-                                    <FontSizeProvider>
-                                      <ComposeModal />
-                                      <ModalProvider registry={modalRegistry}>
-                                        <AppErrorBoundary>
-                                          <RouterProvider router={router} />
-                                        </AppErrorBoundary>
-                                        <UpdateNotification />
+                                  <ReadAloudProvider>
+                                    <ThemeProvider
+                                      defaultTheme="system"
+                                      storageKey="ditto-ui-theme"
+                                    >
+                                      <FontSizeProvider>
+                                        <ComposeModal />
+                                        <ModalProvider registry={modalRegistry}>
+                                          <AppErrorBoundary>
+                                            <RouterProvider router={router} />
+                                          </AppErrorBoundary>
+                                          <UpdateNotification />
 
-                                        <ToasterWrapper />
-                                        {/* <ReactQueryDevtools
-                                          buttonPosition="top-left"
-                                          initialIsOpen={false}
-                                        /> */}
-                                      </ModalProvider>
-                                    </FontSizeProvider>
-                                  </ThemeProvider>
+                                          <ToasterWrapper />
+                                          {/* <ReactQueryDevtools
+                                            buttonPosition="top-left"
+                                            initialIsOpen={false}
+                                          /> */}
+                                        </ModalProvider>
+                                      </FontSizeProvider>
+                                    </ThemeProvider>
+                                  </ReadAloudProvider>
                                 </MemorySyncProvider>
                               </ComposeProvider>
                             </PromptStorageProvider>

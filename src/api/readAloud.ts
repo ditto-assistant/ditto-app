@@ -3,6 +3,7 @@ import { BASE_URL } from "@/firebaseConfig"
 
 export interface ReadAloudJSONResponse {
   url: string
+  transcript?: string
 }
 
 export type ReadTarget = "prompt" | "response"
