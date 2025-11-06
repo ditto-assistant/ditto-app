@@ -59,8 +59,9 @@ function getPlatformInfo(): PlatformInfo {
   // PWA detection
   const isPWA = isPWAMode()
 
-  // Safe area bottom detection - only for iOS
-  const safeAreaBottom = isIOS ? getSafeAreaBottom() : 0
+  // Safe area bottom detection - for iOS and Android PWA
+  // Android PWA also needs safe area insets for navigation bar
+  const safeAreaBottom = isIOS || isPWA ? getSafeAreaBottom() : 0
 
   return {
     isMobile,

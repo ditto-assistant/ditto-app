@@ -718,9 +718,11 @@ export default function SendMessage({
         paddingBottom:
           isIOS && isPWA
             ? `0px`
-            : isIOS
-              ? `${safeAreaBottom}px`
-              : "env(safe-area-inset-bottom)",
+            : isPWA && !isIOS
+              ? "env(safe-area-inset-bottom)"
+              : isIOS
+                ? `${safeAreaBottom}px`
+                : "env(safe-area-inset-bottom)",
       }}
     >
       <form

@@ -14,7 +14,7 @@ const UpdateNotification = () => {
   const [updateState, setUpdateState] =
     useState<UpdateServiceState>(getUpdateState())
   const [visible, setVisible] = useState<boolean>(false)
-  const { isIOS, isPWA, safeAreaBottom } = usePlatform()
+  const { isPWA, safeAreaBottom } = usePlatform()
 
   useEffect(() => {
     // Set initial state
@@ -24,10 +24,20 @@ const UpdateNotification = () => {
     const handleUpdateReady = (event: CustomEvent<UpdateServiceState>) => {
       setUpdateState(event.detail)
       setVisible(true)
-      // Force platform info recalculation after update notification appears
-      // This ensures safe area insets are recalculated properly
+      // Force aggressive viewport and platform info recalculation after update
+      // This is critical for mobile PWA where viewport might not recalculate
       setTimeout(() => {
+        // Dispatch multiple events to force recalculation
         window.dispatchEvent(new Event("resize"))
+        window.dispatchEvent(new Event("orientationchange"))
+
+        // Force visual viewport recalculation if available
+        if ("visualViewport" in window && window.visualViewport) {
+          window.visualViewport.dispatchEvent(new Event("resize"))
+        }
+
+        // Force layout recalculation by reading viewport dimensions
+        void (document.body.offsetHeight + window.innerHeight)
       }, 100)
     }
 
@@ -41,9 +51,14 @@ const UpdateNotification = () => {
           needsRefresh: true,
         })
         setVisible(true)
-        // Force platform info recalculation
+        // Force aggressive viewport recalculation
         setTimeout(() => {
           window.dispatchEvent(new Event("resize"))
+          window.dispatchEvent(new Event("orientationchange"))
+          if ("visualViewport" in window && window.visualViewport) {
+            window.visualViewport.dispatchEvent(new Event("resize"))
+          }
+          void (document.body.offsetHeight + window.innerHeight)
         }, 100)
       }
     }
@@ -100,10 +115,11 @@ const UpdateNotification = () => {
 
   // Calculate bottom position to sit above SendMessage component
   // SendMessage has variable height, estimate ~80-100px for buttons + padding
-  // Add safe area bottom for iOS PWA
+  // Add safe area bottom for iOS and Android PWA
   const sendMessageHeight = 100 // Approximate height of SendMessage component
-  const bottomOffset =
-    isIOS && isPWA ? sendMessageHeight + safeAreaBottom : sendMessageHeight
+  const bottomOffset = isPWA
+    ? sendMessageHeight + safeAreaBottom
+    : sendMessageHeight
 
   return (
     <div

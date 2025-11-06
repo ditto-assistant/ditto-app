@@ -65,6 +65,18 @@ export default function HomeScreen() {
       console.log("App mounted after update - clearing force-reload-lazy flag")
       localStorage.removeItem("force-reload-lazy")
 
+      // Force aggressive viewport recalculation after PWA update
+      // Critical for mobile PWA where viewport might not recalculate properly
+      setTimeout(() => {
+        window.dispatchEvent(new Event("resize"))
+        window.dispatchEvent(new Event("orientationchange"))
+        if ("visualViewport" in window && window.visualViewport) {
+          window.visualViewport.dispatchEvent(new Event("resize"))
+        }
+        // Force layout recalculation
+        void (document.body.offsetHeight + window.innerHeight)
+      }, 200)
+
       // Show What's New modal when app is reloaded after update
       const storedVersionToShow = localStorage.getItem("show-whats-new-version")
       if (storedVersionToShow) {
@@ -96,7 +108,7 @@ export default function HomeScreen() {
   // Removed Live Mode handlers
 
   return (
-    <div className="app fixed inset-0 touch-pan-y flex flex-col">
+    <div className="app fixed inset-0 touch-pan-y flex flex-col h-[100svh]">
       <Suspense fallback={<FullScreenSpinner />}>
         <div className="flex flex-col h-full">
           <TopBar />
