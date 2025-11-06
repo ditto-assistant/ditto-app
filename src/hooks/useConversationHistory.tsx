@@ -275,7 +275,11 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     })
   }
 
-  const setImageCompleted = (toolCallId: string, url: string, title: string) => {
+  const setImageCompleted = (
+    toolCallId: string,
+    url: string,
+    title: string
+  ) => {
     if (!url || !toolCallId) return
     setOptimisticMessage((prev) => {
       if (!prev) return prev
@@ -350,7 +354,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
         if (existingIndex >= 0 && updatedOutput[existingIndex].toolCall) {
           // Update existing streaming tool call with final parsed args
           updatedOutput[existingIndex].toolCall!.args = toolCalls[i].args
-
         } else {
           // Create new tool call block if it doesn't exist (fallback)
           const toolCallContent: ContentV2 = {
@@ -363,7 +366,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
             },
           }
           updatedOutput.push(toolCallContent)
-
         }
       }
 
@@ -408,7 +410,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
             },
           }
 
-
           return {
             ...prev,
             output: [...currentOutput, toolCallContentEntry],
@@ -434,7 +435,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
               updatedOutput[lastIndex].toolCall.rawArguments =
                 currentArgs + newArgs
             }
-
 
             return {
               ...prev,
@@ -496,7 +496,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           },
         }
         updatedOutput.push(toolResultImageContent)
-        
+
         // Auto-collapse the tool call now that result is created
         if (updatedOutput[toolCallIndex].toolCall) {
           updatedOutput[toolCallIndex].toolCall.rawArguments = undefined
@@ -541,7 +541,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           isStreaming: true, // Mark as streaming
         }
 
-
         return {
           ...prev,
           output: [...currentOutput, reasoningContentEntry],
@@ -551,7 +550,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
   }
 
   const setReasoningComplete = () => {
-
     setOptimisticMessage((prev) => {
       if (!prev) return prev
 

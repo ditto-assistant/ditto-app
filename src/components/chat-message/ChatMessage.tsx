@@ -75,7 +75,10 @@ export default function ChatMessage({
   }
 
   // Check if we have content to render
-  const hasContent = content || (outputParts && outputParts.length > 0) || (inputParts && inputParts.length > 0)
+  const hasContent =
+    content ||
+    (outputParts && outputParts.length > 0) ||
+    (inputParts && inputParts.length > 0)
 
   return (
     // Outer wrapper: stack messages vertically, align left/right
