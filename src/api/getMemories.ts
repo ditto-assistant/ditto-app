@@ -13,6 +13,7 @@ export type ContentTypeV2 =
   | "tool_result"
   | "tool_result_image" // Tool result with image URL in Content field
   | "reasoning"
+  | "seed_memories" // Seed memory IDs (pairIDs only) used as context
 
 export interface ToolCallData {
   id: string

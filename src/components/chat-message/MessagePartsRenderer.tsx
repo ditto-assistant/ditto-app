@@ -21,6 +21,7 @@ import {
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useState, useRef, useEffect } from "react"
 import { MemoryResultCard } from "./MemoryResultCard"
+import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 
 interface MessagePartsRendererProps {
   parts: ContentV2[]
@@ -191,7 +192,7 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
               </CollapsibleTrigger>
               <CollapsibleContent className="px-3 pb-3">
                 <div className="text-xs text-muted-foreground">
-                  <pre className="whitespace-pre-wrap break-words font-mono">
+                  <pre className="whitespace-pre-wrap wrap-break-word font-mono">
                     {part.toolCall.rawArguments ||
                       (typeof args === "string"
                         ? args
@@ -471,14 +472,14 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
                 <div className="text-sm text-green-800 dark:text-green-200">
                   {isStringFallback ? (
                     isXML ? (
-                      <pre className="whitespace-pre-wrap break-words font-mono text-xs overflow-auto max-h-96">
+                      <pre className="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96">
                         {output}
                       </pre>
                     ) : (
                       <MarkdownRenderer>{output}</MarkdownRenderer>
                     )
                   ) : (
-                    <pre className="whitespace-pre-wrap break-words font-mono text-xs overflow-auto max-h-96">
+                    <pre className="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96">
                       {JSON.stringify(parsedOutput, null, 2)}
                     </pre>
                   )}
@@ -486,6 +487,24 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
               </CollapsibleContent>
             </div>
           </Collapsible>
+        )
+      case "seed_memories":
+        let seedMemoriesData: {
+          memories: Array<{ pairID: string; parent?: string }>
+        }
+        try {
+          seedMemoriesData = JSON.parse(part.content)
+        } catch {
+          return null
+        }
+        if (
+          !seedMemoriesData?.memories ||
+          seedMemoriesData.memories.length === 0
+        ) {
+          return null
+        }
+        return (
+          <SeedMemoriesDisplay key={key} memories={seedMemoriesData.memories} />
         )
       case "reasoning":
         const reasoningKey = `${key}-reasoning`

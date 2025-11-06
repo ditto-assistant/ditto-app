@@ -58,6 +58,9 @@ interface ConversationContextType {
   addToolResult: (toolResult: { id: string; output: string }) => void
   addReasoningContent: (reasoningContent: string) => void
   setReasoningComplete: () => void
+  addSeedMemories: (seedMemories: {
+    memories: Array<{ pairID: string; parent?: string }>
+  }) => void
   cancelPrompt: () => Promise<boolean>
 }
 
@@ -571,6 +574,34 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  const addSeedMemories = useCallback(
+    (seedMemories: {
+      memories: Array<{ pairID: string; parent?: string }>
+    }) => {
+      if (!seedMemories?.memories || seedMemories.memories.length === 0) return
+
+      setOptimisticMessage((prev) => {
+        if (!prev) return prev
+
+        const currentOutput = prev.output || []
+        // Create seed memories content part
+        const seedMemoriesContent: ContentV2 = {
+          type: "seed_memories",
+          content: JSON.stringify(seedMemories),
+        }
+
+        // Insert seed memories at the beginning of output (before reasoning/content)
+        const updatedOutput = [seedMemoriesContent, ...currentOutput]
+
+        return {
+          ...prev,
+          output: updatedOutput,
+        }
+      })
+    },
+    []
+  )
+
   const addToolResult = (toolResult: { id: string; output: string }) => {
     if (!toolResult || !toolResult.id) return
 
@@ -640,6 +671,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     addToolResult,
     addReasoningContent,
     setReasoningComplete,
+    addSeedMemories,
     cancelPrompt,
   }
 

@@ -74,12 +74,6 @@ export default function SendMessage({
   const [documents, setDocuments] = useState<File[]>([])
   const [audios, setAudios] = useState<File[]>([])
   const [isUploading, setIsUploading] = useState(false)
-  const [uploadProgress, setUploadProgress] = useState<{
-    current: number
-    total: number
-    currentFileName: string
-    completedFiles: string[]
-  }>({ current: 0, total: 0, currentFileName: "", completedFiles: [] })
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
   const preferences = useModelPreferences()
   const { setMediaUrl } = useMediaViewer()
@@ -99,6 +93,7 @@ export default function SendMessage({
     addToolResult,
     addReasoningContent,
     setReasoningComplete,
+    addSeedMemories,
   } = useConversationHistory()
   const {
     message,
@@ -297,13 +292,6 @@ export default function SendMessage({
         throw error
       } finally {
         setIsUploading(false)
-        // Reset upload progress
-        setUploadProgress({
-          current: 0,
-          total: 0,
-          currentFileName: "",
-          completedFiles: [],
-        })
       }
 
       return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
@@ -472,6 +460,14 @@ export default function SendMessage({
             }
             setReasoningComplete()
           },
+          onSeedMemories: (seedMemories) => {
+            if (import.meta.env.DEV) {
+              console.log("🌱 [SendMessage] Seed memories received", {
+                count: seedMemories.memories?.length || 0,
+              })
+            }
+            addSeedMemories(seedMemories)
+          },
           personalitySummary: PersonalityStorage.getPersonalitySummary(userID),
           memoryStats: stringifyTopSubjects(memoryStats.topSubjects),
         })
@@ -524,6 +520,7 @@ export default function SendMessage({
       addToolResult,
       addReasoningContent,
       setReasoningComplete,
+      addSeedMemories,
       onStop,
     ]
   )
@@ -733,7 +730,7 @@ export default function SendMessage({
 
   return (
     <div
-      className="w-full z-[200] backdrop-blur-md border-t border-border"
+      className="w-full z-200 backdrop-blur-md border-t border-border"
       style={{
         background:
           effectiveTheme === "light"

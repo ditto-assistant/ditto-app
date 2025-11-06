@@ -74,6 +74,9 @@ export async function prompt(opts: {
   onToolResult?: (toolResult: { id: string; output: string }) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
+  onSeedMemories?: (seedMemories: {
+    memories: Array<{ pairID: string; parent?: string }>
+  }) => void
   personalitySummary: string
   memoryStats?: string
 }): Promise<string> {
@@ -193,6 +196,17 @@ export async function prompt(opts: {
               if (url && toolCallId) {
                 devLog("✅ [LLM] Image completed", { toolCallId, title })
                 opts.onImageCompleted?.(toolCallId, url, title)
+              }
+              break
+
+            case "seed.memories":
+              // Backend sends: EventContent{Data: {"memories": [{pairID, parent?}]}} -> {"data": {"memories": [...]}}
+              const seedMemoriesData = eventData?.data
+              if (seedMemoriesData && opts.onSeedMemories) {
+                devLog("✅ [LLM] Seed memories received", {
+                  count: seedMemoriesData.memories?.length || 0,
+                })
+                opts.onSeedMemories(seedMemoriesData)
               }
               break
 
