@@ -11,6 +11,7 @@ import { usePlatform } from "@/hooks/usePlatform"
 import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
 import { useReducedMotion } from "@/hooks/useReducedMotion"
 import ChatMessage from "./chat-message/ChatMessage"
+import { SeedMemoriesDisplay } from "./chat-message/SeedMemoriesDisplay"
 import {
   SCROLL_CONSTANTS,
   UI_CONSTANTS,
@@ -1045,6 +1046,13 @@ const ChatFeed: React.FC = () => {
                       showSyncIndicator={false}
                       syncStage={1}
                     />
+                  )}
+
+                  {/* Seed memories - render before output if present */}
+                  {message.seedMemories && message.seedMemories.length > 0 && (
+                    <div className="message-pair-seed-memories">
+                      <SeedMemoriesDisplay memories={message.seedMemories} />
+                    </div>
                   )}
 
                   {/* Assistant message (output) - always render if there's output content */}
