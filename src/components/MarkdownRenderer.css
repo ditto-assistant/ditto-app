@@ -24,6 +24,50 @@
   opacity: 0.85;
 }
 
+/* Memory link styling - Notion-inspired */
+.markdown-content a.memory-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-link);
+  text-decoration: none;
+  background-color: var(--muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  transition: all 0.2s ease;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.markdown-content a.memory-link:hover {
+  background-color: var(--muted);
+  border-color: var(--text-link);
+  opacity: 1;
+  text-decoration: none;
+}
+
+.markdown-content a.memory-link .memory-link-icon {
+  flex-shrink: 0;
+  opacity: 0.7;
+  transition: opacity 0.2s ease;
+}
+
+.markdown-content a.memory-link:hover .memory-link-icon {
+  opacity: 1;
+}
+
+/* Dark mode memory link styling */
+.dark .markdown-content a.memory-link {
+  background-color: var(--muted);
+  border-color: var(--border);
+}
+
+.dark .markdown-content a.memory-link:hover {
+  background-color: var(--muted);
+  border-color: var(--text-link);
+}
+
 /* 
  * Using class selector instead of media query for dark mode
  * This ensures it works correctly with the app's theme system

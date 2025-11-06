@@ -6,10 +6,13 @@ import {
   oneLight,
 } from "react-syntax-highlighter/dist/esm/styles/prism"
 import { toast } from "sonner"
-import { Copy } from "lucide-react"
+import { Copy, Link as LinkIcon } from "lucide-react"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { usePlatform } from "@/hooks/usePlatform"
 import { useTheme } from "@/components/theme-provider"
+import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
+import { useAuth } from "@/hooks/useAuth"
+import { fetchSingleMemory } from "@/api/getSingleMemory"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
 import addClasses from "rehype-class-names"
@@ -41,6 +44,10 @@ const classNamesConfig = {
 // Minimal sanitizer schema that allows class attributes on elements that need them
 const sanitizeSchema = {
   ...defaultSchema,
+  protocols: {
+    ...defaultSchema.protocols,
+    href: [...(defaultSchema?.protocols?.href ?? []), "ditto"],
+  },
   attributes: {
     ...defaultSchema.attributes,
     // Allow className on container elements used by custom renderers
@@ -59,6 +66,8 @@ const sanitizeSchema = {
     // Allow className on other elements
     img: [...(defaultSchema?.attributes?.img ?? []), ["className"]],
     code: [...(defaultSchema?.attributes?.code ?? []), ["className"]],
+    // Ensure href and className are allowed on anchor tags (for memory links)
+    a: [...(defaultSchema?.attributes?.a ?? []), ["href", "className"]],
   },
 }
 
@@ -330,6 +339,8 @@ const MarkdownRendererCore = ({
   const { handleImageClick } = useImageViewerHandler()
   const { isIOS } = usePlatform()
   const { theme } = useTheme()
+  const { showMemoryNode } = useMemoryNodeViewer()
+  const { user } = useAuth()
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   if (!children || typeof children !== "string") return null
@@ -339,6 +350,35 @@ const MarkdownRendererCore = ({
     navigator.clipboard.writeText(text).then(() => {
       toast.success("Copied to clipboard")
     })
+  }
+
+  const handleMemoryLinkClick = async (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    pairID: string
+  ) => {
+    e.preventDefault()
+    if (!user?.uid) {
+      toast.error("You must be logged in to view memories")
+      return
+    }
+
+    triggerLightHaptic()
+    try {
+      const memoryResult = await fetchSingleMemory(user.uid, pairID)
+
+      if (memoryResult.err) {
+        toast.error("Failed to load memory")
+        console.error(memoryResult.err)
+        return
+      }
+
+      if (memoryResult.ok) {
+        showMemoryNode(memoryResult.ok)
+      }
+    } catch (error) {
+      console.error("Error fetching memory:", error)
+      toast.error("Failed to load memory")
+    }
   }
 
   // Choose the appropriate syntax highlighting theme based on the current theme
@@ -363,11 +403,35 @@ const MarkdownRendererCore = ({
           [rehypeSanitize, sanitizeSchema],
         ]}
         components={{
-          a: ({ href, children, ...props }) => (
-            <a {...props} href={href} target="_blank" rel="noopener noreferrer">
-              {children}
-            </a>
-          ),
+          a: ({ href, children, ...props }) => {
+            // Check if this is a ditto://memory link
+            if (href?.startsWith("ditto://memory/")) {
+              const pairID = href.replace("ditto://memory/", "")
+              return (
+                <a
+                  {...props}
+                  href={href}
+                  onClick={(e) => handleMemoryLinkClick(e, pairID)}
+                  className="memory-link"
+                  title={`View memory ${pairID.slice(-8)}`}
+                >
+                  <LinkIcon className="memory-link-icon" size={14} />
+                  {children}
+                </a>
+              )
+            }
+            // Regular external links
+            return (
+              <a
+                {...props}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {children}
+              </a>
+            )
+          },
           img: ({ src, alt, ...props }) => (
             <img
               src={src}

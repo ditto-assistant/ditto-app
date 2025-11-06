@@ -1,22 +1,11 @@
 /**
- * Generate user's local time with timezone offset in ISO format
- * Output example: "2024-01-15T10:30:45-05:00" (for EST)
- * Based on the comment in backend/pkg/api/v3/chat.go
+ * Get user's timezone offset in minutes
+ * Returns negative value for timezones ahead of UTC (e.g., -300 for EST which is UTC-5)
+ * Returns positive value for timezones behind UTC (e.g., +540 for JST which is UTC+9)
+ * This matches JavaScript's getTimezoneOffset() behavior
  */
-export function getUserLocalTime(): string {
-  const now = new Date()
-  const timezoneOffset = now.getTimezoneOffset() * 60000 // Convert to milliseconds
-  const localTime = new Date(now.getTime() - timezoneOffset)
-
-  // Format the timezone offset
-  const offsetHours = Math.abs(Math.floor(timezoneOffset / 3600000))
-  const offsetMinutes = Math.abs(Math.floor((timezoneOffset % 3600000) / 60000))
-  const offsetSign = timezoneOffset <= 0 ? "+" : "-"
-  const offsetString = `${offsetSign}${offsetHours.toString().padStart(2, "0")}:${offsetMinutes.toString().padStart(2, "0")}`
-
-  // Combine date and offset
-  const isoString = localTime.toISOString().slice(0, 19) + offsetString
-  return isoString
+export function getUserTimezoneOffset(): number {
+  return new Date().getTimezoneOffset()
 }
 
 /**

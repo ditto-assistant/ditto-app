@@ -1,7 +1,7 @@
 import { ErrorPaymentRequired } from "@/types/errors"
 import { routes } from "@/firebaseConfig"
 import { getToken } from "@/api/auth"
-import { getUserLocalTime } from "@/lib/time"
+import { getUserTimezoneOffset } from "@/lib/time"
 import { getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { devLog } from "@/lib/utils"
@@ -78,7 +78,7 @@ export async function prompt(opts: {
   memoryStats?: string
 }): Promise<string> {
   const deviceID = getDeviceID()
-  const userLocalTime = getUserLocalTime()
+  const timezoneOffset = getUserTimezoneOffset()
 
   // Use array for efficient string building instead of concatenation
   const responseChunks: string[] = []
@@ -91,7 +91,7 @@ export async function prompt(opts: {
       userID: tok.ok.userID,
       input: opts.input,
       personalitySummary: opts.personalitySummary,
-      userLocalTime,
+      timezoneOffset,
       deviceID,
       memoryStats: opts.memoryStats ?? "",
     }
