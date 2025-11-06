@@ -39,7 +39,7 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
   const toggleCollapsed = (key: string) => {
     setCollapsedStates((prev) => ({
       ...prev,
-      [key]: !prev[key],
+      [key]: prev[key] === undefined ? false : !prev[key],
     }))
   }
 

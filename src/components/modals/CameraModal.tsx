@@ -1,5 +1,5 @@
-import { useRef, useState } from "react"
-import { FlipVertical } from "lucide-react"
+import { useRef, useState, useEffect } from "react"
+import { FlipVertical, X } from "lucide-react"
 import { HapticPattern, VibrationPatterns, triggerHaptic } from "@/lib/haptics"
 
 interface CameraModalProps {
@@ -16,6 +16,7 @@ export default function CameraModal({
   const [isFrontCamera, setIsFrontCamera] = useState(true)
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const streamRef = useRef<MediaStream | null>(null)
 
   const startCamera = (useFrontCamera: boolean) => {
     navigator.mediaDevices
@@ -23,6 +24,7 @@ export default function CameraModal({
         video: { facingMode: useFrontCamera ? "user" : "environment" },
       })
       .then((stream) => {
+        streamRef.current = stream
         if (videoRef.current) {
           videoRef.current.srcObject = stream
         }
@@ -33,15 +35,31 @@ export default function CameraModal({
   }
 
   const stopCameraFeed = () => {
-    const stream = videoRef.current?.srcObject as MediaStream
-    if (stream) {
-      const tracks = stream.getTracks()
+    if (streamRef.current) {
+      const tracks = streamRef.current.getTracks()
       tracks.forEach((track) => track.stop())
-      if (videoRef.current) {
-        videoRef.current.srcObject = null
-      }
+      streamRef.current = null
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
     }
   }
+
+  useEffect(() => {
+    if (isOpen) {
+      startCamera(isFrontCamera)
+      // Prevent body scroll when camera is open
+      document.body.style.overflow = "hidden"
+    } else {
+      stopCameraFeed()
+      document.body.style.overflow = ""
+    }
+
+    return () => {
+      stopCameraFeed()
+      document.body.style.overflow = ""
+    }
+  }, [isOpen, isFrontCamera])
 
   const handleSnap = () => {
     triggerHaptic(VibrationPatterns.Success)
@@ -61,8 +79,6 @@ export default function CameraModal({
   const toggleCamera = () => {
     triggerHaptic(HapticPattern.Medium)
     setIsFrontCamera(!isFrontCamera)
-    stopCameraFeed()
-    startCamera(!isFrontCamera)
   }
 
   const handleClose = () => {
@@ -70,48 +86,68 @@ export default function CameraModal({
     onClose()
   }
 
-  // Start camera when component mounts if it's open
-  if (isOpen) {
-    startCamera(isFrontCamera)
-  }
-
   if (!isOpen) return null
 
   return (
     <div
-      className="fixed inset-0 bg-black/80 flex items-center justify-center z-50"
+      className="fixed inset-0 bg-black z-[300] flex flex-col"
       onClick={handleClose}
     >
-      <div
-        className="bg-card rounded-lg overflow-hidden max-w-[90%] max-h-[90%] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <video
-          ref={videoRef}
-          autoPlay
-          className="w-full object-contain max-h-[calc(90vh-100px)]"
-        ></video>
-        <div className="flex justify-around items-center w-full p-4 bg-muted">
-          <button
-            onClick={toggleCamera}
-            className="p-2 rounded-full bg-background/10 text-foreground hover:bg-background/20 transition"
-          >
-            <FlipVertical className="h-5 w-5" />
-          </button>
-          <button
-            onClick={handleSnap}
-            className="px-4 py-2 rounded-full bg-primary text-primary-foreground font-medium hover:bg-primary/90 transition"
-          >
-            Snap
-          </button>
-          <button
-            onClick={handleClose}
-            className="px-4 py-2 rounded-full bg-background/20 text-foreground hover:bg-background/30 transition"
-          >
-            Close
-          </button>
-        </div>
+      {/* Fullscreen video */}
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        className="w-full h-full object-cover"
+      />
+
+      {/* Top bar with close button */}
+      <div className="absolute top-0 left-0 right-0 flex justify-end p-4 z-10">
+        <button
+          onClick={handleClose}
+          className="p-3 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
+          aria-label="Close camera"
+        >
+          <X className="h-6 w-6" />
+        </button>
       </div>
+
+      {/* Bottom controls */}
+      <div
+        className="absolute bottom-0 left-0 right-0 flex justify-around items-center p-6 z-10 bg-gradient-to-t from-black/80 via-black/40 to-transparent"
+        style={{
+          paddingBottom: `calc(1.5rem + env(safe-area-inset-bottom, 0px))`,
+        }}
+      >
+        {/* Flip camera button */}
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            toggleCamera()
+          }}
+          className="p-4 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
+          aria-label="Flip camera"
+        >
+          <FlipVertical className="h-6 w-6" />
+        </button>
+
+        {/* Snap button */}
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            handleSnap()
+          }}
+          className="w-20 h-20 rounded-full bg-white border-4 border-white/20 shadow-lg hover:scale-105 transition-transform"
+          aria-label="Take photo"
+        >
+          <div className="w-full h-full rounded-full bg-white"></div>
+        </button>
+
+        {/* Spacer to balance layout */}
+        <div className="w-16" />
+      </div>
+
       <canvas ref={canvasRef} className="hidden"></canvas>
     </div>
   )

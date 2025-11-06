@@ -841,7 +841,7 @@ export default function SendMessage({
                           size="icon"
                           disabled={isUploading}
                           aria-label="Add media"
-                          className="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          className="h-12 w-12 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
                           <Plus className="h-5 w-5" />
@@ -856,6 +856,7 @@ export default function SendMessage({
                     <DropdownMenuItem
                       onClick={handleCameraClick}
                       onPointerDown={vibrateLight}
+                      className="h-12"
                     >
                       <Camera className="mr-2 h-4 w-4" />
                       <span>Camera</span>
@@ -863,6 +864,7 @@ export default function SendMessage({
                     <DropdownMenuItem
                       onClick={handleGalleryClick}
                       onPointerDown={vibrateLight}
+                      className="h-12"
                     >
                       <Image className="mr-2 h-4 w-4" />
                       <span>Photo</span>
@@ -870,6 +872,7 @@ export default function SendMessage({
                     <DropdownMenuItem
                       onClick={handlePDFClick}
                       onPointerDown={vibrateLight}
+                      className="h-12"
                     >
                       <FileText className="mr-2 h-4 w-4" />
                       <span>PDF</span>
@@ -877,6 +880,7 @@ export default function SendMessage({
                     <DropdownMenuItem
                       onClick={handleAudioClick}
                       onPointerDown={vibrateLight}
+                      className="h-12"
                     >
                       <AudioLines className="mr-2 h-4 w-4" />
                       <span>Audio</span>

@@ -101,14 +101,16 @@ export default function HomeScreen() {
         <div className="flex flex-col h-full">
           <TopBar />
           <ChatFeed />
-          <SendMessage
-            onCameraOpen={handleCameraOpen}
-            capturedImage={capturedImage}
-            onClearCapturedImage={() => setCapturedImage(null)}
-            onStop={() => {
-              balance.refetch()
-            }}
-          />
+          {!isCameraOpen && (
+            <SendMessage
+              onCameraOpen={handleCameraOpen}
+              capturedImage={capturedImage}
+              onClearCapturedImage={() => setCapturedImage(null)}
+              onStop={() => {
+                balance.refetch()
+              }}
+            />
+          )}
         </div>
       </Suspense>
 
