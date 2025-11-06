@@ -4,6 +4,7 @@ import { getToken } from "@/api/auth"
 import { getUserLocalTime } from "@/lib/time"
 import { getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
+import { devLog } from "@/lib/utils"
 
 type TextCallback = (text: string) => void
 
@@ -66,7 +67,7 @@ export async function prompt(opts: {
   textCallback?: TextCallback | null
   onPairID?: (pairID: string) => void
   onImagePartial?: (index: number, b64: string) => void
-  onImageCompleted?: (url: string, alt?: string) => void
+  onImageCompleted?: (toolCallId: string, url: string, title: string) => void
   onToolCalls?: (toolCalls: ToolCallInfo[]) => void
   onToolCallProgress?: (toolCallData: any) => void
   onToolCallCompleted?: (id: string, name: string) => void
@@ -111,14 +112,6 @@ export async function prompt(opts: {
       onmessage: (message) => {
         try {
           const eventData = JSON.parse(message.data)
-          if (
-            import.meta.env.DEV &&
-            message.event !== "chat.content" &&
-            message.event !== "reasoning.content" &&
-            message.event !== "tool.call.stream"
-          ) {
-            console.log("🚀 [LLM] Event:", message.event)
-          }
 
           // Handle all SSE events based on the event type
           switch (message.event) {
@@ -138,6 +131,7 @@ export async function prompt(opts: {
 
             case "reasoning.complete":
               // Backend sends: EventContent{} -> {}
+              devLog("✅ [LLM] Reasoning complete")
               if (opts.onReasoningComplete) opts.onReasoningComplete()
               break
 
@@ -155,7 +149,10 @@ export async function prompt(opts: {
               if (toolCallCompletedData && opts.onToolCallCompleted) {
                 const id = String(toolCallCompletedData.id || "")
                 const name = String(toolCallCompletedData.name || "")
-                if (id) opts.onToolCallCompleted(id, name)
+                if (id) {
+                  devLog("✅ [LLM] Tool call completed", { id, name })
+                  opts.onToolCallCompleted(id, name)
+                }
               }
               break
 
@@ -165,14 +162,20 @@ export async function prompt(opts: {
               if (toolResultData && opts.onToolResult) {
                 const id = String(toolResultData.id || "")
                 const output = String(toolResultData.output || "")
-                if (id && output) opts.onToolResult({ id, output })
+                if (id && output) {
+                  devLog("✅ [LLM] Tool result received", { id })
+                  opts.onToolResult({ id, output })
+                }
               }
               break
 
             case "pair.created":
               // Backend sends: EventContent{ID: pairID} -> {"id": "pair-id"}
               const pairId: string = String(eventData?.id || "")
-              if (pairId && opts.onPairID) opts.onPairID(pairId)
+              if (pairId) {
+                devLog("✅ [LLM] Pair created", { pairId })
+                if (opts.onPairID) opts.onPairID(pairId)
+              }
               break
 
             case "image.partial":
@@ -183,10 +186,14 @@ export async function prompt(opts: {
               break
 
             case "image.completed":
-              // Backend sends: EventContent{Data: {"url": "...", "alt": "..."}} -> {"data": {"url": "...", "alt": "..."}}
+              // Backend sends: EventContent{Data: {"id": "...", "url": "...", "alt": "..."}} -> {"data": {"id": "...", "url": "...", "alt": "..."}}
+              const toolCallId = String(eventData?.data?.id || "")
               const url = String(eventData?.data?.url || "")
-              const alt = String(eventData?.data?.alt || "")
-              if (url) opts.onImageCompleted?.(url, alt)
+              const title = String(eventData?.data?.alt || "")
+              if (url && toolCallId) {
+                devLog("✅ [LLM] Image completed", { toolCallId, title })
+                opts.onImageCompleted?.(toolCallId, url, title)
+              }
               break
 
             case "tool.calls":

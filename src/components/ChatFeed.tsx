@@ -1092,7 +1092,6 @@ const ChatFeed: React.FC = () => {
                 isUser={false}
                 isOptimistic={true}
                 imagePartial={optimisticMessage.generatedImagePartial}
-                imageURL={optimisticMessage.generatedImageURL}
                 menuProps={{
                   id: optimisticMessage.id,
                   onShowMemories: () => handleShowMemories(optimisticMessage),

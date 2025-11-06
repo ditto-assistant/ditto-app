@@ -6,7 +6,6 @@ import {
   User,
   ToolPreferences,
   MemoryPreferences,
-  SpeechPreferences,
 } from "./getUser"
 
 // Special error for payment required
@@ -18,7 +17,6 @@ export type UserPreferencesUpdate = {
   theme?: "light" | "dark" | "system"
   tools?: Partial<ToolPreferences>
   memory?: Partial<MemoryPreferences>
-  speech?: Partial<SpeechPreferences>
 }
 
 /**

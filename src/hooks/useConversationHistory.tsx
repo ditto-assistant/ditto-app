@@ -27,7 +27,6 @@ export interface OptimisticMemory extends Omit<Memory, "prompt" | "response"> {
   isOptimistic?: boolean
   // Progressive image generation support
   generatedImagePartial?: string
-  generatedImageURL?: string
 }
 
 type InfiniteQueryResult = ReturnType<
@@ -52,7 +51,7 @@ interface ConversationContextType {
   updateOptimisticResponse: (responseChunk: string) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
   setImagePartial: (index: number, b64: string) => void
-  setImageCompleted: (url: string, alt?: string) => void
+  setImageCompleted: (toolCallId: string, url: string, title: string) => void
   addToolCalls: (toolCalls: ToolCallInfo[]) => void
   addToolCallProgress: (toolCallData: ToolCallProgressData) => void
   addToolCallCompleted: (id: string, name: string) => void
@@ -228,9 +227,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           }
         }
       )
-      if (import.meta.env.DEV) {
-        console.log("🚀 [useConversationHistory] Finalized optimistic message")
-      }
       return null
     })
   }
@@ -241,30 +237,91 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     const dataUrl = `data:image/png;base64,${b64}`
     setOptimisticMessage((prev) => {
       if (!prev) return prev
+
+      // Find the most recent tool_result_image block and update its content
+      const currentOutput = prev.output || []
+      const updatedOutput = [...currentOutput]
+
+      for (let i = updatedOutput.length - 1; i >= 0; i--) {
+        if (updatedOutput[i].type === "tool_result_image") {
+          updatedOutput[i] = {
+            ...updatedOutput[i],
+            content: dataUrl, // Update with partial image data URL
+          }
+          return {
+            ...prev,
+            output: updatedOutput,
+            generatedImagePartial: undefined, // Clear old partial
+          }
+        }
+      }
+
+      // If no tool_result_image block exists yet, create one
+      // This can happen if image.partial arrives before tool.call.completed
+      const toolResultImageContent: ContentV2 = {
+        type: "tool_result_image",
+        content: dataUrl,
+        toolCallResponse: {
+          id: "", // Will be set when tool call completes
+          output: JSON.stringify({ title: "Image" }),
+        },
+      }
+
       return {
         ...prev,
-        generatedImagePartial: dataUrl,
+        output: [...updatedOutput, toolResultImageContent],
+        generatedImagePartial: undefined, // Clear old partial
       }
     })
   }
 
-  const setImageCompleted = (url: string, alt?: string) => {
-    if (!url) return
+  const setImageCompleted = (toolCallId: string, url: string, title: string) => {
+    if (!url || !toolCallId) return
     setOptimisticMessage((prev) => {
       if (!prev) return prev
 
-      // Add the image to the output array during streaming
-      const imageContent: ContentV2 = {
-        type: "image",
-        content: url,
-        alt: alt || "Generated image",
+      const currentOutput = prev.output || []
+      const updatedOutput = [...currentOutput]
+
+      // Find and update the tool_result_image block with final image
+      let found = false
+      for (let i = updatedOutput.length - 1; i >= 0; i--) {
+        if (
+          updatedOutput[i].type === "tool_result_image" &&
+          updatedOutput[i].toolCallResponse?.id === toolCallId
+        ) {
+          const metadata = { title }
+          updatedOutput[i] = {
+            ...updatedOutput[i],
+            content: url, // Presigned URL (will be replaced with downloadURL on save)
+            toolCallResponse: {
+              id: toolCallId,
+              output: JSON.stringify(metadata),
+            },
+          }
+          found = true
+          break
+        }
+      }
+
+      // If not found, create new tool_result_image block
+      if (!found) {
+        const metadata = { title }
+        const toolResultImageContent: ContentV2 = {
+          type: "tool_result_image",
+          content: url,
+          toolCallResponse: {
+            id: toolCallId,
+            output: JSON.stringify(metadata),
+          },
+        }
+        updatedOutput.push(toolResultImageContent)
       }
 
       return {
         ...prev,
         generatedImagePartial: undefined, // Clear the partial when final image arrives
-        // Don't set generatedImageURL - image is now in outputParts to avoid duplication
-        output: [...(prev.output || []), imageContent],
+        output: updatedOutput,
       }
     })
   }
@@ -294,11 +351,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           // Update existing streaming tool call with final parsed args
           updatedOutput[existingIndex].toolCall!.args = toolCalls[i].args
 
-          if (import.meta.env.DEV) {
-            console.log(
-              "🔗 [useConversationHistory] Finalized existing tool call with parsed args"
-            )
-          }
         } else {
           // Create new tool call block if it doesn't exist (fallback)
           const toolCallContent: ContentV2 = {
@@ -312,11 +364,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           }
           updatedOutput.push(toolCallContent)
 
-          if (import.meta.env.DEV) {
-            console.log(
-              "🆕 [useConversationHistory] Created new finalized tool call block"
-            )
-          }
         }
       }
 
@@ -361,12 +408,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
             },
           }
 
-          if (import.meta.env.DEV) {
-            console.log(
-              "🆕 [useConversationHistory] Created new tool call block",
-              { id: toolCallData.id, name: toolCallData.name }
-            )
-          }
 
           return {
             ...prev,
@@ -394,12 +435,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
                 currentArgs + newArgs
             }
 
-            if (import.meta.env.DEV) {
-              console.log(
-                "🔗 [useConversationHistory] Appended to most recent tool call",
-                { args: newArgs }
-              )
-            }
 
             return {
               ...prev,
@@ -407,11 +442,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
             }
           } else {
             // No recent tool call
-            if (import.meta.env.DEV) {
-              console.warn(
-                "⚠️ [useConversationHistory] Received tool call progress without ID and no recent tool call"
-              )
-            }
             return prev
           }
         }
@@ -422,12 +452,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
 
   const addToolCallCompleted = (id: string, name: string) => {
     if (!id) return
-    if (import.meta.env.DEV) {
-      console.log("✅ [useConversationHistory] Tool call completed", {
-        id,
-        name,
-      })
-    }
 
     setOptimisticMessage((prev) => {
       if (!prev) return prev
@@ -436,23 +460,46 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       const updatedOutput = [...currentOutput]
 
       // Find the tool call with matching ID and mark it as completed
+      let toolCallIndex = -1
+      let toolCallArgs: any = {}
       for (let i = 0; i < updatedOutput.length; i++) {
         if (
           updatedOutput[i].type === "tool_call" &&
           updatedOutput[i].toolCall?.id === id
         ) {
-          // Parse the raw arguments if they exist and populate args
+          toolCallIndex = i
           const toolCall = updatedOutput[i].toolCall
           if (toolCall?.rawArguments) {
             try {
-              const args = JSON.parse(toolCall.rawArguments)
-              toolCall.args = args
-              // Keep rawArguments - it's already formatted for display
+              toolCallArgs = JSON.parse(toolCall.rawArguments)
+              toolCall.args = toolCallArgs
             } catch (e) {
-              console.warn("Failed to parse tool call arguments", e)
+              // Keep rawArguments if parsing fails
             }
+          } else if (toolCall?.args) {
+            toolCallArgs = toolCall.args
           }
           break
+        }
+      }
+
+      // For create_image tool, create tool_result_image block immediately so partial images can go inside
+      if (name === "create_image" && toolCallIndex >= 0) {
+        const title = toolCallArgs.title || toolCallArgs.prompt || "Image"
+        const metadata = { title }
+        const toolResultImageContent: ContentV2 = {
+          type: "tool_result_image",
+          content: "", // Will be set when image.completed arrives
+          toolCallResponse: {
+            id: id,
+            output: JSON.stringify(metadata),
+          },
+        }
+        updatedOutput.push(toolResultImageContent)
+        
+        // Auto-collapse the tool call now that result is created
+        if (updatedOutput[toolCallIndex].toolCall) {
+          updatedOutput[toolCallIndex].toolCall.rawArguments = undefined
         }
       }
 
@@ -465,9 +512,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
 
   const addReasoningContent = (reasoningContent: string) => {
     if (!reasoningContent) return
-    if (import.meta.env.DEV) {
-      console.log("🧠 [useConversationHistory] Adding reasoning content")
-    }
 
     setOptimisticMessage((prev) => {
       if (!prev) return prev
@@ -485,12 +529,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           isStreaming: true, // Mark as streaming
         }
 
-        if (import.meta.env.DEV) {
-          console.log(
-            "🔗 [useConversationHistory] Appended to existing reasoning block"
-          )
-        }
-
         return {
           ...prev,
           output: updatedOutput,
@@ -503,9 +541,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           isStreaming: true, // Mark as streaming
         }
 
-        if (import.meta.env.DEV) {
-          console.log("🆕 [useConversationHistory] Created new reasoning block")
-        }
 
         return {
           ...prev,
@@ -516,9 +551,6 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
   }
 
   const setReasoningComplete = () => {
-    if (import.meta.env.DEV) {
-      console.log("✅ [useConversationHistory] Reasoning complete")
-    }
 
     setOptimisticMessage((prev) => {
       if (!prev) return prev
@@ -543,31 +575,50 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
 
   const addToolResult = (toolResult: { id: string; output: string }) => {
     if (!toolResult || !toolResult.id) return
-    if (import.meta.env.DEV) {
-      console.log("📊 [useConversationHistory] Adding tool result", {
-        id: toolResult.id,
-      })
-    }
 
     setOptimisticMessage((prev) => {
       if (!prev) return prev
 
-      const toolResultContent: ContentV2 = {
-        type: "tool_result",
-        content: "",
-        toolCallResponse: {
-          id: toolResult.id,
-          output: toolResult.output,
-        },
+      const currentOutput = prev.output || []
+      const updatedOutput = [...currentOutput]
+
+      // Check if this is a tool_result_image (already created)
+      const isImageResult = updatedOutput.some(
+        (part) =>
+          part.type === "tool_result_image" &&
+          part.toolCallResponse?.id === toolResult.id
+      )
+
+      if (!isImageResult) {
+        // Create regular tool_result block
+        const toolResultContent: ContentV2 = {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: toolResult.id,
+            output: toolResult.output,
+          },
+        }
+        updatedOutput.push(toolResultContent)
       }
 
-      if (import.meta.env.DEV) {
-        console.log("✅ [useConversationHistory] Created tool result block")
+      // Auto-collapse the corresponding tool call
+      for (let i = 0; i < updatedOutput.length; i++) {
+        if (
+          updatedOutput[i].type === "tool_call" &&
+          updatedOutput[i].toolCall?.id === toolResult.id
+        ) {
+          // Mark tool call as collapsed by removing rawArguments (signals completion)
+          if (updatedOutput[i].toolCall) {
+            updatedOutput[i].toolCall.rawArguments = undefined
+          }
+          break
+        }
       }
 
       return {
         ...prev,
-        output: [...(prev.output || []), toolResultContent],
+        output: updatedOutput,
       }
     })
   }

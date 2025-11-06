@@ -1,6 +1,7 @@
 import { Result } from "@/types/common"
 import { routes } from "@/firebaseConfig"
 import { getToken } from "@/api/auth"
+import { z } from "zod"
 
 export type ContentTypeV2 =
   | "text"
@@ -10,6 +11,7 @@ export type ContentTypeV2 =
   | "audio/mp3"
   | "tool_call"
   | "tool_result"
+  | "tool_result_image" // Tool result with image URL in Content field
   | "reasoning"
 
 export interface ToolCallData {
@@ -23,6 +25,13 @@ export interface ToolCallResponse {
   id: string
   output: string // JSON string or plain text
 }
+
+// Zod schema for create_image tool result metadata
+export const CreateImageResultSchema = z.object({
+  title: z.string(),
+})
+
+export type CreateImageResult = z.infer<typeof CreateImageResultSchema>
 
 export interface ContentV2 {
   type: ContentTypeV2

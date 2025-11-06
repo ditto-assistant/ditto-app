@@ -51,3 +51,14 @@ export function formatFileSize(bytes: number): string {
 
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i]
 }
+
+/**
+ * Logs a message only in development mode
+ * @param message - The message to log
+ * @param args - Additional arguments to pass to console.log
+ */
+export function devLog(message: string, ...args: unknown[]): void {
+  if (import.meta.env.DEV) {
+    console.log(message, ...args)
+  }
+}

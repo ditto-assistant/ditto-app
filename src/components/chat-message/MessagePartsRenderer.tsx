@@ -1,5 +1,6 @@
 import MarkdownRenderer from "../MarkdownRenderer"
-import { ContentV2 } from "@/api/getMemories"
+import { ContentV2, CreateImageResultSchema } from "@/api/getMemories"
+import { z } from "zod"
 import {
   Wrench,
   Play,
@@ -9,6 +10,7 @@ import {
   Brain,
   ChevronDown,
   ChevronRight,
+  Image as ImageIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -195,6 +197,95 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
                         ? args
                         : JSON.stringify(args, null, 2))}
                   </pre>
+                </div>
+              </CollapsibleContent>
+            </div>
+          </Collapsible>
+        )
+      case "tool_result_image":
+        // Tool result with image URL in Content field (e.g., create_image tool)
+        if (!part.toolCallResponse || !part.content) return null
+        const imageToolResultKey = `${key}-tool-result-image`
+        const imageURL = part.content // Image URL is in Content field (already presigned by backend)
+
+        // Parse metadata JSON from ToolCallResponse with Zod validation
+        let metadata: z.infer<typeof CreateImageResultSchema> | null = null
+        try {
+          const parsed = JSON.parse(part.toolCallResponse.output)
+          const result = CreateImageResultSchema.safeParse(parsed)
+          if (result.success) {
+            metadata = result.data
+          } else {
+            console.warn("Invalid create_image metadata format:", result.error)
+          }
+        } catch {
+          // If parsing fails, use defaults
+        }
+
+        // Determine if image is completed (has final URL, not data URL)
+        const isCompleted = imageURL && !imageURL.startsWith("data:")
+
+        // Image blocks should default to open (expanded)
+        const isImageOpen =
+          collapsedStates[imageToolResultKey] !== undefined
+            ? collapsedStates[imageToolResultKey]
+            : true
+        return (
+          <Collapsible
+            key={key}
+            open={isImageOpen}
+            onOpenChange={() => toggleCollapsed(imageToolResultKey)}
+          >
+            <div className="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
+              <CollapsibleTrigger asChild>
+                <div className="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
+                  <ImageIcon
+                    size={16}
+                    className="text-green-600 dark:text-green-400"
+                  />
+                  <div className="flex-1 text-left">
+                    <div className="text-sm font-medium text-green-700 dark:text-green-300">
+                      {metadata?.title || "Image Generated"}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {isCompleted
+                        ? "Image generation completed"
+                        : "Generating image..."}
+                    </div>
+                  </div>
+                  {isImageOpen ? (
+                    <ChevronDown
+                      size={16}
+                      className="text-green-600 dark:text-green-400"
+                    />
+                  ) : (
+                    <ChevronRight
+                      size={16}
+                      className="text-green-600 dark:text-green-400"
+                    />
+                  )}
+                </div>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="px-3 pb-3">
+                <div className="space-y-2">
+                  {imageURL ? (
+                    <img
+                      src={imageURL}
+                      alt={metadata?.title || "Generated image"}
+                      className="rounded-md border border-border max-w-full"
+                      draggable={false}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleImageClick(imageURL)
+                      }}
+                    />
+                  ) : (
+                    <div className="rounded-md border border-border max-w-full h-64 bg-muted animate-pulse flex items-center justify-center">
+                      <span className="text-sm text-muted-foreground">
+                        Generating image...
+                      </span>
+                    </div>
+                  )}
                 </div>
               </CollapsibleContent>
             </div>

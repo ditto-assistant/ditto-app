@@ -8,6 +8,7 @@ import { formatChatTimestamp } from "@/lib/time"
 import { detectToolType } from "@/lib/toolUtils"
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import LoadingIndicator from "./LoadingIndicator"
+import TypingIndicator from "./TypingIndicator"
 import ToolLabel from "./ToolLabel"
 import MessageActions from "./MessageActions"
 import SyncIndicator from "./SyncIndicator"
@@ -36,9 +37,8 @@ interface ChatMessageProps {
     id: string
     onShowMemories: () => void
   }
-  // Progressive image rendering
+  // Progressive image rendering (only for partial images during streaming)
   imagePartial?: string
-  imageURL?: string
   // v2 content arrays (already presigned by backend)
   inputParts?: ContentV2[]
   outputParts?: ContentV2[]
@@ -54,7 +54,6 @@ export default function ChatMessage({
   syncStage = 1,
   hideActions = {},
   imagePartial,
-  imageURL,
   inputParts,
   outputParts,
 }: ChatMessageProps) {
@@ -75,6 +74,9 @@ export default function ChatMessage({
     })
   }
 
+  // Check if we have content to render
+  const hasContent = content || (outputParts && outputParts.length > 0) || (inputParts && inputParts.length > 0)
+
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
@@ -83,30 +85,24 @@ export default function ChatMessage({
         isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
       )}
     >
-      {/* Chat bubble */}
-      <div className="max-w-[95%] pt-2 overflow-visible relative">
-        <Card
-          className={cn(
-            "py-0",
-            isUser
-              ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
-              : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
-            isOptimistic && "border border-dashed border-opacity-20"
-          )}
-        >
-          <CardContent className="p-3 sm:p-4 relative">
-            {" "}
-            {/* Responsive padding */}
-            {/* Tool label: Positioned above message with background color */}
-            {toolType && <ToolLabel toolType={toolType} />}
-            {/* Loading indicator for optimistic bot messages (only if no output parts yet) */}
-            {isOptimistic &&
-            !isUser &&
-            content === "" &&
-            (!outputParts || outputParts.length === 0) ? (
-              <LoadingIndicator />
-            ) : (
-              // Message content with markdown rendering
+      {/* Chat bubble - only render if there's content or it's not an empty optimistic message */}
+      {hasContent && (
+        <div className="max-w-[95%] pt-2 overflow-visible relative">
+          <Card
+            className={cn(
+              "py-0",
+              isUser
+                ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
+                : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
+              isOptimistic && "border border-dashed border-opacity-20"
+            )}
+          >
+            <CardContent className="p-3 sm:p-4 relative">
+              {" "}
+              {/* Responsive padding */}
+              {/* Tool label: Positioned above message with background color */}
+              {toolType && <ToolLabel toolType={toolType} />}
+              {/* Message content with markdown rendering */}
               <div
                 className={cn(
                   "prose dark:prose-invert max-w-none",
@@ -123,38 +119,20 @@ export default function ChatMessage({
                   <MessagePartsRenderer parts={outputParts} keyPrefix="out" />
                 )}
 
-                {/* Progressive image preview if present (only show if no final image) */}
-                {imagePartial && !imageURL && (
-                  <img
-                    src={imagePartial}
-                    alt="Generating image..."
-                    className="mb-2 rounded-md border border-border max-w-full animate-pulse"
-                    draggable={false}
-                  />
-                )}
-                {imageURL && (
-                  <img
-                    src={imageURL}
-                    alt="Generated image"
-                    className="mb-2 rounded-md border border-border max-w-full"
-                    draggable={false}
-                  />
-                )}
-
                 <MarkdownRenderer>{content}</MarkdownRenderer>
               </div>
-            )}
-            {/* Sync Indicator - keep inside bubble when syncing */}
-            {!isUser && showSyncIndicator && (
-              <div className="flex items-center mt-2">
-                <div className="text-xs opacity-70">
-                  <SyncIndicator isVisible={true} currentStage={syncStage} />
+              {/* Sync Indicator - keep inside bubble when syncing */}
+              {!isUser && showSyncIndicator && (
+                <div className="flex items-center mt-2">
+                  <div className="text-xs opacity-70">
+                    <SyncIndicator isVisible={true} currentStage={syncStage} />
+                  </div>
                 </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {/* Gutter area with Avatar, Action Buttons, and Timestamp */}
       <div
@@ -183,13 +161,15 @@ export default function ChatMessage({
         </div>
 
         {isOptimistic ? (
-          <div className="text-xs opacity-70 flex-shrink-0">
-            {isUser
-              ? formatChatTimestamp(timestamp)
-              : content === ""
-                ? "Thinking..."
-                : "Streaming..."}
-          </div>
+          <>
+            {isUser ? (
+              <div className="text-xs opacity-70 flex-shrink-0">
+                {formatChatTimestamp(timestamp)}
+              </div>
+            ) : (
+              <TypingIndicator />
+            )}
+          </>
         ) : (
           <div
             className={cn(

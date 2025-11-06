@@ -401,23 +401,18 @@ export default function SendMessage({
             triggerSync(id)
           },
           onImagePartial: setImagePartial,
-          onImageCompleted: (url, alt) => {
+          onImageCompleted: (toolCallId, url, title) => {
             if (import.meta.env.DEV) {
               console.log("🖼️ [SendMessage] Image completed", {
+                toolCallId,
                 url,
-                alt,
+                title,
               })
             }
-            setImageCompleted(url, alt)
+            setImageCompleted(toolCallId, url, title)
           },
           onToolCalls: addToolCalls,
           onToolCallProgress: (toolCallData) => {
-            if (import.meta.env.DEV) {
-              console.log(
-                "🔧 [SendMessage] Tool call progress received",
-                toolCallData.type
-              )
-            }
             // Handle image previews from tool call progress
             if (toolCallData.type === "image_preview") {
               const index = Number(toolCallData.index ?? 0)
@@ -445,9 +440,6 @@ export default function SendMessage({
             addToolResult(toolResult)
           },
           onReasoningContent: (content) => {
-            if (import.meta.env.DEV) {
-              console.log("🧠 [SendMessage] Reasoning content received")
-            }
             addReasoningContent(content)
           },
           onReasoningComplete: () => {
