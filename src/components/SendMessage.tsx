@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { debounce } from "perfect-debounce"
 import { toast } from "sonner"
 import {
-  Plus,
+  Paperclip,
   Image,
   Camera,
   SendHorizonal,
@@ -128,6 +128,7 @@ export default function SendMessage({
   const [showSalesPitch, setShowSalesPitch] = useState(false)
 
   const [autoScroll, setAutoScroll] = useState(false)
+  const [hasCamera, setHasCamera] = useState(false)
 
   const shouldShowSalesPitch = useMemo(() => {
     if (!balance.data) return false
@@ -135,6 +136,29 @@ export default function SendMessage({
     const hasZeroBalance = balanceRaw <= 0
     return hasZeroBalance
   }, [balance.data])
+
+  // Check if camera is available
+  useEffect(() => {
+    const checkCameraAvailability = async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+        setHasCamera(false)
+        return
+      }
+
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const videoDevices = devices.filter(
+          (device) => device.kind === "videoinput"
+        )
+        setHasCamera(videoDevices.length > 0)
+      } catch (error) {
+        console.error("Error checking camera availability:", error)
+        setHasCamera(false)
+      }
+    }
+
+    checkCameraAvailability()
+  }, [])
 
   useEffect(() => {
     setShowSalesPitch(shouldShowSalesPitch)
@@ -833,6 +857,29 @@ export default function SendMessage({
                   </TooltipContent>
                 </Tooltip>
 
+                {/* Camera button - only shown if camera is available */}
+                {hasCamera && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={handleCameraClick}
+                        disabled={isUploading}
+                        aria-label="Open camera"
+                        className="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        onPointerDown={vibrateLight}
+                      >
+                        <Camera className="h-5 w-5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {isUploading ? "Uploading files..." : "Camera"}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
+
                 {/* Media dropdown menu */}
                 <DropdownMenu>
                   <Tooltip>
@@ -846,7 +893,7 @@ export default function SendMessage({
                           className="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
-                          <Plus className="h-5 w-5" />
+                          <Paperclip className="h-5 w-5" />
                         </Button>
                       </DropdownMenuTrigger>
                     </TooltipTrigger>
@@ -855,14 +902,6 @@ export default function SendMessage({
                     </TooltipContent>
                   </Tooltip>
                   <DropdownMenuContent align="start">
-                    <DropdownMenuItem
-                      onClick={handleCameraClick}
-                      onPointerDown={vibrateLight}
-                      className="h-12"
-                    >
-                      <Camera className="mr-2 h-4 w-4" />
-                      <span>Camera</span>
-                    </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={handleGalleryClick}
                       onPointerDown={vibrateLight}
