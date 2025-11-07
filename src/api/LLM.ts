@@ -75,7 +75,12 @@ export async function prompt(opts: {
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
   onSeedMemories?: (seedMemories: {
-    memories: Array<{ pairID: string; parent?: string }>
+    memories: Array<{
+      pairID: string
+      parent?: string
+      preview?: string
+      timestamp?: string
+    }>
   }) => void
   personalitySummary: string
   memoryStats?: string

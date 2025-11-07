@@ -11,7 +11,6 @@ import { usePlatform } from "@/hooks/usePlatform"
 import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
 import { useReducedMotion } from "@/hooks/useReducedMotion"
 import ChatMessage from "./chat-message/ChatMessage"
-import { SeedMemoriesDisplay } from "./chat-message/SeedMemoriesDisplay"
 import {
   SCROLL_CONSTANTS,
   UI_CONSTANTS,
@@ -1048,17 +1047,23 @@ const ChatFeed: React.FC = () => {
                     />
                   )}
 
-                  {/* Seed memories - render before output if present */}
-                  {message.seedMemories && message.seedMemories.length > 0 && (
-                    <div className="message-pair-seed-memories">
-                      <SeedMemoriesDisplay memories={message.seedMemories} />
-                    </div>
-                  )}
-
-                  {/* Assistant message (output) - always render if there's output content */}
-                  {message.output && message.output.length > 0 && (
+                  {/* Assistant message (output) - inject seedMemories into outputParts if present */}
+                  {(message.output && message.output.length > 0) ||
+                  (message.seedMemories && message.seedMemories.length > 0) ? (
                     <ChatMessage
-                      outputParts={message.output}
+                      outputParts={
+                        message.seedMemories && message.seedMemories.length > 0
+                          ? [
+                              {
+                                type: "seed_memories",
+                                content: JSON.stringify({
+                                  memories: message.seedMemories,
+                                }),
+                              },
+                              ...(message.output || []),
+                            ]
+                          : message.output || []
+                      }
                       timestamp={message.timestamp}
                       isUser={false}
                       menuProps={{
@@ -1068,7 +1073,7 @@ const ChatFeed: React.FC = () => {
                       showSyncIndicator={showSync}
                       syncStage={syncStage}
                     />
-                  )}
+                  ) : null}
                 </div>
               )
             })

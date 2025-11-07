@@ -490,7 +490,12 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
         )
       case "seed_memories":
         let seedMemoriesData: {
-          memories: Array<{ pairID: string; parent?: string }>
+          memories: Array<{
+            pairID: string
+            parent?: string
+            preview?: string
+            timestamp?: string
+          }>
         }
         try {
           seedMemoriesData = JSON.parse(part.content)

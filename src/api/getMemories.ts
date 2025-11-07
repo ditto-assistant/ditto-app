@@ -62,7 +62,12 @@ export interface Memory {
   // v2 fields
   input?: ContentV2[]
   output?: ContentV2[]
-  seedMemories?: Array<{ pairID: string; parent?: string }> // Seed memory IDs (pairIDs only) used as context
+  seedMemories?: Array<{
+    pairID: string
+    parent?: string
+    preview?: string
+    timestamp?: string
+  }> // Seed memory IDs (pairIDs only) used as context
   // Image support fields
   hasImages?: boolean
   imageUrls?: string[]

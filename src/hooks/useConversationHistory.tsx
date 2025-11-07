@@ -59,7 +59,12 @@ interface ConversationContextType {
   addReasoningContent: (reasoningContent: string) => void
   setReasoningComplete: () => void
   addSeedMemories: (seedMemories: {
-    memories: Array<{ pairID: string; parent?: string }>
+    memories: Array<{
+      pairID: string
+      parent?: string
+      preview?: string
+      timestamp?: string
+    }>
   }) => void
   cancelPrompt: () => Promise<boolean>
 }
@@ -576,7 +581,12 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
 
   const addSeedMemories = useCallback(
     (seedMemories: {
-      memories: Array<{ pairID: string; parent?: string }>
+      memories: Array<{
+        pairID: string
+        parent?: string
+        preview?: string
+        timestamp?: string
+      }>
     }) => {
       if (!seedMemories?.memories || seedMemories.memories.length === 0) return
 

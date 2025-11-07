@@ -11,13 +11,18 @@ import {
 } from "@/components/ui/collapsible"
 
 interface SeedMemoriesDisplayProps {
-  memories: Array<{ pairID: string; parent?: string }>
+  memories: Array<{
+    pairID: string
+    parent?: string
+    preview?: string
+    timestamp?: string
+  }>
 }
 
 export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
   const { showMemoryNode } = useMemoryNodeViewer()
   const { user } = useAuth()
-  const [isExpanded, setIsExpanded] = useState(true)
+  const [isExpanded, setIsExpanded] = useState(false) // Default to collapsed
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set())
   const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set())
 
@@ -25,7 +30,13 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
   const memoryTree = useMemo(() => {
     const memoryMap = new Map<
       string,
-      { pairID: string; parent?: string; children: string[] }
+      {
+        pairID: string
+        parent?: string
+        preview?: string
+        timestamp?: string
+        children: string[]
+      }
     >()
 
     // Initialize all memories
@@ -33,6 +44,8 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
       memoryMap.set(mem.pairID, {
         pairID: mem.pairID,
         parent: mem.parent,
+        preview: mem.preview,
+        timestamp: mem.timestamp,
         children: [],
       })
     })
@@ -124,10 +137,23 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
           <button
             onClick={() => handleViewMemory(pairID)}
             disabled={isLoading}
-            className="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-1 text-left"
+            className="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-1 text-left min-w-0"
           >
-            <Eye size={14} />
-            {isLoading ? "Loading..." : `View Memory ${pairID.slice(-8)}`}
+            <Eye size={14} className="shrink-0" />
+            <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+              {isLoading ? (
+                <span>Loading...</span>
+              ) : node.preview ? (
+                <span className="truncate text-xs">{node.preview}</span>
+              ) : (
+                <span className="text-xs">View Memory {pairID.slice(-8)}</span>
+              )}
+              {node.timestamp && (
+                <span className="text-xs text-muted-foreground">
+                  {node.timestamp}
+                </span>
+              )}
+            </div>
           </button>
         </div>
         {hasChildren && isNodeExpanded && (

@@ -14,6 +14,9 @@ interface MemoryResultCardProps {
     description?: string
     content?: string
     error?: string
+    prompt?: string
+    response?: string
+    timestamp?: string
   }
   type: "memory" | "url"
 }
@@ -48,18 +51,35 @@ export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
     }
   }
 
-  // Memory type - just show button to view
+  // Memory type - show preview and button to view
   if (type === "memory" && result.id) {
+    const preview = result.prompt
+      ? result.prompt.length > 120
+        ? result.prompt.slice(0, 120) + "..."
+        : result.prompt
+      : null
+
     return (
       <div className="p-2 bg-background/50 rounded border border-green-300/30">
-        <button
-          onClick={handleViewMemory}
-          disabled={isLoading}
-          className="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50"
-        >
-          <Eye size={14} />
-          {isLoading ? "Loading..." : `View Memory ${result.id.slice(-8)}`}
-        </button>
+        <div className="flex items-start gap-2">
+          <button
+            onClick={handleViewMemory}
+            disabled={isLoading}
+            className="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
+          >
+            <Eye size={14} />
+            {isLoading ? "Loading..." : "View"}
+          </button>
+          {preview ? (
+            <span className="text-xs text-muted-foreground flex-1 min-w-0">
+              {preview}
+            </span>
+          ) : (
+            <span className="text-xs text-muted-foreground">
+              Memory {result.id.slice(-8)}
+            </span>
+          )}
+        </div>
       </div>
     )
   }
