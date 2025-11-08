@@ -25,7 +25,8 @@
 }
 
 /* Memory link styling - Notion-inspired */
-.markdown-content a.memory-link {
+.markdown-content a.memory-link,
+.markdown-content button.memory-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -38,32 +39,40 @@
   transition: all 0.2s ease;
   font-weight: 500;
   cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
 }
 
-.markdown-content a.memory-link:hover {
+.markdown-content a.memory-link:hover,
+.markdown-content button.memory-link:hover {
   background-color: var(--muted);
   border-color: var(--text-link);
   opacity: 1;
   text-decoration: none;
 }
 
-.markdown-content a.memory-link .memory-link-icon {
+.markdown-content a.memory-link .memory-link-icon,
+.markdown-content button.memory-link .memory-link-icon {
   flex-shrink: 0;
   opacity: 0.7;
   transition: opacity 0.2s ease;
 }
 
-.markdown-content a.memory-link:hover .memory-link-icon {
+.markdown-content a.memory-link:hover .memory-link-icon,
+.markdown-content button.memory-link:hover .memory-link-icon {
   opacity: 1;
 }
 
 /* Dark mode memory link styling */
-.dark .markdown-content a.memory-link {
+.dark .markdown-content a.memory-link,
+.dark .markdown-content button.memory-link {
   background-color: var(--muted);
   border-color: var(--border);
 }
 
-.dark .markdown-content a.memory-link:hover {
+.dark .markdown-content a.memory-link:hover,
+.dark .markdown-content button.memory-link:hover {
   background-color: var(--muted);
   border-color: var(--text-link);
 }

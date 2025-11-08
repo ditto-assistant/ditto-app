@@ -46,7 +46,13 @@ const sanitizeSchema = {
   ...defaultSchema,
   protocols: {
     ...defaultSchema.protocols,
-    href: [...(defaultSchema?.protocols?.href ?? []), "ditto"],
+    // Allow ditto protocol for href attributes
+    href: [
+      ...(defaultSchema?.protocols?.href ?? []),
+      "ditto",
+      "ditto:",
+      "ditto://",
+    ],
   },
   attributes: {
     ...defaultSchema.attributes,
@@ -345,6 +351,21 @@ const MarkdownRendererCore = ({
 
   if (!children || typeof children !== "string") return null
 
+  // Helper function to extract ditto://memory URL from markdown when href is stripped by sanitizer
+  const extractMemoryLink = (linkText: string): string | null => {
+    // Search for markdown link pattern: [linkText](ditto://memory/...)
+    const escapedText = linkText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const pattern = new RegExp(
+      `\\[${escapedText}\\]\\(ditto://memory/([^)]+)\\)`,
+      "g"
+    )
+    const match = pattern.exec(children)
+    if (match && match[1]) {
+      return `ditto://memory/${match[1]}`
+    }
+    return null
+  }
+
   const handleCopy = (text: string) => {
     triggerLightHaptic()
     navigator.clipboard.writeText(text).then(() => {
@@ -353,10 +374,11 @@ const MarkdownRendererCore = ({
   }
 
   const handleMemoryLinkClick = async (
-    e: React.MouseEvent<HTMLAnchorElement>,
+    e: React.MouseEvent<HTMLButtonElement>,
     pairID: string
   ) => {
     e.preventDefault()
+    e.stopPropagation()
     if (!user?.uid) {
       toast.error("You must be logged in to view memories")
       return
@@ -404,20 +426,40 @@ const MarkdownRendererCore = ({
         ]}
         components={{
           a: ({ href, children, ...props }) => {
+            // Extract link text for fallback href extraction
+            const linkText =
+              typeof children === "string"
+                ? children
+                : React.isValidElement(children) &&
+                    "children" in (children.props as Record<string, unknown>)
+                  ? String(
+                      (children.props as { children?: unknown }).children ||
+                        children
+                    )
+                  : String(children)
+
+            // If href is empty, try to extract from markdown (sanitizer may have stripped it)
+            let memoryHref = href
+            if (!memoryHref?.startsWith("ditto://memory/")) {
+              const extracted = extractMemoryLink(linkText)
+              if (extracted) {
+                memoryHref = extracted
+              }
+            }
+
             // Check if this is a ditto://memory link
-            if (href?.startsWith("ditto://memory/")) {
-              const pairID = href.replace("ditto://memory/", "")
+            if (memoryHref?.startsWith("ditto://memory/")) {
+              const pairID = memoryHref.replace("ditto://memory/", "")
               return (
-                <a
-                  {...props}
-                  href={href}
+                <button
+                  type="button"
                   onClick={(e) => handleMemoryLinkClick(e, pairID)}
                   className="memory-link"
                   title={`View memory ${pairID.slice(-8)}`}
                 >
                   <LinkIcon className="memory-link-icon" size={14} />
                   {children}
-                </a>
+                </button>
               )
             }
             // Regular external links

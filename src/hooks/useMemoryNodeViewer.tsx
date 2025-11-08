@@ -53,7 +53,7 @@ export function useMemoryNodeViewer() {
     )
   }
 
-  const { createOpenHandler, createCloseHandler } = useModal()
+  const { createOpenHandler, createCloseHandler, getModalState } = useModal()
   const openModal = createOpenHandler("memoryNodeViewer")
   const closeModal = createCloseHandler("memoryNodeViewer")
 
@@ -62,19 +62,39 @@ export function useMemoryNodeViewer() {
 
   const showMemoryNode = useCallback(
     (node: Memory, deleteCallback?: (node: Memory) => void) => {
-      // Only update if we're not already showing this node
-      if (isModalOpenRef.current && context.nodeData?.id === node.id) {
-        return // Don't reopen the same node
+      const modalState = getModalState("memoryNodeViewer")
+      const isModalActuallyOpen = !!modalState
+
+      // Only prevent reopening if modal is actually open AND showing the same node
+      if (isModalActuallyOpen && context.nodeData?.id === node.id) {
+        return // Don't reopen the same node while it's already open
       }
 
-      isModalOpenRef.current = true
+      // If modal is closed but nodeData still has the same node, clear it first
+      // This ensures React detects the change when we set it again
+      if (!isModalActuallyOpen && context.nodeData?.id === node.id) {
+        context.setNodeData(null)
+        // Force a microtask delay to ensure React processes the null state
+        Promise.resolve().then(() => {
+          context.setNodeData(node)
+          if (deleteCallback) {
+            context.setOnDelete(() => deleteCallback)
+          }
+          isModalOpenRef.current = true
+          openModal()
+        })
+        return
+      }
+
+      // Set the node data and open modal
       context.setNodeData(node)
       if (deleteCallback) {
         context.setOnDelete(() => deleteCallback)
       }
+      isModalOpenRef.current = true
       openModal()
     },
-    [context, openModal]
+    [context, openModal, getModalState]
   )
 
   const hideMemoryNode = useCallback(() => {
@@ -82,12 +102,10 @@ export function useMemoryNodeViewer() {
     closeModal()
     isModalOpenRef.current = false
 
-    // We no longer need to clear the data as quickly,
-    // which avoids some race conditions when re-rendering the network
-    setTimeout(() => {
-      context.setNodeData(null)
-      context.setOnDelete(undefined)
-    }, 800) // Increased timeout to ensure animation completes
+    // Clear the data immediately so the same memory can be reopened
+    // The timeout was causing issues where nodeData persisted after modal closed
+    context.setNodeData(null)
+    context.setOnDelete(undefined)
   }, [context, closeModal])
 
   return {
