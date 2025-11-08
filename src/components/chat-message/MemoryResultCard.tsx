@@ -4,6 +4,8 @@ import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import { toast } from "sonner"
+import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { Memory } from "@/api/getMemories"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 
 interface MemoryResultCardProps {
@@ -24,8 +26,14 @@ interface MemoryResultCardProps {
 export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
   const { showMemoryNode } = useMemoryNodeViewer()
   const { user } = useAuth()
+  const { confirmMemoryDeletion } = useMemoryDeletion()
   const [isLoading, setIsLoading] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
+
+  const handleDelete = async (memory: Memory) => {
+    if (!memory) return
+    confirmMemoryDeletion(memory.id, { isMessage: false })
+  }
 
   const handleViewMemory = async () => {
     if (!result.id || !user?.uid) return
@@ -41,7 +49,7 @@ export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
       }
 
       if (memoryResult.ok) {
-        showMemoryNode(memoryResult.ok)
+        showMemoryNode(memoryResult.ok, handleDelete)
       }
     } catch (error) {
       console.error("Error fetching memory:", error)
@@ -70,15 +78,22 @@ export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
             <Eye size={14} />
             {isLoading ? "Loading..." : "View"}
           </button>
-          {preview ? (
-            <span className="text-xs text-muted-foreground flex-1 min-w-0">
-              {preview}
-            </span>
-          ) : (
-            <span className="text-xs text-muted-foreground">
-              Memory {result.id.slice(-8)}
-            </span>
-          )}
+          <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+            {preview ? (
+              <span className="text-xs text-muted-foreground truncate">
+                {preview}
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                Memory {result.id.slice(-8)}
+              </span>
+            )}
+            {result.timestamp && (
+              <span className="text-xs text-muted-foreground">
+                {result.timestamp}
+              </span>
+            )}
+          </div>
         </div>
       </div>
     )

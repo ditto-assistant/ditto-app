@@ -4,6 +4,8 @@ import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import { toast } from "sonner"
+import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { Memory } from "@/api/getMemories"
 import {
   Collapsible,
   CollapsibleContent,
@@ -22,6 +24,7 @@ interface SeedMemoriesDisplayProps {
 export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
   const { showMemoryNode } = useMemoryNodeViewer()
   const { user } = useAuth()
+  const { confirmMemoryDeletion } = useMemoryDeletion()
   const [isExpanded, setIsExpanded] = useState(false) // Default to collapsed
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set())
   const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set())
@@ -65,6 +68,11 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
     return { roots, memoryMap }
   }, [memories])
 
+  const handleDelete = async (memory: Memory) => {
+    if (!memory) return
+    confirmMemoryDeletion(memory.id, { isMessage: false })
+  }
+
   const handleViewMemory = async (pairID: string) => {
     if (!user?.uid) {
       toast.error("You must be logged in to view memories")
@@ -82,7 +90,7 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
       }
 
       if (memoryResult.ok) {
-        showMemoryNode(memoryResult.ok)
+        showMemoryNode(memoryResult.ok, handleDelete)
       }
     } catch (error) {
       console.error("Error fetching memory:", error)
