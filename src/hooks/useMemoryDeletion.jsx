@@ -3,8 +3,9 @@ import { deleteConversationComplete } from "@/api/userContent"
 import { useConfirmationDialog } from "./useConfirmationDialog"
 import { toast } from "sonner"
 import { useAuth } from "./useAuth"
+import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 
-export const useMemoryDeletion = (updateConversation) => {
+export const useMemoryDeletion = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
   const { user } = useAuth()
 
@@ -38,16 +39,8 @@ export const useMemoryDeletion = (updateConversation) => {
 
           toast.success(successMessage, { id: toastId })
 
-          if (updateConversation) {
-            updateConversation((prevState) => ({
-              ...prevState,
-              messages: prevState.messages.filter(
-                (msg) => msg.pairID !== docId
-              ),
-            }))
-          }
-
-          window.dispatchEvent(new Event("memoryUpdated"))
+          // Fire event to notify other parts of the app (useConversationHistory, useMemoryCount, etc.)
+          dispatchMemoryUpdated({ memoryId: docId, action: "deleted" })
 
           if (options.onSuccess) {
             options.onSuccess(docId)
@@ -68,7 +61,7 @@ export const useMemoryDeletion = (updateConversation) => {
         }
       }
     },
-    [updateConversation, user]
+    [user]
   )
 
   const confirmMemoryDeletion = useCallback(

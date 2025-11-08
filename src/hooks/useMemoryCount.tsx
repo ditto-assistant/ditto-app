@@ -5,6 +5,7 @@ import {
   ConversationCountResponse,
 } from "@/api/userContent"
 import { useAuth } from "./useAuth"
+import { onMemoryUpdated } from "@/lib/memoryEvents"
 
 interface MemoryCountContextValue {
   count: number
@@ -60,10 +61,7 @@ export function MemoryCountProvider({ children }: MemoryCountProviderProps) {
     }
 
     if (user?.uid) {
-      window.addEventListener("memoryUpdated", handleMemoryUpdate)
-      return () => {
-        window.removeEventListener("memoryUpdated", handleMemoryUpdate)
-      }
+      return onMemoryUpdated(handleMemoryUpdate)
     }
   }, [queryClient, user])
 

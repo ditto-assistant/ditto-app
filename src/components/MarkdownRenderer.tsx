@@ -13,6 +13,8 @@ import { useTheme } from "@/components/theme-provider"
 import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
+import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { Memory } from "@/api/getMemories"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
 import addClasses from "rehype-class-names"
@@ -347,6 +349,7 @@ const MarkdownRendererCore = ({
   const { theme } = useTheme()
   const { showMemoryNode } = useMemoryNodeViewer()
   const { user } = useAuth()
+  const { confirmMemoryDeletion } = useMemoryDeletion()
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   if (!children || typeof children !== "string") return null
@@ -395,7 +398,11 @@ const MarkdownRendererCore = ({
       }
 
       if (memoryResult.ok) {
-        showMemoryNode(memoryResult.ok)
+        // Create delete handler for this memory
+        const handleDelete = (memory: Memory) => {
+          confirmMemoryDeletion(memory.id, { isMessage: false })
+        }
+        showMemoryNode(memoryResult.ok, handleDelete)
       }
     } catch (error) {
       console.error("Error fetching memory:", error)

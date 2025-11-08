@@ -4,6 +4,7 @@ import {
   ReactNode,
   useState,
   useCallback,
+  useEffect,
 } from "react"
 import {
   useInfiniteQuery,
@@ -14,6 +15,7 @@ import { useAuth, useAuthToken } from "./useAuth"
 import { BASE_URL } from "@/firebaseConfig"
 import { Memory } from "@/api/getMemories"
 import { cancelPrompt, type PromptV2Content } from "@/api/LLM"
+import { onMemoryUpdated } from "@/lib/memoryEvents"
 
 interface ConversationResponse {
   items: Memory[]
@@ -116,6 +118,19 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
   })
 
   const messages = data?.pages.flatMap((page) => page.items) || []
+
+  // Listen for memory updates (deletions) and invalidate conversation query
+  useEffect(() => {
+    const handleMemoryUpdate = () => {
+      queryClient.invalidateQueries({
+        queryKey: ["conversations", user?.uid, tok.data],
+      })
+    }
+
+    if (user?.uid && tok.data) {
+      return onMemoryUpdated(handleMemoryUpdate)
+    }
+  }, [queryClient, user?.uid, tok.data])
 
   // Add a new optimistic message pair (user prompt + empty assistant response)
   const addOptimisticMessage = (input: PromptV2Content[]): string => {
@@ -469,7 +484,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
 
       // Find the tool call with matching ID and mark it as completed
       let toolCallIndex = -1
-      let toolCallArgs: any = {}
+      let toolCallArgs: Record<string, unknown> = {}
       for (let i = 0; i < updatedOutput.length; i++) {
         if (
           updatedOutput[i].type === "tool_call" &&
@@ -479,9 +494,12 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           const toolCall = updatedOutput[i].toolCall
           if (toolCall?.rawArguments) {
             try {
-              toolCallArgs = JSON.parse(toolCall.rawArguments)
+              toolCallArgs = JSON.parse(toolCall.rawArguments) as Record<
+                string,
+                unknown
+              >
               toolCall.args = toolCallArgs
-            } catch (e) {
+            } catch {
               // Keep rawArguments if parsing fails
             }
           } else if (toolCall?.args) {
@@ -493,7 +511,9 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
 
       // For create_image tool, create tool_result_image block immediately so partial images can go inside
       if (name === "create_image" && toolCallIndex >= 0) {
-        const title = toolCallArgs.title || toolCallArgs.prompt || "Image"
+        const title = (toolCallArgs.title ||
+          toolCallArgs.prompt ||
+          "Image") as string
         const metadata = { title }
         const toolResultImageContent: ContentV2 = {
           type: "tool_result_image",
@@ -506,8 +526,9 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
         updatedOutput.push(toolResultImageContent)
 
         // Auto-collapse the tool call now that result is created
-        if (updatedOutput[toolCallIndex].toolCall) {
-          updatedOutput[toolCallIndex].toolCall.rawArguments = undefined
+        const toolCall = updatedOutput[toolCallIndex]?.toolCall
+        if (toolCall) {
+          toolCall.rawArguments = undefined
         }
       }
 
@@ -643,13 +664,14 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
 
       // Auto-collapse the corresponding tool call
       for (let i = 0; i < updatedOutput.length; i++) {
+        const outputItem = updatedOutput[i]
         if (
-          updatedOutput[i].type === "tool_call" &&
-          updatedOutput[i].toolCall?.id === toolResult.id
+          outputItem?.type === "tool_call" &&
+          outputItem.toolCall?.id === toolResult.id
         ) {
           // Mark tool call as collapsed by removing rawArguments (signals completion)
-          if (updatedOutput[i].toolCall) {
-            updatedOutput[i].toolCall.rawArguments = undefined
+          if (outputItem.toolCall) {
+            outputItem.toolCall.rawArguments = undefined
           }
           break
         }

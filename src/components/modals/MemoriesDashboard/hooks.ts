@@ -18,6 +18,7 @@ import { dashboardReducer } from "./reducer"
 import { initialState, DashboardAction, DashboardState } from "./types"
 import { User } from "firebase/auth"
 import { ModelPreferences } from "@/types/llm"
+import { onMemoryUpdated } from "@/lib/memoryEvents"
 
 export const useDashboardState = () => {
   const [state, dispatch] = useReducer(dashboardReducer, initialState)
@@ -43,8 +44,7 @@ export const useDashboardState = () => {
     }
     fetchMemoryCount()
     const handleMemoryUpdate = () => fetchMemoryCount()
-    window.addEventListener("memoryUpdated", handleMemoryUpdate)
-    return () => window.removeEventListener("memoryUpdated", handleMemoryUpdate)
+    return onMemoryUpdated(handleMemoryUpdate)
   }, [user?.uid])
 
   // Fetch top 10 subjects on mount
