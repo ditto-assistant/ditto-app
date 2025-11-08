@@ -33,13 +33,13 @@ export async function savePromptDraft(
       return new Error("No token")
     }
 
-    const response = await fetch(`${BASE_URL}/api/v2/users/${userID}/drafts`, {
-      method: "POST",
+    const response = await fetch(`${BASE_URL}/api/v3/users/${userID}/drafts`, {
+      method: "PATCH",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${tok.ok.token}`,
       },
-      body: JSON.stringify({ prompt, image: image || "" }),
+      body: JSON.stringify({ prompt }),
     })
 
     if (!response.ok) {
@@ -71,16 +71,12 @@ export async function getPromptDraft(
       return new Error("No token")
     }
 
-    const response = await fetch(`${BASE_URL}/api/v2/users/${userID}/drafts`, {
+    const response = await fetch(`${BASE_URL}/api/v3/users/${userID}/drafts`, {
       method: "GET",
       headers: {
         Authorization: `Bearer ${tok.ok.token}`,
       },
     })
-
-    if (response.status === 404) {
-      return new Error("No draft found")
-    }
 
     if (!response.ok) {
       const errorText = await response.text()
@@ -116,7 +112,9 @@ export async function clearPromptDraft(userID: string): Promise<void | Error> {
       return new Error("No token")
     }
 
-    const response = await fetch(`${BASE_URL}/api/v2/users/${userID}/drafts`, {
+    // Note: Draft clearing is now handled automatically by the backend after prompt send
+    // This function is kept for backwards compatibility but may not be needed
+    const response = await fetch(`${BASE_URL}/api/v3/users/${userID}/drafts`, {
       method: "DELETE",
       headers: {
         Authorization: `Bearer ${tok.ok.token}`,

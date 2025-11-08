@@ -105,7 +105,6 @@ export default function SendMessage({
     appendToMessage,
   } = useComposeContext()
 
-  const { clearPrompt } = usePromptStorage()
   const { triggerSync } = useMemorySyncContext()
 
   const modal = useModal()
@@ -339,7 +338,7 @@ export default function SendMessage({
             audios,
           })
 
-        clearPrompt()
+        // Clear local message state (backend will clear draft automatically after prompt send)
         setMessage("")
         setImages([])
         setDocuments([])
@@ -505,7 +504,6 @@ export default function SendMessage({
       preferences.preferences,
       setIsWaitingForResponse,
       uploadFiles,
-      clearPrompt,
       setMessage,
       addOptimisticMessage,
       updateOptimisticResponse,

@@ -56,7 +56,7 @@ function usePromptStorageData(): PromptStorageContextType {
       if (result instanceof Error) {
         console.error("Error saving draft:", result)
       }
-    }, 500)
+    }, 1500)
   )
 
   // Query to fetch saved prompt
@@ -66,27 +66,25 @@ function usePromptStorageData(): PromptStorageContextType {
       if (!user?.uid) throw new Error("No user")
       const result = await getPromptDraft(user.uid)
       if (result instanceof Error) {
-        if (result.message === "No draft found") {
-          return { prompt: "" }
-        }
+        // V3 API returns empty string instead of 404, so this shouldn't happen
+        // But handle gracefully just in case
         throw result
       }
       return result
     },
     enabled: !!user,
-    staleTime: 2000,
-    refetchOnWindowFocus: true,
+    staleTime: 60 * 1000, // 60 seconds - prevent refetch while user is typing
+    refetchOnMount: false, // Only fetch on initial load, not on remount
+    refetchOnReconnect: false, // Don't refetch on reconnect
   })
 
   // Mutation to save prompt
   const saveMutation = useMutation({
     mutationFn: async ({ prompt }: { prompt: string }) => {
       if (!user?.uid) throw new Error("No user")
+      // Don't clear draft on backend when prompt is empty - backend handles clearing after send
+      // Just update local state
       if (!prompt.trim()) {
-        const result = await clearPromptDraft(user.uid)
-        if (result instanceof Error) {
-          throw result
-        }
         return { prompt: "" }
       }
       debounceSave(user.uid, prompt)
