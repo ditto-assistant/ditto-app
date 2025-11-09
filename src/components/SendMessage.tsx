@@ -68,9 +68,7 @@ export default function SendMessage({
   onClearCapturedImage,
   onStop,
 }: SendMessageProps) {
-  const [images, setImages] = useState<Array<string | File>>(
-    capturedImage ? [capturedImage] : []
-  )
+  const [images, setImages] = useState<Array<string | File>>([])
   const [documents, setDocuments] = useState<File[]>([])
   const [audios, setAudios] = useState<File[]>([])
   const [isUploading, setIsUploading] = useState(false)
@@ -529,7 +527,16 @@ export default function SendMessage({
 
   useEffect(() => {
     if (capturedImage) {
-      setImages((prev) => [capturedImage, ...prev])
+      setImages((prev) => {
+        // Check if this image is already in the array to prevent duplicates
+        const isAlreadyAdded = prev.some(
+          (img) => typeof img === "string" && img === capturedImage
+        )
+        if (isAlreadyAdded) {
+          return prev
+        }
+        return [capturedImage, ...prev]
+      })
     }
   }, [capturedImage])
 
