@@ -73,6 +73,8 @@ export default function SendMessage({
   const [audios, setAudios] = useState<File[]>([])
   const [isUploading, setIsUploading] = useState(false)
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
+  // Track blob URLs for cleanup
+  const blobUrlsRef = useRef<Map<File, string>>(new Map())
   const preferences = useModelPreferences()
   const { setMediaUrl } = useMediaViewer()
   const { theme } = useTheme()
@@ -338,6 +340,11 @@ export default function SendMessage({
 
         // Clear local message state (backend will clear draft automatically after prompt send)
         setMessage("")
+        // Clean up blob URLs before clearing images
+        blobUrlsRef.current.forEach((url) => {
+          URL.revokeObjectURL(url)
+        })
+        blobUrlsRef.current.clear()
         setImages([])
         setDocuments([])
         setAudios([])
@@ -486,6 +493,16 @@ export default function SendMessage({
         } else {
           console.error("❌ [SendMessage] Error in prompt:", error)
           toast.error("Failed to upload file(s). Please try again.")
+          // Clear attachment state on upload error to prevent corrupted state
+          // This allows users to retry without needing to restart the app
+          setImages([])
+          setDocuments([])
+          setAudios([])
+          // Clean up blob URLs
+          blobUrlsRef.current.forEach((url) => {
+            URL.revokeObjectURL(url)
+          })
+          blobUrlsRef.current.clear()
         }
       } finally {
         setIsWaitingForResponse(false)
@@ -520,6 +537,46 @@ export default function SendMessage({
       onStop,
     ]
   )
+
+  // Cleanup blob URLs when images are removed or component unmounts
+  useEffect(() => {
+    return () => {
+      // Revoke all blob URLs on unmount
+      blobUrlsRef.current.forEach((url) => {
+        URL.revokeObjectURL(url)
+      })
+      blobUrlsRef.current.clear()
+    }
+  }, [])
+
+  // Manage blob URLs for File objects
+  const imageUrls = useMemo(() => {
+    // Revoke URLs for files that are no longer in the images array
+    const currentFiles = new Set(
+      images.filter((img): img is File => img instanceof File)
+    )
+    blobUrlsRef.current.forEach((url, file) => {
+      if (!currentFiles.has(file)) {
+        URL.revokeObjectURL(url)
+        blobUrlsRef.current.delete(file)
+      }
+    })
+
+    // Create URLs for new File objects
+    return images.map((img) => {
+      if (typeof img === "string") {
+        return img
+      }
+      // Check if we already have a URL for this file
+      if (blobUrlsRef.current.has(img)) {
+        return blobUrlsRef.current.get(img)!
+      }
+      // Create new URL and store it
+      const url = URL.createObjectURL(img)
+      blobUrlsRef.current.set(img, url)
+      return url
+    })
+  }, [images])
 
   useEffect(() => {
     registerSubmitCallback(() => handleSubmit())
@@ -584,7 +641,16 @@ export default function SendMessage({
 
   const handleClearImage = useCallback(
     (idx: number) => {
-      setImages((prev) => prev.filter((_, i) => i !== idx))
+      setImages((prev) => {
+        const removed = prev[idx]
+        // Revoke blob URL if it's a File object
+        if (removed instanceof File && blobUrlsRef.current.has(removed)) {
+          const url = blobUrlsRef.current.get(removed)!
+          URL.revokeObjectURL(url)
+          blobUrlsRef.current.delete(removed)
+        }
+        return prev.filter((_, i) => i !== idx)
+      })
       if (idx === 0) onClearCapturedImage()
     },
     [onClearCapturedImage]
@@ -1011,8 +1077,7 @@ export default function SendMessage({
           <div className="absolute bottom-full left-3 mb-3 flex gap-2 flex-wrap max-w-[calc(100vw-2rem)]">
             {/* Image previews */}
             {images.map((img, idx) => {
-              const imageUrl =
-                typeof img === "string" ? img : URL.createObjectURL(img)
+              const imageUrl = imageUrls[idx]
               return (
                 <div
                   key={`img-${idx}`}
