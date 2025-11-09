@@ -84,7 +84,7 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
       const memoryResult = await fetchSingleMemory(user.uid, pairID)
 
       if (memoryResult.err) {
-        toast.error("Failed to load memory")
+        toast.error(memoryResult.err)
         console.error(memoryResult.err)
         return
       }
@@ -94,7 +94,9 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
       }
     } catch (error) {
       console.error("Error fetching memory:", error)
-      toast.error("Failed to load memory")
+      const errorMessage =
+        error instanceof Error ? error.message : "Failed to load memory"
+      toast.error(errorMessage)
     } finally {
       setLoadingIds((prev) => {
         const next = new Set(prev)

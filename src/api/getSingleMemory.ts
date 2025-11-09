@@ -26,14 +26,18 @@ export async function fetchSingleMemory(
       }
     )
 
-    if (response.status === 404) {
-      return { err: "Memory not found" }
-    }
-
     if (!response.ok) {
-      return {
-        err: `Unable to retrieve memory. Error: ${response.status}`,
+      // Try to read error message from response body
+      let errorMessage = `Unable to retrieve memory. Error: ${response.status}`
+      try {
+        const errorText = await response.text()
+        if (errorText) {
+          errorMessage = errorText.trim()
+        }
+      } catch {
+        // If we can't read the body, use the default message
       }
+      return { err: errorMessage }
     }
 
     const data = (await response.json()) as Memory

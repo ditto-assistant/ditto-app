@@ -43,7 +43,7 @@ export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
       const memoryResult = await fetchSingleMemory(user.uid, result.id)
 
       if (memoryResult.err) {
-        toast.error("Failed to load memory")
+        toast.error(memoryResult.err)
         console.error(memoryResult.err)
         return
       }
@@ -53,7 +53,9 @@ export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
       }
     } catch (error) {
       console.error("Error fetching memory:", error)
-      toast.error("Failed to load memory")
+      const errorMessage =
+        error instanceof Error ? error.message : "Failed to load memory"
+      toast.error(errorMessage)
     } finally {
       setIsLoading(false)
     }
