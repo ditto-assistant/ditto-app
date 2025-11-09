@@ -535,7 +535,7 @@ export default function SendMessage({
         if (isAlreadyAdded) {
           return prev
         }
-        return [capturedImage, ...prev]
+        return [...prev, capturedImage]
       })
     }
   }, [capturedImage])
@@ -629,7 +629,7 @@ export default function SendMessage({
           // Create a File object with a default name for validation
           const file = new File([blob], "pasted-image.png", { type: blob.type })
           if (validateFileSizeCallback(file)) {
-            setImages((prev) => [file, ...prev])
+            setImages((prev) => [...prev, file])
             event.preventDefault()
             break
           }
