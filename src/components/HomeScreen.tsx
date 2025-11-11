@@ -1,4 +1,4 @@
-import { useState, useEffect, Suspense } from "react"
+import { useState, useEffect, Suspense, useCallback, useRef } from "react"
 import { useSearchParams } from "react-router"
 import ChatFeed from "@/components/ChatFeed"
 import SendMessage from "@/components/SendMessage"
@@ -24,7 +24,9 @@ export default function HomeScreen() {
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = useState(false)
-  const [capturedImage, setCapturedImage] = useState<string | null>(null)
+  const imageCaptureHandlerRef = useRef<
+    ((imageDataURL: string) => void) | null
+  >(null)
 
   // Removed Live Mode modal state
 
@@ -101,9 +103,12 @@ export default function HomeScreen() {
     setIsCameraOpen(false)
   }
 
-  const handleCaptureImage = (imageDataURL: string) => {
-    setCapturedImage(imageDataURL)
-  }
+  const handleCaptureImage = useCallback((imageDataURL: string) => {
+    // Forward the capture to SendMessage's handler
+    if (imageCaptureHandlerRef.current) {
+      imageCaptureHandlerRef.current(imageDataURL)
+    }
+  }, [])
 
   // Removed Live Mode handlers
 
@@ -113,16 +118,18 @@ export default function HomeScreen() {
         <div className="flex flex-col h-full">
           <TopBar />
           <ChatFeed />
-          {!isCameraOpen && (
+          {/* Keep SendMessage mounted when camera is open to preserve attachment state */}
+          <div style={{ display: isCameraOpen ? "none" : "block" }}>
             <SendMessage
               onCameraOpen={handleCameraOpen}
-              capturedImage={capturedImage}
-              onClearCapturedImage={() => setCapturedImage(null)}
+              onImageCapture={(handler) => {
+                imageCaptureHandlerRef.current = handler
+              }}
               onStop={() => {
                 balance.refetch()
               }}
             />
-          )}
+          </div>
         </div>
       </Suspense>
 

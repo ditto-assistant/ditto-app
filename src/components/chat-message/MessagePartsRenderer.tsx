@@ -151,8 +151,12 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
             key={key}
             src={part.content}
             alt={part.alt || `${keyPrefix} image`}
-            className="rounded-md border border-border max-w-full"
+            className="rounded-md border border-border max-w-full cursor-pointer hover:opacity-90 transition-opacity"
             draggable={false}
+            onClick={(e) => {
+              e.stopPropagation()
+              handleImageClick(part.content)
+            }}
           />
         )
       case "tool_call":

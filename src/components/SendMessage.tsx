@@ -57,15 +57,13 @@ import {
 
 interface SendMessageProps {
   onCameraOpen: () => void
-  capturedImage: string | null
-  onClearCapturedImage: () => void
+  onImageCapture: (handler: (imageDataURL: string) => void) => void
   onStop: () => void
 }
 
 export default function SendMessage({
   onCameraOpen,
-  capturedImage,
-  onClearCapturedImage,
+  onImageCapture,
   onStop,
 }: SendMessageProps) {
   const [images, setImages] = useState<Array<string | File>>([])
@@ -565,37 +563,52 @@ export default function SendMessage({
     // Create URLs for new File objects
     return images.map((img) => {
       if (typeof img === "string") {
+        // Base64 data URL from camera capture - return as-is
         return img
       }
+      // Type guard: ensure img is a File or Blob
+      const file = img as File | Blob
+      if (!(file instanceof File) && !(file instanceof Blob)) {
+        console.warn("Unexpected image type:", typeof img, img)
+        return ""
+      }
       // Check if we already have a URL for this file
-      if (blobUrlsRef.current.has(img)) {
-        return blobUrlsRef.current.get(img)!
+      if (blobUrlsRef.current.has(file as File)) {
+        return blobUrlsRef.current.get(file as File)!
       }
       // Create new URL and store it
-      const url = URL.createObjectURL(img)
-      blobUrlsRef.current.set(img, url)
+      const url = URL.createObjectURL(file)
+      blobUrlsRef.current.set(file as File, url)
       return url
     })
   }, [images])
 
+  // Register image capture handler with parent
   useEffect(() => {
-    registerSubmitCallback(() => handleSubmit())
-  }, [registerSubmitCallback, handleSubmit])
-
-  useEffect(() => {
-    if (capturedImage) {
+    const handleImageCapture = (imageDataURL: string) => {
       setImages((prev) => {
         // Check if this image is already in the array to prevent duplicates
         const isAlreadyAdded = prev.some(
-          (img) => typeof img === "string" && img === capturedImage
+          (img) => typeof img === "string" && img === imageDataURL
         )
         if (isAlreadyAdded) {
           return prev
         }
-        return [...prev, capturedImage]
+        // Append the new captured image to existing attachments
+        return [...prev, imageDataURL]
       })
     }
-  }, [capturedImage])
+    // Register handler - safe to call synchronously since it sets a ref, not state
+    onImageCapture(handleImageCapture)
+    // Cleanup: unregister handler when component unmounts
+    return () => {
+      onImageCapture(() => {})
+    }
+  }, [onImageCapture])
+
+  useEffect(() => {
+    registerSubmitCallback(() => handleSubmit())
+  }, [registerSubmitCallback, handleSubmit])
 
   const handleImageUpload = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -639,22 +652,18 @@ export default function SendMessage({
     []
   )
 
-  const handleClearImage = useCallback(
-    (idx: number) => {
-      setImages((prev) => {
-        const removed = prev[idx]
-        // Revoke blob URL if it's a File object
-        if (removed instanceof File && blobUrlsRef.current.has(removed)) {
-          const url = blobUrlsRef.current.get(removed)!
-          URL.revokeObjectURL(url)
-          blobUrlsRef.current.delete(removed)
-        }
-        return prev.filter((_, i) => i !== idx)
-      })
-      if (idx === 0) onClearCapturedImage()
-    },
-    [onClearCapturedImage]
-  )
+  const handleClearImage = useCallback((idx: number) => {
+    setImages((prev) => {
+      const removed = prev[idx]
+      // Revoke blob URL if it's a File object
+      if (removed instanceof File && blobUrlsRef.current.has(removed)) {
+        const url = blobUrlsRef.current.get(removed)!
+        URL.revokeObjectURL(url)
+        blobUrlsRef.current.delete(removed)
+      }
+      return prev.filter((_, i) => i !== idx)
+    })
+  }, [])
 
   // Memoized handler functions to prevent unnecessary re-renders
   const handleKeyDown = useCallback(
