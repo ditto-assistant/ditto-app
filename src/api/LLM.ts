@@ -61,6 +61,35 @@ export async function cancelPrompt(): Promise<boolean> {
   }
 }
 
+// Get stream status for a user
+export async function getStreamStatus(
+  userID: string
+): Promise<{ isStreaming: boolean }> {
+  try {
+    const tok = await getToken()
+    if (tok.err) throw tok.err
+    if (!tok.ok) throw new Error("Unable to get token")
+
+    const response = await fetch(routes.promptStatus(userID), {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${tok.ok.token}`,
+      },
+    })
+
+    if (!response.ok) {
+      throw new Error(
+        `Failed to get stream status: ${response.status} ${response.statusText}`
+      )
+    }
+
+    return await response.json()
+  } catch (error) {
+    console.error("🔄 [LLM] Error getting stream status:", error)
+    throw error
+  }
+}
+
 // New simplified V2 caller that builds and sends `input` array (types.Content shape)
 export async function prompt(opts: {
   input: PromptV2Content[]

@@ -62,6 +62,8 @@ export const routes = {
   promptV2: BASE_URL + "/api/v2/prompt",
   promptStop: (userID: string) =>
     BASE_URL + `/api/v2/users/${userID}/prompt/stop`,
+  promptStatus: (userID: string) =>
+    BASE_URL + `/api/v2/users/${userID}/prompt/status`,
   pgVectorAPIURL: PG_VECTOR_API_URL,
   // Knowledge Graph Endpoints
   kgSubjectsSearch: PG_VECTOR_API_URL + "/kg/subjects/search",

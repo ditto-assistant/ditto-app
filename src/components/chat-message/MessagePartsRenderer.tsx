@@ -151,7 +151,7 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
             key={key}
             src={part.content}
             alt={part.alt || `${keyPrefix} image`}
-            className="rounded-md border border-border max-w-full cursor-pointer hover:opacity-90 transition-opacity"
+            className="rounded-md border border-border max-w-md max-h-64 w-auto h-auto object-contain cursor-pointer hover:opacity-90 transition-opacity"
             draggable={false}
             onClick={(e) => {
               e.stopPropagation()
@@ -277,7 +277,7 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
                     <img
                       src={imageURL}
                       alt={metadata?.title || "Generated image"}
-                      className="rounded-md border border-border max-w-full"
+                      className="rounded-md border border-border max-w-md max-h-64 w-auto h-auto object-contain cursor-pointer hover:opacity-90 transition-opacity"
                       draggable={false}
                       onClick={(e) => {
                         e.stopPropagation()

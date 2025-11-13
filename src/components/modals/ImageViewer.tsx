@@ -161,12 +161,12 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
 
   const handleZoomIn = () => {
     triggerHaptic(HapticPattern.Light)
-    setScale((prevScale) => Math.min(prevScale + 0.25, 5)) // Max zoom 5x
+    setScale((prevScale) => Math.min(prevScale * 1.5, 4)) // Max zoom 4x
   }
 
   const handleZoomOut = () => {
     triggerHaptic(HapticPattern.Light)
-    setScale((prevScale) => Math.max(prevScale - 0.25, 0.5)) // Min zoom 0.5x
+    setScale((prevScale) => Math.max(prevScale / 1.5, 1)) // Min zoom fit-to-screen (1x)
   }
 
   const handleReset = () => {
@@ -181,7 +181,7 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
     if (e.ctrlKey) {
       e.preventDefault()
       const delta = e.deltaY * -0.01
-      const newScale = Math.min(Math.max(scale + delta, 0.5), 5)
+      const newScale = Math.min(Math.max(scale + delta, 1), 4) // Min fit-to-screen, max 4x
       setScale(newScale)
     }
   }
@@ -216,7 +216,7 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
 
         // Calculate new scale based on distance change
         const pinchScale = currentDistance / initialDistance
-        const newScale = Math.min(Math.max(initialScale * pinchScale, 0.5), 5)
+        const newScale = Math.min(Math.max(initialScale * pinchScale, 1), 4) // Min fit-to-screen, max 4x
 
         setScale(newScale)
       }
@@ -359,7 +359,9 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
               className="media-viewer-content image-viewer-img"
               style={{
                 transform: `scale(${scale}) translate(${position.x / scale}px, ${position.y / scale}px)`,
-                transition: isDragging ? "none" : "transform 0.2s ease",
+                transition: isDragging
+                  ? "none"
+                  : "transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
                 maxWidth: scale <= 1 ? "100%" : "none",
                 maxHeight: scale <= 1 ? "100%" : "none",
               }}

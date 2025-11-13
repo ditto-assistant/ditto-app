@@ -15,7 +15,10 @@ import { useAuth, useAuthToken } from "./useAuth"
 import { BASE_URL } from "@/firebaseConfig"
 import { Memory } from "@/api/getMemories"
 import { cancelPrompt, type PromptV2Content } from "@/api/LLM"
-import { onMemoryUpdated } from "@/lib/memoryEvents"
+import {
+  onMemoryUpdated,
+  type MemoryUpdatedEventDetail,
+} from "@/lib/memoryEvents"
 
 interface ConversationResponse {
   items: Memory[]
@@ -121,10 +124,15 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
 
   // Listen for memory updates (deletions) and invalidate conversation query
   useEffect(() => {
-    const handleMemoryUpdate = () => {
-      queryClient.invalidateQueries({
-        queryKey: ["conversations", user?.uid, tok.data],
-      })
+    const handleMemoryUpdate = (
+      event: CustomEvent<MemoryUpdatedEventDetail>
+    ) => {
+      // Only invalidate on deletions - new messages are already in cache via finalizeOptimisticMessage
+      if (event.detail?.action === "deleted") {
+        queryClient.invalidateQueries({
+          queryKey: ["conversations", user?.uid, tok.data],
+        })
+      }
     }
 
     if (user?.uid && tok.data) {

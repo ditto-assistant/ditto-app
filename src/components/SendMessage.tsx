@@ -14,7 +14,12 @@ import {
   FileText,
   AudioLines,
 } from "lucide-react"
-import { prompt, cancelPrompt, type PromptV2Content } from "@/api/LLM"
+import {
+  prompt,
+  cancelPrompt,
+  getStreamStatus,
+  type PromptV2Content,
+} from "@/api/LLM"
 import { uploadImage, uploadFile } from "@/api/userContent"
 import { PersonalityStorage } from "@/lib/personalityStorage"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
@@ -92,6 +97,7 @@ export default function SendMessage({
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    refetch,
   } = useConversationHistory()
   const {
     message,
@@ -155,6 +161,75 @@ export default function SendMessage({
   useEffect(() => {
     setShowSalesPitch(shouldShowSalesPitch)
   }, [shouldShowSalesPitch])
+
+  // Check stream status on mount and poll while streaming
+  useEffect(() => {
+    if (!authUser?.uid) return
+
+    let pollingInterval: ReturnType<typeof setInterval> | null = null
+    let isCancelled = false
+
+    const checkAndPollStreamStatus = async () => {
+      try {
+        const status = await getStreamStatus(authUser.uid)
+        if (isCancelled) return
+
+        if (status.isStreaming) {
+          // Stream is active, show stop button and start polling
+          if (!isWaitingForResponse) {
+            setIsWaitingForResponse(true)
+          }
+
+          // Start polling every 2 seconds
+          if (!pollingInterval) {
+            pollingInterval = setInterval(async () => {
+              if (isCancelled) return
+              try {
+                const pollStatus = await getStreamStatus(authUser.uid)
+                if (isCancelled) return
+
+                if (!pollStatus.isStreaming) {
+                  // Stream completed, stop polling and refetch conversations
+                  if (pollingInterval) {
+                    clearInterval(pollingInterval)
+                    pollingInterval = null
+                  }
+                  setIsWaitingForResponse(false)
+                  // Trigger conversation refetch to get finalized message
+                  refetch()
+                }
+              } catch (error) {
+                console.error("Error polling stream status:", error)
+                // Continue polling on error
+              }
+            }, 2000)
+          }
+        } else {
+          // No active stream, ensure stop button is hidden
+          if (isWaitingForResponse) {
+            setIsWaitingForResponse(false)
+          }
+          if (pollingInterval) {
+            clearInterval(pollingInterval)
+            pollingInterval = null
+          }
+        }
+      } catch (error) {
+        console.error("Error checking stream status:", error)
+        // Don't set waiting state on error
+      }
+    }
+
+    // Initial check
+    checkAndPollStreamStatus()
+
+    return () => {
+      isCancelled = true
+      if (pollingInterval) {
+        clearInterval(pollingInterval)
+      }
+    }
+  }, [authUser?.uid, isWaitingForResponse, setIsWaitingForResponse, refetch])
 
   const handleStopGeneration = useCallback(() => {
     if (isWaitingForResponse) {
@@ -754,6 +829,7 @@ export default function SendMessage({
 
   const createImageClearHandler = useCallback(
     (idx: number) => (e: React.MouseEvent) => {
+      e.preventDefault()
       e.stopPropagation()
       handleClearImage(idx)
     },
@@ -1101,6 +1177,7 @@ export default function SendMessage({
                   <Button
                     variant="ghost"
                     size="icon"
+                    type="button"
                     className="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                     onClick={createImageClearHandler(idx)}
                   >
@@ -1120,8 +1197,10 @@ export default function SendMessage({
                 <Button
                   variant="ghost"
                   size="icon"
+                  type="button"
                   className="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                   onClick={(e) => {
+                    e.preventDefault()
                     e.stopPropagation()
                     setDocuments((prev) => prev.filter((_, i) => i !== idx))
                   }}
@@ -1141,8 +1220,10 @@ export default function SendMessage({
                 <Button
                   variant="ghost"
                   size="icon"
+                  type="button"
                   className="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                   onClick={(e) => {
+                    e.preventDefault()
                     e.stopPropagation()
                     setAudios((prev) => prev.filter((_, i) => i !== idx))
                   }}
