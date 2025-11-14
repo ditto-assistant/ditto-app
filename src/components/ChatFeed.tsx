@@ -10,7 +10,9 @@ import {
 import { usePlatform } from "@/hooks/usePlatform"
 import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
 import { useReducedMotion } from "@/hooks/useReducedMotion"
+import { useComposeContext } from "@/contexts/ComposeContext"
 import ChatMessage from "./chat-message/ChatMessage"
+import TypingIndicator from "./chat-message/TypingIndicator"
 import {
   SCROLL_CONSTANTS,
   UI_CONSTANTS,
@@ -55,6 +57,8 @@ function useScrollState() {
   const userScrollingKeyboardRef = useRef(false)
   const userScrollingManualRef = useRef(false)
   const streamingTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  // Persistent flag that prevents ALL auto-scroll during entire stream duration once user scrolls away
+  const persistentManualScrollDuringStreamRef = useRef(false)
 
   // Scroll position tracking
   const isInitialScrollRef = useRef(true)
@@ -70,6 +74,7 @@ function useScrollState() {
     userScrollingKeyboardRef,
     userScrollingManualRef,
     streamingTimeoutRef,
+    persistentManualScrollDuringStreamRef,
     isInitialScrollRef,
     prevScrollTopRef,
     scrollHeightRef,
@@ -105,6 +110,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     userScrollingKeyboardRef,
     userScrollingManualRef,
     streamingTimeoutRef,
+    persistentManualScrollDuringStreamRef,
     isInitialScrollRef,
     prevScrollTopRef,
     scrollHeightRef,
@@ -115,6 +121,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     userScrollingManualRef.current = false
     userScrollingImageRef.current = false
     userScrollingKeyboardRef.current = false
+    persistentManualScrollDuringStreamRef.current = false
     // Notify parent that manual scrolling has stopped
     onManualScrollStateChange?.(false)
   }, [
@@ -122,6 +129,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     userScrollingManualRef,
     userScrollingImageRef,
     userScrollingKeyboardRef,
+    persistentManualScrollDuringStreamRef,
   ])
 
   const rafIdRef = useRef<number | null>(null)
@@ -408,6 +416,8 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
 
           if (significantScrollUp && awayFromBottom) {
             userScrollingManualRef.current = true
+            // Set persistent flag that prevents ALL auto-scroll during entire stream duration
+            persistentManualScrollDuringStreamRef.current = true
             // Notify parent of manual scroll state change
             onManualScrollStateChange?.(true)
 
@@ -454,6 +464,8 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
         const isActuallyAtBottom = scrollHeight - scrollTop - clientHeight < 10 // Very strict bottom detection
         if (isActuallyAtBottom) {
           clearAllScrollFlags()
+          // Clear persistent flag when user explicitly returns to bottom
+          persistentManualScrollDuringStreamRef.current = false
           // Notify parent that manual scrolling has stopped
           onManualScrollStateChange?.(false)
         }
@@ -467,6 +479,8 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
           distanceFromBottom > SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
         ) {
           userScrollingManualRef.current = true
+          // Set persistent flag that prevents ALL auto-scroll during entire stream duration
+          persistentManualScrollDuringStreamRef.current = true
           // Notify parent of manual scroll state change
           onManualScrollStateChange?.(true)
 
@@ -525,6 +539,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
       setShowScrollToBottom,
       streamingTimeoutRef,
       userScrollingManualRef,
+      persistentManualScrollDuringStreamRef,
     ]
   )
 
@@ -536,6 +551,8 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
         clearTimeout(streamingTimeoutRef.current)
         streamingTimeoutRef.current = null
       }
+      // Clear persistent scroll flag when streaming ends
+      persistentManualScrollDuringStreamRef.current = false
       cancelRaf()
       return
     }
@@ -570,14 +587,17 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     // During streaming mode, be much more aggressive about auto-scrolling
     const isStreamingMode = streamingTimeoutRef.current !== null
 
-    // During streaming mode, ignore manual scroll flag completely and be very aggressive
+    // Respect persistent scroll flag - only prevent auto-scroll if user scrolled away AND flag is set
+    // If user is at/near bottom, auto-scroll should work regardless of flag (they've returned)
     const shouldAutoScroll =
       scrollContainer &&
       (isStreamingMode
         ? (isAtBottom || isNearBottom) &&
           !userScrollingImageRef.current &&
           !userScrollingKeyboardRef.current &&
-          !userScrollingManualRef.current
+          !userScrollingManualRef.current &&
+          // Only respect persistent flag if user is NOT at bottom (they scrolled away)
+          (isAtBottom || !persistentManualScrollDuringStreamRef.current)
         : (isAtBottom || isNearBottom) &&
           !userScrollingImageRef.current &&
           !userScrollingKeyboardRef.current &&
@@ -589,14 +609,29 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
 
     // Much more aggressive follow-up during streaming
     const followUpTimeout = setTimeout(() => {
-      // During streaming, respect manual scroll flag to allow user interruption
-      const stillShouldAutoScroll = isStreamingMode
-        ? !userScrollingImageRef.current &&
-          !userScrollingKeyboardRef.current &&
-          !userScrollingManualRef.current
-        : !userScrollingImageRef.current &&
-          !userScrollingKeyboardRef.current &&
-          !userScrollingManualRef.current
+      // Check current scroll position for follow-up
+      const currentDistance = scrollContainer
+        ? scrollContainer.scrollHeight -
+          scrollContainer.scrollTop -
+          scrollContainer.clientHeight
+        : 999
+      const isAtBottomForFollowUp =
+        currentDistance < SCROLL_CONSTANTS.AT_BOTTOM_THRESHOLD
+      const isNearBottomForFollowUp =
+        currentDistance < SCROLL_CONSTANTS.NEAR_BOTTOM_THRESHOLD
+
+      // Only respect persistent flag if user is NOT at bottom (they scrolled away)
+      const stillShouldAutoScroll =
+        (isAtBottomForFollowUp || isNearBottomForFollowUp) &&
+        (isAtBottomForFollowUp ||
+          !persistentManualScrollDuringStreamRef.current) &&
+        (isStreamingMode
+          ? !userScrollingImageRef.current &&
+            !userScrollingKeyboardRef.current &&
+            !userScrollingManualRef.current
+          : !userScrollingImageRef.current &&
+            !userScrollingKeyboardRef.current &&
+            !userScrollingManualRef.current)
 
       if (stillShouldAutoScroll) {
         scrollToBottom("auto")
@@ -604,13 +639,28 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
         // Extra persistence for streaming - multiple checks
         SCROLL_CONSTANTS.EXTRA_PERSISTENCE_DELAYS.forEach((delay) => {
           const persistenceTimeout = setTimeout(() => {
-            const extraCheck = isStreamingMode
-              ? !userScrollingImageRef.current &&
-                !userScrollingKeyboardRef.current &&
-                !userScrollingManualRef.current
-              : !userScrollingImageRef.current &&
-                !userScrollingKeyboardRef.current &&
-                !userScrollingManualRef.current
+            // Re-check scroll position for each persistence check
+            const persistenceDistance = scrollContainer
+              ? scrollContainer.scrollHeight -
+                scrollContainer.scrollTop -
+                scrollContainer.clientHeight
+              : 999
+            const isAtBottomForPersistence =
+              persistenceDistance < SCROLL_CONSTANTS.AT_BOTTOM_THRESHOLD
+            const isNearBottomForPersistence =
+              persistenceDistance < SCROLL_CONSTANTS.NEAR_BOTTOM_THRESHOLD
+
+            const extraCheck =
+              (isAtBottomForPersistence || isNearBottomForPersistence) &&
+              (isAtBottomForPersistence ||
+                !persistentManualScrollDuringStreamRef.current) &&
+              (isStreamingMode
+                ? !userScrollingImageRef.current &&
+                  !userScrollingKeyboardRef.current &&
+                  !userScrollingManualRef.current
+                : !userScrollingImageRef.current &&
+                  !userScrollingKeyboardRef.current &&
+                  !userScrollingManualRef.current)
 
             if (extraCheck) {
               scrollToBottom("auto")
@@ -646,8 +696,16 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
           scrollContainer.scrollTop -
           scrollContainer.clientHeight
 
+        const isAtBottomForRaf = distance < SCROLL_CONSTANTS.AT_BOTTOM_THRESHOLD
+        const isNearBottomForRaf =
+          distance < SCROLL_CONSTANTS.NEAR_BOTTOM_THRESHOLD
+
+        // Respect persistent scroll flag - only prevent auto-scroll if user scrolled away AND flag is set
+        // If user is at bottom, auto-scroll should work (they've returned)
         if (
-          distance < SCROLL_CONSTANTS.NEAR_BOTTOM_THRESHOLD &&
+          (isAtBottomForRaf || isNearBottomForRaf) &&
+          (isAtBottomForRaf ||
+            !persistentManualScrollDuringStreamRef.current) &&
           !userScrollingImageRef.current &&
           !userScrollingKeyboardRef.current &&
           !userScrollingManualRef.current
@@ -759,6 +817,28 @@ const ChatFeed: React.FC = () => {
   const { showMemoryNetwork } = useMemoryNetwork()
   const { isMobile, isIOS } = usePlatform()
   const { syncsInProgress, checkStatuses, isStreaming } = useMemorySyncContext()
+  const { isWaitingForResponse } = useComposeContext()
+
+  // Listen for scroll trigger event after stream completes (app reopen scenario)
+  useEffect(() => {
+    const handleScrollToBottom = () => {
+      // Only scroll if user hasn't manually scrolled away
+      if (!manualScrollStateRef.current && forceScrollToBottomRef.current) {
+        forceScrollToBottomRef.current()
+      }
+    }
+
+    window.addEventListener(
+      "scrollToBottomAfterStreamComplete",
+      handleScrollToBottom
+    )
+    return () => {
+      window.removeEventListener(
+        "scrollToBottomAfterStreamComplete",
+        handleScrollToBottom
+      )
+    }
+  }, [])
 
   const [messagesVisible, setMessagesVisible] = useState(false)
   const [shouldFetchNext, setShouldFetchNext] = useState(false)
@@ -1112,6 +1192,15 @@ const ChatFeed: React.FC = () => {
                 showSyncIndicator={false}
                 syncStage={1}
               />
+            </div>
+          )}
+
+          {/* Show typing indicator when streaming is detected but no optimistic message exists (app reopen scenario) */}
+          {!optimisticMessage && isWaitingForResponse && (
+            <div className="message-pair">
+              <div className="flex items-start gap-2 px-3 py-2">
+                <TypingIndicator />
+              </div>
             </div>
           )}
         </CustomScrollToBottom>

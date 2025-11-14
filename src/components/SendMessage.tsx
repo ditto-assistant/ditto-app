@@ -196,7 +196,14 @@ export default function SendMessage({
                   }
                   setIsWaitingForResponse(false)
                   // Trigger conversation refetch to get finalized message
-                  refetch()
+                  refetch().then(() => {
+                    // After refetch completes, trigger scroll to bottom with delay for DOM rendering
+                    setTimeout(() => {
+                      window.dispatchEvent(
+                        new CustomEvent("scrollToBottomAfterStreamComplete")
+                      )
+                    }, 150)
+                  })
                 }
               } catch (error) {
                 console.error("Error polling stream status:", error)
@@ -976,13 +983,17 @@ export default function SendMessage({
                 onKeyDown={handleKeyDown}
                 value={message}
                 onChange={handleTextareaChange}
-                placeholder="Message Ditto"
+                placeholder={
+                  isWaitingForResponse
+                    ? "Ditto is responding... (you can type your next message)"
+                    : "Message Ditto"
+                }
                 disabled={isUploading}
                 className={textareaClassName}
                 style={{
                   backgroundColor:
                     effectiveTheme === "light" ? "#ffffff" : undefined,
-                  opacity: isUploading ? 0.6 : 1,
+                  opacity: isUploading ? 0.6 : isWaitingForResponse ? 0.85 : 1,
                   cursor: isUploading ? "not-allowed" : "text",
                 }}
               />
