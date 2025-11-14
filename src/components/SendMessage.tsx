@@ -988,7 +988,7 @@ export default function SendMessage({
                 onChange={handleTextareaChange}
                 placeholder={
                   isWaitingForResponse
-                    ? "Ditto is responding... (you can type your next message)"
+                    ? "Ditto is responding..."
                     : "Message Ditto"
                 }
                 disabled={isUploading}

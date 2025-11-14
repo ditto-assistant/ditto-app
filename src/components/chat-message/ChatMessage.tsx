@@ -31,7 +31,6 @@ interface ChatMessageProps {
   hideActions?: {
     delete?: boolean
     memories?: boolean
-    subjects?: boolean
   }
   menuProps: {
     id: string
