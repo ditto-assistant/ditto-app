@@ -175,7 +175,6 @@ export default defineConfig({
       "react-router",
       "firebase/app",
       "firebase/auth",
-      "firebase/firestore",
       "firebase/storage",
     ],
     esbuildOptions: {

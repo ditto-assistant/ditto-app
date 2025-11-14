@@ -8,6 +8,8 @@ export const SCROLL_CONSTANTS = {
   AT_BOTTOM_THRESHOLD: 80, // px - strict "at bottom" threshold
   VERY_FAR_FROM_BOTTOM: 400, // px - threshold for very far from bottom
   SCROLL_TO_TOP_THRESHOLD: 50, // px - threshold for scroll to top detection
+  DETACH_THRESHOLD: 50, // px - distance from bottom to consider user "detached" from auto-scroll
+  REATTACH_THRESHOLD: 10, // px - tight threshold for reattaching when user returns to bottom
 
   // Scroll amount thresholds
   SIGNIFICANT_SCROLL_UP: 20, // px - threshold for detecting manual scroll up
@@ -19,6 +21,7 @@ export const SCROLL_CONSTANTS = {
   USER_SCROLL_TIMEOUT: 500, // ms - timeout for user scroll detection
   MANUAL_SCROLL_CLEAR_TIMEOUT: 150, // ms - timeout to clear manual scroll flag during streaming (reduced for responsiveness)
   MANUAL_SCROLL_CLEAR_TIMEOUT_NORMAL: 1000, // ms - timeout to clear manual scroll flag in normal mode
+  MANUAL_SCROLL_COOLDOWN_MS: 100, // ms - cooldown period after manual scroll before allowing auto-scroll
   STREAMING_MODE_TIMEOUT: 5000, // ms - how long to consider content "streaming"
 
   // Follow-up scroll delays

@@ -60,6 +60,10 @@ function useScrollState() {
   // Persistent flag that prevents ALL auto-scroll during entire stream duration once user scrolls away
   const persistentManualScrollDuringStreamRef = useRef(false)
 
+  // Explicit detach tracking for more reliable scroll-jacking prevention
+  const isDetachedFromBottomRef = useRef(false)
+  const lastManualScrollAtRef = useRef<number>(0)
+
   // Scroll position tracking
   const isInitialScrollRef = useRef(true)
   const prevScrollTopRef = useRef(0)
@@ -75,6 +79,8 @@ function useScrollState() {
     userScrollingManualRef,
     streamingTimeoutRef,
     persistentManualScrollDuringStreamRef,
+    isDetachedFromBottomRef,
+    lastManualScrollAtRef,
     isInitialScrollRef,
     prevScrollTopRef,
     scrollHeightRef,
@@ -111,6 +117,8 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     userScrollingManualRef,
     streamingTimeoutRef,
     persistentManualScrollDuringStreamRef,
+    isDetachedFromBottomRef,
+    lastManualScrollAtRef,
     isInitialScrollRef,
     prevScrollTopRef,
     scrollHeightRef,
@@ -122,6 +130,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     userScrollingImageRef.current = false
     userScrollingKeyboardRef.current = false
     persistentManualScrollDuringStreamRef.current = false
+    isDetachedFromBottomRef.current = false
     // Notify parent that manual scrolling has stopped
     onManualScrollStateChange?.(false)
   }, [
@@ -130,6 +139,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     userScrollingImageRef,
     userScrollingKeyboardRef,
     persistentManualScrollDuringStreamRef,
+    isDetachedFromBottomRef,
   ])
 
   const rafIdRef = useRef<number | null>(null)
@@ -169,6 +179,11 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
 
   // Expose force scroll function to parent
   const forceScrollToBottom: ForceScrollFunction = useCallback(() => {
+    // Gate on detach state: don't force scroll if user is detached from bottom
+    if (isDetachedFromBottomRef.current) {
+      return
+    }
+
     // Only clear manual scrolling flags if user hasn't intentionally scrolled up
     // This allows users to interrupt auto-scroll during streaming
     if (!userScrollingManualRef.current) {
@@ -196,7 +211,13 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
       addTimeout(timeout2)
       addTimeout(timeout3)
     }
-  }, [scrollToBottom, clearAllScrollFlags, addTimeout, userScrollingManualRef])
+  }, [
+    scrollToBottom,
+    clearAllScrollFlags,
+    addTimeout,
+    userScrollingManualRef,
+    isDetachedFromBottomRef,
+  ])
 
   useEffect(() => {
     if (onScrollToTopRef) {
@@ -377,155 +398,129 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
   }, [isScrolledToBottom, scrollToBottom, addTimeout])
   // Refs are intentionally omitted to prevent infinite re-renders
 
+  // RAF debounced scroll handler ref to prevent conflicts with streaming updates
+  const scrollRafRef = useRef<number | null>(null)
+
   const handleScroll = useCallback(
     (e: React.UIEvent<HTMLDivElement>) => {
       if (!scrollContainerRef.current) return
 
-      const scrollContainer = scrollContainerRef.current
-      const scrollTop = scrollContainer.scrollTop
-      const scrollHeight = scrollContainer.scrollHeight
-      const clientHeight = scrollContainer.clientHeight
+      // Cancel any pending RAF callback
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current)
+      }
 
-      const isBottom =
-        scrollHeight - scrollTop - clientHeight <
-        SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+      // Defer heavy scroll logic to RAF to avoid conflicts with streaming updates
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null
 
-      // Detect scroll direction change more immediately
-      const scrollDirection =
-        scrollTop > prevScrollTopRef.current ? "down" : "up"
-      const isStreamingMode = streamingTimeoutRef.current !== null
+        if (!scrollContainerRef.current) return
 
-      // Only mark as manual scrolling if:
-      // 1. User scrolled away from bottom AND
-      // 2. The scroll position actually decreased significantly (user scrolled up) AND
-      // 3. Content hasn't changed AND we're not in streaming mode
-      if (!isBottom && isScrolledToBottom) {
-        const contentUnchanged = scrollHeight === scrollHeightRef.current
+        const scrollContainer = scrollContainerRef.current
+        const scrollTop = scrollContainer.scrollTop
+        const scrollHeight = scrollContainer.scrollHeight
+        const clientHeight = scrollContainer.clientHeight
 
-        // During streaming mode, be EXTREMELY restrictive about manual scroll detection
-        if (isStreamingMode) {
-          // During streaming, be more responsive to user scrolling to allow interruption
-          // 1. User scrolled up by more than threshold
-          // 2. AND they're currently away from bottom
-          const significantScrollUp =
-            scrollTop <
-            prevScrollTopRef.current - SCROLL_CONSTANTS.SIGNIFICANT_SCROLL_UP
-          const awayFromBottom =
-            scrollHeight - scrollTop - clientHeight >
-            SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+        const distanceFromBottom = scrollHeight - scrollTop - clientHeight
+        const isBottom =
+          distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
 
-          if (significantScrollUp && awayFromBottom) {
-            userScrollingManualRef.current = true
-            // Set persistent flag that prevents ALL auto-scroll during entire stream duration
-            persistentManualScrollDuringStreamRef.current = true
-            // Notify parent of manual scroll state change
-            onManualScrollStateChange?.(true)
+        // Detect scroll direction
+        const scrollDirection =
+          scrollTop > prevScrollTopRef.current ? "down" : "up"
+        const isStreamingMode = streamingTimeoutRef.current !== null
 
-            // If we're in streaming mode, clear the streaming timeout to give user full control
-            if (isStreamingMode && streamingTimeoutRef.current) {
-              clearTimeout(streamingTimeoutRef.current)
-              streamingTimeoutRef.current = null
+        // Explicit detach tracking: check if user is detached from bottom
+        // Detach when user scrolls away beyond DETACH_THRESHOLD, regardless of content changes
+        const isDetached =
+          distanceFromBottom > SCROLL_CONSTANTS.DETACH_THRESHOLD
+        const isReattached =
+          distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
+
+        // Update detach state
+        if (isDetached && !isDetachedFromBottomRef.current) {
+          // User just detached - mark it and record timestamp
+          isDetachedFromBottomRef.current = true
+          lastManualScrollAtRef.current = Date.now()
+          userScrollingManualRef.current = true
+          persistentManualScrollDuringStreamRef.current = true
+          onManualScrollStateChange?.(true)
+        } else if (isReattached && isDetachedFromBottomRef.current) {
+          // User returned to bottom - clear detach state
+          const timeSinceLastScroll = Date.now() - lastManualScrollAtRef.current
+          // Only reattach if enough time has passed (cooldown) or user is truly at bottom
+          if (
+            timeSinceLastScroll > SCROLL_CONSTANTS.MANUAL_SCROLL_COOLDOWN_MS ||
+            distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
+          ) {
+            isDetachedFromBottomRef.current = false
+            clearAllScrollFlags()
+          }
+        }
+
+        // Legacy manual scroll detection for backward compatibility
+        if (!isBottom && isScrolledToBottom) {
+          const contentUnchanged = scrollHeight === scrollHeightRef.current
+
+          if (isStreamingMode) {
+            const significantScrollUp =
+              scrollTop <
+              prevScrollTopRef.current - SCROLL_CONSTANTS.SIGNIFICANT_SCROLL_UP
+            const awayFromBottom =
+              distanceFromBottom >
+              SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+
+            if (significantScrollUp && awayFromBottom) {
+              userScrollingManualRef.current = true
+              persistentManualScrollDuringStreamRef.current = true
+              onManualScrollStateChange?.(true)
             }
-
-            // During streaming, don't auto-clear the manual scroll flag
-            // User must explicitly resume by scrolling to bottom or clicking button
-            if (!isStreamingMode) {
+          } else {
+            const scrolledUp =
+              scrollTop <
+              prevScrollTopRef.current - SCROLL_CONSTANTS.SIGNIFICANT_SCROLL_UP
+            if (scrolledUp && contentUnchanged) {
+              userScrollingManualRef.current = true
+              onManualScrollStateChange?.(true)
               const timeout = setTimeout(() => {
                 userScrollingManualRef.current = false
-                // Notify parent of manual scroll state change
                 onManualScrollStateChange?.(false)
-              }, SCROLL_CONSTANTS.MANUAL_SCROLL_CLEAR_TIMEOUT)
+              }, SCROLL_CONSTANTS.MANUAL_SCROLL_CLEAR_TIMEOUT_NORMAL)
               addTimeout(timeout)
             }
           }
-        } else {
-          // Normal mode - less restrictive
-          const scrolledUp =
-            scrollTop <
-            prevScrollTopRef.current - SCROLL_CONSTANTS.SIGNIFICANT_SCROLL_UP
-          if (scrolledUp && contentUnchanged) {
-            userScrollingManualRef.current = true
-            // Notify parent of manual scroll state change
-            onManualScrollStateChange?.(true)
-            const timeout = setTimeout(() => {
-              userScrollingManualRef.current = false
-              // Notify parent of manual scroll state change
-              onManualScrollStateChange?.(false)
-            }, SCROLL_CONSTANTS.MANUAL_SCROLL_CLEAR_TIMEOUT_NORMAL)
-            addTimeout(timeout)
+        }
+
+        // If user scrolled back to bottom, clear all flags
+        if (isReattached) {
+          const isActuallyAtBottom =
+            distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
+          if (isActuallyAtBottom) {
+            clearAllScrollFlags()
           }
         }
-      }
 
-      // If user scrolled back to bottom, clear all manual scrolling flags more aggressively
-      if (isBottom) {
-        // Only clear manual scroll flags if user is actually at the bottom
-        // This prevents auto-resuming when user is just near the bottom
-        const isActuallyAtBottom = scrollHeight - scrollTop - clientHeight < 10 // Very strict bottom detection
-        if (isActuallyAtBottom) {
-          clearAllScrollFlags()
-          // Clear persistent flag when user explicitly returns to bottom
-          persistentManualScrollDuringStreamRef.current = false
-          // Notify parent that manual scrolling has stopped
-          onManualScrollStateChange?.(false)
-        }
-      }
+        setIsScrolledToBottom(isBottom)
+        setShowScrollToBottom(!isBottom)
 
-      // Additional immediate detection for streaming mode interruption
-      if (isStreamingMode && scrollDirection === "up" && !isBottom) {
-        // If user is scrolling up during streaming and not at bottom, mark as manual scrolling
-        const distanceFromBottom = scrollHeight - scrollTop - clientHeight
+        const isNearTop = scrollTop < SCROLL_CONSTANTS.SCROLL_TO_TOP_THRESHOLD
+
         if (
-          distanceFromBottom > SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+          isNearTop &&
+          scrollTop < prevScrollTopRef.current &&
+          scrollHeightRef.current === scrollHeight
         ) {
-          userScrollingManualRef.current = true
-          // Set persistent flag that prevents ALL auto-scroll during entire stream duration
-          persistentManualScrollDuringStreamRef.current = true
-          // Notify parent of manual scroll state change
-          onManualScrollStateChange?.(true)
-
-          // If we're in streaming mode, clear the streaming timeout to give user full control
-          if (isStreamingMode && streamingTimeoutRef.current) {
-            clearTimeout(streamingTimeoutRef.current)
-            streamingTimeoutRef.current = null
-          }
-
-          // During streaming, don't auto-clear the manual scroll flag
-          // User must explicitly resume by scrolling to bottom or clicking button
-          if (!isStreamingMode) {
-            // Use a shorter timeout for immediate response during streaming
-            const timeout = setTimeout(() => {
-              userScrollingManualRef.current = false
-              // Notify parent of manual scroll state change
-              onManualScrollStateChange?.(false)
-            }, SCROLL_CONSTANTS.MANUAL_SCROLL_CLEAR_TIMEOUT)
-            addTimeout(timeout)
-          }
+          detectScrollToTop()
         }
-      }
 
-      setIsScrolledToBottom(isBottom)
-      setShowScrollToBottom(!isBottom)
+        prevScrollTopRef.current = scrollTop
+        scrollHeightRef.current = scrollHeight
 
-      const isNearTop = scrollTop < SCROLL_CONSTANTS.SCROLL_TO_TOP_THRESHOLD
-
-      if (
-        isNearTop &&
-        scrollTop < prevScrollTopRef.current &&
-        scrollHeightRef.current === scrollHeight
-      ) {
-        detectScrollToTop()
-      }
-
-      prevScrollTopRef.current = scrollTop
-      scrollHeightRef.current = scrollHeight
-
-      if (onScroll) {
-        onScroll(e.nativeEvent)
-      }
+        if (onScroll) {
+          onScroll(e.nativeEvent)
+        }
+      })
     },
-    // Refs and state setters are intentionally omitted to prevent infinite re-renders
-
     [
       isScrolledToBottom,
       detectScrollToTop,
@@ -540,6 +535,8 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
       streamingTimeoutRef,
       userScrollingManualRef,
       persistentManualScrollDuringStreamRef,
+      isDetachedFromBottomRef,
+      lastManualScrollAtRef,
     ]
   )
 
@@ -553,6 +550,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
       }
       // Clear persistent scroll flag when streaming ends
       persistentManualScrollDuringStreamRef.current = false
+      isDetachedFromBottomRef.current = false
       cancelRaf()
       return
     }
@@ -587,10 +585,11 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     // During streaming mode, be much more aggressive about auto-scrolling
     const isStreamingMode = streamingTimeoutRef.current !== null
 
-    // Respect persistent scroll flag - only prevent auto-scroll if user scrolled away AND flag is set
-    // If user is at/near bottom, auto-scroll should work regardless of flag (they've returned)
+    // Gate auto-scroll on detach state: only allow if user is at bottom OR not detached
+    // If user is detached and away from bottom, prevent all auto-scroll
     const shouldAutoScroll =
       scrollContainer &&
+      !isDetachedFromBottomRef.current && // Early return if detached
       (isStreamingMode
         ? (isAtBottom || isNearBottom) &&
           !userScrollingImageRef.current &&
@@ -620,8 +619,9 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
       const isNearBottomForFollowUp =
         currentDistance < SCROLL_CONSTANTS.NEAR_BOTTOM_THRESHOLD
 
-      // Only respect persistent flag if user is NOT at bottom (they scrolled away)
+      // Gate follow-up auto-scroll on detach state
       const stillShouldAutoScroll =
+        !isDetachedFromBottomRef.current && // Early return if detached
         (isAtBottomForFollowUp || isNearBottomForFollowUp) &&
         (isAtBottomForFollowUp ||
           !persistentManualScrollDuringStreamRef.current) &&
@@ -651,6 +651,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
               persistenceDistance < SCROLL_CONSTANTS.NEAR_BOTTOM_THRESHOLD
 
             const extraCheck =
+              !isDetachedFromBottomRef.current && // Gate on detach state
               (isAtBottomForPersistence || isNearBottomForPersistence) &&
               (isAtBottomForPersistence ||
                 !persistentManualScrollDuringStreamRef.current) &&
@@ -700,9 +701,9 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
         const isNearBottomForRaf =
           distance < SCROLL_CONSTANTS.NEAR_BOTTOM_THRESHOLD
 
-        // Respect persistent scroll flag - only prevent auto-scroll if user scrolled away AND flag is set
-        // If user is at bottom, auto-scroll should work (they've returned)
+        // Gate RAF auto-scroll on detach state
         if (
+          !isDetachedFromBottomRef.current && // Early return if detached
           (isAtBottomForRaf || isNearBottomForRaf) &&
           (isAtBottomForRaf ||
             !persistentManualScrollDuringStreamRef.current) &&
@@ -741,6 +742,11 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     return () => {
       cancelRaf()
       clearAllTimeouts()
+      // Cancel any pending scroll RAF
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current)
+        scrollRafRef.current = null
+      }
     }
   }, [clearAllTimeouts, cancelRaf])
 
@@ -819,7 +825,65 @@ const ChatFeed: React.FC = () => {
   const { syncsInProgress, checkStatuses, isStreaming } = useMemorySyncContext()
   const { isWaitingForResponse } = useComposeContext()
 
-  // Listen for scroll trigger event after stream completes (app reopen scenario)
+  // Initialize last assistant message ID on mount or when messages first load
+  useEffect(() => {
+    if (messages.length > 0 && lastAssistantMessageIdRef.current === null) {
+      // Find the last assistant message (messages are in reverse chronological order)
+      const lastAssistantMessage = messages.find(
+        (msg) => msg.output && msg.output.length > 0
+      )
+      if (lastAssistantMessage) {
+        lastAssistantMessageIdRef.current = lastAssistantMessage.id
+      }
+    }
+  }, [messages])
+
+  // Detect stream completion and trigger scroll when appropriate
+  useEffect(() => {
+    const isCurrentlyStreaming = isWaitingForResponse || !!optimisticMessage
+
+    // Detect transition from streaming to not streaming
+    if (wasStreamingRef.current && !isCurrentlyStreaming) {
+      // Streaming just finished - check if we have a new assistant message
+      // Messages are in reverse chronological order, so find the first one with output (most recent)
+      const lastAssistantMessage = messages.find(
+        (msg) => msg.output && msg.output.length > 0
+      )
+
+      if (lastAssistantMessage) {
+        const newMessageId = lastAssistantMessage.id
+        const hasNewMessage =
+          lastAssistantMessageIdRef.current === null ||
+          newMessageId !== lastAssistantMessageIdRef.current
+
+        // Only scroll if:
+        // 1. User was anchored (not manually scrolled away)
+        // 2. A new message arrived (or this is the first message we're tracking)
+        if (
+          hasNewMessage &&
+          !manualScrollStateRef.current &&
+          forceScrollToBottomRef.current
+        ) {
+          // Schedule scroll after DOM has rendered new content
+          requestAnimationFrame(() => {
+            setTimeout(() => {
+              if (forceScrollToBottomRef.current) {
+                forceScrollToBottomRef.current()
+              }
+            }, 200) // Delay to ensure DOM has fully rendered
+          })
+        }
+
+        // Update last seen message ID
+        lastAssistantMessageIdRef.current = newMessageId
+      }
+    }
+
+    // Update streaming state
+    wasStreamingRef.current = isCurrentlyStreaming
+  }, [isWaitingForResponse, optimisticMessage, messages])
+
+  // Listen for scroll trigger event after stream completes (fallback for app reopen scenario)
   useEffect(() => {
     const handleScrollToBottom = () => {
       // Only scroll if user hasn't manually scrolled away
@@ -849,6 +913,8 @@ const ChatFeed: React.FC = () => {
   const previousSyncCountRef = useRef(0)
   const messagesScrollViewRef = useRef<HTMLDivElement>(null)
   const manualScrollStateRef = useRef(false) // Track manual scroll state from child component
+  const lastAssistantMessageIdRef = useRef<string | null>(null) // Track last assistant message ID for completion detection
+  const wasStreamingRef = useRef(false) // Track previous streaming state
 
   const { addTimeout, clearAllTimeouts } = useTimeoutCleanup()
 

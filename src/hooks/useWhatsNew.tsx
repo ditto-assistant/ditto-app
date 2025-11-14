@@ -1,8 +1,11 @@
 import { useState, useEffect, useCallback } from "react"
 import { getUpdateState } from "@/lib/updateService"
 import { useModal } from "./useModal"
-import { auth } from "@/lib/firebase"
-import { doc, getDoc, setDoc, getFirestore } from "firebase/firestore"
+import { useAuth } from "./useAuth"
+import {
+  useWhatsNewDismissedVersions,
+  useSaveWhatsNewDismissedVersions,
+} from "./useWhatsNewPreferences"
 
 interface UseWhatsNewReturn {
   openWhatsNew: (version?: string, force?: boolean) => void
@@ -23,78 +26,57 @@ export default function useWhatsNew(): UseWhatsNewReturn {
   const { createOpenHandler } = useModal()
   const openWhatsNewModal = createOpenHandler("whatsNew")
   const [currentVersion, setCurrentVersion] = useState<string | null>(null)
+  const { user } = useAuth()
+  const { data: dismissedVersions = [] } = useWhatsNewDismissedVersions(
+    user?.uid
+  )
+  const saveDismissedVersions = useSaveWhatsNewDismissedVersions()
 
-  // Get dismissed versions from localStorage or Firebase
+  // Get dismissed versions from API or localStorage fallback
   const getDismissedVersions = useCallback(async () => {
-    try {
-      const userId = auth.currentUser?.uid
-
-      // Try to get from Firebase if user is authenticated
-      if (userId) {
-        const db = getFirestore()
-        const userPrefsRef = doc(
-          db,
-          "users",
-          userId,
-          "app_preferences",
-          "whatsNew"
-        )
-        const userPrefsDoc = await getDoc(userPrefsRef)
-
-        if (userPrefsDoc.exists()) {
-          return userPrefsDoc.data().dismissedVersions || []
-        }
-      }
-    } catch (error) {
-      console.error("Error reading dismissed versions from Firebase:", error)
+    // Use API data if available
+    if (dismissedVersions.length > 0) {
+      return dismissedVersions
     }
 
     // Fall back to localStorage
     const savedVersions = localStorage.getItem(STORAGE_KEY)
     return savedVersions ? JSON.parse(savedVersions) : []
-  }, [])
+  }, [dismissedVersions])
 
-  // Save dismissed version to localStorage and Firebase
+  // Save dismissed version to API and localStorage
   const saveDismissedVersion = useCallback(
     async (version: string) => {
       try {
-        const dismissedVersions = await getDismissedVersions()
-        if (dismissedVersions.includes(version)) return
+        const currentVersions = await getDismissedVersions()
+        if (currentVersions.includes(version)) return
 
-        const newDismissedVersions = [...dismissedVersions, version]
+        const newDismissedVersions = [...currentVersions, version]
 
         // Save to localStorage first as a fallback
         localStorage.setItem(STORAGE_KEY, JSON.stringify(newDismissedVersions))
 
-        // Save to Firebase if user is authenticated
-        const userId = auth.currentUser?.uid
-        if (userId) {
-          const db = getFirestore()
-          const userPrefsRef = doc(
-            db,
-            "users",
-            userId,
-            "app_preferences",
-            "whatsNew"
-          )
-          await setDoc(
-            userPrefsRef,
-            { dismissedVersions: newDismissedVersions },
-            { merge: true }
-          )
+        // Save to API if user is authenticated
+        if (user?.uid) {
+          try {
+            await saveDismissedVersions.mutateAsync(newDismissedVersions)
+          } catch (error) {
+            console.error("Error saving dismissed version to API:", error)
+            // Continue - localStorage already saved
+          }
         }
       } catch (error) {
         console.error("Error saving dismissed version:", error)
       }
     },
-    [getDismissedVersions]
+    [getDismissedVersions, user?.uid, saveDismissedVersions]
   )
 
   // Check if we should show the modal for a specific version
   const shouldShowForVersion = useCallback(
     async (version: string) => {
-      const dismissedVersions = await getDismissedVersions()
-      return !dismissedVersions.includes(version)
+      const currentVersions = await getDismissedVersions()
+      return !currentVersions.includes(version)
     },
     [getDismissedVersions]
   )

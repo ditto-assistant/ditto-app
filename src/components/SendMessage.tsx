@@ -196,13 +196,16 @@ export default function SendMessage({
                   }
                   setIsWaitingForResponse(false)
                   // Trigger conversation refetch to get finalized message
+                  // Note: ChatFeed now handles scroll positioning post-stream completion internally.
+                  // This event is kept as a fallback for edge cases (e.g., if ChatFeed ref is missing).
                   refetch().then(() => {
-                    // After refetch completes, trigger scroll to bottom with delay for DOM rendering
+                    // Dispatch fallback scroll event with longer delay to account for DOM rendering
+                    // ChatFeed's internal completion detection should handle most cases
                     setTimeout(() => {
                       window.dispatchEvent(
                         new CustomEvent("scrollToBottomAfterStreamComplete")
                       )
-                    }, 150)
+                    }, 300) // Increased delay to account for longer renders
                   })
                 }
               } catch (error) {

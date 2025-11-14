@@ -87,6 +87,12 @@ export const routes = {
   personalityLastSync: PG_VECTOR_API_URL + "/personality/last-sync",
   pairSubjects: PG_VECTOR_API_URL + "/pairs/subjects",
   pairDetails: PG_VECTOR_API_URL + "/pairs/details",
+  // Personality Sync Status (v3 API)
+  personalitySyncStatus: (userID: string) =>
+    BASE_URL + `/api/v3/users/${userID}/personality-sync-status`,
+  // App Preferences (v3 API)
+  whatsNewPreferences: (userID: string) =>
+    BASE_URL + `/api/v3/users/${userID}/app-preferences/whats-new`,
 }
 
 // Firebase Configuration

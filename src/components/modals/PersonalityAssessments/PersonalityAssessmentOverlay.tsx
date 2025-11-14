@@ -35,14 +35,16 @@ import MBTIResults from "./components/MBTIResults"
 import DISCResults from "./components/DISCResults"
 import { BigFivePentagon } from "./components/BigFivePentagon"
 import { routes } from "@/firebaseConfig"
-import { db } from "@/lib/firebase"
-import { doc, setDoc, serverTimestamp, onSnapshot } from "firebase/firestore"
 import {
   PersonalityAssessment,
   BigFiveResults as BigFiveResultsType,
   MBTIResults as MBTIResultsType,
   DISCResults as DISCResultsType,
 } from "./types/assessmentTypes"
+import {
+  usePersonalitySyncStatus,
+  useUpdatePersonalitySyncStatus,
+} from "@/hooks/usePersonalitySyncStatus"
 
 interface LastSyncStatus {
   can_sync: boolean
@@ -59,208 +61,64 @@ export default function PersonalityAssessmentOverlay() {
   const { assessments, loading, error, refetch } = usePersonalityAssessments(
     user?.uid
   )
+  const { data: syncStatusData, isLoading: loadingLastSync } =
+    usePersonalitySyncStatus(user?.uid)
+  const updateSyncStatus = useUpdatePersonalitySyncStatus()
   const [selectedAssessment, setSelectedAssessment] =
     useState<PersonalityAssessment | null>(null)
-  const [isSyncing, setIsSyncing] = useState(false)
-  const [syncStatus, setSyncStatus] = useState<string | null>(null)
-  const [lastSyncStatus, setLastSyncStatus] = useState<LastSyncStatus | null>(
-    null
-  )
-  const [loadingLastSync, setLoadingLastSync] = useState(false)
   const [showInfoModal, setShowInfoModal] = useState(false)
+
+  // Derive sync state from API data
+  const isSyncing =
+    syncStatusData?.status === "processing" ||
+    syncStatusData?.status === "completed"
+  const syncStatus = syncStatusData?.message || null
+  const lastSyncStatus: LastSyncStatus | null = syncStatusData
+    ? {
+        can_sync:
+          syncStatusData.status !== "processing" &&
+          syncStatusData.status !== "completed" &&
+          syncStatusData.status !== "none",
+        last_sync_time: syncStatusData.startedAt || null,
+        hours_until_next_sync: 24,
+        reason:
+          syncStatusData.status === "processing"
+            ? "Sync in progress"
+            : syncStatusData.status === "completed"
+              ? "Recently completed"
+              : syncStatusData.status === "none"
+                ? "Never synced"
+                : "Ready to sync",
+        is_processing: syncStatusData.status === "processing",
+        status: syncStatusData.status,
+      }
+    : null
 
   // Use memory count from the dedicated hook
   const hasEnoughMessages = messageCount >= 30
 
-  const pollForCompletion = useCallback(
-    async (_initialLastSyncTime: string | null) => {
-      if (!user?.uid) return
-
-      let pollCount = 0
-      const maxPolls = 60 // 5 minutes max
-
-      const poll = async () => {
-        try {
-          const token = await user.getIdToken()
-          const response = await fetch(routes.personalityLastSync, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({}),
-          })
-
-          if (response.ok) {
-            const data = await response.json()
-
-            // Check if sync is no longer processing (completion detection)
-            if (!data.is_processing) {
-              // Sync completed!
-              setSyncStatus("Ditto has updated their understanding of you!")
-              setLastSyncStatus(data)
-
-              // Force refresh assessments from API and update localStorage
-              refetch()
-
-              setTimeout(() => {
-                setIsSyncing(false)
-                setSyncStatus(null)
-              }, 2000)
-              return
-            }
-
-            // Update status message based on current state
-            setSyncStatus(
-              "Ditto is getting to know you better. You can close the app and check back later!"
-            )
-          }
-
-          pollCount++
-          if (pollCount < maxPolls) {
-            setTimeout(poll, 5000) // Poll every 5 seconds
-          } else {
-            console.warn("Personality sync polling timeout reached")
-            setSyncStatus(
-              "Ditto is getting to know you better. You can close the app and check back later!"
-            )
-            setTimeout(() => {
-              setIsSyncing(false)
-              setSyncStatus(null)
-            }, 3000)
-          }
-        } catch (error) {
-          console.error("Error polling for completion:", error)
-          setSyncStatus(
-            "Ditto is getting to know you better. You can close the app and check back later!"
-          )
-          setTimeout(() => {
-            setIsSyncing(false)
-            setSyncStatus(null)
-          }, 2000)
-        }
-      }
-
-      // Start polling after a short delay
-      setTimeout(poll, 3000)
-    },
-    [user, refetch]
-  )
-
-  const fetchLastSyncStatus = useCallback(async () => {
-    if (!user?.uid) return
-
-    setLoadingLastSync(true)
-    try {
-      const token = await user.getIdToken()
-      const response = await fetch(routes.personalityLastSync, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({}),
-      })
-
-      if (response.ok) {
-        const data = await response.json()
-        setLastSyncStatus(data)
-
-        // IMMEDIATELY set syncing state based on backend response
-        if (data.is_processing) {
-          setIsSyncing(true)
-          setSyncStatus(
-            "Ditto is getting to know you better. You can close the app and check back later!"
-          )
-          // Always start polling when we detect an active sync
-          pollForCompletion(data.last_sync_time)
-        } else {
-          // If backend says no sync in progress, clear syncing state
-          setIsSyncing(false)
-          setSyncStatus(null)
-        }
-      } else {
-        console.error("Failed to fetch last sync status")
-      }
-    } catch (error) {
-      console.error("Error fetching last sync status:", error)
-    } finally {
-      setLoadingLastSync(false)
-    }
-  }, [user, pollForCompletion])
-
-  // Real-time Firestore listener for instant sync status updates
+  // Handle sync completion
   useEffect(() => {
-    if (!user?.uid) return
-
-    const personalitySyncRef = doc(db, "personality_sync_jobs", user.uid)
-    const unsubscribe = onSnapshot(personalitySyncRef, (doc) => {
-      if (doc.exists()) {
-        const data = doc.data()
-
-        // Update UI state immediately based on Firestore data
-        if (data.status === "processing") {
-          setIsSyncing(true)
-          setSyncStatus(
-            "Ditto is getting to know you better. You can close the app and check back later!"
-          )
-
-          // Update lastSyncStatus
-          setLastSyncStatus({
-            can_sync: false,
-            last_sync_time:
-              data.started_at?.toDate?.()?.toISOString() ||
-              new Date().toISOString(),
-            hours_until_next_sync: 24,
-            reason: "Sync in progress",
-            is_processing: true,
-            status: "processing",
-          })
-
-          // Start polling if not already started
-          if (!isSyncing) {
-            pollForCompletion(
-              data.started_at?.toDate?.()?.toISOString() || null
-            )
-          }
-        } else if (data.status === "completed") {
-          setIsSyncing(false)
-          setSyncStatus("Ditto has updated their understanding of you!")
-
-          // Force refresh assessments from API and update localStorage
-          refetch()
-
-          // Clear status after delay
-          setTimeout(() => {
-            setSyncStatus(null)
-          }, 2000)
-        } else if (data.status === "error") {
-          console.error("Personality sync error:", data.message)
-          setIsSyncing(false)
-          setSyncStatus(null)
-          toast.error(
-            data.message || "Ditto couldn't update their understanding"
-          )
-        }
-      } else {
-        setIsSyncing(false)
-        setSyncStatus(null)
-      }
-    })
-
-    // Also fetch initial status from backend
-    fetchLastSyncStatus()
-
-    return () => {
-      unsubscribe()
+    if (syncStatusData?.status === "completed") {
+      refetch()
+    } else if (syncStatusData?.status === "error") {
+      toast.error(
+        syncStatusData.error ||
+          syncStatusData.message ||
+          "Ditto couldn't update their understanding"
+      )
     }
-  }, [user?.uid, fetchLastSyncStatus, pollForCompletion, refetch]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [
+    syncStatusData?.status,
+    syncStatusData?.error,
+    syncStatusData?.message,
+    refetch,
+  ])
 
   const handleRefresh = useCallback(() => {
     refetch()
-    fetchLastSyncStatus()
     toast.success("Refreshed Ditto's personality understanding")
-  }, [refetch, fetchLastSyncStatus])
+  }, [refetch])
 
   const handleStartAssessment = useCallback(async () => {
     if (!user?.uid) {
@@ -290,38 +148,14 @@ export default function PersonalityAssessmentOverlay() {
     }
 
     try {
-      // STEP 1: Write to Firestore IMMEDIATELY (frontend-driven)
-      const personalitySyncRef = doc(db, "personality_sync_jobs", user.uid)
-      await setDoc(personalitySyncRef, {
+      // STEP 1: Update sync status via API
+      await updateSyncStatus.mutateAsync({
         status: "processing",
-        started_at: serverTimestamp(),
-        last_updated: serverTimestamp(),
         message:
           "Ditto is getting to know you better. You can close the app and check back later!",
-        user_id: user.uid,
-        frontend_initiated: true,
       })
 
-      // STEP 2: Update UI state immediately (since we know document exists)
-      setIsSyncing(true)
-      setSyncStatus(
-        "Ditto is getting to know you better. You can close the app and check back later!"
-      )
-
-      // Update lastSyncStatus immediately
-      setLastSyncStatus({
-        can_sync: false,
-        last_sync_time: new Date().toISOString(),
-        hours_until_next_sync: 24,
-        reason: "Sync in progress",
-        is_processing: true,
-        status: "processing",
-      })
-
-      // STEP 3: Start polling immediately (no delay needed)
-      pollForCompletion(new Date().toISOString())
-
-      // STEP 4: Now call the backend API (backend will find existing document)
+      // STEP 2: Call the backend API to start the sync job
       const token = await user.getIdToken()
 
       const response = await fetch(routes.personalityAssessmentStart, {
@@ -339,11 +173,10 @@ export default function PersonalityAssessmentOverlay() {
         const errorData = await response.json()
         console.error("Failed to start personality sync:", errorData)
 
-        // Clean up Firestore document on API failure
-        await setDoc(personalitySyncRef, {
+        // Update sync status with error
+        await updateSyncStatus.mutateAsync({
           status: "error",
           message: `Backend error: ${errorData.error || "Failed to start sync"}`,
-          last_updated: serverTimestamp(),
           error: errorData.error || "Failed to start sync",
         })
 
@@ -352,22 +185,16 @@ export default function PersonalityAssessmentOverlay() {
     } catch (error) {
       console.error("Failed to start personality assessment:", error)
 
-      // Clean up on error
-      setIsSyncing(false)
-      setSyncStatus(null)
-
-      // Try to update Firestore document with error
+      // Try to update sync status with error
       try {
-        const personalitySyncRef = doc(db, "personality_sync_jobs", user.uid)
-        await setDoc(personalitySyncRef, {
+        await updateSyncStatus.mutateAsync({
           status: "error",
           message: `Error: ${error instanceof Error ? error.message : "Failed to start sync"}`,
-          last_updated: serverTimestamp(),
           error:
             error instanceof Error ? error.message : "Failed to start sync",
         })
       } catch (cleanupError) {
-        console.error("Failed to cleanup Firestore document:", cleanupError)
+        console.error("Failed to update sync status:", cleanupError)
       }
 
       toast.error(
@@ -380,7 +207,7 @@ export default function PersonalityAssessmentOverlay() {
     messageCount,
     isSyncing,
     lastSyncStatus,
-    pollForCompletion,
+    updateSyncStatus,
   ])
 
   const formatDate = (dateString: string | null) => {

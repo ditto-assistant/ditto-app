@@ -131,3 +131,6 @@ dev-setup: check-gcloud setup-dev-env
 	echo "  1. Install dependencies: bun install"
 	echo "  2. Start dev server: just start"
 	echo ""
+
+depcheck:
+    bun run depcheck
