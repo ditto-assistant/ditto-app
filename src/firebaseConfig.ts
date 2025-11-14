@@ -33,13 +33,6 @@ const PG_VECTOR_API_URL = getPGVectorAPIURL(MODE)
 
 export const routes = {
   // v1 API
-  prompt: BASE_URL + "/v1/prompt",
-  embed: BASE_URL + "/v1/embed",
-  search: BASE_URL + "/v1/google-search",
-  imageGeneration: BASE_URL + "/v1/generate-image",
-  searchExamples: BASE_URL + "/v1/search-examples",
-  createPrompt: BASE_URL + "/v1/create-prompt",
-  saveResponse: BASE_URL + "/v1/save-response",
   balance: (
     userID: string,
     email: string,
@@ -54,45 +47,49 @@ export const routes = {
     return url.toString()
   },
   checkoutSession: BASE_URL + "/v1/stripe/checkout-session",
-  presignURL: BASE_URL + "/v1/presign-url",
-  createUploadURL: BASE_URL + "/v1/create-upload-url",
   createPortalSession: BASE_URL + "/v1/stripe/portal-session",
+  embed: BASE_URL + "/v1/embed",
+
   // v2 API
   memories: BASE_URL + "/api/v2/get-memories",
-  promptV2: BASE_URL + "/api/v2/prompt",
-  promptStop: (userID: string) =>
-    BASE_URL + `/api/v2/users/${userID}/prompt/stop`,
   promptStatus: (userID: string) =>
     BASE_URL + `/api/v2/users/${userID}/prompt/status`,
-  pgVectorAPIURL: PG_VECTOR_API_URL,
-  // Knowledge Graph Endpoints
-  kgSubjectsSearch: PG_VECTOR_API_URL + "/kg/subjects/search",
+  promptStop: (userID: string) =>
+    BASE_URL + `/api/v2/users/${userID}/prompt/stop`,
+  promptV2: BASE_URL + "/api/v2/prompt",
+
+  // v3 API
+  personalitySyncStatus: (userID: string) =>
+    BASE_URL + `/api/v3/users/${userID}/personality-sync-status`,
+  syncStatus: (userID: string) =>
+    BASE_URL + `/api/v3/users/${userID}/sync-status`,
+  whatsNewPreferences: (userID: string) =>
+    BASE_URL + `/api/v3/users/${userID}/app-preferences/whats-new`,
+
+  // Knowledge Graph Endpoints (PG Vector API)
   kgPairsSearch: PG_VECTOR_API_URL + "/kg/pairs/search",
   kgSubjectPairs: PG_VECTOR_API_URL + "/kg/subjects/pairs",
   kgSubjectPairsRecent: PG_VECTOR_API_URL + "/kg/subjects/pairs/recent",
+  kgSubjectsSearch: PG_VECTOR_API_URL + "/kg/subjects/search",
   kgTopSubjects: PG_VECTOR_API_URL + "/kg/subjects/top",
   kgTopSubjectsWithPairs:
     PG_VECTOR_API_URL + "/kg/subjects/top-with-recent-pairs",
-  // Memory Management Endpoints
+
+  // Memory Management Endpoints (PG Vector API)
   kgDeleteMemoryPair: (pairId: string) =>
     PG_VECTOR_API_URL + `/memory/pairs/${pairId}/delete`,
   kgRenameSubject: (subjectId: string) =>
     PG_VECTOR_API_URL + `/kg/subjects/${subjectId}/rename`,
-  // Sync Endpoints
-  kgSyncUser: PG_VECTOR_API_URL + "/sync-user",
-  syncStatus: PG_VECTOR_API_URL + "/sync-status",
-  // Personality Assessment Endpoints
-  personalityAssessments: PG_VECTOR_API_URL + "/personality/assessments",
-  personalityAssessmentStart: PG_VECTOR_API_URL + "/personality-assessment",
-  personalityLastSync: PG_VECTOR_API_URL + "/personality/last-sync",
-  pairSubjects: PG_VECTOR_API_URL + "/pairs/subjects",
+
+  // Personality Assessment Endpoints (PG Vector API)
   pairDetails: PG_VECTOR_API_URL + "/pairs/details",
-  // Personality Sync Status (v3 API)
-  personalitySyncStatus: (userID: string) =>
-    BASE_URL + `/api/v3/users/${userID}/personality-sync-status`,
-  // App Preferences (v3 API)
-  whatsNewPreferences: (userID: string) =>
-    BASE_URL + `/api/v3/users/${userID}/app-preferences/whats-new`,
+  pairSubjects: PG_VECTOR_API_URL + "/pairs/subjects",
+  personalityAssessmentStart: PG_VECTOR_API_URL + "/personality-assessment",
+  personalityAssessments: PG_VECTOR_API_URL + "/personality/assessments",
+  personalityLastSync: PG_VECTOR_API_URL + "/personality/last-sync",
+
+  // Sync Endpoints (PG Vector API)
+  kgSyncUser: PG_VECTOR_API_URL + "/sync-user",
 }
 
 // Firebase Configuration

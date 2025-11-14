@@ -5,7 +5,7 @@ import { Result } from "@/types/common"
 
 // Response schemas
 export const SyncStatusSchema = z.object({
-  stage: z.number(),
+  stage: z.number().nullable().optional(),
   status: z.string(),
 })
 export type SyncStatus = z.infer<typeof SyncStatusSchema>
@@ -45,6 +45,7 @@ export async function startSync(
 }
 
 export async function getSyncStatus(
+  userID: string,
   messageIDs: string[]
 ): Promise<Result<Map<string, SyncStatus>>> {
   if (messageIDs.length === 0) {
@@ -56,7 +57,7 @@ export async function getSyncStatus(
   if (!tok.ok) return { err: "No token" }
 
   try {
-    const response = await fetch(routes.syncStatus, {
+    const response = await fetch(routes.syncStatus(userID), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
