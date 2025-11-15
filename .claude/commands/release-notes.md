@@ -56,13 +56,17 @@ You are tasked with creating release notes for a new version of HeyDitto.
 ## Example Feature Descriptions
 
 Good:
+
 - "HeyDitto can now read messages aloud! Look for the speaker icon on messages to hear responses in natural-sounding speech."
 
 Bad:
+
 - "Implemented text-to-speech API integration with audio streaming support"
 
 Good:
+
 - "The model selector has been completely redesigned with a Spotify-inspired interface"
 
 Bad:
+
 - "Refactored ModelDropdown component to use new CSS Grid layout"
