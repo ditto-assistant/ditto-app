@@ -25,114 +25,21 @@ const sections: Section[] = [
       },
       {
         type: "new",
-        title: "Enhanced Camera Input",
+        title: "Multi-Media Attachments",
         description:
-          "Capture and attach images more easily with a dedicated camera button. The attachment icon has been redesigned to a paperclip for better clarity.",
+          "Attach multiple images, audio files, and PDFs to your messages! The attachment system now supports various file types, with a dedicated camera button for quick image capture and a redesigned paperclip icon for clarity.",
       },
       {
         type: "new",
-        title: "Markdown Table Support",
+        title: "Research Tools",
         description:
-          "Messages now beautifully render markdown tables with professional styling, making data and structured information easier to read.",
-      },
-    ],
-  },
-  {
-    title: "Major Improvements",
-    features: [
-      {
-        type: "improved",
-        title: "Firestore Migration to Backend",
-        description:
-          "Conversation storage has been migrated to a more robust backend infrastructure for improved reliability and performance.",
+          "HeyDitto can now search your memories, browse the web, and read links you share to provide more informed and accurate responses. Get answers backed by your conversation history and real-time information.",
       },
       {
-        type: "improved",
-        title: "Streaming UI Enhancements",
+        type: "new",
+        title: "Reasoning Transparency",
         description:
-          "Real-time message streaming is now smoother with improved visual feedback, including better loading indicators and typing animations.",
-      },
-      {
-        type: "improved",
-        title: "Model Preferences Interface",
-        description:
-          "The model selector has been completely redesigned with a Spotify-inspired interface, making it easier to browse and select AI models with detailed information and filters.",
-      },
-      {
-        type: "improved",
-        title: "Mobile Layout Optimizations",
-        description:
-          "Enhanced responsive design throughout the app ensures a better experience on phones and tablets, with improved touch interactions.",
-      },
-      {
-        type: "improved",
-        title: "Memory Dashboard Polish",
-        description:
-          "The memory network visualization now features theme-aware styling with beautiful neon colors and improved visual hierarchy.",
-      },
-    ],
-  },
-  {
-    title: "Bug Fixes & Polish",
-    features: [
-      {
-        type: "fixed",
-        title: "Image Handling",
-        description:
-          "Fixed issues with image capture, ordering of pasted images, and prevented attachment corruption when adding multiple images.",
-      },
-      {
-        type: "fixed",
-        title: "Memory Operations",
-        description:
-          "Resolved issues with memory deletion, improved error messages for missing memories, and fixed memory network rendering bugs.",
-      },
-      {
-        type: "fixed",
-        title: "Tool Streaming",
-        description:
-          "Fixed bugs in tool response streaming and ensured tool calls display correctly with proper labels and loading states.",
-      },
-      {
-        type: "fixed",
-        title: "Auto-Scroll Behavior",
-        description:
-          "You can now interrupt auto-scroll during AI response generation, giving you better control over message navigation.",
-      },
-      {
-        type: "fixed",
-        title: "Update Notifications",
-        description:
-          "Eliminated layout shift bugs when update notifications appear, providing a smoother user experience.",
-      },
-      {
-        type: "fixed",
-        title: "Code Block Rendering",
-        description:
-          "Fixed rendering issues with markdown code blocks, list formatting, and tables to ensure content displays correctly.",
-      },
-    ],
-  },
-  {
-    title: "Developer Experience",
-    features: [
-      {
-        type: "improved",
-        title: "Frontend Cleanup",
-        description:
-          "Extensive code refactoring and cleanup for better maintainability, including removal of deprecated constants and unused dependencies.",
-      },
-      {
-        type: "improved",
-        title: "Security Updates",
-        description:
-          "Updated dependencies and improved security posture throughout the application.",
-      },
-      {
-        type: "improved",
-        title: "Accessibility Improvements",
-        description:
-          "Enhanced accessibility features, improved type safety, and prevented potential memory leaks in component lifecycle.",
+          "See how HeyDitto thinks! When using advanced reasoning models, you can now view the AI's reasoning process in real-time. Look for the 'Thinking...' section with a brain icon to peek into the thought process behind each response.",
       },
     ],
   },
