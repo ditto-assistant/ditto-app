@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { BASE_URL } from "@/firebaseConfig"
+import { BASE_URL, routes } from "@/firebaseConfig"
 import { getToken } from "@/api/auth"
 
 const PersonalitySyncStatusSchema = z.object({
@@ -96,6 +96,62 @@ export async function updatePersonalitySyncStatus(
     }
   } catch (error) {
     console.error("Error updating personality sync status:", error)
+    return error instanceof Error ? error : new Error("Unknown error occurred")
+  }
+}
+
+const PersonalityLastSyncSchema = z.object({
+  can_sync: z.boolean(),
+  last_sync_time: z.string().nullable().optional(),
+  hours_until_next_sync: z.number(),
+  reason: z.string(),
+  is_processing: z.boolean(),
+  status: z.string().nullable().optional(),
+})
+
+export type PersonalityLastSync = z.infer<typeof PersonalityLastSyncSchema>
+
+export async function getPersonalityLastSync(
+  userID: string
+): Promise<PersonalityLastSync | Error> {
+  const tok = await getToken()
+  if (tok.err) {
+    return new Error(`Unable to get token: ${tok.err}`)
+  }
+  if (!tok.ok) {
+    return new Error("No token")
+  }
+
+  try {
+    const response = await fetch(routes.personalityLastSync, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tok.ok.token}`,
+      },
+      body: JSON.stringify({
+        user_id: userID,
+      }),
+    })
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      return new Error(
+        `Failed to get last sync status: HTTP ${response.status} - ${errorText}`
+      )
+    }
+
+    const data = await response.json()
+
+    const validatedData = PersonalityLastSyncSchema.safeParse(data)
+    if (!validatedData.success) {
+      console.error("Validation error:", validatedData.error)
+      return new Error("Invalid response from server")
+    }
+
+    return validatedData.data
+  } catch (error) {
+    console.error("Error getting personality last sync:", error)
     return error instanceof Error ? error : new Error("Unknown error occurred")
   }
 }

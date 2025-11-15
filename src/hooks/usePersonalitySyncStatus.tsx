@@ -2,7 +2,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   getPersonalitySyncStatus,
   updatePersonalitySyncStatus,
+  getPersonalityLastSync,
   PersonalitySyncStatus,
+  PersonalityLastSync,
   UpdatePersonalitySyncStatusRequest,
 } from "@/api/personalitySync"
 import { useAuth } from "./useAuth"
@@ -20,6 +22,22 @@ export function usePersonalitySyncStatus(userID: string | undefined) {
     },
     enabled: !!userID,
     refetchInterval: 5000, // Poll every 5 seconds
+  })
+}
+
+export function usePersonalityLastSync(userID: string | undefined) {
+  return useQuery<PersonalityLastSync, Error>({
+    queryKey: ["personalityLastSync", userID],
+    queryFn: async () => {
+      if (!userID) throw new Error("User ID is required")
+      const result = await getPersonalityLastSync(userID)
+      if (result instanceof Error) {
+        throw result
+      }
+      return result
+    },
+    enabled: !!userID,
+    refetchInterval: 30000, // Poll every 30 seconds (rate limits don't change as frequently)
   })
 }
 

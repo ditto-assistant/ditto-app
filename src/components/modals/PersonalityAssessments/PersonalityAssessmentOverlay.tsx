@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   Brain,
   User,
@@ -43,6 +43,7 @@ import {
 } from "./types/assessmentTypes"
 import {
   usePersonalitySyncStatus,
+  usePersonalityLastSync,
   useUpdatePersonalitySyncStatus,
 } from "@/hooks/usePersonalitySyncStatus"
 
@@ -61,8 +62,9 @@ export default function PersonalityAssessmentOverlay() {
   const { assessments, loading, error, refetch } = usePersonalityAssessments(
     user?.uid
   )
-  const { data: syncStatusData, isLoading: loadingLastSync } =
-    usePersonalitySyncStatus(user?.uid)
+  const { data: syncStatusData } = usePersonalitySyncStatus(user?.uid)
+  const { data: lastSyncStatusData, isLoading: loadingLastSync } =
+    usePersonalityLastSync(user?.uid)
   const updateSyncStatus = useUpdatePersonalitySyncStatus()
   const [selectedAssessment, setSelectedAssessment] =
     useState<PersonalityAssessment | null>(null)
@@ -73,12 +75,25 @@ export default function PersonalityAssessmentOverlay() {
     syncStatusData?.status === "processing" ||
     syncStatusData?.status === "completed"
   const syncStatus = syncStatusData?.message || null
-  const lastSyncStatus: LastSyncStatus | null = syncStatusData
-    ? {
+
+  // Use rate limit data from Python service, fallback to Firestore status if not available
+  const lastSyncStatus: LastSyncStatus | null = useMemo(() => {
+    if (lastSyncStatusData) {
+      return {
+        can_sync: lastSyncStatusData.can_sync,
+        last_sync_time: lastSyncStatusData.last_sync_time || null,
+        hours_until_next_sync: lastSyncStatusData.hours_until_next_sync,
+        reason: lastSyncStatusData.reason,
+        is_processing: lastSyncStatusData.is_processing,
+        status: lastSyncStatusData.status || undefined,
+      }
+    }
+    // Fallback to Firestore status if Python service data not available
+    if (syncStatusData) {
+      return {
         can_sync:
           syncStatusData.status !== "processing" &&
-          syncStatusData.status !== "completed" &&
-          syncStatusData.status !== "none",
+          syncStatusData.status !== "completed",
         last_sync_time: syncStatusData.startedAt || null,
         hours_until_next_sync: 24,
         reason:
@@ -92,7 +107,9 @@ export default function PersonalityAssessmentOverlay() {
         is_processing: syncStatusData.status === "processing",
         status: syncStatusData.status,
       }
-    : null
+    }
+    return null
+  }, [lastSyncStatusData, syncStatusData])
 
   // Use memory count from the dedicated hook
   const hasEnoughMessages = messageCount >= 30
