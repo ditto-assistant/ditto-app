@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react"
-import { debounce } from "perfect-debounce"
 import { toast } from "sonner"
 import {
   Paperclip,
@@ -34,10 +33,11 @@ import { useMediaViewer } from "@/hooks/useImageViewer"
 import { useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { usePlatform } from "@/hooks/usePlatform"
-import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useUser } from "@/hooks/useUser"
 import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
 import { useTheme } from "@/components/theme-provider"
+import { useCameraAvailability } from "@/hooks/useCameraAvailability"
+import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -76,14 +76,12 @@ export default function SendMessage({
   const [audios, setAudios] = useState<File[]>([])
   const [isUploading, setIsUploading] = useState(false)
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
-  // Track blob URLs for cleanup
   const blobUrlsRef = useRef<Map<File, string>>(new Map())
   const preferences = useModelPreferences()
   const { setMediaUrl } = useMediaViewer()
   const { theme } = useTheme()
   const balance = useBalance()
   const { isMobile, isIOS, isPWA, safeAreaBottom } = usePlatform()
-
   const {
     addOptimisticMessage,
     updateOptimisticResponse,
@@ -108,55 +106,22 @@ export default function SendMessage({
     registerSubmitCallback,
     appendToMessage,
   } = useComposeContext()
-
   const { triggerSync } = useMemorySyncContext()
-
   const modal = useModal()
   const openTokenModal = modal.createOpenHandler("tokenCheckout")
   const openSubscriptionsTab = modal.createOpenHandler("settings", "general")
-  const triggerLightHaptic = useCallback(
-    () => triggerHaptic(HapticPattern.Light),
-    []
-  )
-
   const { user: authUser } = useAuth()
   const user = useUser()
   const memoryStats = useMemoryStats()
-
   const [showSalesPitch, setShowSalesPitch] = useState(false)
-
   const [autoScroll, setAutoScroll] = useState(false)
-  const [hasCamera, setHasCamera] = useState(false)
-
+  const hasCamera = useCameraAvailability()
   const shouldShowSalesPitch = useMemo(() => {
     if (!balance.data) return false
     const balanceRaw = balance.data.balanceRaw || 0
     const hasZeroBalance = balanceRaw <= 0
     return hasZeroBalance
   }, [balance.data])
-
-  // Check if camera is available
-  useEffect(() => {
-    const checkCameraAvailability = async () => {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-        setHasCamera(false)
-        return
-      }
-
-      try {
-        const devices = await navigator.mediaDevices.enumerateDevices()
-        const videoDevices = devices.filter(
-          (device) => device.kind === "videoinput"
-        )
-        setHasCamera(videoDevices.length > 0)
-      } catch (error) {
-        console.error("Error checking camera availability:", error)
-        setHasCamera(false)
-      }
-    }
-
-    checkCameraAvailability()
-  }, [])
 
   useEffect(() => {
     setShowSalesPitch(shouldShowSalesPitch)
@@ -168,6 +133,7 @@ export default function SendMessage({
 
     let pollingInterval: ReturnType<typeof setInterval> | null = null
     let isCancelled = false
+    let isInitialCheck = true
 
     const checkAndPollStreamStatus = async () => {
       try {
@@ -184,6 +150,7 @@ export default function SendMessage({
           if (!pollingInterval) {
             pollingInterval = setInterval(async () => {
               if (isCancelled) return
+              isInitialCheck = false // After first poll, we're no longer in initial check
               try {
                 const pollStatus = await getStreamStatus(authUser.uid)
                 if (isCancelled) return
@@ -215,18 +182,27 @@ export default function SendMessage({
             }, 2000)
           }
         } else {
-          // No active stream, ensure stop button is hidden
-          if (isWaitingForResponse) {
+          // No active stream detected
+          // Only reset state if this is NOT the initial check (to avoid race condition
+          // where we set isWaitingForResponse=true but backend hasn't registered stream yet)
+          // OR if we were already polling and streaming stopped
+          if (!isInitialCheck && isWaitingForResponse) {
+            // We were polling and streaming stopped, so reset state
             setIsWaitingForResponse(false)
           }
+          // If this is the initial check and isWaitingForResponse is true, don't reset it
+          // as the stream might just be starting (race condition with attachment uploads)
+
           if (pollingInterval) {
             clearInterval(pollingInterval)
             pollingInterval = null
           }
         }
+        isInitialCheck = false // Mark initial check as complete
       } catch (error) {
         console.error("Error checking stream status:", error)
         // Don't set waiting state on error
+        isInitialCheck = false
       }
     }
 
@@ -434,8 +410,17 @@ export default function SendMessage({
 
         // Construct complete input array for optimistic display
         const optimisticInput: PromptV2Content[] = []
+        const hasAttachments =
+          uploadedImageURIs.length > 0 ||
+          uploadedDocURIs.length > 0 ||
+          uploadedAudioURIs.length > 0
+        const defaultText = "Please see the attached files in this message"
+
         if (message.trim().length > 0) {
           optimisticInput.push({ type: "text", content: message })
+        } else if (hasAttachments) {
+          // Add default text when user sends only attachments
+          optimisticInput.push({ type: "text", content: defaultText })
         }
         // Add all uploaded content (images, PDFs, audio files, etc.)
         optimisticInput.push(
@@ -470,6 +455,9 @@ export default function SendMessage({
         }
         if (message.trim().length > 0) {
           input.push({ type: "text", content: message })
+        } else if (hasAttachments) {
+          // Add default text when user sends only attachments
+          input.push({ type: "text", content: defaultText })
         }
         // Add all uploaded content (images, PDFs, audio files, etc.)
         input.push(
@@ -562,10 +550,14 @@ export default function SendMessage({
         if (process.env.NODE_ENV === "development") {
           console.log("✅ [SendMessage] Prompt completed successfully")
         }
+        // Streaming completed successfully - polling mechanism will handle state reset
+        // Don't reset isWaitingForResponse here as polling will detect completion
       } catch (error) {
         if (error === ErrorPaymentRequired) {
           toast.error("Please upgrade to a paid plan to continue")
           setShowSalesPitch(true)
+          setIsWaitingForResponse(false)
+          onStop()
         } else if (
           error instanceof Error &&
           error.message === "Request cancelled"
@@ -573,6 +565,7 @@ export default function SendMessage({
           if (process.env.NODE_ENV === "development") {
             console.log("⏹️ [SendMessage] Prompt was cancelled by user")
           }
+          // Cancellation is handled by handleStopGeneration, don't reset state here
         } else {
           console.error("❌ [SendMessage] Error in prompt:", error)
           toast.error("Failed to upload file(s). Please try again.")
@@ -586,10 +579,10 @@ export default function SendMessage({
             URL.revokeObjectURL(url)
           })
           blobUrlsRef.current.clear()
+          // Reset waiting state on error (but not on cancellation)
+          setIsWaitingForResponse(false)
+          onStop()
         }
-      } finally {
-        setIsWaitingForResponse(false)
-        onStop()
       }
     },
     [
@@ -623,12 +616,13 @@ export default function SendMessage({
 
   // Cleanup blob URLs when images are removed or component unmounts
   useEffect(() => {
+    const blobUrls = blobUrlsRef.current
     return () => {
       // Revoke all blob URLs on unmount
-      blobUrlsRef.current.forEach((url) => {
+      blobUrls.forEach((url) => {
         URL.revokeObjectURL(url)
       })
-      blobUrlsRef.current.clear()
+      blobUrls.clear()
     }
   }, [])
 
@@ -810,24 +804,14 @@ export default function SendMessage({
     document.getElementById("audio-upload")?.click()
   }, [])
 
-  const handleCameraClick = useCallback(() => {
-    onCameraOpen()
-  }, [onCameraOpen])
-
-  const handleBuyTokens = useCallback(() => {
-    openTokenModal()
-  }, [openTokenModal])
-
   const handleExpandClick = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation()
-      triggerLightHaptic()
+      triggerHaptic(HapticPattern.Light)
       openComposeModal()
     },
-    [triggerLightHaptic, openComposeModal]
+    [openComposeModal]
   )
-
-  const vibrateLight = useCallback(() => navigator.vibrate?.(10), [])
 
   const handleImagePreviewClick = useCallback(
     (imageUrl: string) => {
@@ -859,47 +843,21 @@ export default function SendMessage({
   )
 
   // Auto-resize when message changes (debounced)
-  useEffect(() => {
-    const autoResizeTextarea = () => {
-      if (!textAreaRef.current) return
+  useAutoResizeTextarea(textAreaRef, {
+    value: message,
+    maxHeight: 200,
+    debounceMs: 100,
+    onScrollChange: setAutoScroll,
+  })
 
-      const ta = textAreaRef.current
-      const currentHeight = ta.clientHeight
-
-      // Reset height to auto to get accurate scrollHeight
-      ta.style.height = "auto"
-      const newHeight = Math.min(ta.scrollHeight, 200)
-
-      // Only update if height actually changed to prevent unnecessary DOM updates
-      if (currentHeight !== newHeight) {
-        ta.style.height = `${newHeight}px`
-        setAutoScroll(ta.scrollHeight > newHeight)
-      }
-    }
-
-    const debouncedResize = debounce(() => {
-      requestAnimationFrame(() => {
-        autoResizeTextarea()
-      })
-    }, 100) // 100ms debounce
-
-    debouncedResize()
-  }, [message])
-
-  // Calculate effective theme
-  const effectiveTheme =
-    theme === "system"
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : theme
+  const vibrateLight = () => triggerHaptic(HapticPattern.Light)
 
   return (
     <div
       className="w-full z-200 backdrop-blur-md border-t border-border"
       style={{
         background:
-          effectiveTheme === "light"
+          theme === "light"
             ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
             : "rgba(18, 18, 18, 0.9)",
         paddingBottom:
@@ -970,7 +928,7 @@ export default function SendMessage({
                 variant="outline"
                 size="sm"
                 className="w-full justify-start"
-                onClick={handleBuyTokens}
+                onClick={openTokenModal}
               >
                 <CreditCard className="mr-2 h-4 w-4" />
                 Buy Tokens
@@ -994,8 +952,7 @@ export default function SendMessage({
                 disabled={isUploading}
                 className={textareaClassName}
                 style={{
-                  backgroundColor:
-                    effectiveTheme === "light" ? "#ffffff" : undefined,
+                  backgroundColor: theme === "light" ? "#ffffff" : undefined,
                   opacity: isUploading ? 0.6 : isWaitingForResponse ? 0.85 : 1,
                   cursor: isUploading ? "not-allowed" : "text",
                 }}
@@ -1032,7 +989,7 @@ export default function SendMessage({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        onClick={handleCameraClick}
+                        onClick={onCameraOpen}
                         disabled={isUploading}
                         aria-label="Open camera"
                         className="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"

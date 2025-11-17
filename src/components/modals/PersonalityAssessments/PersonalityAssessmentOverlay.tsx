@@ -530,7 +530,7 @@ export default function PersonalityAssessmentOverlay() {
                     <div className="flex items-center gap-1 min-w-0 ml-2">
                       <div className="w-8 sm:w-12 h-1 bg-gray-200 rounded-full overflow-hidden shrink-0">
                         <div
-                          className="h-full bg-gradient-to-r from-green-400 to-green-600 rounded-full transition-all duration-300"
+                          className="h-full bg-linear-to-r from-green-400 to-green-600 rounded-full transition-all duration-300"
                           style={{ width: `${dim.percentage}%` }}
                         />
                       </div>
@@ -632,7 +632,7 @@ export default function PersonalityAssessmentOverlay() {
 
         <div className="p-6 space-y-6">
           <div className="text-center">
-            <div className="w-16 h-16 bg-gradient-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-4">
+            <div className="w-16 h-16 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-4">
               <Heart className="h-8 w-8 text-white" />
             </div>
             <h3 className="text-xl font-bold text-foreground mb-2">
@@ -725,7 +725,7 @@ export default function PersonalityAssessmentOverlay() {
             </Card>
           </div>
 
-          <div className="bg-gradient-to-r from-purple-500/10 to-pink-500/10 rounded-lg p-4 border border-purple-200 dark:border-purple-800">
+          <div className="bg-linear-to-r from-purple-500/10 to-pink-500/10 rounded-lg p-4 border border-purple-200 dark:border-purple-800">
             <div className="flex items-center gap-2 mb-2">
               <Sparkles className="h-5 w-5 text-purple-600 dark:text-purple-400" />
               <span className="font-semibold text-purple-900 dark:text-purple-100">
@@ -741,7 +741,7 @@ export default function PersonalityAssessmentOverlay() {
 
           <Button
             onClick={() => setShowInfoModal(false)}
-            className="w-full bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
+            className="w-full bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
           >
             Got it!
           </Button>
@@ -815,7 +815,7 @@ export default function PersonalityAssessmentOverlay() {
             {/* Ditto Getting to Know You */}
             {isSyncing && (
               <div className="mb-6">
-                <Card className="border-border bg-gradient-to-r from-purple-500/10 to-pink-500/10 shadow-lg">
+                <Card className="border-border bg-linear-to-r from-purple-500/10 to-pink-500/10 shadow-lg">
                   <CardContent className="p-6">
                     <div className="flex items-center gap-4">
                       <div className="relative">
@@ -851,7 +851,7 @@ export default function PersonalityAssessmentOverlay() {
               !isSyncing && (
                 <div className="text-center max-w-lg mx-auto">
                   <div className="mb-8">
-                    <div className="w-24 h-24 bg-gradient-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg">
+                    <div className="w-24 h-24 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg">
                       <Brain className="h-12 w-12 text-white" />
                     </div>
                     <h3 className="text-2xl font-bold text-foreground mb-2">
@@ -967,7 +967,7 @@ export default function PersonalityAssessmentOverlay() {
                     className={cn(
                       "w-full h-14 text-lg font-semibold shadow-lg transition-all duration-200",
                       canSync
-                        ? "bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shadow-purple-500/25"
+                        ? "bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shadow-purple-500/25"
                         : "bg-muted text-muted-foreground cursor-not-allowed"
                     )}
                   >
@@ -986,11 +986,11 @@ export default function PersonalityAssessmentOverlay() {
                 <div className="space-y-6">
                   {/* Update Button for existing users */}
                   {hasEnoughMessages && (
-                    <Card className="border-2 border-dashed border-border bg-gradient-to-r from-purple-500/10 to-pink-500/10 hover:shadow-lg transition-shadow">
+                    <Card className="border-2 border-dashed border-border bg-linear-to-r from-purple-500/10 to-pink-500/10 hover:shadow-lg transition-shadow">
                       <CardContent className="p-4 sm:p-6">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                           <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                            <div className="p-2 sm:p-3 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 shadow-lg shrink-0">
+                            <div className="p-2 sm:p-3 rounded-xl bg-linear-to-r from-purple-500 to-pink-500 shadow-lg shrink-0">
                               <Sparkles className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
                             </div>
                             <div className="min-w-0 flex-1">
@@ -1032,7 +1032,7 @@ export default function PersonalityAssessmentOverlay() {
                               className={cn(
                                 "shadow-lg transition-all duration-200",
                                 canSync
-                                  ? "bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
+                                  ? "bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
                                   : "bg-muted text-muted-foreground cursor-not-allowed"
                               )}
                             >
@@ -1072,7 +1072,7 @@ export default function PersonalityAssessmentOverlay() {
                         >
                           <div
                             className={cn(
-                              "h-2 rounded-t-lg bg-gradient-to-r",
+                              "h-2 rounded-t-lg bg-linear-to-r",
                               getAssessmentGradient(assessment.assessment_id)
                             )}
                           />
@@ -1081,7 +1081,7 @@ export default function PersonalityAssessmentOverlay() {
                               <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
                                 <div
                                   className={cn(
-                                    "p-2 sm:p-3 rounded-xl bg-gradient-to-r text-white shadow-lg shrink-0",
+                                    "p-2 sm:p-3 rounded-xl bg-linear-to-r text-white shadow-lg shrink-0",
                                     getAssessmentGradient(
                                       assessment.assessment_id
                                     )
@@ -1121,7 +1121,7 @@ export default function PersonalityAssessmentOverlay() {
 
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                               <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 text-sm text-muted-foreground">
-                                <div className="flex items-center gap-2 px-3 py-2 bg-gradient-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-lg border border-blue-200 dark:border-blue-800 w-fit">
+                                <div className="flex items-center gap-2 px-3 py-2 bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-lg border border-blue-200 dark:border-blue-800 w-fit">
                                   <div className="text-center">
                                     <div className="text-lg font-bold text-blue-600 dark:text-blue-400">
                                       {getUniqueMetric(assessment).value}

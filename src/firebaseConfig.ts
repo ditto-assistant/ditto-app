@@ -15,13 +15,11 @@ function getBaseURL(dittoEnv: string) {
 }
 
 const getPGVectorAPIURL = (dittoEnv: string) => {
-  return "https://agentic-pipelines-22790208601.us-central1.run.app"
   switch (dittoEnv) {
     case "development":
       return "http://localhost:8080"
     case "staging":
       return "https://agentic-pipelines-22790208601.us-central1.run.app"
-    // return "http://localhost:8080"
     case "production":
     default:
       return "https://agentic-pipelines-prod-22790208601.us-central1.run.app"
