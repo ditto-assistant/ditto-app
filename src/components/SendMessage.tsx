@@ -115,7 +115,7 @@ export default function SendMessage({
   const memoryStats = useMemoryStats()
   const [showSalesPitch, setShowSalesPitch] = useState(false)
   const [autoScroll, setAutoScroll] = useState(false)
-  const hasCamera = useCameraAvailability()
+  const { hasCamera } = useCameraAvailability()
   const shouldShowSalesPitch = useMemo(() => {
     if (!balance.data) return false
     const balanceRaw = balance.data.balanceRaw || 0

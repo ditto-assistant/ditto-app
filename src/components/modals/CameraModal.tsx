@@ -1,6 +1,7 @@
-import { useRef, useState, useEffect } from "react"
+import { useRef, useState, useEffect, useCallback } from "react"
 import { FlipVertical, X } from "lucide-react"
 import { HapticPattern, VibrationPatterns, triggerHaptic } from "@/lib/haptics"
+import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 
 interface CameraModalProps {
   isOpen: boolean
@@ -13,16 +14,38 @@ export default function CameraModal({
   onClose,
   onCapture,
 }: CameraModalProps) {
-  const [isFrontCamera, setIsFrontCamera] = useState(true)
+  const [currentDeviceIndex, setCurrentDeviceIndex] = useState(0)
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const prevIsOpenRef = useRef<boolean>(false)
+  const { hasMultipleCameras, devices: availableDevices } =
+    useCameraAvailability()
 
-  const startCamera = (useFrontCamera: boolean) => {
+  const startCamera = useCallback((deviceId?: string) => {
+    // Stop existing stream first
+    if (streamRef.current) {
+      const tracks = streamRef.current.getTracks()
+      tracks.forEach((track) => track.stop())
+      streamRef.current = null
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+
+    const constraints: MediaStreamConstraints = {
+      video: deviceId
+        ? { deviceId: { exact: deviceId } }
+        : {
+            // Fallback to facingMode if no deviceId
+            facingMode: "user",
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+    }
+
     navigator.mediaDevices
-      .getUserMedia({
-        video: { facingMode: useFrontCamera ? "user" : "environment" },
-      })
+      .getUserMedia(constraints)
       .then((stream) => {
         streamRef.current = stream
         if (videoRef.current) {
@@ -32,9 +55,9 @@ export default function CameraModal({
       .catch((err) => {
         console.error("Error accessing the camera: ", err)
       })
-  }
+  }, [])
 
-  const stopCameraFeed = () => {
+  const stopCameraFeed = useCallback(() => {
     if (streamRef.current) {
       const tracks = streamRef.current.getTracks()
       tracks.forEach((track) => track.stop())
@@ -43,23 +66,43 @@ export default function CameraModal({
     if (videoRef.current) {
       videoRef.current.srcObject = null
     }
-  }
+  }, [])
 
   useEffect(() => {
-    if (isOpen) {
-      startCamera(isFrontCamera)
+    const wasOpen = prevIsOpenRef.current
+
+    if (isOpen && availableDevices.length > 0) {
+      const deviceId = availableDevices[currentDeviceIndex]?.deviceId
+      startCamera(deviceId)
       // Prevent body scroll when camera is open
+      document.body.style.overflow = "hidden"
+    } else if (isOpen) {
+      // Fallback if devices not enumerated yet
+      startCamera()
       document.body.style.overflow = "hidden"
     } else {
       stopCameraFeed()
       document.body.style.overflow = ""
     }
 
+    prevIsOpenRef.current = isOpen
+
     return () => {
       stopCameraFeed()
       document.body.style.overflow = ""
+      // Reset device index when modal closes (transition from open to closed)
+      // wasOpen is the previous state before this effect updated the ref
+      if (wasOpen && !isOpen) {
+        setCurrentDeviceIndex(0)
+      }
     }
-  }, [isOpen, isFrontCamera])
+  }, [
+    isOpen,
+    currentDeviceIndex,
+    availableDevices,
+    startCamera,
+    stopCameraFeed,
+  ])
 
   const handleSnap = () => {
     triggerHaptic(VibrationPatterns.Success)
@@ -78,9 +121,29 @@ export default function CameraModal({
   }
 
   const toggleCamera = () => {
+    if (availableDevices.length <= 1) return
+
     triggerHaptic(HapticPattern.Medium)
-    setIsFrontCamera(!isFrontCamera)
+    // Cycle to next camera device
+    setCurrentDeviceIndex((prev) => (prev + 1) % availableDevices.length)
   }
+
+  // Determine if current camera is front-facing (for mirroring preview)
+  const isFrontCamera = (() => {
+    if (
+      availableDevices.length === 0 ||
+      currentDeviceIndex >= availableDevices.length
+    ) {
+      return true // Default to front camera behavior
+    }
+    const label =
+      availableDevices[currentDeviceIndex]?.label?.toLowerCase() || ""
+    return (
+      label.includes("front") ||
+      label.includes("user") ||
+      currentDeviceIndex === 0
+    )
+  })()
 
   const handleClose = () => {
     triggerHaptic(HapticPattern.Light)
@@ -124,17 +187,19 @@ export default function CameraModal({
           paddingBottom: `calc(1.5rem + env(safe-area-inset-bottom, 0px))`,
         }}
       >
-        {/* Flip camera button */}
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            toggleCamera()
-          }}
-          className="p-4 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
-          aria-label="Flip camera"
-        >
-          <FlipVertical className="h-6 w-6" />
-        </button>
+        {/* Flip camera button - only show if multiple cameras */}
+        {hasMultipleCameras && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleCamera()
+            }}
+            className="p-4 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
+            aria-label="Flip camera"
+          >
+            <FlipVertical className="h-6 w-6" />
+          </button>
+        )}
 
         {/* Snap button */}
         <button
@@ -148,8 +213,12 @@ export default function CameraModal({
           <div className="w-full h-full rounded-full bg-white"></div>
         </button>
 
-        {/* Spacer to balance layout */}
-        <div className="w-16" />
+        {/* Spacer to balance layout - only if flip button is shown */}
+        {hasMultipleCameras ? (
+          <div className="w-16" />
+        ) : (
+          <div className="w-20" />
+        )}
       </div>
 
       <canvas ref={canvasRef} className="hidden"></canvas>
