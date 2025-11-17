@@ -1,17 +1,6 @@
 import { Memory } from "@/api/getMemories"
 import type { Subject, Pair } from "@/types/common"
 
-// Utility function to format numbers with abbreviations
-export const formatCount = (count: number) => {
-  if (count >= 1000000) {
-    return (count / 1000000).toFixed(1).replace(/\.0$/, "") + "M"
-  } else if (count >= 1000) {
-    return (count / 1000).toFixed(1).replace(/\.0$/, "") + "k"
-  } else {
-    return count.toString()
-  }
-}
-
 // Utility function to deduplicate subjects by ID
 export const deduplicateSubjects = (
   existingSubjects: Subject[],

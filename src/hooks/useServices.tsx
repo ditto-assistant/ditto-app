@@ -103,19 +103,3 @@ export function useServices() {
   }
   return context
 }
-
-/**
- * Hook to access only prompt models with pagination support
- */
-export function usePromptModels() {
-  const services = useServices()
-  return services.promptModels
-}
-
-/**
- * Hook to access only image models with pagination support
- */
-export function useImageModels() {
-  const services = useServices()
-  return services.imageModels
-}

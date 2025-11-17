@@ -27,4 +27,3 @@ export function useCameraAvailability(): boolean {
 
   return hasCamera
 }
-

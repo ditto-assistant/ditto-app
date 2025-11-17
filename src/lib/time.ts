@@ -23,47 +23,6 @@ export type SupportedContentType =
   | (typeof SUPPORTED_CONTENT_TYPES.AUDIO)[number]
 
 /**
- * Check if a content type is supported
- */
-export function isSupportedContentType(
-  contentType: string
-): contentType is SupportedContentType {
-  return [
-    ...SUPPORTED_CONTENT_TYPES.IMAGE,
-    ...SUPPORTED_CONTENT_TYPES.DOCUMENT,
-    ...SUPPORTED_CONTENT_TYPES.AUDIO,
-  ].includes(contentType as SupportedContentType)
-}
-
-/**
- * Get the category of a content type
- */
-export function getContentTypeCategory(
-  contentType: SupportedContentType
-): "image" | "document" | "audio" | null {
-  switch (contentType) {
-    case SUPPORTED_CONTENT_TYPES.IMAGE[0]:
-      return "image"
-    case SUPPORTED_CONTENT_TYPES.IMAGE[1]:
-      return "image"
-    case SUPPORTED_CONTENT_TYPES.IMAGE[2]:
-      return "image"
-    case SUPPORTED_CONTENT_TYPES.IMAGE[3]:
-      return "image"
-    case SUPPORTED_CONTENT_TYPES.DOCUMENT[0]:
-      return "document"
-    case SUPPORTED_CONTENT_TYPES.AUDIO[0]:
-      return "audio"
-    case SUPPORTED_CONTENT_TYPES.AUDIO[1]:
-      return "audio"
-    case SUPPORTED_CONTENT_TYPES.AUDIO[2]:
-      return "audio"
-    default:
-      return null
-  }
-}
-
-/**
  * Format timestamp for display in chat messages
  * Shows different formats based on how recent the timestamp is:
  * - Less than 24 hours: time only (HH:MM)

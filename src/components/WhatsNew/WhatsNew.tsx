@@ -91,16 +91,6 @@ const versionComponents: Record<string, React.ComponentType> = {
   // Add future versions here
 }
 
-// Helper to convert version string to component name
-export const getVersionComponentKey = (version: string): string => {
-  return version.replace(/\./g, "_")
-}
-
-// Helper to convert component name to version string
-export const getVersionFromComponentKey = (key: string): string => {
-  return key.replace(/_/g, ".")
-}
-
 interface WhatsNewProps {
   version?: string
 }

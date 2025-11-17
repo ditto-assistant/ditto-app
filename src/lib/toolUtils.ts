@@ -33,19 +33,3 @@ export const toolLabels: Record<string, { color: string; text: string }> = {
   search: { color: "#9C27B0", text: "Search" },
   home: { color: "#F44336", text: "Home" },
 }
-
-/**
- * Get the display label for a tool type
- */
-export function getToolLabel(
-  toolType: string
-): { color: string; text: string } | null {
-  return toolLabels[toolType] || null
-}
-
-/**
- * Check if a tool type is valid/recognized
- */
-export function isValidToolType(toolType: string): boolean {
-  return toolType in toolLabels
-}
