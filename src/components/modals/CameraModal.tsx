@@ -68,6 +68,7 @@ export default function CameraModal({
       if (context) {
         canvasRef.current.width = videoRef.current.videoWidth
         canvasRef.current.height = videoRef.current.videoHeight
+        // Draw the video feed directly (non-mirrored) to match native camera saved images
         context.drawImage(videoRef.current, 0, 0)
         const imageDataURL = canvasRef.current.toDataURL("image/png")
         onCapture(imageDataURL)
@@ -90,7 +91,7 @@ export default function CameraModal({
 
   return (
     <div
-      className="fixed inset-0 bg-black z-[300] flex flex-col"
+      className="fixed inset-0 bg-black z-300 flex flex-col"
       onClick={handleClose}
     >
       {/* Fullscreen video */}
@@ -100,6 +101,9 @@ export default function CameraModal({
         playsInline
         muted
         className="w-full h-full object-cover"
+        style={{
+          transform: isFrontCamera ? "scaleX(-1)" : "none",
+        }}
       />
 
       {/* Top bar with close button */}
@@ -115,7 +119,7 @@ export default function CameraModal({
 
       {/* Bottom controls */}
       <div
-        className="absolute bottom-0 left-0 right-0 flex justify-around items-center p-6 z-10 bg-gradient-to-t from-black/80 via-black/40 to-transparent"
+        className="absolute bottom-0 left-0 right-0 flex justify-around items-center p-6 z-10 bg-linear-to-t from-black/80 via-black/40 to-transparent"
         style={{
           paddingBottom: `calc(1.5rem + env(safe-area-inset-bottom, 0px))`,
         }}
