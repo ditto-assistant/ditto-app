@@ -1,11 +1,7 @@
-import { useContext, createContext, useState, useCallback } from "react"
+import { useContext, createContext } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useAuth } from "@/hooks/useAuth"
-import {
-  savePromptDraft,
-  getPromptDraft,
-  clearPromptDraft,
-} from "@/api/userDrafts"
+import { savePromptDraft, getPromptDraft } from "@/api/userDrafts"
 import { debounce } from "perfect-debounce"
 
 interface PromptData {
@@ -17,7 +13,6 @@ interface PromptStorageContextType {
   isLoading: boolean
   error: Error | null
   savePrompt: (prompt: string) => void
-  clearPrompt: () => void
 }
 
 const PromptStorageContext = createContext<
@@ -50,14 +45,12 @@ export function PromptStorageProvider({
 function usePromptStorageData(): PromptStorageContextType {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const [debounceSave] = useState(() =>
-    debounce(async (userId: string, prompt: string) => {
-      const result = await savePromptDraft(userId, prompt, "")
-      if (result instanceof Error) {
-        console.error("Error saving draft:", result)
-      }
-    }, 1500)
-  )
+  const debounceSave = debounce(async (userId: string, prompt: string) => {
+    const result = await savePromptDraft(userId, prompt)
+    if (result instanceof Error) {
+      console.error("Error saving draft:", result)
+    }
+  }, 1500)
 
   // Query to fetch saved prompt
   const query = useQuery({
@@ -82,12 +75,7 @@ function usePromptStorageData(): PromptStorageContextType {
   const saveMutation = useMutation({
     mutationFn: async ({ prompt }: { prompt: string }) => {
       if (!user?.uid) throw new Error("No user")
-      // Don't clear draft on backend when prompt is empty - backend handles clearing after send
-      // Just update local state
-      if (!prompt.trim()) {
-        return { prompt: "" }
-      }
-      debounceSave(user.uid, prompt)
+      await debounceSave(user.uid, prompt)
       return { prompt }
     },
     onSuccess: (data) => {
@@ -95,40 +83,10 @@ function usePromptStorageData(): PromptStorageContextType {
     },
   })
 
-  // Mutation to clear prompt
-  const clearMutation = useMutation({
-    mutationFn: async () => {
-      if (!user?.uid) throw new Error("No user")
-      const result = await clearPromptDraft(user.uid)
-      if (result instanceof Error) {
-        throw result
-      }
-      return { prompt: "" }
-    },
-    onSuccess: (data) => {
-      queryClient.setQueryData(["promptStorage", user?.uid], data)
-    },
-  })
-  const { mutate: savePromptMutate } = saveMutation
-  const { mutate: clearPromptMutate } = clearMutation
-
-  // Wrapper functions for mutations
-  const savePrompt = useCallback(
-    (prompt: string) => {
-      savePromptMutate({ prompt })
-    },
-    [savePromptMutate]
-  )
-
-  const clearPrompt = useCallback(() => {
-    clearPromptMutate()
-  }, [clearPromptMutate])
-
   return {
-    promptData: query.data || null,
+    promptData: query.data ?? null,
     isLoading: query.isLoading,
     error: query.error as Error | null,
-    savePrompt,
-    clearPrompt,
+    savePrompt: (prompt: string) => saveMutation.mutate({ prompt }),
   }
 }

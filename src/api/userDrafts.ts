@@ -21,8 +21,7 @@ export type UserDraftRequest = z.infer<typeof UserDraftRequestSchema>
  */
 export async function savePromptDraft(
   userID: string,
-  prompt: string,
-  image?: string
+  prompt: string
 ): Promise<void | Error> {
   try {
     const tok = await getToken()
@@ -95,42 +94,6 @@ export async function getPromptDraft(
     return validatedData.data
   } catch (error) {
     console.error("Error getting draft:", error)
-    return error instanceof Error ? error : new Error("Unknown error occurred")
-  }
-}
-
-/**
- * Clear the user's saved prompt draft
- */
-export async function clearPromptDraft(userID: string): Promise<void | Error> {
-  try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
-
-    // Note: Draft clearing is now handled automatically by the backend after prompt send
-    // This function is kept for backwards compatibility but may not be needed
-    const response = await fetch(`${BASE_URL}/api/v3/users/${userID}/drafts`, {
-      method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-    })
-
-    if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to clear draft: HTTP ${response.status} - ${errorText}`
-      )
-    }
-
-    return
-  } catch (error) {
-    console.error("Error clearing draft:", error)
     return error instanceof Error ? error : new Error("Unknown error occurred")
   }
 }
