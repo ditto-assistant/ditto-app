@@ -50,7 +50,7 @@ function usePromptStorageData(): PromptStorageContextType {
     if (result instanceof Error) {
       console.error("Error saving draft:", result)
     }
-  }, 1500)
+  }, 300)
 
   // Query to fetch saved prompt
   const query = useQuery({
