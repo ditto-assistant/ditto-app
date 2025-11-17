@@ -5,11 +5,8 @@ import { useFontSize } from "@/hooks/useFontSize"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
 import { formatChatTimestamp } from "@/lib/time"
-import { detectToolType } from "@/lib/toolUtils"
 import MessagePartsRenderer from "./MessagePartsRenderer"
-import LoadingIndicator from "./LoadingIndicator"
 import TypingIndicator from "./TypingIndicator"
-import ToolLabel from "./ToolLabel"
 import MessageActions from "./MessageActions"
 import SyncIndicator from "./SyncIndicator"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -62,7 +59,6 @@ export default function ChatMessage({
   const { confirmMemoryDeletion } = useMemoryDeletion()
   const { refetch } = useConversationHistory()
 
-  const toolType = isUser ? null : detectToolType(content)
   const onDelete = () => {
     triggerHaptic(HapticPattern.Light)
     if (isOptimistic) return
@@ -100,10 +96,6 @@ export default function ChatMessage({
             )}
           >
             <CardContent className="p-3 sm:p-4 relative">
-              {" "}
-              {/* Responsive padding */}
-              {/* Tool label: Positioned above message with background color */}
-              {toolType && <ToolLabel toolType={toolType} />}
               {/* Message content with markdown rendering */}
               <div
                 className={cn(
@@ -145,7 +137,7 @@ export default function ChatMessage({
       >
         {/* Avatar */}
         <div
-          className="flex-shrink-0"
+          className="shrink-0"
           role="img"
           aria-label={isUser ? "User message" : "Ditto assistant message"}
         >
@@ -165,7 +157,7 @@ export default function ChatMessage({
         {isOptimistic ? (
           <>
             {isUser ? (
-              <div className="text-xs opacity-70 flex-shrink-0">
+              <div className="text-xs opacity-70 shrink-0">
                 {formatChatTimestamp(timestamp)}
               </div>
             ) : (
@@ -179,7 +171,7 @@ export default function ChatMessage({
               isUser ? "flex-row-reverse" : "flex-row"
             )}
           >
-            <div className="text-xs opacity-70 flex-shrink-0">
+            <div className="text-xs opacity-70 shrink-0">
               {formatChatTimestamp(timestamp)}
             </div>
 
