@@ -1,10 +1,11 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 
 interface CameraInfo {
   hasCamera: boolean
   cameraCount: number
   hasMultipleCameras: boolean
   devices: MediaDeviceInfo[]
+  isLoading: boolean
 }
 
 export function useCameraAvailability(): CameraInfo {
@@ -13,6 +14,7 @@ export function useCameraAvailability(): CameraInfo {
     cameraCount: 0,
     hasMultipleCameras: false,
     devices: [],
+    isLoading: true,
   })
 
   useEffect(() => {
@@ -23,6 +25,7 @@ export function useCameraAvailability(): CameraInfo {
           cameraCount: 0,
           hasMultipleCameras: false,
           devices: [],
+          isLoading: false,
         })
         return
       }
@@ -46,6 +49,7 @@ export function useCameraAvailability(): CameraInfo {
           cameraCount: count,
           hasMultipleCameras: count > 1,
           devices: videoDevices,
+          isLoading: false,
         })
       } catch (error) {
         console.error("Error checking camera availability:", error)
@@ -54,6 +58,7 @@ export function useCameraAvailability(): CameraInfo {
           cameraCount: 0,
           hasMultipleCameras: false,
           devices: [],
+          isLoading: false,
         })
       }
     }

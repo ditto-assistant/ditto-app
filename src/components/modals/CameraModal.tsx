@@ -1,5 +1,5 @@
-import { useRef, useState, useEffect, useCallback } from "react"
-import { FlipVertical, X } from "lucide-react"
+import { useRef, useState, useEffect, useCallback, useMemo } from "react"
+import { FlipVertical, X, Loader2, AlertCircle } from "lucide-react"
 import { HapticPattern, VibrationPatterns, triggerHaptic } from "@/lib/haptics"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 
@@ -15,12 +15,20 @@ export default function CameraModal({
   onCapture,
 }: CameraModalProps) {
   const [currentDeviceIndex, setCurrentDeviceIndex] = useState(0)
+  const [detectedFacingMode, setDetectedFacingMode] = useState<string | null>(
+    null
+  )
+  const [error, setError] = useState<string | null>(null)
+  const [isInitializing, setIsInitializing] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  const prevIsOpenRef = useRef<boolean>(false)
-  const { hasMultipleCameras, devices: availableDevices } =
-    useCameraAvailability()
+  const isMountedRef = useRef<boolean>(true)
+  const {
+    hasMultipleCameras,
+    devices: availableDevices,
+    isLoading: isLoadingDevices,
+  } = useCameraAvailability()
 
   const startCamera = useCallback((deviceId?: string) => {
     // Stop existing stream first
@@ -32,6 +40,10 @@ export default function CameraModal({
     if (videoRef.current) {
       videoRef.current.srcObject = null
     }
+
+    // Clear any previous errors and set loading state
+    setError(null)
+    setIsInitializing(true)
 
     const constraints: MediaStreamConstraints = {
       video: deviceId
@@ -47,13 +59,47 @@ export default function CameraModal({
     navigator.mediaDevices
       .getUserMedia(constraints)
       .then((stream) => {
+        // Only update refs if component is still mounted
+        if (!isMountedRef.current) {
+          // Component unmounted, clean up the stream
+          stream.getTracks().forEach((track) => track.stop())
+          return
+        }
         streamRef.current = stream
         if (videoRef.current) {
           videoRef.current.srcObject = stream
         }
+
+        // Detect actual facing mode from the stream
+        const videoTrack = stream.getVideoTracks()[0]
+        if (videoTrack) {
+          const settings = videoTrack.getSettings()
+          if (settings.facingMode) {
+            setDetectedFacingMode(settings.facingMode)
+          } else {
+            // Fallback to null if facingMode not available
+            setDetectedFacingMode(null)
+          }
+        }
+
+        // Camera initialized successfully
+        setIsInitializing(false)
+        setError(null)
       })
       .catch((err) => {
         console.error("Error accessing the camera: ", err)
+        setIsInitializing(false)
+
+        // Provide user-friendly error messages
+        if (err.name === "NotAllowedError") {
+          setError("Camera access denied. Please grant camera permissions.")
+        } else if (err.name === "NotFoundError") {
+          setError("No camera found on this device.")
+        } else if (err.name === "NotReadableError") {
+          setError("Camera is in use by another application.")
+        } else {
+          setError("Failed to access camera. Please try again.")
+        }
       })
   }, [])
 
@@ -68,41 +114,47 @@ export default function CameraModal({
     }
   }, [])
 
+  // Track component mount status to prevent memory leaks
   useEffect(() => {
-    const wasOpen = prevIsOpenRef.current
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
-    if (isOpen && availableDevices.length > 0) {
-      const deviceId = availableDevices[currentDeviceIndex]?.deviceId
-      startCamera(deviceId)
+  // Handle camera lifecycle based on modal open state
+  useEffect(() => {
+    if (isOpen) {
+      // Only start camera if device enumeration is complete
+      // Prevents double initialization race condition
+      if (!isLoadingDevices && availableDevices.length > 0) {
+        const deviceId = availableDevices[currentDeviceIndex]?.deviceId
+        startCamera(deviceId)
+      }
       // Prevent body scroll when camera is open
       document.body.style.overflow = "hidden"
-    } else if (isOpen) {
-      // Fallback if devices not enumerated yet
-      startCamera()
-      document.body.style.overflow = "hidden"
     } else {
+      // Modal closed - clean up camera and reset state
       stopCameraFeed()
       document.body.style.overflow = ""
+      // Reset all state for next open
+      setCurrentDeviceIndex(0)
+      setDetectedFacingMode(null)
+      setError(null)
+      setIsInitializing(false)
     }
-
-    prevIsOpenRef.current = isOpen
 
     return () => {
-      stopCameraFeed()
-      document.body.style.overflow = ""
-      // Reset device index when modal closes (transition from open to closed)
-      // wasOpen is the previous state before this effect updated the ref
-      if (wasOpen && !isOpen) {
-        setCurrentDeviceIndex(0)
+      // Cleanup only handles camera stop and scroll restoration
+      // State reset is handled above when isOpen becomes false
+      if (isOpen) {
+        stopCameraFeed()
+        document.body.style.overflow = ""
       }
     }
-  }, [
-    isOpen,
-    currentDeviceIndex,
-    availableDevices,
-    startCamera,
-    stopCameraFeed,
-  ])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, currentDeviceIndex, availableDevices.length, isLoadingDevices])
+  // Note: startCamera and stopCameraFeed are stable callbacks, omitted from deps
 
   const handleSnap = () => {
     triggerHaptic(VibrationPatterns.Success)
@@ -129,21 +181,27 @@ export default function CameraModal({
   }
 
   // Determine if current camera is front-facing (for mirroring preview)
-  const isFrontCamera = (() => {
+  const isFrontCamera = useMemo(() => {
+    // First priority: Use actual detected facing mode from stream settings
+    if (detectedFacingMode) {
+      return detectedFacingMode === "user"
+    }
+
+    // Fallback: Use device label heuristics
     if (
       availableDevices.length === 0 ||
       currentDeviceIndex >= availableDevices.length
     ) {
-      return true // Default to front camera behavior
+      return true // Default to front camera behavior when no devices available
     }
+
     const label =
       availableDevices[currentDeviceIndex]?.label?.toLowerCase() || ""
-    return (
-      label.includes("front") ||
-      label.includes("user") ||
-      currentDeviceIndex === 0
-    )
-  })()
+
+    // Check for common front camera label patterns
+    // Note: Removed unreliable currentDeviceIndex === 0 assumption
+    return label.includes("front") || label.includes("user")
+  }, [detectedFacingMode, availableDevices, currentDeviceIndex])
 
   const handleClose = () => {
     triggerHaptic(HapticPattern.Light)
@@ -153,10 +211,7 @@ export default function CameraModal({
   if (!isOpen) return null
 
   return (
-    <div
-      className="fixed inset-0 bg-black z-300 flex flex-col"
-      onClick={handleClose}
-    >
+    <div className="fixed inset-0 bg-black z-300 flex flex-col">
       {/* Fullscreen video */}
       <video
         ref={videoRef}
@@ -167,7 +222,35 @@ export default function CameraModal({
         style={{
           transform: isFrontCamera ? "scaleX(-1)" : "none",
         }}
+        onClick={(e) => e.stopPropagation()}
       />
+
+      {/* Loading spinner */}
+      {(isInitializing || isLoadingDevices) && !error && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-sm z-10">
+          <div className="flex flex-col items-center gap-3">
+            <Loader2 className="h-12 w-12 text-white animate-spin" />
+            <p className="text-white text-sm">Initializing camera...</p>
+          </div>
+        </div>
+      )}
+
+      {/* Error message */}
+      {error && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm z-10 p-6">
+          <div className="flex flex-col items-center gap-4 max-w-sm text-center">
+            <AlertCircle className="h-16 w-16 text-red-500" />
+            <p className="text-white text-lg font-semibold">Camera Error</p>
+            <p className="text-white/80 text-sm">{error}</p>
+            <button
+              onClick={handleClose}
+              className="mt-2 px-6 py-2 rounded-full bg-white/20 backdrop-blur-sm text-white hover:bg-white/30 transition-colors"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Top bar with close button */}
       <div className="absolute top-0 left-0 right-0 flex justify-end p-4 z-10">
