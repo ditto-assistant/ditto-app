@@ -20,14 +20,17 @@ export function useCameraAvailability(): CameraInfo {
 
   const checkCameraAvailability = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) {
-      setInfo((prev) => ({
-        ...prev,
-        hasCamera: false,
-        cameraCount: 0,
-        hasMultipleCameras: false,
-        devices: [],
-        isLoading: false,
-      }))
+      // Wrap in promise to avoid synchronous state update in useEffect
+      setTimeout(() => {
+        setInfo((prev) => ({
+          ...prev,
+          hasCamera: false,
+          cameraCount: 0,
+          hasMultipleCameras: false,
+          devices: [],
+          isLoading: false,
+        }))
+      }, 0)
       return
     }
 
@@ -59,7 +62,10 @@ export function useCameraAvailability(): CameraInfo {
   }, [])
 
   useEffect(() => {
-    checkCameraAvailability()
+    // Check availability after mount to avoid synchronous state updates
+    const timer = setTimeout(() => {
+      checkCameraAvailability()
+    }, 0)
 
     const handleDeviceChange = () => {
       checkCameraAvailability()
@@ -67,6 +73,7 @@ export function useCameraAvailability(): CameraInfo {
 
     navigator.mediaDevices?.addEventListener("devicechange", handleDeviceChange)
     return () => {
+      clearTimeout(timer)
       navigator.mediaDevices?.removeEventListener(
         "devicechange",
         handleDeviceChange

@@ -72,21 +72,28 @@ export default function Modal({
   const [activeTabId, setActiveTabId] = useState<string | undefined>(
     defaultTabId || (tabs && tabs.length > 0 ? tabs[0].id : undefined)
   )
+  const [prevInitialTabId, setPrevInitialTabId] = useState<string | undefined>(
+    undefined
+  )
+
   const closeModal = createCloseHandler(id)
   const bringToFront = createBringToFrontHandler(id)
   const modalState = getModalState(id)
   const zIndex = modalState?.zIndex ?? DEFAULT_MODAL_STATE.zIndex
 
   // Update activeTabId when modal opens with an initialTabId
-  useEffect(() => {
-    if (modalState?.initialTabId && tabs && tabs.length > 0) {
-      // Make sure the tab exists before setting it active
-      const tabExists = tabs.some((tab) => tab.id === modalState.initialTabId)
-      if (tabExists) {
-        setActiveTabId(modalState.initialTabId)
-      }
+  if (
+    modalState?.initialTabId &&
+    modalState.initialTabId !== prevInitialTabId &&
+    tabs &&
+    tabs.length > 0
+  ) {
+    const tabExists = tabs.some((tab) => tab.id === modalState.initialTabId)
+    if (tabExists) {
+      setPrevInitialTabId(modalState.initialTabId)
+      setActiveTabId(modalState.initialTabId)
     }
-  }, [modalState, tabs])
+  }
 
   const handleStartDrag = (e: React.MouseEvent | React.TouchEvent) => {
     // Skip if target is a control element

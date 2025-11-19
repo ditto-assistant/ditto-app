@@ -10,7 +10,9 @@ export const useMemorySync = (isStreaming: boolean = false) => {
   const syncsRef = useRef<Map<string, SyncStatus>>(new Map())
 
   // Keep ref in sync with state
-  syncsRef.current = syncsInProgress
+  useEffect(() => {
+    syncsRef.current = syncsInProgress
+  }, [syncsInProgress])
 
   const triggerSync = useCallback(
     async (messageId: string) => {
@@ -31,7 +33,7 @@ export const useMemorySync = (isStreaming: boolean = false) => {
         )
       }, 1000) // 1 second delay to ensure streaming is done
     },
-    [user?.uid, syncsInProgress]
+    [user, syncsInProgress]
   )
 
   const checkStatuses = useCallback(
@@ -54,7 +56,7 @@ export const useMemorySync = (isStreaming: boolean = false) => {
         }
       }
     },
-    [user?.uid]
+    [user]
   )
 
   useEffect(() => {

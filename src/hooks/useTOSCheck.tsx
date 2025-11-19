@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { useAuth } from "./useAuth"
 import { useTermsOfService } from "./useTermsOfService"
 
@@ -23,25 +23,17 @@ export function useTOSCheck(): UseTOSCheckResult {
   )
 
   // Check if the user has already accepted the current TOS
-  useEffect(() => {
-    // Skip if no user is logged in or we're still loading
-    if (!user?.uid || tosLoading || statusLoading) return
-
-    // If we've already successfully checked the status and have a result
-    if (status && tos) {
-      // Only show TOS if user hasn't accepted
-      if (!status.has_accepted) {
-        setShowTOS(true)
-      }
-      return
-    }
-
-    // Otherwise, use localStorage as a fallback
-    // But this will be phased out in favor of the backend check
-    if (!localStorage.getItem("hasSeenTOS")) {
-      setShowTOS(true)
-    }
-  }, [user, tosLoading, statusLoading, status, tos])
+  if (
+    user?.uid &&
+    !tosLoading &&
+    !statusLoading &&
+    status &&
+    tos &&
+    !status.has_accepted &&
+    !showTOS
+  ) {
+    setShowTOS(true)
+  }
 
   return {
     showTOS,

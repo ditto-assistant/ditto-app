@@ -5,7 +5,17 @@ import { useState, useEffect } from "react"
  * Respects the prefers-reduced-motion CSS media query
  */
 export function useReducedMotion(): boolean {
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false)
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => {
+    // Check if window is available (SSR safe)
+    if (typeof window === "undefined") {
+      return false
+    }
+    // Check for prefers-reduced-motion media query support
+    if (!window.matchMedia) {
+      return false
+    }
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  })
 
   useEffect(() => {
     // Check if window is available (SSR safe)
@@ -19,9 +29,6 @@ export function useReducedMotion(): boolean {
     }
 
     const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)")
-
-    // Set initial value
-    setPrefersReducedMotion(mediaQuery.matches)
 
     // Listen for changes
     const handleChange = (event: MediaQueryListEvent) => {

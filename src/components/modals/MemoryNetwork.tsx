@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react"
 import Modal from "./Modal"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
@@ -8,8 +7,9 @@ import "./MemoryNetwork.css"
 
 export default function MemoryNetworkModal() {
   const { memories, loading, currentRootMemory } = useMemoryNetwork()
-  const [isReady, setIsReady] = useState(false)
   const { theme } = useTheme()
+
+  const isReady = !loading && currentRootMemory && memories !== undefined
 
   // Calculate effective theme for rendering (same as MemoriesNetworkGraph)
   const effectiveTheme =
@@ -18,14 +18,6 @@ export default function MemoryNetworkModal() {
         ? "dark"
         : "light"
       : theme
-
-  useEffect(() => {
-    if (!loading && currentRootMemory && memories !== undefined) {
-      setIsReady(true)
-    } else {
-      setIsReady(false)
-    }
-  }, [loading, memories, currentRootMemory])
 
   if (loading || !currentRootMemory) {
     return (

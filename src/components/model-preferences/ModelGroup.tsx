@@ -118,20 +118,6 @@ export const ModelGroup = ({
     }
   }
 
-  // Render sort indicator
-  const SortIndicator = ({
-    column,
-  }: {
-    column: "speed" | "intelligence" | "cost"
-  }) => {
-    if (sortBy !== column) return null
-    return sortDirection === "asc" ? (
-      <ChevronUp className="inline h-3 w-3 ml-1" />
-    ) : (
-      <ChevronDown className="inline h-3 w-3 ml-1" />
-    )
-  }
-
   return (
     <div className="mb-8">
       <h3 className="text-lg font-semibold mb-3 px-4">{title}</h3>
@@ -148,7 +134,11 @@ export const ModelGroup = ({
             tabIndex={0}
           >
             Speed
-            <SortIndicator column="speed" />
+            <SortIndicator
+              column="speed"
+              sortBy={sortBy}
+              sortDirection={sortDirection}
+            />
           </div>
           <div
             className="sortable-header"
@@ -158,7 +148,11 @@ export const ModelGroup = ({
             tabIndex={0}
           >
             Intelligence
-            <SortIndicator column="intelligence" />
+            <SortIndicator
+              column="intelligence"
+              sortBy={sortBy}
+              sortDirection={sortDirection}
+            />
           </div>
           <div
             className="sortable-header"
@@ -168,7 +162,11 @@ export const ModelGroup = ({
             tabIndex={0}
           >
             Cost
-            <SortIndicator column="cost" />
+            <SortIndicator
+              column="cost"
+              sortBy={sortBy}
+              sortDirection={sortDirection}
+            />
           </div>
           <div></div>
         </div>
@@ -201,3 +199,21 @@ export const ModelGroup = ({
 }
 
 export default ModelGroup
+
+// Render sort indicator
+const SortIndicator = ({
+  column,
+  sortBy,
+  sortDirection,
+}: {
+  column: "speed" | "intelligence" | "cost"
+  sortBy: "speed" | "intelligence" | "cost" | null
+  sortDirection: "asc" | "desc"
+}) => {
+  if (sortBy !== column) return null
+  return sortDirection === "asc" ? (
+    <ChevronUp className="inline h-3 w-3 ml-1" />
+  ) : (
+    <ChevronDown className="inline h-3 w-3 ml-1" />
+  )
+}

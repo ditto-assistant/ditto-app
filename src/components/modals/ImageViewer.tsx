@@ -37,6 +37,7 @@ export default function ImageViewer() {
 
   return (
     <MediaViewer
+      key={mediaUrl}
       url={mediaUrl}
       type={mediaType}
       filename={(() => {
@@ -66,15 +67,6 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
   const imageRef = useRef<HTMLImageElement>(null)
   const audioRef = useRef<HTMLAudioElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
-
-  // Reset zoom and position when media changes
-  useEffect(() => {
-    setScale(1)
-    setPosition({ x: 0, y: 0 })
-    setIsPlaying(false)
-    setCurrentTime(0)
-    setDuration(0)
-  }, [url])
 
   // Audio event handlers
   useEffect(() => {

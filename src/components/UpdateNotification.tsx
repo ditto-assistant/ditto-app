@@ -17,9 +17,6 @@ const UpdateNotification = () => {
   const { isPWA, safeAreaBottom } = usePlatform()
 
   useEffect(() => {
-    // Set initial state
-    setUpdateState(getUpdateState())
-
     // Listen for update events
     const handleUpdateReady = (event: CustomEvent<UpdateServiceState>) => {
       setUpdateState(event.detail)

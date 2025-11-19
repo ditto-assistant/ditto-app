@@ -27,9 +27,8 @@ export default function useWhatsNew(): UseWhatsNewReturn {
   const openWhatsNewModal = createOpenHandler("whatsNew")
   const [currentVersion, setCurrentVersion] = useState<string | null>(null)
   const { user } = useAuth()
-  const { data: dismissedVersions = [] } = useWhatsNewDismissedVersions(
-    user?.uid
-  )
+  const uid = user?.uid
+  const { data: dismissedVersions = [] } = useWhatsNewDismissedVersions(uid)
   const saveDismissedVersions = useSaveWhatsNewDismissedVersions()
 
   // Get dismissed versions from API or localStorage fallback
@@ -57,7 +56,7 @@ export default function useWhatsNew(): UseWhatsNewReturn {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(newDismissedVersions))
 
         // Save to API if user is authenticated
-        if (user?.uid) {
+        if (uid) {
           try {
             await saveDismissedVersions.mutateAsync(newDismissedVersions)
           } catch (error) {
@@ -69,7 +68,7 @@ export default function useWhatsNew(): UseWhatsNewReturn {
         console.error("Error saving dismissed version:", error)
       }
     },
-    [getDismissedVersions, user?.uid, saveDismissedVersions]
+    [getDismissedVersions, uid, saveDismissedVersions]
   )
 
   // Check if we should show the modal for a specific version

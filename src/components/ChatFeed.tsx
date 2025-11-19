@@ -875,6 +875,7 @@ const ChatFeed: React.FC = () => {
         }
 
         // Update last seen message ID
+        // eslint-disable-next-line react-hooks/immutability
         lastAssistantMessageIdRef.current = newMessageId
       }
     }
@@ -1163,6 +1164,7 @@ const ChatFeed: React.FC = () => {
           scrollContainerRefExternal={messagesScrollViewRef}
           hasOptimisticMessages={hasOptimisticMessages}
           onManualScrollStateChange={(isManualScrolling) => {
+            // eslint-disable-next-line react-hooks/immutability
             manualScrollStateRef.current = isManualScrolling
           }}
           style={{

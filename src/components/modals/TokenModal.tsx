@@ -22,19 +22,19 @@ export default function TokenModal() {
   const closeModal = createCloseHandler("tokenCheckout")
   const balance = useBalance()
   const [amount, setAmount] = useState(10)
-  const [showSuccess, setShowSuccess] = useState(false)
+  const [showSuccess] = useState(() => {
+    return window.sessionStorage.getItem("token_success") === "true"
+  })
 
   useEffect(() => {
     // Check if we should show the success screen
-    const tokenSuccess = window.sessionStorage.getItem("token_success")
-    if (tokenSuccess === "true") {
-      setShowSuccess(true)
+    if (showSuccess) {
       // Play success haptic feedback
       triggerHaptic(VibrationPatterns.Success)
       // Clear the flag
       window.sessionStorage.removeItem("token_success")
     }
-  }, [])
+  }, [showSuccess])
 
   const handleAmountChange = (value: number | string) => {
     const newAmount = Math.max(1, Number(value))
