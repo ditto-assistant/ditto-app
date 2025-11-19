@@ -209,24 +209,6 @@ export const ModelFilters = ({
   // Horizontal Layout (Mobile)
   return (
     <div className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-2 pb-4 mask-linear-x">
-      {navItems.map((item) => (
-        <Badge
-          key={item.id}
-          variant={item.isActive ? "default" : "secondary"}
-          className={cn(
-            "flex items-center gap-2 h-9 px-4 whitespace-nowrap transition-all cursor-pointer",
-            !item.isActive &&
-              "bg-muted hover:bg-muted/80 font-normal text-muted-foreground"
-          )}
-          onClick={item.onClick}
-        >
-          {item.icon}
-          {item.label}
-        </Badge>
-      ))}
-
-      <div className="w-px h-6 bg-border mx-1 flex-shrink-0" />
-
       {providers.map((provider) => (
         <Badge
           key={provider.id}
@@ -252,6 +234,24 @@ export const ModelFilters = ({
         >
           {provider.icon}
           {provider.label}
+        </Badge>
+      ))}
+
+      <div className="w-px h-6 bg-border mx-1 shrink-0" />
+
+      {navItems.map((item) => (
+        <Badge
+          key={item.id}
+          variant={item.isActive ? "default" : "secondary"}
+          className={cn(
+            "flex items-center gap-2 h-9 px-4 whitespace-nowrap transition-all cursor-pointer",
+            !item.isActive &&
+              "bg-muted hover:bg-muted/80 font-normal text-muted-foreground"
+          )}
+          onClick={item.onClick}
+        >
+          {item.icon}
+          {item.label}
         </Badge>
       ))}
     </div>

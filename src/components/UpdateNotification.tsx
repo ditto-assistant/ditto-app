@@ -24,21 +24,6 @@ const UpdateNotification = () => {
     const handleUpdateReady = (event: CustomEvent<UpdateServiceState>) => {
       setUpdateState(event.detail)
       setVisible(true)
-      // Force aggressive viewport and platform info recalculation after update
-      // This is critical for mobile PWA where viewport might not recalculate
-      setTimeout(() => {
-        // Dispatch multiple events to force recalculation
-        window.dispatchEvent(new Event("resize"))
-        window.dispatchEvent(new Event("orientationchange"))
-
-        // Force visual viewport recalculation if available
-        if ("visualViewport" in window && window.visualViewport) {
-          window.visualViewport.dispatchEvent(new Event("resize"))
-        }
-
-        // Force layout recalculation by reading viewport dimensions
-        void (document.body.offsetHeight + window.innerHeight)
-      }, 100)
     }
 
     const handleUpdateError = (
@@ -51,15 +36,6 @@ const UpdateNotification = () => {
           needsRefresh: true,
         })
         setVisible(true)
-        // Force aggressive viewport recalculation
-        setTimeout(() => {
-          window.dispatchEvent(new Event("resize"))
-          window.dispatchEvent(new Event("orientationchange"))
-          if ("visualViewport" in window && window.visualViewport) {
-            window.visualViewport.dispatchEvent(new Event("resize"))
-          }
-          void (document.body.offsetHeight + window.innerHeight)
-        }, 100)
       }
     }
 

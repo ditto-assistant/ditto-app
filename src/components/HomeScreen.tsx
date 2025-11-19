@@ -69,15 +69,19 @@ export default function HomeScreen() {
 
       // Force aggressive viewport recalculation after PWA update
       // Critical for mobile PWA where viewport might not recalculate properly
-      setTimeout(() => {
-        window.dispatchEvent(new Event("resize"))
-        window.dispatchEvent(new Event("orientationchange"))
-        if ("visualViewport" in window && window.visualViewport) {
-          window.visualViewport.dispatchEvent(new Event("resize"))
-        }
-        // Force layout recalculation
-        void (document.body.offsetHeight + window.innerHeight)
-      }, 200)
+      // Dispatch events multiple times to ensure browser settles
+      const timeouts = [100, 500, 1000, 2000]
+      timeouts.forEach((delay) => {
+        setTimeout(() => {
+          window.dispatchEvent(new Event("resize"))
+          window.dispatchEvent(new Event("orientationchange"))
+          if ("visualViewport" in window && window.visualViewport) {
+            window.visualViewport.dispatchEvent(new Event("resize"))
+          }
+          // Force layout recalculation
+          void (document.body.offsetHeight + window.innerHeight)
+        }, delay)
+      })
 
       // Show What's New modal when app is reloaded after update
       const storedVersionToShow = localStorage.getItem("show-whats-new-version")

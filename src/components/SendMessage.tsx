@@ -896,7 +896,7 @@ export default function SendMessage({
           isIOS && isPWA
             ? `0px`
             : isPWA && !isIOS
-              ? "env(safe-area-inset-bottom)"
+              ? `${safeAreaBottom}px`
               : isIOS
                 ? `${safeAreaBottom}px`
                 : "env(safe-area-inset-bottom)",

@@ -10,7 +10,6 @@ import {
   SiX,
 } from "@icons-pack/react-simple-icons"
 import { Bolt, Microchip, Zap, Brain, Coins } from "lucide-react"
-import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
 
 // Helper for provider icons (duplicated from ModelCard to keep components self-contained or could be util)
@@ -61,7 +60,7 @@ export function SelectedModel() {
       <div className="flex items-center gap-3 w-1/3 min-w-[180px]">
         <div className="w-12 h-12 rounded bg-muted flex items-center justify-center shrink-0 overflow-hidden relative group">
           {/* Mini Album Art */}
-          <div className="absolute inset-0 bg-gradient-to-br from-muted-foreground/20 to-muted opacity-50" />
+          <div className="absolute inset-0 bg-linear-to-br from-muted-foreground/20 to-muted opacity-50" />
           <div className="w-6 h-6 z-10">{getVendorIcon(provider)}</div>
         </div>
         <div className="flex flex-col overflow-hidden">
@@ -79,16 +78,6 @@ export function SelectedModel() {
         <div className="flex items-center gap-4 text-muted-foreground">
           <span className="text-xs font-medium uppercase tracking-widest opacity-70">
             Active Model
-          </span>
-        </div>
-        <div className="w-full flex items-center gap-2 text-[10px] text-muted-foreground">
-          <span>0</span>
-          <Progress value={0} className="h-1 w-full" />
-          <span title="Context Window">
-            {selectedModel.contextWindow
-              ? Math.round(selectedModel.contextWindow / 1000)
-              : 0}
-            k
           </span>
         </div>
       </div>
