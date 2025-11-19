@@ -550,8 +550,9 @@ export default function SendMessage({
         if (process.env.NODE_ENV === "development") {
           console.log("✅ [SendMessage] Prompt completed successfully")
         }
-        // Streaming completed successfully - polling mechanism will handle state reset
-        // Don't reset isWaitingForResponse here as polling will detect completion
+        
+        // Immediately reset waiting state when prompt completes
+        setIsWaitingForResponse(false)
       } catch (error) {
         if (error === ErrorPaymentRequired) {
           toast.error("Please upgrade to a paid plan to continue")

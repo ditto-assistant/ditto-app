@@ -35,14 +35,16 @@ export const ComposeProvider: React.FC<{ children: ReactNode }> = ({
 
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = useState("")
+  const [isInitialized, setIsInitialized] = useState(false)
 
-  // Initialize with saved prompt data only once when promptData first loads (if localMessage is empty)
-  useEffect(() => {
-    if (promptData?.prompt && localMessage === "") {
+  // Initialize with saved prompt data only once when promptData first loads
+  // We do this during render to avoid useEffect synchronization issues
+  if (!isInitialized && promptData) {
+    if (promptData.prompt && localMessage === "") {
       setLocalMessage(promptData.prompt)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [promptData?.prompt]) // Only depend on promptData, check localMessage inside
+    setIsInitialized(true)
+  }
 
   // Debounced save function
   const debouncedSave = useMemo(
