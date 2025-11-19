@@ -1,4 +1,4 @@
-import Modal from "@/components/ui/modals/Modal"
+import Modal from "@/components/modals/Modal"
 import { version as appVersion } from "../../../package.json"
 import "./WhatsNew.css"
 // Import all version components
@@ -42,6 +42,7 @@ import V0_17_1 from "./versions/V0_17_1"
 import V0_17_2 from "./versions/V0_17_2"
 import V0_17_3 from "./versions/V0_17_3"
 import V0_17_4 from "./versions/V0_17_4"
+import V0_18_0 from "./versions/V0_18_0"
 // Add imports for future versions here
 
 // Map versions to their components
@@ -86,17 +87,8 @@ const versionComponents: Record<string, React.ComponentType> = {
   "0.17.2": V0_17_2,
   "0.17.3": V0_17_3,
   "0.17.4": V0_17_4,
+  "0.18.0": V0_18_0,
   // Add future versions here
-}
-
-// Helper to convert version string to component name
-export const getVersionComponentKey = (version: string): string => {
-  return version.replace(/\./g, "_")
-}
-
-// Helper to convert component name to version string
-export const getVersionFromComponentKey = (key: string): string => {
-  return key.replace(/_/g, ".")
 }
 
 interface WhatsNewProps {

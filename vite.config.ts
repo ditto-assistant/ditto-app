@@ -10,7 +10,7 @@ export default defineConfig({
     //   enabled: true,
     // }),
     tailwindcss(),
-    react(),
+    react({ babel: { plugins: ["babel-plugin-react-compiler"] } }),
     VitePWA({
       registerType: "prompt",
       injectRegister: false,
@@ -175,7 +175,6 @@ export default defineConfig({
       "react-router",
       "firebase/app",
       "firebase/auth",
-      "firebase/firestore",
       "firebase/storage",
     ],
     esbuildOptions: {

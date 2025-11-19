@@ -5,7 +5,7 @@ import { BASE_URL } from "@/firebaseConfig"
 // Response schemas
 export const UserDraftResponseSchema = z.object({
   prompt: z.string(),
-  image: z.string(),
+  image: z.string().optional(),
 })
 export type UserDraftResponse = z.infer<typeof UserDraftResponseSchema>
 
@@ -21,8 +21,7 @@ export type UserDraftRequest = z.infer<typeof UserDraftRequestSchema>
  */
 export async function savePromptDraft(
   userID: string,
-  prompt: string,
-  image?: string
+  prompt: string
 ): Promise<void | Error> {
   try {
     const tok = await getToken()
@@ -33,13 +32,13 @@ export async function savePromptDraft(
       return new Error("No token")
     }
 
-    const response = await fetch(`${BASE_URL}/api/v2/users/${userID}/drafts`, {
-      method: "POST",
+    const response = await fetch(`${BASE_URL}/api/v3/users/${userID}/drafts`, {
+      method: "PATCH",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${tok.ok.token}`,
       },
-      body: JSON.stringify({ prompt, image: image || "" }),
+      body: JSON.stringify({ prompt }),
     })
 
     if (!response.ok) {
@@ -71,16 +70,12 @@ export async function getPromptDraft(
       return new Error("No token")
     }
 
-    const response = await fetch(`${BASE_URL}/api/v2/users/${userID}/drafts`, {
+    const response = await fetch(`${BASE_URL}/api/v3/users/${userID}/drafts`, {
       method: "GET",
       headers: {
         Authorization: `Bearer ${tok.ok.token}`,
       },
     })
-
-    if (response.status === 404) {
-      return new Error("No draft found")
-    }
 
     if (!response.ok) {
       const errorText = await response.text()
@@ -99,40 +94,6 @@ export async function getPromptDraft(
     return validatedData.data
   } catch (error) {
     console.error("Error getting draft:", error)
-    return error instanceof Error ? error : new Error("Unknown error occurred")
-  }
-}
-
-/**
- * Clear the user's saved prompt draft
- */
-export async function clearPromptDraft(userID: string): Promise<void | Error> {
-  try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
-
-    const response = await fetch(`${BASE_URL}/api/v2/users/${userID}/drafts`, {
-      method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-    })
-
-    if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to clear draft: HTTP ${response.status} - ${errorText}`
-      )
-    }
-
-    return
-  } catch (error) {
-    console.error("Error clearing draft:", error)
     return error instanceof Error ? error : new Error("Unknown error occurred")
   }
 }

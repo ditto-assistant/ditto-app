@@ -41,11 +41,9 @@ export function ThemeProvider({
   )
 
   // Sync theme with user preferences when they load
-  useEffect(() => {
-    if (userData?.preferences?.theme && userData.preferences.theme !== theme) {
-      setTheme(userData.preferences.theme)
-    }
-  }, [theme, userData?.preferences?.theme])
+  if (userData?.preferences?.theme && userData.preferences.theme !== theme) {
+    setTheme(userData.preferences.theme)
+  }
 
   // Apply theme class to document
   useEffect(() => {

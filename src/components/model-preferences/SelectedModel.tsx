@@ -1,96 +1,105 @@
-import React, { useMemo } from "react"
+import { useMemo } from "react"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { Badge } from "../ui/badge"
 import { useModelDetails } from "@/hooks/useModelDetails"
 import { Model } from "@/types/llm"
-import { ImageModel } from "@/api/modelServices"
+import { Vendor } from "@/types/llm"
+import {
+  SiOpenai,
+  SiGoogle,
+  SiAnthropic,
+  SiX,
+} from "@icons-pack/react-simple-icons"
+import { Bolt, Zap, Brain, Coins } from "lucide-react"
+import { cn } from "@/lib/utils"
 
-interface SelectedModelProps {
-  modelType: "mainModel" | "programmerModel" | "imageGeneration"
+// Helper for provider icons (duplicated from ModelCard to keep components self-contained or could be util)
+const getVendorIcon = (vendor: Vendor, className?: string) => {
+  const props = { className: cn("w-full h-full text-foreground", className) }
+  switch (vendor) {
+    case "google":
+      return <SiGoogle {...props} />
+    case "openai":
+      return <SiOpenai {...props} />
+    case "anthropic":
+      return <SiAnthropic {...props} />
+    case "xai":
+      return <SiX {...props} />
+    case "mistral":
+      return <Bolt {...props} />
+    default:
+      return null
+  }
 }
 
-export function SelectedModel({ modelType }: SelectedModelProps) {
+export function SelectedModel() {
   const { preferences } = useModelPreferences()
 
-  // Get the selected model ID
   const selectedModelId = useMemo(() => {
     if (!preferences) return undefined
-    return modelType === "imageGeneration"
-      ? (preferences.imageGeneration.model as Model)
-      : (preferences[modelType] as Model)
-  }, [preferences, modelType])
+    return preferences.mainModel as Model
+  }, [preferences])
 
-  // Use the combined hook with isImageModel flag
-  const isImageModel = modelType === "imageGeneration"
   const { data: selectedModel, isLoading } = useModelDetails(
     selectedModelId,
-    isImageModel
+    false
   )
 
-  if (isLoading) {
-    // Render invisible placeholders matching the real content structure to prevent layout shift
-    return (
-      <div className="flex flex-col gap-1">
-        {/* Title placeholder */}
-        <div className="font-medium text-transparent select-none">
-          Loading...
-        </div>
-        {/* Size placeholder for image models */}
-        {isImageModel && (
-          <div className="text-xs text-transparent select-none">Loading...</div>
-        )}
-        {/* Badges placeholder row */}
-        <div className="flex items-center gap-1 mt-1">
-          {/* Flavor or size badge placeholder */}
-          <Badge variant="outline" className="invisible text-xs">
-            placeholder
-          </Badge>
-          {/* Provider badge placeholder */}
-          <Badge variant="secondary" className="invisible text-xs">
-            placeholder
-          </Badge>
-        </div>
-      </div>
-    )
+  if (isLoading || !selectedModel) {
+    return null // Or a skeleton state
   }
 
-  if (!selectedModel) {
-    return (
-      <div className="border-b p-4 bg-muted/5">
-        <h3 className="text-sm text-muted-foreground font-medium mb-1">
-          Selected Model
-        </h3>
-        <div className="text-lg font-semibold text-muted-foreground">
-          No model selected
-        </div>
-      </div>
-    )
-  }
+  const provider = selectedModel.provider.toLowerCase() as Vendor
 
   return (
-    <div className="flex flex-col gap-1">
-      <div className="font-medium">{selectedModel.displayName}</div>
+    <div className="w-full h-[80px] bg-background border-t flex items-center px-4 shadow-2xl z-50 relative">
+      {/* Left: Model Info ("Now Playing") */}
+      <div className="flex items-center gap-3 w-1/3 min-w-[180px]">
+        <div className="w-12 h-12 rounded bg-muted flex items-center justify-center shrink-0 overflow-hidden relative group">
+          {/* Mini Album Art */}
+          <div className="absolute inset-0 bg-linear-to-br from-muted-foreground/20 to-muted opacity-50" />
+          <div className="w-6 h-6 z-10">{getVendorIcon(provider)}</div>
+        </div>
+        <div className="flex flex-col overflow-hidden">
+          <h4 className="text-sm font-semibold truncate">
+            {selectedModel.displayName}
+          </h4>
+          <span className="text-xs text-muted-foreground truncate hover:underline cursor-pointer">
+            {selectedModel.provider} • {selectedModel.modelFlavor}
+          </span>
+        </div>
+      </div>
 
-      <div className="flex items-center gap-1 mt-1">
-        {/* Show specific badges based on model type */}
-        {isImageModel && (
-          <Badge variant="outline" className="text-xs">
-            {(selectedModel as ImageModel).imageSize}
-          </Badge>
-        )}
+      {/* Center: Controls / Context Usage (Placeholder for actual playback controls) */}
+      <div className="flex-1 flex flex-col items-center justify-center max-w-xl mx-auto gap-2">
+        <div className="flex items-center gap-4 text-muted-foreground">
+          <span className="text-xs font-medium uppercase tracking-widest opacity-70">
+            Active Model
+          </span>
+        </div>
+      </div>
 
-        {!isImageModel && (
-          <Badge variant="outline" className="text-xs">
-            {selectedModel.modelFlavor}
-          </Badge>
-        )}
-
-        {/* Always show provider badge */}
-        {selectedModel.provider && (
-          <Badge variant="secondary" className="text-xs">
-            {selectedModel.provider}
-          </Badge>
-        )}
+      {/* Right: Stats ("Track Info") */}
+      <div className="w-1/3 min-w-[180px] flex justify-end items-center gap-4 pr-2">
+        <div className="flex flex-col items-end gap-0.5" title="Speed">
+          <Zap className="w-4 h-4 text-muted-foreground" />
+          <span className="text-[10px] text-muted-foreground font-mono">
+            SPD {selectedModel.speedLevel}/10
+          </span>
+        </div>
+        <div className="flex flex-col items-end gap-0.5" title="Intelligence">
+          <Brain className="w-4 h-4 text-muted-foreground" />
+          <span className="text-[10px] text-muted-foreground font-mono">
+            INT {selectedModel.intelligenceLevel}/10
+          </span>
+        </div>
+        <div className="flex flex-col items-end gap-0.5" title="Cost">
+          <Coins className="w-4 h-4 text-muted-foreground" />
+          <span className="text-[10px] text-muted-foreground font-mono">
+            {/* Simple cost indicator logic */}
+            {"costPerMillionInputTokens" in selectedModel &&
+              (selectedModel.costPerMillionInputTokens === 0 ? "FREE" : "$$$")}
+          </span>
+        </div>
       </div>
     </div>
   )

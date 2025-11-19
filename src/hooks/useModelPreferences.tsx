@@ -64,38 +64,6 @@ function useModels() {
           if (prefs.preferredModels.mainModel) {
             modelPreferences.mainModel = prefs.preferredModels.mainModel
           }
-
-          // Update programmer model
-          if (prefs.preferredModels.programmerModel) {
-            modelPreferences.programmerModel =
-              prefs.preferredModels.programmerModel
-          }
-
-          // Update image generation model
-          if (prefs.preferredModels.imageModel) {
-            modelPreferences.imageGeneration = {
-              ...modelPreferences.imageGeneration,
-              model: prefs.preferredModels.imageModel,
-            }
-          }
-
-          // Update image size if specified
-          if (prefs.preferredModels.imageModelSize) {
-            modelPreferences.imageGeneration = {
-              ...modelPreferences.imageGeneration,
-              size: {
-                wh: prefs.preferredModels.imageModelSize,
-              },
-            }
-          }
-        }
-
-        // Update tools preferences
-        if (prefs.tools) {
-          modelPreferences.tools = {
-            ...modelPreferences.tools,
-            ...prefs.tools,
-          }
         }
 
         // Update memory preferences
@@ -146,14 +114,6 @@ function useModels() {
           ...currentPrefs.memory,
           ...(newPreferences.memory || {}),
         },
-        tools: {
-          ...currentPrefs.tools,
-          ...(newPreferences.tools || {}),
-        },
-        imageGeneration: {
-          ...currentPrefs.imageGeneration,
-          ...(newPreferences.imageGeneration || {}),
-        },
       }
 
       // For debugging
@@ -163,37 +123,10 @@ function useModels() {
       const userPreferencesUpdate: UserPreferencesUpdate = {}
 
       // Add model updates if any
-      if (
-        newPreferences.mainModel ||
-        newPreferences.programmerModel ||
-        newPreferences.imageGeneration?.model
-      ) {
-        userPreferencesUpdate.preferredModels = {}
-
-        if (newPreferences.mainModel) {
-          userPreferencesUpdate.preferredModels.mainModel =
-            newPreferences.mainModel
+      if (newPreferences.mainModel) {
+        userPreferencesUpdate.preferredModels = {
+          mainModel: newPreferences.mainModel,
         }
-
-        if (newPreferences.programmerModel) {
-          userPreferencesUpdate.preferredModels.programmerModel =
-            newPreferences.programmerModel
-        }
-
-        if (newPreferences.imageGeneration?.model) {
-          userPreferencesUpdate.preferredModels.imageModel =
-            newPreferences.imageGeneration.model
-        }
-
-        if (newPreferences.imageGeneration?.size?.wh) {
-          userPreferencesUpdate.preferredModels.imageModelSize =
-            newPreferences.imageGeneration.size.wh
-        }
-      }
-
-      // Add tools updates if any
-      if (newPreferences.tools) {
-        userPreferencesUpdate.tools = newPreferences.tools
       }
 
       // Add memory updates if any

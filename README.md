@@ -17,13 +17,108 @@ Just head over to [heyditto.ai](https://heyditto.ai) and experience the future o
 
 ## For My Developer Friends:
 
-### Installation for Development Environment
+### Quick Start for Contributors
 
-- `bun install`
+#### Prerequisites
 
-### Running the App Locally
+You'll need:
 
-- `bun run start`
+- [Bun](https://bun.sh/) - JavaScript runtime
+- [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) - `gcloud` CLI
+- [Firebase CLI](https://firebase.google.com/docs/cli) - `npm install -g firebase-tools`
+- [Just](https://github.com/casey/just) (optional) - Command runner
+- Access to the `ditto-app-dev` Firebase project (for team members)
+
+#### Setup Steps
+
+1. **Copy Firebase Configuration**:
+
+   ```bash
+   # Copy the template (already filled with Ditto's values for team members)
+   cp .env.firebase.example .env.firebase
+
+   # External contributors: edit .env.firebase with your own Firebase project values
+   ```
+
+2. **Authenticate** (one-time setup):
+
+   ```bash
+   gcloud auth login
+   gcloud auth application-default login
+   ```
+
+3. **Install and Setup**:
+
+   ```bash
+   # Install dependencies
+   bun install
+
+   # Pull Firebase config and create .env.development.local
+   just dev-setup
+
+   # Start developing!
+   just start
+   ```
+
+#### Alternative: Without Just
+
+```bash
+bun install
+./scripts/setup-dev.sh
+bun run start
+```
+
+### How It Works
+
+This project uses **environment-based Firebase configuration** for security:
+
+- **Development**: Runs `just dev-setup` to pull a localhost-only API key from gcloud
+  - Creates `.env.development.local` (git-ignored)
+  - API key only works on `localhost` and `127.0.0.1`
+
+- **Production**: GitHub Actions uses repository secrets
+  - Production API key restricted to `*.heyditto.ai` domains
+  - Prevents API key abuse if extracted from production builds
+
+### Security Architecture
+
+🔒 **Multi-layer Security:**
+
+1. **API Key Restrictions**: Separate keys for dev (localhost) and prod (heyditto.ai)
+2. **Domain Restrictions**: HTTP referrer checks (bypassable but adds friction)
+3. **Firebase Security Rules**: The real security layer (enforced server-side)
+
+⚠️ **Note**: API keys in client-side apps are always extractable. Real security comes from Firebase Security Rules, not API key secrecy.
+
+### For External Contributors
+
+If you don't have access to the Firebase project:
+
+1. Create your own Firebase project at [Firebase Console](https://console.firebase.google.com/)
+2. Copy `.env.example` to `.env.development.local`
+3. Add your own Firebase credentials
+4. You'll also need to set up your own backend services
+
+### Available Commands
+
+```bash
+just start          # Start dev server
+just build          # Build for production
+just dev-setup      # Pull Firebase config from gcloud
+just show-firebase-config  # Display current API keys and restrictions
+just lint           # Run ESLint
+just test           # Run tests
+just format         # Format code with Prettier
+```
+
+Or use `bun` directly:
+
+```bash
+bun run start       # Start dev server
+bun run build       # Build for production
+bun lint            # Lint code
+bun test            # Run tests
+```
 
 ## 📜 Licensing
 

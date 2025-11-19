@@ -1,39 +1,17 @@
-// Main imports
+import React from "react"
 import { LLMModel, ImageModel } from "@/api/services"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { Model, Vendor } from "@/types/llm"
-import { IMAGE_GENERATION_SIZES } from "@/constants"
-import { triggerHaptic, HapticPattern } from "@/utils/haptics"
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Vendor } from "@/types/llm"
 import {
   SiOpenai,
   SiGoogle,
   SiAnthropic,
-  SiMeta,
+  SiX,
 } from "@icons-pack/react-simple-icons"
-import {
-  Bolt,
-  Microchip,
-  Info,
-  ZapIcon,
-  ImageIcon,
-  CpuIcon,
-  Flame,
-  Clock,
-  Zap,
-  Rocket,
-} from "lucide-react"
+import { Bolt, Microchip, Play, Brain, Zap } from "lucide-react"
 import { cn } from "@/lib/utils"
-import React, { useMemo } from "react"
-// Vendor color mappings for visual consistency
+import "./ModelCard.css"
+
+// Vendor color mappings for gradients
 const VENDOR_COLORS: Record<Vendor, string> = {
   google: "#4285F4",
   openai: "#00A67E",
@@ -41,212 +19,149 @@ const VENDOR_COLORS: Record<Vendor, string> = {
   mistral: "#7A88FF",
   meta: "#0668E1",
   cerebras: "#FF4B4B",
+  xai: "#000000",
 }
 
-// Speed labels have been removed per requirements
+const getVendorIcon = (vendor: Vendor, className?: string) => {
+  const props = {
+    className: cn("w-full h-full text-white opacity-90", className),
+  }
 
-const getSpeedIcon = (level: number) => {
-  if (level <= 2) return <Clock className="h-3 w-3" />
-  if (level <= 4) return <Zap className="h-3 w-3" />
-  if (level <= 6) return <CpuIcon className="h-3 w-3" />
-  if (level <= 8) return <Rocket className="h-3 w-3" />
-  return <Flame className="h-3 w-3" style={{ color: "#FF0000" }} />
-}
-
-const getVendorIcon = (vendor: Vendor) => {
   switch (vendor) {
     case "google":
-      return <SiGoogle />
+      return <SiGoogle {...props} />
     case "openai":
-      return <SiOpenai />
+      return <SiOpenai {...props} />
     case "anthropic":
-      return <SiAnthropic />
+      return <SiAnthropic {...props} />
+    case "xai":
+      return <SiX {...props} />
     case "mistral":
-      return <Bolt />
+      return <Bolt {...props} />
     case "meta":
-      return <SiMeta />
+      return <Bolt {...props} />
     case "cerebras":
-      return <Microchip />
+      return <Microchip {...props} />
     default:
       return null
   }
 }
 
 interface ModelCardProps {
-  /** Optional override for the card title (defaults to model.modelFlavor) */
-  title?: string
   model: LLMModel | ImageModel
   isSelected: boolean
-  userTier: number
+  isAccessible: boolean
   onSelect: () => void
-  onShowDetails: () => void
-  type: "main" | "programmer" | "image"
-  redirectToSubscription?: () => void
-  /**
-   * For image models, the list of all variants (different orientations/sizes)
-   */
-  variants?: ImageModel[]
+  onShowDetails: (e: React.MouseEvent) => void
 }
 
-export const ModelCard = ({
-  title,
+export const ModelCard: React.FC<ModelCardProps> = ({
   model,
   isSelected,
-  userTier,
+  isAccessible,
   onSelect,
   onShowDetails,
-  type,
-  redirectToSubscription,
-  variants,
-}: ModelCardProps) => {
-  const { preferences, updatePreferences } = useModelPreferences()
-
-  // const isAccessible = isModelAccessible(model, userTier)
-  const isAccessible = model.minimumTier <= userTier
-  const isLLMModel = "costPerMillionInputTokens" in model
-
-  // Compute supported sizes from passed variants, covering all orientations
-  const supportedSizeVariants = useMemo(() => {
-    if (isLLMModel || !variants) return []
-    const uniqueSizes = Array.from(new Set(variants.map((m) => m.imageSize)))
-    return uniqueSizes.map(
-      (wh) => IMAGE_GENERATION_SIZES[wh] || { wh, description: wh }
-    )
-  }, [isLLMModel, variants])
-
-  const handleSizeChange = (size: { wh: string; description: string }) => {
-    if (isLLMModel || !preferences) return
-
-    updatePreferences({
-      imageGeneration: {
-        model: model.name as Model,
-        size,
-      },
-    })
-  }
+}) => {
+  const provider = model.provider.toLowerCase() as Vendor
+  const primaryColor = VENDOR_COLORS[provider] || "#666"
 
   return (
-    <Card
+    <div
       className={cn(
-        "py-4 gap-2 overflow-hidden transition-all cursor-pointer h-full",
-        isSelected
-          ? "border-2 border-primary ring-2 ring-primary/20"
-          : "border hover:border-primary/50",
-        !isAccessible && "opacity-75"
+        "model-card group relative flex flex-col gap-2 p-2 rounded-md transition-all duration-200 hover:bg-muted/50 cursor-pointer",
+        isSelected && "bg-muted/50"
       )}
-      onClick={(e) => {
-        e.stopPropagation()
-        triggerHaptic(HapticPattern.Light)
-        if (isAccessible) {
-          onSelect()
-        } else if (redirectToSubscription) {
-          triggerHaptic(HapticPattern.Warning)
-          redirectToSubscription()
-        }
-      }}
+      onClick={isAccessible ? onSelect : undefined}
     >
-      <CardHeader className="p-4 pb-1 flex flex-row items-center justify-between space-y-0">
-        <div className="flex-1 mr-2 overflow-hidden">
-          <CardTitle className="text-base font-semibold truncate">
-            {title ?? model.modelFlavor}
-          </CardTitle>
+      {/* Album Art Area */}
+      <div
+        className="relative aspect-square rounded-md overflow-hidden shadow-sm group-hover:shadow-md transition-all"
+        style={{
+          background: `linear-gradient(135deg, ${primaryColor}dd 0%, ${primaryColor} 40%, #1a1a1a 100%)`,
+        }}
+      >
+        {/* Provider Icon */}
+        <div className="absolute inset-0 flex items-center justify-center p-8">
+          {getVendorIcon(provider)}
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="p-0 h-8 w-8"
-            onClick={(e) => {
-              e.stopPropagation()
-              triggerHaptic(HapticPattern.Light)
-              onShowDetails()
-            }}
-          >
-            <Info className="h-4 w-4" />
-          </Button>
-
-          {model.provider && (
-            <Badge
-              variant="outline"
-              className="rounded-full"
-              style={{
-                backgroundColor:
-                  VENDOR_COLORS[model.provider.toLowerCase() as Vendor] ||
-                  "#999",
-                color: "white",
-              }}
-            >
-              {getVendorIcon(model.provider.toLowerCase() as Vendor)}
-            </Badge>
+        {/* Play Overlay */}
+        <div
+          className={cn(
+            "absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200",
+            isSelected && "opacity-100 bg-black/60"
           )}
-        </div>
-      </CardHeader>
-
-      <CardContent className="p-4 pt-1 pb-2">
-        <div className="flex flex-wrap gap-1.5 mb-2">
-          <Badge variant="secondary" className="flex items-center">
-            {getSpeedIcon(model.speedLevel)}
-          </Badge>
-
-          {isLLMModel && (model as LLMModel).attachableImageCount > 0 && (
-            <Badge variant="success" className="flex items-center">
-              <ImageIcon className="h-3 w-3" />
-            </Badge>
-          )}
-        </div>
-      </CardContent>
-
-      <CardFooter className="p-4 pt-1 pb-2 flex justify-center items-center">
-        {!isAccessible && (
-          <Button
-            variant="default"
-            size="sm"
-            className="w-full text-sm font-medium"
-            onClick={(e) => {
-              e.stopPropagation()
-              triggerHaptic(HapticPattern.Warning)
-              redirectToSubscription?.()
-            }}
+        >
+          <div
+            className={cn(
+              "rounded-full bg-primary text-primary-foreground p-3 transform scale-90 group-hover:scale-100 transition-transform shadow-lg",
+              isSelected && "bg-primary text-primary-foreground scale-100"
+            )}
           >
-            <ZapIcon className="h-3.5 w-3.5 mr-1.5" />
-            {model.minimumTier >= 3
-              ? "Upgrade to Hero"
-              : model.minimumTier >= 2
-                ? "Upgrade to Strong"
-                : "Upgrade to Spark"}
-          </Button>
-        )}
-      </CardFooter>
-
-      {/* Size options for image models */}
-      {type === "image" && isAccessible && variants && (
-        <div className="border-t p-4">
-          <h4 className="text-sm font-medium mb-2">Size Options</h4>
-          <div className="flex flex-wrap gap-2">
-            {supportedSizeVariants.map((size) => (
-              <Button
-                key={size.wh}
-                variant={
-                  model.name === preferences?.imageGeneration?.model &&
-                  preferences?.imageGeneration?.size?.wh === size.wh
-                    ? "default"
-                    : "outline"
-                }
-                size="sm"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  triggerHaptic(HapticPattern.Medium)
-                  handleSizeChange(size)
-                }}
-              >
-                {size.description}
-              </Button>
-            ))}
+            {isSelected ? (
+              <div className="flex gap-0.5 h-5 items-end justify-center w-5">
+                <div className="w-1.5 bg-current rounded-sm h-3 animate-music-bar-1"></div>
+                <div className="w-1.5 bg-current rounded-sm h-5 animate-music-bar-2"></div>
+                <div className="w-1.5 bg-current rounded-sm h-2 animate-music-bar-3"></div>
+              </div>
+            ) : (
+              <Play className="w-5 h-5 fill-current translate-x-0.5" />
+            )}
           </div>
         </div>
-      )}
-    </Card>
+
+        {/* Badges/Indicators */}
+        <div className="absolute bottom-2 left-2 right-2 flex justify-between items-end">
+          {!isAccessible && (
+            <div className="bg-black/60 backdrop-blur-sm text-white text-[10px] px-1.5 py-0.5 rounded font-medium uppercase tracking-wider border border-white/10">
+              Premium
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Info Area */}
+      <div className="flex flex-col min-w-0">
+        <h3 className="font-semibold text-sm truncate text-foreground group-hover:text-primary transition-colors">
+          {model.displayName}
+        </h3>
+        <p className="text-xs text-muted-foreground truncate">
+          {model.provider} • {model.modelFlavor}
+        </p>
+
+        {/* Stats Row */}
+        <div className="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
+          <div className="flex items-center gap-1" title="Speed">
+            <Zap className="w-3 h-3" />
+            <div className="flex gap-0.5 h-1.5 items-end">
+              {[...Array(10)].map((_, i) => (
+                <div
+                  key={i}
+                  className={cn(
+                    "w-0.5 rounded-full bg-muted-foreground/30",
+                    i < model.speedLevel && "bg-muted-foreground h-full"
+                  )}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center gap-1" title="Intelligence">
+            <Brain className="w-3 h-3" />
+            <div className="flex gap-0.5 h-1.5 items-end">
+              {[...Array(10)].map((_, i) => (
+                <div
+                  key={i}
+                  className={cn(
+                    "w-0.5 rounded-full bg-muted-foreground/30",
+                    i < model.intelligenceLevel && "bg-muted-foreground h-full"
+                  )}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   )
 }
 

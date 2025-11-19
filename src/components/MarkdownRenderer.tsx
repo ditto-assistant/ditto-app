@@ -6,19 +6,24 @@ import {
   oneLight,
 } from "react-syntax-highlighter/dist/esm/styles/prism"
 import { toast } from "sonner"
-import { Copy } from "lucide-react"
+import { Copy, Link as LinkIcon } from "lucide-react"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { usePlatform } from "@/hooks/usePlatform"
 import { useTheme } from "@/components/theme-provider"
+import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
+import { useAuth } from "@/hooks/useAuth"
+import { fetchSingleMemory } from "@/api/getSingleMemory"
+import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { Memory } from "@/api/getMemories"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
 import addClasses from "rehype-class-names"
 import "./MarkdownRenderer.css"
-import { triggerHaptic, HapticPattern } from "@/utils/haptics"
+import { triggerHaptic, HapticPattern } from "@/lib/haptics"
 
 interface MarkdownRendererProps {
-  content: string
   className?: string
+  children?: string
 }
 
 // Configuration for rehype-class-names plugin
@@ -41,6 +46,16 @@ const classNamesConfig = {
 // Minimal sanitizer schema that allows class attributes on elements that need them
 const sanitizeSchema = {
   ...defaultSchema,
+  protocols: {
+    ...defaultSchema.protocols,
+    // Allow ditto protocol for href attributes
+    href: [
+      ...(defaultSchema?.protocols?.href ?? []),
+      "ditto",
+      "ditto:",
+      "ditto://",
+    ],
+  },
   attributes: {
     ...defaultSchema.attributes,
     // Allow className on container elements used by custom renderers
@@ -59,6 +74,8 @@ const sanitizeSchema = {
     // Allow className on other elements
     img: [...(defaultSchema?.attributes?.img ?? []), ["className"]],
     code: [...(defaultSchema?.attributes?.code ?? []), ["className"]],
+    // Ensure href and className are allowed on anchor tags (for memory links)
+    a: [...(defaultSchema?.attributes?.a ?? []), ["href", "className"]],
   },
 }
 
@@ -165,6 +182,7 @@ const parseMarkdownTables = (content: string): string => {
     return content
   }
 
+  // Process any tables in the content
   return processTableContent(content)
 }
 
@@ -323,15 +341,33 @@ const parseTable = (
 }
 
 const MarkdownRendererCore = ({
-  content,
+  children,
   className = "",
 }: MarkdownRendererProps) => {
   const { handleImageClick } = useImageViewerHandler()
   const { isIOS } = usePlatform()
   const { theme } = useTheme()
+  const { showMemoryNode } = useMemoryNodeViewer()
+  const { user } = useAuth()
+  const { confirmMemoryDeletion } = useMemoryDeletion()
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
-  if (!content) return null
+  if (!children || typeof children !== "string") return null
+
+  // Helper function to extract ditto://memory URL from markdown when href is stripped by sanitizer
+  const extractMemoryLink = (linkText: string): string | null => {
+    // Search for markdown link pattern: [linkText](ditto://memory/...)
+    const escapedText = linkText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const pattern = new RegExp(
+      `\\[${escapedText}\\]\\(ditto://memory/([^)]+)\\)`,
+      "g"
+    )
+    const match = pattern.exec(children)
+    if (match && match[1]) {
+      return `ditto://memory/${match[1]}`
+    }
+    return null
+  }
 
   const handleCopy = (text: string) => {
     triggerLightHaptic()
@@ -340,42 +376,51 @@ const MarkdownRendererCore = ({
     })
   }
 
+  const handleMemoryLinkClick = async (
+    e: React.MouseEvent<HTMLButtonElement>,
+    pairID: string
+  ) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!user?.uid) {
+      toast.error("You must be logged in to view memories")
+      return
+    }
+
+    triggerLightHaptic()
+    try {
+      const memoryResult = await fetchSingleMemory(user.uid, pairID)
+
+      if (memoryResult.err) {
+        toast.error("Failed to load memory")
+        console.error(memoryResult.err)
+        return
+      }
+
+      if (memoryResult.ok) {
+        // Create delete handler for this memory
+        const handleDelete = (memory: Memory) => {
+          confirmMemoryDeletion(memory.id, { isMessage: false })
+        }
+        showMemoryNode(memoryResult.ok, handleDelete)
+      }
+    } catch (error) {
+      console.error("Error fetching memory:", error)
+      toast.error("Failed to load memory")
+    }
+  }
+
   // Choose the appropriate syntax highlighting theme based on the current theme
   const syntaxTheme = theme === "dark" ? vscDarkPlus : oneLight
-
-  // Minimal preprocessing to handle Unicode issues before rehype-sanitize
-  const preProcessContent = (text: string): string => {
-    if (typeof text !== "string") return ""
-
-    // Only fix Unicode characters that cause DOM parsing errors
-    // Non-breaking hyphen (U+2011) is the main culprit from the error reports
-    text = text.replace(/\u2011/g, "-")
-
-    // Remove zero-width characters that can cause parsing issues
-    text = text.replace(/[\u200B-\u200D\uFEFF]/g, "")
-
-    // Strip ```markdown fenced blocks to prevent breaking our custom table parser
-    // Replace ```markdown\n...\n``` with the inner content
-    text = text.replace(
-      /```\s*markdown\n([\s\S]*?)```/gi,
-      (m, inner) => inner.trim() + "\n"
-    )
-
-    // Also handle trailing triple backticks left at the end of messages
-    text = text.replace(/\n?```\s*$/g, "")
-
-    return text
-  }
 
   // Pre-process content to handle tables and Unicode issues
   let processedContent: string
   try {
-    const preprocessedContent = preProcessContent(content)
-    processedContent = parseMarkdownTables(preprocessedContent)
+    processedContent = parseMarkdownTables(children)
   } catch (error) {
     console.error("Error processing markdown content:", error)
     // Fallback to displaying raw content with basic escaping
-    processedContent = content.replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    processedContent = children.replace(/</g, "&lt;").replace(/>/g, "&gt;")
   }
 
   return (
@@ -387,11 +432,55 @@ const MarkdownRendererCore = ({
           [rehypeSanitize, sanitizeSchema],
         ]}
         components={{
-          a: ({ href, children, ...props }) => (
-            <a {...props} href={href} target="_blank" rel="noopener noreferrer">
-              {children}
-            </a>
-          ),
+          a: ({ href, children, ...props }) => {
+            // Extract link text for fallback href extraction
+            const linkText =
+              typeof children === "string"
+                ? children
+                : React.isValidElement(children) &&
+                    "children" in (children.props as Record<string, unknown>)
+                  ? String(
+                      (children.props as { children?: unknown }).children ||
+                        children
+                    )
+                  : String(children)
+
+            // If href is empty, try to extract from markdown (sanitizer may have stripped it)
+            let memoryHref = href
+            if (!memoryHref?.startsWith("ditto://memory/")) {
+              const extracted = extractMemoryLink(linkText)
+              if (extracted) {
+                memoryHref = extracted
+              }
+            }
+
+            // Check if this is a ditto://memory link
+            if (memoryHref?.startsWith("ditto://memory/")) {
+              const pairID = memoryHref.replace("ditto://memory/", "")
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => handleMemoryLinkClick(e, pairID)}
+                  className="memory-link"
+                  title={`View memory ${pairID.slice(-8)}`}
+                >
+                  <LinkIcon className="memory-link-icon" size={14} />
+                  {children}
+                </button>
+              )
+            }
+            // Regular external links
+            return (
+              <a
+                {...props}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {children}
+              </a>
+            )
+          },
           img: ({ src, alt, ...props }) => (
             <img
               src={src}

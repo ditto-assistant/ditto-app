@@ -1,36 +1,28 @@
-import { Switch } from "../ui/switch"
 import { Badge } from "../ui/badge"
 import {
   SiOpenai,
   SiGoogle,
   SiAnthropic,
-  SiMeta,
+  SiX,
 } from "@icons-pack/react-simple-icons"
-import { Bolt, Microchip, Flame, Clock, Bot, Crown } from "lucide-react"
+import { triggerHaptic, HapticPattern } from "@/lib/haptics"
+import { cn } from "@/lib/utils"
+import { FilterValues } from "./useAllServices"
 import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion"
-import { triggerHaptic, HapticPattern } from "@/utils/haptics"
-
-interface FilterValues {
-  speed: string | null
-  pricing: string | null
-  imageSupport: boolean
-  vendor: string | null
-  modelFamily: string | null // keep in interface but not using in UI
-  provider?: string | null
-  dimensions?: string | null
-  quality?: string | null
-}
+  Library,
+  Zap,
+  Brain,
+  Image as ImageIcon,
+  Grid,
+  Layers,
+} from "lucide-react"
 
 interface ModelFiltersProps {
   activeFilters: FilterValues
   setActiveFilters: (filters: FilterValues) => void
   filterType: "prompt" | "image"
   groupedModels: Record<string, unknown>
+  orientation?: "vertical" | "horizontal"
 }
 
 export const ModelFilters = ({
@@ -39,280 +31,229 @@ export const ModelFilters = ({
   filterType,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   groupedModels,
+  orientation = "vertical",
 }: ModelFiltersProps) => {
   // Toggle filter values
-  const toggleFilter = (filterKey: keyof FilterValues, value: string) => {
+  const toggleFilter = (
+    filterKey: keyof FilterValues,
+    value: string | boolean | null
+  ) => {
     triggerHaptic(HapticPattern.Light)
+
+    // Handle boolean toggles (like imageSupport)
+    if (typeof value === "boolean") {
+      setActiveFilters({
+        ...activeFilters,
+        [filterKey]: !activeFilters[filterKey as keyof FilterValues], // toggle boolean
+      })
+      return
+    }
+
+    // Handle string toggles
     setActiveFilters({
       ...activeFilters,
-      [filterKey]: activeFilters[filterKey] === value ? null : value,
+      [filterKey]:
+        activeFilters[filterKey as keyof FilterValues] === value ? null : value,
     })
   }
 
-  // Common badge styles
-  const badgeClasses = "cursor-pointer h-10 py-2 text-sm"
+  // Define navigation items ("Playlists")
+  const navItems = [
+    {
+      id: "all",
+      label: "All Models",
+      icon: <Library className="w-4 h-4" />,
+      isActive:
+        !activeFilters.speed &&
+        !activeFilters.vendor &&
+        !activeFilters.imageSupport &&
+        !activeFilters.provider &&
+        !activeFilters.dimensions,
+      onClick: () =>
+        setActiveFilters({
+          speed: null,
+          pricing: null,
+          imageSupport: false,
+          vendor: null,
+          modelFamily: null,
+          provider: null,
+          dimensions: null,
+          quality: null,
+        }),
+    },
+    {
+      id: "speed",
+      label: "The Speedsters",
+      icon: <Zap className="w-4 h-4" />,
+      isActive:
+        activeFilters.speed === "fast" || activeFilters.speed === "insane",
+      onClick: () => toggleFilter("speed", "insane"),
+    },
+    {
+      id: "intelligence",
+      label: "The Einsteins",
+      icon: <Brain className="w-4 h-4" />,
+      isActive: activeFilters.pricing === "premium", // Using pricing/premium as a proxy for high-end for now, or could use specific filter logic
+      // This is a bit tricky with current filter structure, let's just clear others and set a hypothetical "intelligence" filter if we had one,
+      // but for now let's map it to 'premium' pricing + no speed filter?
+      // Or maybe just clear filters and let the user browse?
+      // Let's map it to a vendor filter for now as a placeholder or better yet, just reset to 'premium' pricing
+      onClick: () => toggleFilter("pricing", "premium"),
+    },
+    {
+      id: "images",
+      label: "Visual Arts",
+      icon: <ImageIcon className="w-4 h-4" />,
+      isActive: activeFilters.imageSupport,
+      onClick: () => toggleFilter("imageSupport", true),
+    },
+  ]
 
+  const providers = [
+    { id: "openai", label: "OpenAI", icon: <SiOpenai className="w-4 h-4" /> },
+    {
+      id: "anthropic",
+      label: "Anthropic",
+      icon: <SiAnthropic className="w-4 h-4" />,
+    },
+    { id: "google", label: "Google", icon: <SiGoogle className="w-4 h-4" /> },
+    { id: "xai", label: "xAI", icon: <SiX className="w-4 h-4" /> },
+  ]
+
+  if (orientation === "vertical") {
+    return (
+      <div className="flex flex-col gap-6 py-4 pr-2 h-full">
+        {/* Main Library */}
+        <div className="space-y-1">
+          <h3 className="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+            Library
+          </h3>
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              onClick={item.onClick}
+              className={cn(
+                "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                item.isActive
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
+              )}
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Providers */}
+        <div className="space-y-1">
+          <h3 className="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+            Providers
+          </h3>
+          {providers.map((provider) => (
+            <button
+              key={provider.id}
+              onClick={() =>
+                toggleFilter(
+                  filterType === "image" ? "provider" : "vendor",
+                  provider.id
+                )
+              }
+              className={cn(
+                "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                activeFilters.vendor === provider.id ||
+                  activeFilters.provider === provider.id
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
+              )}
+            >
+              {provider.icon}
+              {provider.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Collections / Other */}
+        <div className="space-y-1 mt-auto">
+          <h3 className="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+            Collections
+          </h3>
+          <button
+            onClick={() =>
+              setActiveFilters({
+                ...activeFilters,
+                modelFamily: null,
+                vendor: null,
+                provider: null,
+                speed: null,
+                pricing: null,
+                imageSupport: false,
+                dimensions: null,
+                quality: null,
+              })
+            }
+            className="w-full flex items-center gap-3 px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded-md transition-colors"
+          >
+            <Grid className="w-4 h-4" />
+            All Models
+          </button>
+          <button className="w-full flex items-center gap-3 px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded-md transition-colors opacity-50 cursor-not-allowed">
+            <Layers className="w-4 h-4" />
+            My Favorites
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  // Horizontal Layout (Mobile)
   return (
-    <div className="px-4 space-y-2">
-      {filterType === "prompt" && (
-        <Accordion type="multiple" defaultValue={[]}>
-          {/* Speed Filter */}
-          <AccordionItem value="speed" className="border-b-0">
-            <AccordionTrigger className="py-2">Speed</AccordionTrigger>
-            <AccordionContent>
-              <div className="flex flex-wrap gap-2">
-                <Badge
-                  variant={
-                    activeFilters.speed === "slow" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("speed", "slow")}
-                >
-                  <Clock className="mr-2 h-4 w-4" /> Slow
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.speed === "medium" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("speed", "medium")}
-                >
-                  <Bot className="mr-2 h-4 w-4" /> Medium
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.speed === "fast" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("speed", "fast")}
-                >
-                  <Bolt className="mr-2 h-4 w-4" /> Fast
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.speed === "insane" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("speed", "insane")}
-                >
-                  <Flame
-                    className="mr-2 h-4 w-4"
-                    style={{ color: "#FF0000" }}
-                  />{" "}
-                  Insane
-                </Badge>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
+    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-2 pb-4 mask-linear-x">
+      {providers.map((provider) => (
+        <Badge
+          key={provider.id}
+          variant={
+            activeFilters.vendor === provider.id ||
+            activeFilters.provider === provider.id
+              ? "default"
+              : "outline"
+          }
+          className={cn(
+            "flex items-center gap-2 h-9 px-4 whitespace-nowrap cursor-pointer",
+            !(
+              activeFilters.vendor === provider.id ||
+              activeFilters.provider === provider.id
+            ) && "bg-transparent hover:bg-muted font-normal"
+          )}
+          onClick={() =>
+            toggleFilter(
+              filterType === "image" ? "provider" : "vendor",
+              provider.id
+            )
+          }
+        >
+          {provider.icon}
+          {provider.label}
+        </Badge>
+      ))}
 
-          {/* Pricing Filter */}
-          <AccordionItem value="pricing" className="border-b-0">
-            <AccordionTrigger className="py-2">Pricing</AccordionTrigger>
-            <AccordionContent>
-              <div className="flex flex-wrap gap-2">
-                <Badge
-                  variant={
-                    activeFilters.pricing === "free" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("pricing", "free")}
-                >
-                  <Crown className="mr-2 h-4 w-4" style={{ opacity: 0.5 }} />{" "}
-                  Free
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.pricing === "premium" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("pricing", "premium")}
-                >
-                  <Crown className="mr-2 h-4 w-4" /> Premium
-                </Badge>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
+      <div className="w-px h-6 bg-border mx-1 shrink-0" />
 
-          {/* Features Filter */}
-          <AccordionItem value="features" className="border-b-0">
-            <AccordionTrigger className="py-2">Features</AccordionTrigger>
-            <AccordionContent>
-              <div className="flex items-center space-x-2 mb-2">
-                <Switch
-                  id="image-support"
-                  checked={activeFilters.imageSupport}
-                  onCheckedChange={(checked) =>
-                    setActiveFilters({
-                      ...activeFilters,
-                      imageSupport: checked,
-                    })
-                  }
-                />
-                <label
-                  htmlFor="image-support"
-                  className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-                >
-                  Image support
-                </label>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-
-          {/* Vendor Filter */}
-          <AccordionItem value="vendor" className="border-b-0">
-            <AccordionTrigger className="py-2">Vendor</AccordionTrigger>
-            <AccordionContent>
-              <div className="grid grid-cols-2 gap-2">
-                <Badge
-                  variant={
-                    activeFilters.vendor === "openai" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "openai")}
-                >
-                  <SiOpenai className="mr-2 h-4 w-4" /> OpenAI
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.vendor === "anthropic" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "anthropic")}
-                >
-                  <SiAnthropic className="mr-2 h-4 w-4" /> Anthropic
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.vendor === "google" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "google")}
-                >
-                  <SiGoogle className="mr-2 h-4 w-4" /> Google
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.vendor === "mistral" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "mistral")}
-                >
-                  <Bolt className="mr-2 h-4 w-4" /> Mistral
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.vendor === "meta" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "meta")}
-                >
-                  <SiMeta className="mr-2 h-4 w-4" /> Meta
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.vendor === "cerebras" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("vendor", "cerebras")}
-                >
-                  <Microchip className="mr-2 h-4 w-4" /> Cerebras
-                </Badge>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-        </Accordion>
-      )}
-
-      {filterType === "image" && (
-        <Accordion type="multiple" defaultValue={[]}>
-          {/* Provider Filter */}
-          <AccordionItem value="provider" className="border-b-0">
-            <AccordionTrigger className="py-2">Provider</AccordionTrigger>
-            <AccordionContent>
-              <div className="flex flex-wrap gap-2">
-                <Badge
-                  variant={
-                    activeFilters.provider === "openai" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses}`}
-                  onClick={() => toggleFilter("provider", "openai")}
-                >
-                  <SiOpenai className="mr-2 h-4 w-4" /> OpenAI
-                </Badge>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-
-          {/* Dimensions Filter */}
-          <AccordionItem value="dimensions" className="border-b-0">
-            <AccordionTrigger className="py-2">Dimensions</AccordionTrigger>
-            <AccordionContent>
-              <div className="grid grid-cols-3 gap-2">
-                <Badge
-                  variant={
-                    activeFilters.dimensions === "square"
-                      ? "default"
-                      : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("dimensions", "square")}
-                >
-                  □ Square
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.dimensions === "landscape"
-                      ? "default"
-                      : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("dimensions", "landscape")}
-                >
-                  ▭ Landscape
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.dimensions === "portrait"
-                      ? "default"
-                      : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("dimensions", "portrait")}
-                >
-                  ▯ Portrait
-                </Badge>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-
-          {/* Quality Filter */}
-          <AccordionItem value="quality" className="border-b-0">
-            <AccordionTrigger className="py-2">Quality</AccordionTrigger>
-            <AccordionContent>
-              <div className="grid grid-cols-2 gap-2">
-                <Badge
-                  variant={
-                    activeFilters.quality === "standard" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("quality", "standard")}
-                >
-                  Standard
-                </Badge>
-                <Badge
-                  variant={
-                    activeFilters.quality === "hd" ? "default" : "outline"
-                  }
-                  className={`${badgeClasses} justify-center`}
-                  onClick={() => toggleFilter("quality", "hd")}
-                >
-                  HD
-                </Badge>
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-        </Accordion>
-      )}
+      {navItems.map((item) => (
+        <Badge
+          key={item.id}
+          variant={item.isActive ? "default" : "secondary"}
+          className={cn(
+            "flex items-center gap-2 h-9 px-4 whitespace-nowrap transition-all cursor-pointer",
+            !item.isActive &&
+              "bg-muted hover:bg-muted/80 font-normal text-muted-foreground"
+          )}
+          onClick={item.onClick}
+        >
+          {item.icon}
+          {item.label}
+        </Badge>
+      ))}
     </div>
   )
 }

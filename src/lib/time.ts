@@ -1,0 +1,56 @@
+/**
+ * Get user's timezone offset in minutes
+ * Returns negative value for timezones ahead of UTC (e.g., -300 for EST which is UTC-5)
+ * Returns positive value for timezones behind UTC (e.g., +540 for JST which is UTC+9)
+ * This matches JavaScript's getTimezoneOffset() behavior
+ */
+export function getUserTimezoneOffset(): number {
+  return new Date().getTimezoneOffset()
+}
+
+/**
+ * Validate content types for attachments
+ */
+export const SUPPORTED_CONTENT_TYPES = {
+  IMAGE: ["image/png", "image/jpeg", "image/webp", "image/gif"],
+  DOCUMENT: ["application/pdf"],
+  AUDIO: ["audio/wav", "audio/mp3", "audio/mpeg"],
+} as const
+
+export type SupportedContentType =
+  | (typeof SUPPORTED_CONTENT_TYPES.IMAGE)[number]
+  | (typeof SUPPORTED_CONTENT_TYPES.DOCUMENT)[number]
+  | (typeof SUPPORTED_CONTENT_TYPES.AUDIO)[number]
+
+/**
+ * Format timestamp for display in chat messages
+ * Shows different formats based on how recent the timestamp is:
+ * - Less than 24 hours: time only (HH:MM)
+ * - Less than 7 days: weekday + time
+ * - Older: month/day + time
+ */
+export function formatChatTimestamp(timestamp: number | Date): string {
+  const date = timestamp instanceof Date ? timestamp : new Date(timestamp)
+  const now = new Date()
+  const diffInHours = Math.abs(now.getTime() - date.getTime()) / 36e5
+
+  if (diffInHours < 24) {
+    return date.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+  } else if (diffInHours < 168) {
+    // 7 days
+    return (
+      date.toLocaleDateString([], { weekday: "short" }) +
+      " " +
+      date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    )
+  } else {
+    return (
+      date.toLocaleDateString([], { month: "short", day: "numeric" }) +
+      " " +
+      date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    )
+  }
+}

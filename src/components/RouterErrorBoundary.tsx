@@ -100,9 +100,11 @@ The routing failed with the error shown above.`
 
   console.error("Router error caught:", error)
 
+  const [errorId] = React.useState(() => Date.now().toString(36).toUpperCase())
+
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-background">
-      <Card className="w-full max-w-2xl p-8 border-destructive/20 bg-gradient-to-b from-background to-muted/20">
+      <Card className="w-full max-w-2xl p-8 border-destructive/20 bg-linear-to-b from-background to-muted/20">
         <div className="flex flex-col items-center text-center space-y-6">
           {/* Error Icon */}
           <div className="relative">
@@ -208,7 +210,7 @@ The routing failed with the error shown above.`
 
           {/* Footer */}
           <div className="text-xs text-muted-foreground/60 pt-4">
-            Error ID: {Date.now().toString(36).toUpperCase()}
+            Error ID: {errorId}
           </div>
         </div>
       </Card>

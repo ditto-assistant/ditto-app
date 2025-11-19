@@ -1,33 +1,100 @@
-// No imports needed here
 import { useUser } from "@/hooks/useUser"
 import { LLMModel, ImageModel } from "@/api/services"
-import ModelCard from "./ModelCard"
-import ModelGroup from "./ModelGroup"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModal } from "@/hooks/useModal"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { useState, useMemo } from "react"
+import { ModelDetails } from "./ModelDetails"
+import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { ModelCard } from "./ModelCard"
+import { ModelRow } from "./ModelRow" // Keeping for list view if needed or fallback
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Button } from "@/components/ui/button"
+import { ArrowUpDown, Check } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 interface ModelListProps {
   models: (LLMModel | ImageModel)[]
-  activeTab: "main" | "programmer" | "image"
+  activeTab: "main"
   groupedModels: Record<string, unknown>
-  isImageModel?: boolean
+  viewMode?: "grid" | "list"
+  onResetFilters?: () => void
 }
 
 export const ModelList = ({
   models,
-  activeTab,
-  groupedModels,
-  isImageModel = false,
+  activeTab: _activeTab,
+  groupedModels: _groupedModels,
+  viewMode = "grid",
+  onResetFilters,
 }: ModelListProps) => {
   const { data: user } = useUser()
   const { createOpenHandler } = useModal()
   const { preferences, updatePreferences } = useModelPreferences()
-  if (!preferences) return null
+  const [selectedModelDetails, setSelectedModelDetails] = useState<
+    LLMModel | ImageModel | null
+  >(null)
+  const [sortBy, setSortBy] = useState<
+    "speed" | "intelligence" | "cost" | null
+  >(null)
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+
+  const isLLMGroup =
+    models.length > 0 && "costPerMillionInputTokens" in models[0]
+
+  // Sort models based on active sort - must be before early returns
+  const sortedModels = useMemo(() => {
+    if (!sortBy) return models
+
+    const sorted = [...models]
+    sorted.sort((a, b) => {
+      let aValue = 0
+      let bValue = 0
+
+      if (sortBy === "speed") {
+        aValue = a.speedLevel
+        bValue = b.speedLevel
+      } else if (sortBy === "intelligence") {
+        aValue = a.intelligenceLevel
+        bValue = b.intelligenceLevel
+      } else if (sortBy === "cost" && isLLMGroup) {
+        const aModel = a as LLMModel
+        const bModel = b as LLMModel
+        aValue =
+          (aModel.costPerMillionInputTokens +
+            aModel.costPerMillionOutputTokens) /
+          2
+        bValue =
+          (bModel.costPerMillionInputTokens +
+            bModel.costPerMillionOutputTokens) /
+          2
+      }
+
+      return sortDirection === "asc" ? aValue - bValue : bValue - aValue
+    })
+
+    return sorted
+  }, [models, sortBy, sortDirection, isLLMGroup])
+
+  // Early returns after all hooks
+  if (!user || !preferences) return null
 
   if (models.length === 0) {
     return (
-      <div className="flex justify-center items-center h-32 text-muted-foreground">
-        No models match your filter criteria
+      <div className="flex flex-col justify-center items-center h-64 text-muted-foreground">
+        <div className="text-4xl mb-4">👻</div>
+        <p>No models found in this crate.</p>
+        <Button
+          variant="link"
+          onClick={onResetFilters || (() => window.location.reload())}
+          className="mt-2"
+        >
+          Reset filters
+        </Button>
       </div>
     )
   }
@@ -38,81 +105,106 @@ export const ModelList = ({
     openSettingsGeneral()
   }
 
-  // Render models grouped by family/flavor
-  if (isImageModel) {
-    return (
-      <div className="p-4 w-full h-full overflow-auto">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-4 px-2 sm:px-4">
-          {Object.entries(groupedModels).map(([family, orientations]) => {
-            const variants = Object.values(
-              orientations as Record<string, ImageModel[]>
-            ).flat()
-            if (variants.length === 0) return null
-            // Pick selected variant from preferences or fallback
-            const selected =
-              variants.find(
-                (v) =>
-                  v.name === preferences.imageGeneration.model &&
-                  v.imageSize === preferences.imageGeneration.size.wh
-              ) || variants[0]
-            return (
-              <div key={family} className="space-y-2">
-                <ModelCard
-                  title={family}
-                  model={selected}
-                  isSelected={
-                    selected.name === preferences.imageGeneration.model &&
-                    selected.imageSize === preferences.imageGeneration.size.wh
-                  }
-                  userTier={user?.planTier || 0}
-                  onSelect={() => {
-                    updatePreferences({
-                      imageGeneration: {
-                        model: selected.name,
-                        size: preferences.imageGeneration.size,
-                      },
-                    })
-                  }}
-                  onShowDetails={() =>
-                    createOpenHandler("settings", "models")()
-                  }
-                  type={activeTab}
-                  redirectToSubscription={redirectToGeneralTab}
-                  variants={variants}
-                />
-              </div>
-            )
-          })}
-        </div>
+  // Determines if an item is selected
+  const isModelSelected = (item: LLMModel | ImageModel) => {
+    if (isLLMGroup) {
+      return item.name === preferences.mainModel
+    }
+    return false
+  }
+
+  const handleSort = (column: "speed" | "intelligence" | "cost") => {
+    if (sortBy === column) {
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
+    } else {
+      setSortBy(column)
+      setSortDirection("desc")
+    }
+  }
+
+  return (
+    <div className="w-full h-full flex flex-col">
+      {/* Header with Sort Controls */}
+      <div className="flex justify-between items-center px-6 py-4 sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+        <h2 className="text-lg font-semibold tracking-tight">
+          {sortBy ? `Sorted by ${sortBy}` : "Recently Added"}
+        </h2>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-8 gap-1">
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sort by</span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onClick={() => handleSort("speed")}>
+              Speed
+              {sortBy === "speed" && <Check className="ml-auto h-4 w-4" />}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => handleSort("intelligence")}>
+              Intelligence
+              {sortBy === "intelligence" && (
+                <Check className="ml-auto h-4 w-4" />
+              )}
+            </DropdownMenuItem>
+            {isLLMGroup && (
+              <DropdownMenuItem onClick={() => handleSort("cost")}>
+                Cost
+                {sortBy === "cost" && <Check className="ml-auto h-4 w-4" />}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
-    )
-  } else {
-    return (
-      <div className="p-4 w-full h-full overflow-auto">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-2 gap-4 px-2 sm:px-4">
-          {Object.entries(groupedModels).map(([family, familyModels]) => {
-            // Skip empty families or those filtered out
-            const filteredModels = (familyModels as LLMModel[]).filter(
-              (model) => models.some((m) => m.name === model.name)
-            )
 
-            if (filteredModels.length === 0) return null
-
-            return (
-              <ModelGroup
-                key={family}
-                title={family}
-                models={filteredModels}
+      {/* Grid Content */}
+      <div className="flex-1 overflow-y-auto px-6 pb-24">
+        {viewMode === "grid" ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 pb-8">
+            {sortedModels.map((item) => (
+              <ModelCard
+                key={item.name}
+                model={item}
+                isSelected={isModelSelected(item)}
+                isAccessible={item.minimumTier <= (user?.planTier || 0)}
+                onSelect={() => {
+                  triggerHaptic(VibrationPatterns.Success)
+                  updatePreferences({ mainModel: item.name })
+                }}
+                onShowDetails={() => setSelectedModelDetails(item)}
+              />
+            ))}
+          </div>
+        ) : (
+          /* Fallback/Mobile List View if enforced */
+          <div className="flex flex-col pb-8">
+            {sortedModels.map((item) => (
+              <ModelRow
+                key={item.name}
+                model={item}
+                isSelected={isModelSelected(item)}
                 userTier={user?.planTier || 0}
-                activeTab={activeTab}
+                allModels={isLLMGroup ? (sortedModels as LLMModel[]) : []}
+                onSelect={() => {
+                  triggerHaptic(VibrationPatterns.Success)
+                  updatePreferences({ mainModel: item.name })
+                }}
+                onShowDetails={() => setSelectedModelDetails(item)}
                 redirectToSubscription={redirectToGeneralTab}
               />
-            )
-          })}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
-    )
-  }
+
+      <ModelDetails
+        model={selectedModelDetails}
+        isOpen={!!selectedModelDetails}
+        onClose={() => setSelectedModelDetails(null)}
+      />
+    </div>
+  )
 }
 
 export default ModelList

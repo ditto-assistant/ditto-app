@@ -3,8 +3,9 @@ import { deleteConversationComplete } from "@/api/userContent"
 import { useConfirmationDialog } from "./useConfirmationDialog"
 import { toast } from "sonner"
 import { useAuth } from "./useAuth"
+import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 
-export const useMemoryDeletion = (updateConversation) => {
+export const useMemoryDeletion = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
   const { user } = useAuth()
 
@@ -38,16 +39,8 @@ export const useMemoryDeletion = (updateConversation) => {
 
           toast.success(successMessage, { id: toastId })
 
-          if (updateConversation) {
-            updateConversation((prevState) => ({
-              ...prevState,
-              messages: prevState.messages.filter(
-                (msg) => msg.pairID !== docId
-              ),
-            }))
-          }
-
-          window.dispatchEvent(new Event("memoryUpdated"))
+          // Fire event to notify other parts of the app (useConversationHistory, useMemoryCount, etc.)
+          dispatchMemoryUpdated({ memoryId: docId, action: "deleted" })
 
           if (options.onSuccess) {
             options.onSuccess(docId)
@@ -68,17 +61,15 @@ export const useMemoryDeletion = (updateConversation) => {
         }
       }
     },
-    [updateConversation, user]
+    [user]
   )
 
   const confirmMemoryDeletion = useCallback(
     (docId, options = {}) => {
       if (!user.uid) return
-      const isMessage = !!options.isMessage
-      const title = isMessage ? "Delete Message?" : "Delete Memory?"
-      const content = isMessage
-        ? "Are you sure you want to delete this message? This will permanently remove it from your chat history and knowledge graph. This action cannot be undone."
-        : "Are you sure you want to delete this memory? This will permanently remove it from your memory collection and clean up any orphaned subjects in your knowledge graph. This action cannot be undone."
+      const title = "Delete Memory?"
+      const content =
+        "Are you sure you want to delete this memory? This will permanently remove it from your memory collection and clean up any orphaned subjects in your knowledge graph. This action cannot be undone."
 
       showConfirmationDialog({
         title,

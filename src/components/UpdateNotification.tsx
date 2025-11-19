@@ -4,20 +4,19 @@ import {
   applyUpdate,
   UPDATE_READY,
   UPDATE_ERROR,
-} from "@/utils/updateService"
+} from "@/lib/updateService"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { UpdateServiceState } from "@/types/common"
+import { usePlatform } from "@/hooks/usePlatform"
 
 const UpdateNotification = () => {
   const [updateState, setUpdateState] =
     useState<UpdateServiceState>(getUpdateState())
   const [visible, setVisible] = useState<boolean>(false)
+  const { isPWA, safeAreaBottom } = usePlatform()
 
   useEffect(() => {
-    // Set initial state
-    setUpdateState(getUpdateState())
-
     // Listen for update events
     const handleUpdateReady = (event: CustomEvent<UpdateServiceState>) => {
       setUpdateState(event.detail)
@@ -87,14 +86,25 @@ const UpdateNotification = () => {
 
   const isForced = updateState.status === "outdated"
 
+  // Calculate bottom position to sit above SendMessage component
+  // SendMessage has variable height, estimate ~80-100px for buttons + padding
+  // Add safe area bottom for iOS and Android PWA
+  const sendMessageHeight = 100 // Approximate height of SendMessage component
+  const bottomOffset = isPWA
+    ? sendMessageHeight + safeAreaBottom
+    : sendMessageHeight
+
   return (
     <div
       className={cn(
-        "fixed z-50 rounded-lg shadow-lg transition-all",
+        "fixed z-150 rounded-lg shadow-lg transition-all",
         isForced
-          ? "inset-x-0 bottom-0 bg-background/95 backdrop-blur-md"
+          ? "inset-x-0 bg-background/95 backdrop-blur-md"
           : "bottom-4 right-4 bg-background"
       )}
+      style={{
+        bottom: isForced ? `${bottomOffset}px` : undefined,
+      }}
     >
       <div className="flex items-center justify-between px-4 py-3 space-x-4">
         <div className="text-xl">{isForced ? "⚠️" : "🔄"}</div>

@@ -22,7 +22,13 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# Environment variables (keep .env.example for reference)
 .env
+.env.development.local
+.env.production.local
+
+# Firebase configuration for scripts (keep .env.firebase.example)
+.env.firebase
 
 # ignore the .firebase directory
 .firebase

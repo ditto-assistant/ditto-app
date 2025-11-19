@@ -1,7 +1,12 @@
 import { BASE_URL } from "@/firebaseConfig"
 import { getToken } from "@/api/auth"
-import { PreferredModels, UserSchema, User } from "./getUser"
-import { ToolPreferences, MemoryPreferences } from "@/types/llm"
+import {
+  PreferredModels,
+  UserSchema,
+  User,
+  ToolPreferences,
+  MemoryPreferences,
+} from "./getUser"
 
 // Special error for payment required
 export const ErrorPaymentRequired = new Error("Payment required")

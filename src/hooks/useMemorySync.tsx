@@ -1,20 +1,18 @@
 import { useState, useCallback, useEffect, useRef } from "react"
-import { startSync, getSyncStatus } from "@/api/sync"
+import { startSync, getSyncStatus, SyncStatus } from "@/api/sync"
 import { useAuth } from "@/hooks/useAuth"
 
-interface SyncState {
-  stage: number
-}
-
-export const useMemorySync = () => {
+export const useMemorySync = (isStreaming: boolean = false) => {
   const [syncsInProgress, setSyncsInProgress] = useState<
-    Map<string, SyncState>
+    Map<string, SyncStatus>
   >(new Map())
   const { user } = useAuth()
-  const syncsRef = useRef<Map<string, SyncState>>(new Map())
+  const syncsRef = useRef<Map<string, SyncStatus>>(new Map())
 
   // Keep ref in sync with state
-  syncsRef.current = syncsInProgress
+  useEffect(() => {
+    syncsRef.current = syncsInProgress
+  }, [syncsInProgress])
 
   const triggerSync = useCallback(
     async (messageId: string) => {
@@ -30,31 +28,36 @@ export const useMemorySync = () => {
       // Add to local state to start polling, but with a slight delay to ensure
       // the message streaming is complete and the backend sync job is initiated
       setTimeout(() => {
-        setSyncsInProgress((prev) => new Map(prev).set(messageId, { stage: 1 }))
+        setSyncsInProgress((prev) =>
+          new Map(prev).set(messageId, { stage: 1, status: "" })
+        )
       }, 1000) // 1 second delay to ensure streaming is done
     },
-    [user?.uid, syncsInProgress]
+    [user, syncsInProgress]
   )
 
-  const checkStatuses = useCallback(async (messageIDs: string[]) => {
-    if (messageIDs.length === 0) return
-    const result = await getSyncStatus(messageIDs)
+  const checkStatuses = useCallback(
+    async (messageIDs: string[]) => {
+      if (messageIDs.length === 0 || !user?.uid) return
+      const result = await getSyncStatus(user.uid, messageIDs)
 
-    if (result.ok) {
-      const statuses = result.ok
-      if (statuses.size > 0) {
-        setSyncsInProgress((prev) => {
-          const next = new Map(prev)
-          statuses.forEach((status, id) => {
-            if (!next.has(id)) {
-              next.set(id, status)
-            }
+      if (result.ok) {
+        const statuses = result.ok
+        if (statuses.size > 0) {
+          setSyncsInProgress((prev) => {
+            const next = new Map(prev)
+            statuses.forEach((status, id) => {
+              if (!next.has(id)) {
+                next.set(id, status)
+              }
+            })
+            return next
           })
-          return next
-        })
+        }
       }
-    }
-  }, [])
+    },
+    [user]
+  )
 
   useEffect(() => {
     let isCancelled = false
@@ -62,6 +65,13 @@ export const useMemorySync = () => {
 
     const pollStatuses = async () => {
       if (isCancelled) return
+
+      // Don't poll sync status while streaming content
+      if (isStreaming) {
+        // Schedule a quick check when streaming might stop
+        timeoutId = setTimeout(pollStatuses, 1000)
+        return
+      }
 
       // Use ref to get current syncs without causing re-renders
       const currentSyncs = syncsRef.current
@@ -74,7 +84,11 @@ export const useMemorySync = () => {
       }
 
       const messageIDs = Array.from(currentSyncs.keys())
-      const result = await getSyncStatus(messageIDs)
+      if (!user?.uid) {
+        console.error("User ID is required to get sync status")
+        return
+      }
+      const result = await getSyncStatus(user.uid, messageIDs)
 
       if (isCancelled) return
 
@@ -88,7 +102,8 @@ export const useMemorySync = () => {
           // Update statuses for ongoing jobs, only if the stage is newer
           statuses.forEach((status, id) => {
             const currentStage = next.get(id)?.stage ?? 0
-            if (next.has(id) && status.stage > currentStage) {
+            const newStage = status.stage ?? 0
+            if (next.has(id) && newStage > currentStage) {
               next.set(id, status)
               changed = true
             }
@@ -107,7 +122,7 @@ export const useMemorySync = () => {
       }
 
       // Schedule the next poll with more frequent checking when syncs are active
-      timeoutId = setTimeout(pollStatuses, 2000)
+      timeoutId = setTimeout(pollStatuses, 5000)
     }
 
     // Start the polling loop
@@ -119,7 +134,7 @@ export const useMemorySync = () => {
         clearTimeout(timeoutId)
       }
     }
-  }, []) // Remove syncsInProgress dependency
+  }, [isStreaming, user?.uid]) // Include isStreaming and user to restart polling when streaming state changes
 
   return {
     syncsInProgress,
