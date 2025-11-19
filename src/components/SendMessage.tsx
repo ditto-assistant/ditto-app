@@ -550,7 +550,7 @@ export default function SendMessage({
         if (process.env.NODE_ENV === "development") {
           console.log("✅ [SendMessage] Prompt completed successfully")
         }
-        
+
         // Immediately reset waiting state when prompt completes
         setIsWaitingForResponse(false)
       } catch (error) {
@@ -569,7 +569,38 @@ export default function SendMessage({
           // Cancellation is handled by handleStopGeneration, don't reset state here
         } else {
           console.error("❌ [SendMessage] Error in prompt:", error)
-          toast.error("Failed to upload file(s). Please try again.")
+
+          // Provide a more specific error message to the user
+          let errorMessage = "An error occurred while sending your message."
+
+          if (error instanceof Error) {
+            // Check if it's a file upload error (thrown from uploadFiles)
+            if (error.message.includes("already been uploaded")) {
+              errorMessage = error.message
+            } else if (error.message.includes("File size exceeds")) {
+              errorMessage = error.message
+            } else if (error.message.includes("HTTP 413")) {
+              errorMessage = "Files are too large to upload."
+            } else if (error.message.includes("HTTP 402")) {
+              errorMessage = "Payment required. Please upgrade your plan."
+            } else if (error.message.includes("HTTP 429")) {
+              errorMessage = "Too many requests. Please try again later."
+            } else if (error.message.includes("HTTP 208")) {
+              errorMessage = "Ditto is already processing a request."
+            } else if (error.message.includes("HTTP")) {
+              // For generic HTTP errors, try to give some context
+              errorMessage = `Network error: ${error.message}`
+            } else if (error.message.includes("Failed to fetch")) {
+              errorMessage =
+                "Network connection lost. Please check your internet."
+            } else {
+              // Fallback for other errors, but include the message
+              errorMessage = `Error: ${error.message}`
+            }
+          }
+
+          toast.error(errorMessage)
+
           // Clear attachment state on upload error to prevent corrupted state
           // This allows users to retry without needing to restart the app
           setImages([])
