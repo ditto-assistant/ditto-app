@@ -1,5 +1,4 @@
 <!-- cc4893a1-9531-49b6-b4f9-c96b7add1e52 b7400021-91f0-4ea6-ab80-3f6498c33196 -->
-
 # Dead Code Removal Part 2 - ts-prune Findings
 
 ## Analysis Summary
