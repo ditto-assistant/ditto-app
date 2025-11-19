@@ -1,23 +1,36 @@
 import { useUser } from "@/hooks/useUser"
 import { LLMModel, ImageModel } from "@/api/services"
-import { ModelRow } from "./ModelRow"
 import { useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useState, useMemo } from "react"
 import { ModelDetails } from "./ModelDetails"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
-import { ChevronUp, ChevronDown } from "lucide-react"
+import { ModelCard } from "./ModelCard"
+import { ModelRow } from "./ModelRow" // Keeping for list view if needed or fallback
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Button } from "@/components/ui/button"
+import { ArrowUpDown, Check } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 interface ModelListProps {
   models: (LLMModel | ImageModel)[]
   activeTab: "main"
   groupedModels: Record<string, unknown>
+  viewMode?: "grid" | "list"
+  onResetFilters?: () => void
 }
 
 export const ModelList = ({
   models,
   activeTab: _activeTab,
   groupedModels: _groupedModels,
+  viewMode = "grid",
+  onResetFilters,
 }: ModelListProps) => {
   const { data: user } = useUser()
   const { createOpenHandler } = useModal()
@@ -72,8 +85,16 @@ export const ModelList = ({
 
   if (models.length === 0) {
     return (
-      <div className="flex justify-center items-center h-32 text-muted-foreground">
-        No models match your filter criteria
+      <div className="flex flex-col justify-center items-center h-64 text-muted-foreground">
+        <div className="text-4xl mb-4">👻</div>
+        <p>No models found in this crate.</p>
+        <Button
+          variant="link"
+          onClick={onResetFilters || (() => window.location.reload())}
+          className="mt-2"
+        >
+          Reset filters
+        </Button>
       </div>
     )
   }
@@ -92,108 +113,96 @@ export const ModelList = ({
     return false
   }
 
-  // Handle column header click for sorting
   const handleSort = (column: "speed" | "intelligence" | "cost") => {
     if (sortBy === column) {
-      // Toggle direction if same column
       setSortDirection(sortDirection === "asc" ? "desc" : "asc")
     } else {
-      // New column, default to descending (highest first)
       setSortBy(column)
       setSortDirection("desc")
     }
   }
 
-  // Handle keyboard events for sortable headers
-  const handleKeyDown = (
-    e: React.KeyboardEvent,
-    column: "speed" | "intelligence" | "cost"
-  ) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault()
-      handleSort(column)
-    }
-  }
-
-  // Render sort indicator
-  const SortIndicator = ({
-    column,
-  }: {
-    column: "speed" | "intelligence" | "cost"
-  }) => {
-    if (sortBy !== column) return null
-    return sortDirection === "asc" ? (
-      <ChevronUp className="inline h-3 w-3 ml-1" />
-    ) : (
-      <ChevronDown className="inline h-3 w-3 ml-1" />
-    )
-  }
-
   return (
-    <div className="w-full h-full overflow-auto">
-      <div className="px-2 sm:px-4">
-        <div>
-          {/* Single Column Header for All Models */}
-          <div className="grid grid-cols-[1fr_90px_80px] md:grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-2 items-center min-h-10 bg-muted/30 border-b-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            <div>Model</div>
-            <div
-              className="hidden md:block cursor-pointer select-none transition-colors hover:text-foreground text-center"
-              onClick={() => handleSort("speed")}
-              onKeyDown={(e) => handleKeyDown(e, "speed")}
-              role="button"
-              tabIndex={0}
-            >
+    <div className="w-full h-full flex flex-col">
+      {/* Header with Sort Controls */}
+      <div className="flex justify-between items-center px-6 py-4 sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+        <h2 className="text-lg font-semibold tracking-tight">
+          {sortBy ? `Sorted by ${sortBy}` : "Recently Added"}
+        </h2>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-8 gap-1">
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sort by</span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onClick={() => handleSort("speed")}>
               Speed
-              <SortIndicator column="speed" />
-            </div>
-            <div
-              className="cursor-pointer select-none transition-colors hover:text-foreground text-center"
-              onClick={() => handleSort("intelligence")}
-              onKeyDown={(e) => handleKeyDown(e, "intelligence")}
-              role="button"
-              tabIndex={0}
-            >
-              <span className="hidden md:inline">Intelligence</span>
-              <span className="md:hidden">IQ</span>
-              <SortIndicator column="intelligence" />
-            </div>
-            <div
-              className="hidden md:block cursor-pointer select-none transition-colors hover:text-foreground text-center"
-              onClick={() => handleSort("cost")}
-              onKeyDown={(e) => handleKeyDown(e, "cost")}
-              role="button"
-              tabIndex={0}
-            >
-              Cost
-              <SortIndicator column="cost" />
-            </div>
-            <div></div>
-          </div>
-
-          {/* All Model Rows */}
-          {sortedModels.map((item) => (
-            <ModelRow
-              key={item.name}
-              model={item}
-              isSelected={isModelSelected(item)}
-              userTier={user?.planTier || 0}
-              allModels={isLLMGroup ? (sortedModels as LLMModel[]) : []}
-              onSelect={() => {
-                triggerHaptic(VibrationPatterns.Success)
-                updatePreferences({ mainModel: item.name })
-              }}
-              onShowDetails={() => setSelectedModelDetails(item)}
-              redirectToSubscription={redirectToGeneralTab}
-            />
-          ))}
-        </div>
-
-        <ModelDetails
-          model={selectedModelDetails}
-          isOpen={!!selectedModelDetails}
-          onClose={() => setSelectedModelDetails(null)}
-        />
+              {sortBy === "speed" && <Check className="ml-auto h-4 w-4" />}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => handleSort("intelligence")}>
+              Intelligence
+              {sortBy === "intelligence" && (
+                <Check className="ml-auto h-4 w-4" />
+              )}
+            </DropdownMenuItem>
+            {isLLMGroup && (
+              <DropdownMenuItem onClick={() => handleSort("cost")}>
+                Cost
+                {sortBy === "cost" && <Check className="ml-auto h-4 w-4" />}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
+
+      {/* Grid Content */}
+      <div className="flex-1 overflow-y-auto px-6 pb-24">
+        {viewMode === "grid" ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 pb-8">
+            {sortedModels.map((item) => (
+              <ModelCard
+                key={item.name}
+                model={item}
+                isSelected={isModelSelected(item)}
+                isAccessible={item.minimumTier <= (user?.planTier || 0)}
+                onSelect={() => {
+                  triggerHaptic(VibrationPatterns.Success)
+                  updatePreferences({ mainModel: item.name })
+                }}
+                onShowDetails={() => setSelectedModelDetails(item)}
+              />
+            ))}
+          </div>
+        ) : (
+          /* Fallback/Mobile List View if enforced */
+          <div className="flex flex-col pb-8">
+            {sortedModels.map((item) => (
+              <ModelRow
+                key={item.name}
+                model={item}
+                isSelected={isModelSelected(item)}
+                userTier={user?.planTier || 0}
+                allModels={isLLMGroup ? (sortedModels as LLMModel[]) : []}
+                onSelect={() => {
+                  triggerHaptic(VibrationPatterns.Success)
+                  updatePreferences({ mainModel: item.name })
+                }}
+                onShowDetails={() => setSelectedModelDetails(item)}
+                redirectToSubscription={redirectToGeneralTab}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <ModelDetails
+        model={selectedModelDetails}
+        isOpen={!!selectedModelDetails}
+        onClose={() => setSelectedModelDetails(null)}
+      />
     </div>
   )
 }
