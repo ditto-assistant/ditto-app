@@ -27,77 +27,82 @@ export default function CameraModal({
     hasMultipleCameras,
     devices: availableDevices,
     isLoading: isLoadingDevices,
+    refresh: refreshDevices,
   } = useCameraAvailability()
 
-  const startCamera = useCallback((deviceId?: string) => {
-    // Stop existing stream first
-    if (streamRef.current) {
-      const tracks = streamRef.current.getTracks()
-      tracks.forEach((track) => track.stop())
-      streamRef.current = null
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null
-    }
+  const startCamera = useCallback(
+    (deviceId?: string) => {
+      // Stop existing stream first
+      if (streamRef.current) {
+        const tracks = streamRef.current.getTracks()
+        tracks.forEach((track) => track.stop())
+        streamRef.current = null
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null
+      }
 
-    // Clear any previous errors
-    setError(null)
+      // Clear any previous errors
+      setError(null)
 
-    const constraints: MediaStreamConstraints = {
-      video: deviceId
-        ? { deviceId: { exact: deviceId } }
-        : {
-            // Fallback to facingMode if no deviceId
-            facingMode: "user",
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-          },
-    }
+      const constraints: MediaStreamConstraints = {
+        video: deviceId
+          ? { deviceId: { exact: deviceId } }
+          : {
+              // Fallback to facingMode if no deviceId
+              facingMode: "user",
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            },
+      }
 
-    navigator.mediaDevices
-      .getUserMedia(constraints)
-      .then((stream) => {
-        // Only update refs if component is still mounted
-        if (!isMountedRef.current) {
-          // Component unmounted, clean up the stream
-          stream.getTracks().forEach((track) => track.stop())
-          return
-        }
-        streamRef.current = stream
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream
-        }
-
-        // Detect actual facing mode from the stream
-        const videoTrack = stream.getVideoTracks()[0]
-        if (videoTrack) {
-          const settings = videoTrack.getSettings()
-          if (settings.facingMode) {
-            setDetectedFacingMode(settings.facingMode)
-          } else {
-            // Fallback to null if facingMode not available
-            setDetectedFacingMode(null)
+      navigator.mediaDevices
+        .getUserMedia(constraints)
+        .then((stream) => {
+          // Only update refs if component is still mounted
+          if (!isMountedRef.current) {
+            // Component unmounted, clean up the stream
+            stream.getTracks().forEach((track) => track.stop())
+            return
           }
-        }
+          streamRef.current = stream
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream
+          }
 
-        // Camera initialized successfully
-        setError(null)
-      })
-      .catch((err) => {
-        console.error("Error accessing the camera: ", err)
+          // Detect actual facing mode from the stream
+          const videoTrack = stream.getVideoTracks()[0]
+          if (videoTrack) {
+            const settings = videoTrack.getSettings()
+            if (settings.facingMode) {
+              setDetectedFacingMode(settings.facingMode)
+            } else {
+              // Fallback to null if facingMode not available
+              setDetectedFacingMode(null)
+            }
+          }
 
-        // Provide user-friendly error messages
-        if (err.name === "NotAllowedError") {
-          setError("Camera access denied. Please grant camera permissions.")
-        } else if (err.name === "NotFoundError") {
-          setError("No camera found on this device.")
-        } else if (err.name === "NotReadableError") {
-          setError("Camera is in use by another application.")
-        } else {
-          setError("Failed to access camera. Please try again.")
-        }
-      })
-  }, [])
+          // Camera initialized successfully
+          setError(null)
+          refreshDevices()
+        })
+        .catch((err) => {
+          console.error("Error accessing the camera: ", err)
+
+          // Provide user-friendly error messages
+          if (err.name === "NotAllowedError") {
+            setError("Camera access denied. Please grant camera permissions.")
+          } else if (err.name === "NotFoundError") {
+            setError("No camera found on this device.")
+          } else if (err.name === "NotReadableError") {
+            setError("Camera is in use by another application.")
+          } else {
+            setError("Failed to access camera. Please try again.")
+          }
+        })
+    },
+    [refreshDevices]
+  )
 
   const stopCameraFeed = useCallback(() => {
     if (streamRef.current) {
@@ -123,7 +128,7 @@ export default function CameraModal({
     if (isOpen) {
       // Only start camera if device enumeration is complete
       // Prevents double initialization race condition
-      if (!isLoadingDevices && availableDevices.length > 0) {
+      if (!isLoadingDevices) {
         const deviceId = availableDevices[currentDeviceIndex]?.deviceId
         startCamera(deviceId)
       }
