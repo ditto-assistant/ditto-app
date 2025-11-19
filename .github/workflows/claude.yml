@@ -69,6 +69,8 @@ jobs:
             Bash(bun generate:whats-new)
             Bash(bun run generate:icons)
             Bash(bun generate:icons)
+            Bash(bun run find-dead-code)
+            Bash(bun find-dead-code)
             WebFetchTool(*)
 
           # Optional: Add custom instructions for Claude to customize its behavior for your project

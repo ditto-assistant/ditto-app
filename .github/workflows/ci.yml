@@ -48,6 +48,26 @@ jobs:
       - name: Run depcheck
         run: bun run depcheck
 
+  dead-code-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Run dead code check
+        run: bun run find-dead-code
+
   lint:
     runs-on: ubuntu-latest
 
