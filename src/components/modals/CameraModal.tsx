@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useCallback, useMemo } from "react"
-import { FlipVertical, X, Loader2, AlertCircle } from "lucide-react"
+import { FlipVertical, X, AlertCircle } from "lucide-react"
 import { HapticPattern, VibrationPatterns, triggerHaptic } from "@/lib/haptics"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 
@@ -19,7 +19,6 @@ export default function CameraModal({
     null
   )
   const [error, setError] = useState<string | null>(null)
-  const [isInitializing, setIsInitializing] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -41,9 +40,8 @@ export default function CameraModal({
       videoRef.current.srcObject = null
     }
 
-    // Clear any previous errors and set loading state
+    // Clear any previous errors
     setError(null)
-    setIsInitializing(true)
 
     const constraints: MediaStreamConstraints = {
       video: deviceId
@@ -83,12 +81,10 @@ export default function CameraModal({
         }
 
         // Camera initialized successfully
-        setIsInitializing(false)
         setError(null)
       })
       .catch((err) => {
         console.error("Error accessing the camera: ", err)
-        setIsInitializing(false)
 
         // Provide user-friendly error messages
         if (err.name === "NotAllowedError") {
@@ -141,7 +137,6 @@ export default function CameraModal({
       setCurrentDeviceIndex(0)
       setDetectedFacingMode(null)
       setError(null)
-      setIsInitializing(false)
     }
 
     return () => {
@@ -224,16 +219,6 @@ export default function CameraModal({
         }}
         onClick={(e) => e.stopPropagation()}
       />
-
-      {/* Loading spinner */}
-      {(isInitializing || isLoadingDevices) && !error && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-sm z-10">
-          <div className="flex flex-col items-center gap-3">
-            <Loader2 className="h-12 w-12 text-white animate-spin" />
-            <p className="text-white text-sm">Initializing camera...</p>
-          </div>
-        </div>
-      )}
 
       {/* Error message */}
       {error && (
