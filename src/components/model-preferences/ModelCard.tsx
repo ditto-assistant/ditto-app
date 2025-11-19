@@ -134,14 +134,12 @@ export const ModelCard: React.FC<ModelCardProps> = ({
           <div className="flex items-center gap-1" title="Speed">
             <Zap className="w-3 h-3" />
             <div className="flex gap-0.5 h-1.5 items-end">
-              {[...Array(3)].map((_, i) => (
+              {[...Array(10)].map((_, i) => (
                 <div
                   key={i}
                   className={cn(
                     "w-0.5 rounded-full bg-muted-foreground/30",
-                    i < Math.ceil(model.speedLevel / 3.33) &&
-                      "bg-muted-foreground h-full",
-                    i >= Math.ceil(model.speedLevel / 3.33) && "h-1/2"
+                    i < model.speedLevel && "bg-muted-foreground h-full"
                   )}
                 />
               ))}
@@ -150,14 +148,12 @@ export const ModelCard: React.FC<ModelCardProps> = ({
           <div className="flex items-center gap-1" title="Intelligence">
             <Brain className="w-3 h-3" />
             <div className="flex gap-0.5 h-1.5 items-end">
-              {[...Array(3)].map((_, i) => (
+              {[...Array(10)].map((_, i) => (
                 <div
                   key={i}
                   className={cn(
                     "w-0.5 rounded-full bg-muted-foreground/30",
-                    i < Math.ceil(model.intelligenceLevel / 3.33) &&
-                      "bg-muted-foreground h-full",
-                    i >= Math.ceil(model.intelligenceLevel / 3.33) && "h-1/2"
+                    i < model.intelligenceLevel && "bg-muted-foreground h-full"
                   )}
                 />
               ))}

@@ -1,27 +1,17 @@
 import { LLMModel } from "@/api/services"
 
 /**
- * Maps backend speed level (1-10) to display meter (1-5 ⚡ icons)
+ * Maps backend speed level (1-10) to display string
  */
 export const getSpeedMeter = (level: number): string => {
-  // Map 1-10 scale to 1-5 scale
-  if (level <= 2) return "⚡"
-  if (level <= 4) return "⚡⚡"
-  if (level <= 6) return "⚡⚡⚡"
-  if (level <= 8) return "⚡⚡⚡⚡"
-  return "⚡⚡⚡⚡⚡"
+  return `⚡ ${level}/10`
 }
 
 /**
- * Maps backend intelligence level (1-10) to display meter (1-5 🧠 icons)
+ * Maps backend intelligence level (1-10) to display string
  */
 export const getIntelligenceMeter = (level: number): string => {
-  // Map 1-10 scale to 1-5 scale
-  if (level <= 2) return "🧠"
-  if (level <= 4) return "🧠🧠"
-  if (level <= 6) return "🧠🧠🧠"
-  if (level <= 8) return "🧠🧠🧠🧠"
-  return "🧠🧠🧠🧠🧠"
+  return `🧠 ${level}/10`
 }
 
 /**

@@ -1,4 +1,4 @@
-import React, { useMemo } from "react"
+import { useMemo } from "react"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModelDetails } from "@/hooks/useModelDetails"
 import { Model } from "@/types/llm"
@@ -9,7 +9,7 @@ import {
   SiAnthropic,
   SiX,
 } from "@icons-pack/react-simple-icons"
-import { Bolt, Microchip, Zap, Brain, Coins } from "lucide-react"
+import { Bolt, Zap, Brain, Coins } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 // Helper for provider icons (duplicated from ModelCard to keep components self-contained or could be util)
@@ -26,10 +26,6 @@ const getVendorIcon = (vendor: Vendor, className?: string) => {
       return <SiX {...props} />
     case "mistral":
       return <Bolt {...props} />
-    case "meta":
-      return <Bolt {...props} />
-    case "cerebras":
-      return <Microchip {...props} />
     default:
       return null
   }
@@ -93,7 +89,7 @@ export function SelectedModel() {
         <div className="flex flex-col items-end gap-0.5" title="Intelligence">
           <Brain className="w-4 h-4 text-muted-foreground" />
           <span className="text-[10px] text-muted-foreground font-mono">
-            INT {selectedModel.intelligenceLevel}/5
+            INT {selectedModel.intelligenceLevel}/10
           </span>
         </div>
         <div className="flex flex-col items-end gap-0.5" title="Cost">

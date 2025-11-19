@@ -2,8 +2,6 @@ import { useAllServices } from "@/hooks/useAllServices"
 import { ModelList } from "./ModelList"
 import { ModelFilters } from "./ModelFilters"
 import { SelectedModel } from "./SelectedModel"
-import { ScrollArea } from "../ui/scroll-area"
-import { useMediaQuery } from "@/hooks/useMediaQuery" // Assuming this hook exists or we can implement simple logic
 import { cn } from "@/lib/utils"
 
 export const ModelPreferencesModal: React.FC = () => {
@@ -15,8 +13,6 @@ export const ModelPreferencesModal: React.FC = () => {
     promptFilters,
     setPromptFilters,
   } = useAllServices()
-
-  const isDesktop = useMediaQuery("(min-width: 768px)")
 
   return (
     <div className="bg-background text-foreground w-full h-full flex flex-col overflow-hidden">
