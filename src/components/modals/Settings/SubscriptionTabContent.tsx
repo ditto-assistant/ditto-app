@@ -10,15 +10,7 @@ import SubscriptionToggle from "@/components/subscription/SubscriptionToggle"
 import SubscriptionCard from "@/components/subscription/SubscriptionCard"
 import { CreditCard, LogOut, Edit3, Check, X } from "lucide-react"
 import { useModal } from "@/hooks/useModal"
-import SubscriptionBoostIndicator from "@/components/subscription/SubscriptionBoostIndicator"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -29,6 +21,9 @@ import { updateUserName } from "@/api/updateUserName"
 import { toast } from "sonner"
 import { useQueryClient } from "@tanstack/react-query"
 import { User } from "@/api/getUser"
+import { useFontSize } from "@/hooks/useFontSize"
+import packageJson from "../../../../package.json"
+import useWhatsNew from "@/hooks/useWhatsNew"
 
 // Name edit form component that uses React 19 form actions
 const NameEditForm: React.FC<{
@@ -127,6 +122,8 @@ const NameFormSubmitButton: React.FC = () => {
   )
 }
 
+const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
+
 const SubscriptionTabContent: React.FC = () => {
   const { data: user, isLoading: isUserLoading } = useUser()
   const [isYearly, setIsYearly] = React.useState(false)
@@ -141,6 +138,8 @@ const SubscriptionTabContent: React.FC = () => {
   const { createOpenHandler, createCloseHandler } = useModal()
   const openTokenModal = createOpenHandler("tokenCheckout")
   const closeSettingsModal = createCloseHandler("settings")
+  const { fontSize, setFontSize } = useFontSize()
+  const { openWhatsNew } = useWhatsNew()
 
   React.useEffect(() => {
     if (subscriptionData?.tiers) {
@@ -164,85 +163,32 @@ const SubscriptionTabContent: React.FC = () => {
   ) {
     return (
       <div className="p-4 space-y-6">
-        <Card className="mb-6">
+        <Card>
           <CardHeader>
-            <CardTitle>Account</CardTitle>
+            <Skeleton className="h-6 w-32" />
           </CardHeader>
           <CardContent className="space-y-4">
-            {/* Avatar and name section skeleton */}
-            <div className="space-y-3">
-              <div className="flex items-center">
-                <Skeleton className="h-6 w-6 rounded-full" />
-              </div>
-              <div className="flex items-center gap-3">
-                <Skeleton className="h-6 w-6" />
-                <Skeleton className="h-4 w-32" />
-              </div>
-            </div>
-
-            {/* Email skeleton */}
-            <Skeleton className="h-3 w-48" />
-
-            {/* Subscription status skeleton */}
-            <Skeleton className="h-5 w-16 rounded" />
-
-            {/* Balance section skeleton */}
-            <div className="flex items-center gap-3">
-              <Skeleton className="h-5 w-5" />
-              <Skeleton className="h-4 w-32" />
-              <Skeleton className="h-5 w-20 rounded ml-auto" />
-            </div>
-
-            {/* Theme section skeleton */}
-            <div className="flex items-center gap-3">
-              <div className="h-6 w-6 flex items-center justify-center">
-                <Skeleton className="h-6 w-6 rounded" />
-              </div>
-              <Skeleton className="h-4 w-12" />
-            </div>
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
           </CardContent>
-
-          <CardFooter className="flex gap-4">
-            <Skeleton className="h-10 flex-1 rounded" />
-            <Skeleton className="h-10 flex-1 rounded" />
-          </CardFooter>
         </Card>
-
-        {/* Subscription cards skeleton */}
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3].map((i) => (
-            <Card key={i}>
-              <CardHeader>
-                <Skeleton className="h-6 w-20" />
-                <Skeleton className="h-4 w-full" />
-              </CardHeader>
-              <CardContent>
-                <Skeleton className="h-12 w-full mb-4" />
-                <div className="space-y-2">
-                  <Skeleton className="h-4 w-full" />
-                  <Skeleton className="h-4 w-3/4" />
-                  <Skeleton className="h-4 w-1/2" />
-                </div>
-              </CardContent>
-              <CardFooter>
-                <Skeleton className="h-10 w-full rounded" />
-              </CardFooter>
-            </Card>
-          ))}
-        </div>
       </div>
     )
   }
 
   if (!auth.user) {
     return (
-      <div data-subscription-section>
+      <div data-subscription-section className="p-4">
         Please log in to manage your subscription.
       </div>
     )
   }
 
   const { uid, email, displayName } = auth.user
+  const isSubscribed =
+    user &&
+    user.subscriptionStatus !== "free" &&
+    user.subscriptionStatus !== "canceled"
 
   const handleIntervalChange = (yearly: boolean) => {
     setIsYearly(yearly)
@@ -267,208 +213,219 @@ const SubscriptionTabContent: React.FC = () => {
     closeSettingsModal()
   }
 
-  // Account card that shows for all users
-  const accountCard = (
-    <Card className="mb-6">
-      <CardHeader>
-        <CardTitle>Account</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {/* Avatar and name section */}
-        <div className="space-y-4">
-          {isEditingName && user ? (
-            <NameEditForm
-              user={{ ...user, uid, displayName }}
-              onCancel={() => setIsEditingName(false)}
-              onSuccess={() => setIsEditingName(false)}
-            />
-          ) : (
-            <div className="space-y-3">
-              <div className="flex items-center">
-                <img
-                  src={userAvatar || undefined}
-                  alt="User Avatar"
-                  className="h-6 w-6 rounded-full"
-                />
+  return (
+    <div className="p-4 space-y-6 h-full flex flex-col">
+      {/* Profile Section */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Profile</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <img
+                src={userAvatar || undefined}
+                alt="User Avatar"
+                className="h-10 w-10 rounded-full"
+              />
+              <div className="flex flex-col">
+                {isEditingName && user ? (
+                  <NameEditForm
+                    user={{ ...user, uid, displayName }}
+                    onCancel={() => setIsEditingName(false)}
+                    onSuccess={() => setIsEditingName(false)}
+                  />
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">
+                      {user?.firstName && user?.lastName
+                        ? `${user.firstName} ${user.lastName}`
+                        : displayName || "No Name"}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setIsEditingName(true)}
+                      className="h-6 w-6 p-0"
+                      title="Edit Name"
+                    >
+                      <Edit3 className="h-3 w-3" />
+                    </Button>
+                  </div>
+                )}
+                {!isEditingName && (
+                  <span className="text-sm text-muted-foreground">{email}</span>
+                )}
               </div>
-              <div className="flex items-center gap-3">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsEditingName(true)}
-                  className="h-6 w-6 p-0 flex items-center justify-center"
-                >
-                  <Edit3 className="h-4 w-4" />
-                </Button>
-                <div className="text-sm">
-                  {user?.firstName && user?.lastName ? (
-                    <span>
-                      {user.firstName} {user.lastName}
-                    </span>
-                  ) : displayName ? (
-                    <span className="text-muted-foreground">{displayName}</span>
-                  ) : (
-                    <span className="text-muted-foreground italic">
-                      Name not set
-                    </span>
+            </div>
+            <Button variant="outline" size="sm" onClick={handleLogout}>
+              <LogOut className="h-4 w-4 mr-2" />
+              Log Out
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Subscription Section */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Subscription</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="font-medium">Plan:</span>
+                <Badge
+                  className={cn(
+                    "rounded px-2",
+                    user && user.subscriptionStatus !== "free"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-secondary text-secondary-foreground"
                   )}
+                >
+                  {subscriptionData?.tiers.find(
+                    (tier) => tier.planTier === (user?.planTier || 0)
+                  )?.name || "Free"}
+                </Badge>
+              </div>
+              {user?.cancelAtPeriodEnd && user.currentPeriodEnd && (
+                <div className="text-xs text-amber-500">
+                  Ends on {user.currentPeriodEnd.toLocaleDateString()}
                 </div>
+              )}
+            </div>
+            {isSubscribed && (
+              <form
+                action={routes.createPortalSession}
+                method="POST"
+                className="inline-block"
+              >
+                <input
+                  type="hidden"
+                  name="stripe_customer_id"
+                  value={user?.stripeCustomerID || ""}
+                />
+                <input
+                  type="hidden"
+                  name="base_url"
+                  value={window.location.origin}
+                />
+                <input type="hidden" name="user_id" value={uid} />
+                <input
+                  type="hidden"
+                  name="authorization"
+                  value={`Bearer ${token.data}`}
+                />
+                <Button type="submit" variant="outline" size="sm">
+                  Manage Subscription
+                </Button>
+              </form>
+            )}
+          </div>
+
+          {/* Pricing Grid if NOT subscribed (or canceled) */}
+          {!isSubscribed && (
+            <div className="mt-6 border-t pt-6">
+              <SubscriptionToggle
+                isYearly={isYearly}
+                onChange={handleIntervalChange}
+                className="mb-6"
+              />
+              <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                {subscriptionData?.tiers.map((tier) => (
+                  <SubscriptionCard
+                    key={tier.name}
+                    tier={tier}
+                    isYearly={isYearly}
+                    isSelected={tier.prices.some(
+                      (p) => p.lookupKey === selectedPlan
+                    )}
+                    authToken={token.data || ""}
+                    userID={uid}
+                    email={email}
+                    checkoutURL={routes.checkoutSession}
+                  />
+                ))}
               </div>
             </div>
           )}
-        </div>
+        </CardContent>
+      </Card>
 
-        {/* Email */}
-        <div>
-          <span className="text-xs text-muted-foreground">{email}</span>
-        </div>
-
-        {/* Subscription status */}
-        {user && user.subscriptionStatus !== "free" && (
-          <div>
-            <Badge
-              className={cn(
-                "rounded",
-                "gradient-title",
-                "border-transparent",
-                "dark:bg-gradient-to-r dark:from-primary dark:to-blue-400",
-                "p-0 py-0.5"
-              )}
-              title={
-                subscriptionData?.tiers.find(
-                  (tier) => tier.planTier === user.planTier
-                )?.name
-              }
+      {/* Billing & Payments Section */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Billing & Payments</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CreditCard className="h-5 w-5 text-muted-foreground" />
+              <span className="font-medium">Balance:</span>
+              <span>{balance.data?.balance} tokens</span>
+            </div>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => {
+                closeSettingsModal()
+                openTokenModal()
+              }}
             >
-              {
-                subscriptionData?.tiers.find(
-                  (tier) => tier.planTier === user.planTier
-                )?.name
-              }
-              {user.isTierBoostedFromBalance && (
-                <SubscriptionBoostIndicator isBoosted={true} className="ml-1" />
-              )}
-            </Badge>
+              Buy Tokens
+            </Button>
           </div>
-        )}
+        </CardContent>
+      </Card>
 
-        <div className="flex items-center gap-3">
-          <CreditCard className="h-5 w-5 text-muted-foreground" />
-          <span className="text-sm">
-            Balance: {balance.data?.balance} tokens
-          </span>
-          {user?.cancelAtPeriodEnd && user.currentPeriodEnd && (
-            <Badge
-              variant="outline"
-              className="bg-amber-500/10 text-amber-500 ml-auto"
-            >
-              Ending {user.currentPeriodEnd.toLocaleDateString()}
-            </Badge>
-          )}
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="h-6 w-6 flex items-center justify-center">
+      {/* Display Section */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Display</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="flex items-center justify-between">
+            <span className="font-medium">Theme</span>
             <ModeToggle />
           </div>
-          <span className="text-sm">Theme</span>
+          <div className="flex flex-col gap-2">
+            <span className="font-medium">Font Size</span>
+            <div className="flex gap-2">
+              {FONT_SIZE_OPTIONS.map((size) => (
+                <button
+                  key={size}
+                  onClick={() =>
+                    setFontSize(size as "small" | "medium" | "large")
+                  }
+                  aria-pressed={fontSize === size}
+                  className={`px-3 py-1.5 rounded-md text-sm transition-colors ${
+                    fontSize === size
+                      ? "bg-[var(--font-size-selector-selected)] text-[var(--font-size-selector-selected-text)] hover:opacity-90"
+                      : "bg-[var(--font-size-selector-unselected)] text-[var(--font-size-selector-unselected-text)] hover:bg-[var(--font-size-selector-unselected-hover)]"
+                  }`}
+                >
+                  {size.charAt(0).toUpperCase() + size.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="border-t my-2"></div>
+
+      <footer className="mt-auto pt-4">
+        <div className="text-center">
+          <button
+            onClick={() => openWhatsNew(packageJson.version, true)}
+            className="text-muted-foreground text-sm hover:text-foreground transition-colors duration-200 cursor-pointer hover:underline focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-1 rounded px-2 py-1"
+            title="Click to see what's new in this version"
+          >
+            Version: {packageJson.version}
+          </button>
         </div>
-      </CardContent>
-
-      <CardFooter className="flex gap-4">
-        <Button
-          variant="default"
-          className="flex-1"
-          onClick={() => {
-            closeSettingsModal()
-            openTokenModal()
-          }}
-        >
-          <CreditCard className="h-4 w-4 mr-2" />
-          BUY TOKENS
-        </Button>
-
-        <Button variant="outline" className="flex-1" onClick={handleLogout}>
-          <LogOut className="h-4 w-4 mr-2" />
-          LOG OUT
-        </Button>
-      </CardFooter>
-    </Card>
-  )
-
-  // If user is already subscribed, show only account + manage subscription
-  if (user && user.subscriptionStatus !== "free") {
-    return (
-      <div className="p-4 space-y-6">
-        {accountCard}
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Subscription Management</CardTitle>
-            <CardDescription>
-              Manage your current subscription plan and billing
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form
-              action={routes.createPortalSession}
-              method="POST"
-              className="w-full"
-            >
-              <input
-                type="hidden"
-                name="stripe_customer_id"
-                value={user.stripeCustomerID || ""}
-              />
-              <input
-                type="hidden"
-                name="base_url"
-                value={window.location.origin}
-              />
-              <input type="hidden" name="user_id" value={uid} />
-              <input
-                type="hidden"
-                name="authorization"
-                value={`Bearer ${token.data}`}
-              />
-
-              <Button type="submit" className="w-full">
-                MANAGE YOUR SUBSCRIPTION
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  // Otherwise, show account + subscription options for free users
-  return (
-    <div data-subscription-section className="p-4 space-y-6">
-      {accountCard}
-
-      <div className="mb-6">
-        <SubscriptionToggle
-          isYearly={isYearly}
-          onChange={handleIntervalChange}
-          className="mb-6"
-        />
-
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {subscriptionData?.tiers.map((tier) => (
-            <SubscriptionCard
-              key={tier.name}
-              tier={tier}
-              isYearly={isYearly}
-              isSelected={tier.prices.some((p) => p.lookupKey === selectedPlan)}
-              authToken={token.data || ""}
-              userID={uid}
-              email={email}
-              checkoutURL={routes.checkoutSession}
-            />
-          ))}
-        </div>
-      </div>
+      </footer>
     </div>
   )
 }

@@ -53,7 +53,6 @@ export const UserSchema = z.object({
   trialEnd: z.coerce.date().optional(),
   planTier: z.number(),
   stripeCustomerID: z.string().optional(),
-  isTierBoostedFromBalance: z.boolean().optional(),
   preferences: UserPreferencesSchema,
 })
 

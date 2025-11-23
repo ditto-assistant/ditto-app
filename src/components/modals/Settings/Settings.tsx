@@ -14,8 +14,6 @@ import { clearStorage } from "@/lib/deviceId"
 import { useAuth } from "@/hooks/useAuth"
 import { useModal } from "@/hooks/useModal"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useFontSize } from "@/hooks/useFontSize"
-import useWhatsNew from "@/hooks/useWhatsNew"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
@@ -24,10 +22,6 @@ import ModelPreferencesModal from "@/components/model-preferences/ModelPreferenc
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 
 import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
-// Config
-import packageJson from "../../../../package.json"
-
-const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
 
 export default function Settings() {
   const { signOut, user } = useAuth()
@@ -35,8 +29,6 @@ export default function Settings() {
   const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
   const closeModal = createCloseHandler("settings")
-  const { fontSize, setFontSize } = useFontSize()
-  const { openWhatsNew } = useWhatsNew()
 
   // Memoize the modal components
   const modelPreferences = useMemo(() => <ModelPreferencesModal />, [])
@@ -134,47 +126,7 @@ export default function Settings() {
   }
 
   // Create the combined general and subscription tab content
-  const generalTabContent = (
-    <div className="p-4 flex flex-col gap-6 h-full">
-      {/* Subscription Section */}
-      <div className="flex-1">{subscriptionContent}</div>
-
-      {/* Font Size Setting */}
-      <div className="border-t pt-4">
-        <h3 className="font-medium mb-2">Font Size</h3>
-        <div className="flex gap-2">
-          {FONT_SIZE_OPTIONS.map((size) => (
-            <button
-              key={size}
-              onClick={() => setFontSize(size as "small" | "medium" | "large")}
-              aria-pressed={fontSize === size}
-              className={`px-3 py-1.5 rounded-md text-sm transition-colors ${
-                fontSize === size
-                  ? "bg-[var(--font-size-selector-selected)] text-[var(--font-size-selector-selected-text)] hover:opacity-90"
-                  : "bg-[var(--font-size-selector-unselected)] text-[var(--font-size-selector-unselected-text)] hover:bg-[var(--font-size-selector-unselected-hover)]"
-              }`}
-            >
-              {size.charAt(0).toUpperCase() + size.slice(1)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="border-t my-2"></div>
-
-      <footer className="mt-auto pt-4">
-        <div className="text-center">
-          <button
-            onClick={() => openWhatsNew(packageJson.version, true)}
-            className="text-muted-foreground text-sm hover:text-foreground transition-colors duration-200 cursor-pointer hover:underline focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-1 rounded px-2 py-1"
-            title="Click to see what's new in this version"
-          >
-            Version: {packageJson.version}
-          </button>
-        </div>
-      </footer>
-    </div>
-  )
+  const generalTabContent = <div className="h-full">{subscriptionContent}</div>
 
   // Create the tab content for the danger zone
   const dangerTabContent = (

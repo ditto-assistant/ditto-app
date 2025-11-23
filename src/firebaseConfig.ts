@@ -31,19 +31,6 @@ const PG_VECTOR_API_URL = getPGVectorAPIURL(MODE)
 
 export const routes = {
   // v1 API
-  balance: (
-    userID: string,
-    email: string,
-    version: string,
-    deviceID: string
-  ) => {
-    const url = new URL(`${BASE_URL}/v1/balance`)
-    url.searchParams.append("userID", userID)
-    url.searchParams.append("email", email ?? "")
-    url.searchParams.append("version", version)
-    url.searchParams.append("deviceID", deviceID)
-    return url.toString()
-  },
   checkoutSession: BASE_URL + "/v1/stripe/checkout-session",
   createPortalSession: BASE_URL + "/v1/stripe/portal-session",
   embed: BASE_URL + "/v1/embed",
@@ -57,6 +44,9 @@ export const routes = {
   promptV2: BASE_URL + "/api/v2/prompt",
 
   // v3 API
+  balance: (userID: string) => BASE_URL + `/api/v3/users/${userID}/balance`,
+  airdrop: (userID: string) =>
+    BASE_URL + `/api/v3/users/${userID}/balance/airdrop`,
   personalitySyncStatus: (userID: string) =>
     BASE_URL + `/api/v3/users/${userID}/personality-sync-status`,
   syncStatus: (userID: string) =>

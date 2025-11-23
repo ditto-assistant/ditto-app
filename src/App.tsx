@@ -14,7 +14,7 @@ import { BalanceProvider } from "@/hooks/useBalance"
 import { MemoryCountProvider } from "@/hooks/useMemoryCount"
 import { ModelPreferencesProvider } from "@/hooks/useModelPreferences"
 import { ImageViewerProvider } from "@/hooks/useImageViewer"
-import { PlatformProvider, usePlatformContext } from "@/hooks/usePlatform"
+import { getPlatformInfo } from "@/lib/platform"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools"
 import { ModalProvider, ModalRegistry } from "@/hooks/useModal"
@@ -141,7 +141,7 @@ const modalRegistry: ModalRegistry = {
 
 // Component to handle dynamic toast offset based on PWA vs web
 const ToasterWrapper = () => {
-  const { isPWA } = usePlatformContext()
+  const { isPWA } = getPlatformInfo()
 
   // PWA needs more offset to account for different top bar behavior
   // Web uses 80px, PWA needs more space (120px for Android PWA)
@@ -161,46 +161,44 @@ function App() {
           <MemoryCountProvider>
             <ModelPreferencesProvider>
               <ImageViewerProvider>
-                <PlatformProvider>
-                  <MemoryNetworkProvider>
-                    <ConfirmationDialogProvider>
-                      <MemoryNodeViewerProvider>
-                        <ConversationProvider>
-                          <ServicesProvider>
-                            <PromptStorageProvider>
-                              <ComposeProvider>
-                                <MemorySyncProvider>
-                                  <ReadAloudProvider>
-                                    <ThemeProvider
-                                      defaultTheme="system"
-                                      storageKey="ditto-ui-theme"
-                                    >
-                                      <FontSizeProvider>
-                                        <ComposeModal />
-                                        <ModalProvider registry={modalRegistry}>
-                                          <AppErrorBoundary>
-                                            <RouterProvider router={router} />
-                                          </AppErrorBoundary>
-                                          <UpdateNotification />
+                <MemoryNetworkProvider>
+                  <ConfirmationDialogProvider>
+                    <MemoryNodeViewerProvider>
+                      <ConversationProvider>
+                        <ServicesProvider>
+                          <PromptStorageProvider>
+                            <ComposeProvider>
+                              <MemorySyncProvider>
+                                <ReadAloudProvider>
+                                  <ThemeProvider
+                                    defaultTheme="system"
+                                    storageKey="ditto-ui-theme"
+                                  >
+                                    <FontSizeProvider>
+                                      <ComposeModal />
+                                      <ModalProvider registry={modalRegistry}>
+                                        <AppErrorBoundary>
+                                          <RouterProvider router={router} />
+                                        </AppErrorBoundary>
+                                        <UpdateNotification />
 
-                                          <ToasterWrapper />
-                                          {/* <ReactQueryDevtools
-                                            buttonPosition="top-left"
-                                            initialIsOpen={false}
-                                          /> */}
-                                        </ModalProvider>
-                                      </FontSizeProvider>
-                                    </ThemeProvider>
-                                  </ReadAloudProvider>
-                                </MemorySyncProvider>
-                              </ComposeProvider>
-                            </PromptStorageProvider>
-                          </ServicesProvider>
-                        </ConversationProvider>
-                      </MemoryNodeViewerProvider>
-                    </ConfirmationDialogProvider>
-                  </MemoryNetworkProvider>
-                </PlatformProvider>
+                                        <ToasterWrapper />
+                                        {/* <ReactQueryDevtools
+                                          buttonPosition="top-left"
+                                          initialIsOpen={false}
+                                        /> */}
+                                      </ModalProvider>
+                                    </FontSizeProvider>
+                                  </ThemeProvider>
+                                </ReadAloudProvider>
+                              </MemorySyncProvider>
+                            </ComposeProvider>
+                          </PromptStorageProvider>
+                        </ServicesProvider>
+                      </ConversationProvider>
+                    </MemoryNodeViewerProvider>
+                  </ConfirmationDialogProvider>
+                </MemoryNetworkProvider>
               </ImageViewerProvider>
             </ModelPreferencesProvider>
           </MemoryCountProvider>

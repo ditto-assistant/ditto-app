@@ -7,7 +7,7 @@ import {
   OptimisticMemory,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
-import { usePlatform } from "@/hooks/usePlatform"
+import { getPlatformInfo } from "@/lib/platform"
 import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
 import { useReducedMotion } from "@/hooks/useReducedMotion"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -821,7 +821,7 @@ const ChatFeed: React.FC = () => {
     fetchNextPage,
   } = useConversationHistory()
   const { showMemoryNetwork } = useMemoryNetwork()
-  const { isMobile, isIOS } = usePlatform()
+  const { isMobile, isIOS } = getPlatformInfo()
   const { syncsInProgress, checkStatuses, isStreaming } = useMemorySyncContext()
   const { isWaitingForResponse } = useComposeContext()
 

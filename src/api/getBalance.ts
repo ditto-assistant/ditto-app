@@ -1,24 +1,14 @@
 import { getToken } from "@/api/auth"
 import { routes } from "@/firebaseConfig"
 import { Result } from "@/types/common"
-import { getDeviceID, APP_VERSION } from "@/lib/deviceId"
 import { z } from "zod"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 const BalanceSchema = z.object({
-  balanceRaw: z.number(),
-  balance: z.string(),
-  usd: z.string(),
-  images: z.string(),
-  imagesRaw: z.number(),
-  searches: z.string(),
-  searchesRaw: z.number(),
-  dropAmountRaw: z.number().optional(),
-  dropAmount: z.string().optional(),
-  totalAirdroppedRaw: z.number().optional(),
-  totalAirdropped: z.string().optional(),
-  lastAirdropAt: z.coerce.date().optional(),
+  balance: z.number(),
   planTier: z.number(),
-  planTierName: z.string(),
+  subscriptionStatus: z.string(),
+  currentPeriodEnd: z.coerce.date().optional(),
 })
 
 export type Balance = z.infer<typeof BalanceSchema>
@@ -34,10 +24,9 @@ export async function getBalance(): Promise<Result<Balance>> {
     return { err: "getBalance: No token" }
   }
 
-  const deviceID = getDeviceID()
   try {
-    const response = await fetch(
-      routes.balance(tok.ok.userID, tok.ok.email ?? "", APP_VERSION, deviceID),
+    const response = await fetchWithDittoHeaders(
+      routes.balance(tok.ok.userID),
       {
         method: "GET",
         headers: {
@@ -65,5 +54,43 @@ export async function getBalance(): Promise<Result<Balance>> {
   } catch (error) {
     console.error("Fetch error:", error)
     return { err: `getBalance: Network error: ${error}` }
+  }
+}
+
+const AirdropResponseSchema = z.object({
+  success: z.boolean(),
+  dropAmount: z.number().optional(),
+})
+
+export async function triggerAirdrop(): Promise<Result<number>> {
+  const tok = await getToken()
+  if (tok.err || !tok.ok) {
+    return { err: "No token" }
+  }
+
+  try {
+    const response = await fetchWithDittoHeaders(
+      routes.airdrop(tok.ok.userID),
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${tok.ok?.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email: tok.ok.email }),
+      }
+    )
+
+    if (response.ok) {
+      const data = await response.json()
+      const result = AirdropResponseSchema.safeParse(data)
+      if (result.success && result.data.dropAmount !== undefined) {
+        return { ok: result.data.dropAmount }
+      }
+      return { ok: 0 }
+    }
+    return { err: `Airdrop failed: ${response.status}` }
+  } catch (error) {
+    return { err: `Airdrop error: ${error}` }
   }
 }

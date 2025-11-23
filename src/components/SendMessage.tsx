@@ -32,7 +32,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { usePlatform } from "@/hooks/usePlatform"
+import { getPlatformInfo } from "@/lib/platform"
 import { useUser } from "@/hooks/useUser"
 import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
 import { useTheme } from "@/components/theme-provider"
@@ -81,7 +81,7 @@ export default function SendMessage({
   const { setMediaUrl } = useMediaViewer()
   const { theme } = useTheme()
   const balance = useBalance()
-  const { isMobile, isIOS, isPWA, safeAreaBottom } = usePlatform()
+  const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
   const {
     addOptimisticMessage,
     updateOptimisticResponse,

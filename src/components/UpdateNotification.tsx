@@ -8,13 +8,13 @@ import {
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { UpdateServiceState } from "@/types/common"
-import { usePlatform } from "@/hooks/usePlatform"
+import { getPlatformInfo } from "@/lib/platform"
 
 const UpdateNotification = () => {
   const [updateState, setUpdateState] =
     useState<UpdateServiceState>(getUpdateState())
   const [visible, setVisible] = useState<boolean>(false)
-  const { isPWA, safeAreaBottom } = usePlatform()
+  const { isPWA, safeAreaBottom } = getPlatformInfo()
 
   useEffect(() => {
     // Listen for update events

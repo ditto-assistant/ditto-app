@@ -18,7 +18,7 @@ export default function HomeScreen() {
   const balance = useBalance()
   const modal = useModal()
   const { showTOS, setShowTOS } = useTOSCheck()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
 
@@ -37,10 +37,13 @@ export default function HomeScreen() {
     const openModal = searchParams.get("openModal") as ModalId
     const openTab = searchParams.get("openTab")
     const tokenSuccess = searchParams.get("tokenSuccess")
+    const subStatus = searchParams.get("sub_status")
 
     // Clean up URL parameters immediately to prevent reopening on refresh
-    const currentUrl = window.location.pathname
-    window.history.replaceState({}, document.title, currentUrl)
+    // Using setSearchParams instead of window.history.replaceState to avoid conflicts
+    if (openModal || tokenSuccess || subStatus) {
+      setSearchParams({}, { replace: true })
+    }
 
     if (tokenSuccess === "true") {
       const openTokenModal = modal.createOpenHandler("tokenCheckout")
@@ -58,7 +61,7 @@ export default function HomeScreen() {
         openModalHandler()
       }
     }
-  }, [searchParams, modal])
+  }, [searchParams, modal, setSearchParams])
 
   // Handle showing What's New modal when app is reloaded after update
   useEffect(() => {
