@@ -75,7 +75,7 @@
     "tailwindcss": "^4.1.17",
     "tailwindcss-animate": "^1.0.7",
     "ts-prune": "^0.10.3",
-    "vite": "^7.2.2",
+    "vite": "^7.2.4",
     "vite-env": "^1.0.0"
   },
   "scripts": {
