@@ -114,7 +114,8 @@ export default function SendMessage({
   const [paymentError, setPaymentError] = useState(false)
   const [autoScroll, setAutoScroll] = useState(false)
   const { hasCamera } = useCameraAvailability()
-  const showSalesPitch = paymentError || (balance.data?.balance ?? 0) <= 0
+  const showSalesPitch =
+    paymentError || (balance.data?.balance ?? 1_000_000_000) <= 0
 
   // Check stream status on mount and poll while streaming
   useEffect(() => {

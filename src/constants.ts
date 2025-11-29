@@ -5,7 +5,7 @@ export const DITTO_AVATAR = "/icons/round/ditto-avatar-192x192.png"
 export const DEFAULT_USER_AVATAR = "/icons/round/user-avatar-192x192.png"
 
 export const DEFAULT_PREFERENCES: ModelPreferences = {
-  mainModel: "meta/llama-3.3-70b-instruct-maas",
+  mainModel: "openai/gpt-oss-120b",
   memory: {
     shortTermMemoryCount: 15,
     longTermMemoryChain: [4, 3],
