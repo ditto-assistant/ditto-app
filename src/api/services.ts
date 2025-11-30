@@ -1,6 +1,6 @@
-import { getToken } from "@/api/auth"
 import { Result } from "@/types/common"
 import { BASE_URL } from "@/firebaseConfig"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { z } from "zod"
 import { Model } from "@/types/llm"
 // Common schema for pagination
@@ -76,14 +76,6 @@ export type PageParams = z.infer<typeof PageParamsSchema>
 export async function getPromptModels(
   params: PageParams = { page: 1, pageSize: 50 }
 ): Promise<Result<PaginatedLLMModels>> {
-  const tok = await getToken()
-  if (tok.err) {
-    return { err: tok.err.message }
-  }
-  if (!tok.ok) {
-    return { err: "getPromptModels: Unable to fetch models: No token" }
-  }
-
   try {
     // Validate and parse input parameters
     const validParams = PageParamsSchema.parse(params)
@@ -94,16 +86,17 @@ export async function getPromptModels(
       pageSize: validParams.pageSize.toString(),
     })
 
-    const response = await fetch(
-      `${BASE_URL}/api/v2/services/prompt?${queryParams}`,
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v2/services/prompt?${queryParams}`,
       {
         method: "GET",
-        headers: {
-          Authorization: `Bearer ${tok.ok.token}`,
-          Accept: "application/json",
-        },
+        headers: { Accept: "application/json" },
       }
     )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const rawData: unknown = await response.json()
@@ -135,14 +128,6 @@ export async function getPromptModels(
 export async function getImageModels(
   params: PageParams = { page: 1, pageSize: 50 }
 ): Promise<Result<PaginatedImageModels>> {
-  const tok = await getToken()
-  if (tok.err) {
-    return { err: tok.err.message }
-  }
-  if (!tok.ok) {
-    return { err: "getImageModels: Unable to fetch models: No token" }
-  }
-
   try {
     // Validate and parse input parameters
     const validParams = PageParamsSchema.parse(params)
@@ -153,16 +138,17 @@ export async function getImageModels(
       pageSize: validParams.pageSize.toString(),
     })
 
-    const response = await fetch(
-      `${BASE_URL}/api/v2/services/image?${queryParams}`,
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v2/services/image?${queryParams}`,
       {
         method: "GET",
-        headers: {
-          Authorization: `Bearer ${tok.ok.token}`,
-          Accept: "application/json",
-        },
+        headers: { Accept: "application/json" },
       }
     )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const rawData: unknown = await response.json()

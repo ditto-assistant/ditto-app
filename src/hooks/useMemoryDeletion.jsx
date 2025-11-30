@@ -17,7 +17,7 @@ export const useMemoryDeletion = () => {
         const toastId = toast.loading("Deleting memory...")
 
         // Use the new complete deletion that handles both Firestore and KG
-        const result = await deleteConversationComplete(user.uid, docId)
+        const result = await deleteConversationComplete(docId)
 
         if (!(result instanceof Error)) {
           // Show success message with cleanup stats if available

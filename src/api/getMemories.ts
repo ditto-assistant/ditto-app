@@ -1,6 +1,6 @@
 import { Result } from "@/types/common"
 import { routes } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { z } from "zod"
 
 export type ContentTypeV2 =
@@ -113,25 +113,20 @@ export async function getMemories(
   if (!params.longTerm && !params.shortTerm) {
     return { err: "No memories requested" }
   }
-  const tok = await getToken()
-  if (tok.err) {
-    console.error(tok.err)
-    return { err: "Unable to get token" }
-  }
-  if (!tok.ok) {
-    return { err: "No token" }
-  }
 
   try {
-    const response = await fetch(routes.memories, {
+    const response = await fetchWithDittoHeaders(() => routes.memories, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
         Accept: accept,
       },
       body: JSON.stringify(params),
     })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       if (accept === "application/json") {

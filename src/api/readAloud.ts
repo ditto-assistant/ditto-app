@@ -1,5 +1,5 @@
-import { getToken } from "@/api/auth"
 import { BASE_URL } from "@/firebaseConfig"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 export interface ReadAloudJSONResponse {
   url: string
@@ -9,31 +9,23 @@ export interface ReadAloudJSONResponse {
 export type ReadTarget = "prompt" | "response"
 
 export async function requestReadAloud(
-  userID: string,
   pairID: string,
   target: ReadTarget = "response",
   signal?: AbortSignal
 ): Promise<Response> {
-  const tok = await getToken()
-  if (tok.err) {
-    throw new Error(tok.err.message)
-  }
-  if (!tok.ok) {
+  const res = await fetchWithDittoHeaders(
+    (userID) =>
+      `${BASE_URL}/api/v3/users/${encodeURIComponent(userID)}/conversations/${encodeURIComponent(pairID)}/${target}/readaloud`,
+    {
+      method: "GET",
+      headers: { Accept: "*/*" },
+      signal,
+    }
+  )
+
+  if (res.status === 401) {
     throw new Error("User not authenticated")
   }
-
-  const endpoint = `${BASE_URL}/api/v3/users/${encodeURIComponent(
-    userID
-  )}/conversations/${encodeURIComponent(pairID)}/${target}/readaloud`
-
-  const res = await fetch(endpoint, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${tok.ok.token}`,
-      Accept: "*/*",
-    },
-    signal,
-  })
 
   if (!res.ok) {
     const contentType = res.headers.get("content-type") || ""

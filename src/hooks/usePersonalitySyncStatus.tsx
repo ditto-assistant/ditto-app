@@ -14,7 +14,7 @@ export function usePersonalitySyncStatus(userID: string | undefined) {
     queryKey: ["personalitySyncStatus", userID],
     queryFn: async () => {
       if (!userID) throw new Error("User ID is required")
-      const result = await getPersonalitySyncStatus(userID)
+      const result = await getPersonalitySyncStatus()
       if (result instanceof Error) {
         throw result
       }

@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { routes } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
 
 // Response schemas
@@ -17,22 +17,19 @@ export async function startSync(
   userID: string,
   messageID: string
 ): Promise<Result<void>> {
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   try {
-    const response = await fetch(routes.kgSyncUser, {
+    const response = await fetchWithDittoHeaders(() => routes.kgSyncUser, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         user_id: userID,
         message_id: messageID,
       }),
     })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       return { ok: undefined }
@@ -52,21 +49,21 @@ export async function getSyncStatus(
     return { ok: new Map() }
   }
 
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   try {
-    const response = await fetch(routes.syncStatus(userID), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-      body: JSON.stringify({
-        message_ids: messageIDs,
-      }),
-    })
+    const response = await fetchWithDittoHeaders(
+      () => routes.syncStatus(userID),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message_ids: messageIDs,
+        }),
+      }
+    )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const rawData: unknown = await response.json()

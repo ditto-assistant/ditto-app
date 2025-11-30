@@ -20,7 +20,7 @@ export async function fetchMemoryStats(
   try {
     // Fetch both total memory count and top subjects in parallel
     const [memoryCountResult, topSubjectsResult] = await Promise.all([
-      getConversationCount(userID),
+      getConversationCount(),
       getTopSubjects({ userID, limit }),
     ])
 

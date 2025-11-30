@@ -1,6 +1,6 @@
-import { getToken } from "@/api/auth"
 import { Result } from "@/types/common"
 import { BASE_URL } from "@/firebaseConfig"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { z } from "zod"
 import { Model } from "@/types/llm"
 
@@ -68,25 +68,18 @@ export type ImageModel = z.infer<typeof ImageModelSchema>
  * Fetches a specific LLM model by ID
  */
 export async function getLLMModel(modelId: Model): Promise<Result<LLMModel>> {
-  const tok = await getToken()
-  if (tok.err) {
-    return { err: tok.err.message }
-  }
-  if (!tok.ok) {
-    return { err: "getLLMModel: Unable to fetch model: No token" }
-  }
-
   try {
-    const response = await fetch(
-      `${BASE_URL}/api/v2/services/prompt/${encodeURIComponent(modelId)}`,
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v2/services/prompt/${encodeURIComponent(modelId)}`,
       {
         method: "GET",
-        headers: {
-          Authorization: `Bearer ${tok.ok.token}`,
-          Accept: "application/json",
-        },
+        headers: { Accept: "application/json" },
       }
     )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const rawData: unknown = await response.json()
@@ -117,25 +110,18 @@ export async function getLLMModel(modelId: Model): Promise<Result<LLMModel>> {
 export async function getImageModel(
   modelId: Model
 ): Promise<Result<ImageModel>> {
-  const tok = await getToken()
-  if (tok.err) {
-    return { err: tok.err.message }
-  }
-  if (!tok.ok) {
-    return { err: "getImageModel: Unable to fetch model: No token" }
-  }
-
   try {
-    const response = await fetch(
-      `${BASE_URL}/api/v2/services/image/${encodeURIComponent(modelId)}`,
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v2/services/image/${encodeURIComponent(modelId)}`,
       {
         method: "GET",
-        headers: {
-          Authorization: `Bearer ${tok.ok.token}`,
-          Accept: "application/json",
-        },
+        headers: { Accept: "application/json" },
       }
     )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const rawData: unknown = await response.json()

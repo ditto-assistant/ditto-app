@@ -1,4 +1,3 @@
-import { getToken } from "@/api/auth"
 import { routes } from "@/firebaseConfig"
 import { Result } from "@/types/common"
 import { z } from "zod"
@@ -15,26 +14,18 @@ export type Balance = z.infer<typeof BalanceSchema>
 
 // Retrieves the user's balance.
 export async function getBalance(): Promise<Result<Balance>> {
-  const tok = await getToken()
-  if (tok.err) {
-    console.error(tok.err)
-    return { err: `getBalance: Unable to get auth token: ${tok.err}` }
-  }
-  if (!tok.ok) {
-    return { err: "getBalance: No token" }
-  }
-
   try {
     const response = await fetchWithDittoHeaders(
-      routes.balance(tok.ok.userID),
+      (userID) => routes.balance(userID),
       {
         method: "GET",
-        headers: {
-          Authorization: `Bearer ${tok.ok?.token}`,
-          Accept: "application/json",
-        },
+        headers: { Accept: "application/json" },
       }
     )
+
+    if (response.status === 401) {
+      return { err: "getBalance: User not logged in" }
+    }
 
     if (response.ok) {
       const rawData: unknown = await response.json()
@@ -54,43 +45,5 @@ export async function getBalance(): Promise<Result<Balance>> {
   } catch (error) {
     console.error("Fetch error:", error)
     return { err: `getBalance: Network error: ${error}` }
-  }
-}
-
-const AirdropResponseSchema = z.object({
-  success: z.boolean(),
-  dropAmount: z.number().optional(),
-})
-
-export async function triggerAirdrop(): Promise<Result<number>> {
-  const tok = await getToken()
-  if (tok.err || !tok.ok) {
-    return { err: "No token" }
-  }
-
-  try {
-    const response = await fetchWithDittoHeaders(
-      routes.airdrop(tok.ok.userID),
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${tok.ok?.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ email: tok.ok.email }),
-      }
-    )
-
-    if (response.ok) {
-      const data = await response.json()
-      const result = AirdropResponseSchema.safeParse(data)
-      if (result.success && result.data.dropAmount !== undefined) {
-        return { ok: result.data.dropAmount }
-      }
-      return { ok: 0 }
-    }
-    return { err: `Airdrop failed: ${response.status}` }
-  } catch (error) {
-    return { err: `Airdrop error: ${error}` }
   }
 }

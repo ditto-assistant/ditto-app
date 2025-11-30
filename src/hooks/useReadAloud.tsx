@@ -22,7 +22,7 @@ export interface UseReadAloud {
   transcript: string | null
   currentTime: number
   duration: number
-  audioRef: React.RefObject<HTMLAudioElement>
+  audioRef: React.RefObject<HTMLAudioElement | null>
   play: (pairID: string, target?: ReadTarget) => Promise<void>
   pause: () => void
   resume: () => void
@@ -185,12 +185,7 @@ export function ReadAloudProvider({ children }: { children: ReactNode }) {
       abortRef.current = abort
 
       try {
-        const res = await requestReadAloud(
-          user.uid,
-          pairID,
-          target,
-          abort.signal
-        )
+        const res = await requestReadAloud(pairID, target, abort.signal)
 
         // Backend now always returns JSON with URL and optional transcript
         const data = (await res.json()) as { url?: string; transcript?: string }

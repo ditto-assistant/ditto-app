@@ -87,7 +87,7 @@ export default function Settings() {
       }
 
       // Delete user data from backend first (while still authenticated)
-      const result = await deleteUserAccount(currentUser.uid)
+      const result = await deleteUserAccount()
       if (result instanceof Error) {
         console.error("Error deleting user data:", result)
         toast.error("Failed to delete user data")

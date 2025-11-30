@@ -45,8 +45,6 @@ export const routes = {
 
   // v3 API
   balance: (userID: string) => BASE_URL + `/api/v3/users/${userID}/balance`,
-  airdrop: (userID: string) =>
-    BASE_URL + `/api/v3/users/${userID}/balance/airdrop`,
   personalitySyncStatus: (userID: string) =>
     BASE_URL + `/api/v3/users/${userID}/personality-sync-status`,
   syncStatus: (userID: string) =>

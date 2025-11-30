@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { Result } from "@/types/common"
 import { BASE_URL } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 // Define the request schema for creating a user
 export const CreateUserRequestSchema = z.object({
@@ -16,24 +16,16 @@ export type CreateUserRequest = z.infer<typeof CreateUserRequestSchema>
 export async function createUser(
   userData: CreateUserRequest
 ): Promise<Result<void>> {
-  const tok = await getToken()
-  if (tok.err) {
-    return { err: `Unable to get token: ${tok.err}` }
-  }
-  if (!tok.ok) {
-    return { err: "No token" }
-  }
-
-  const url = `${BASE_URL}/api/v2/users`
   try {
-    const response = await fetch(url, {
+    const response = await fetchWithDittoHeaders(`${BASE_URL}/api/v2/users`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(userData),
     })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       return { ok: undefined }

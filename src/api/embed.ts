@@ -1,6 +1,6 @@
 import { Result } from "@/types/common"
 import { routes } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 // Embeds text into vector space.
 export async function embed(request: {
@@ -8,23 +8,16 @@ export async function embed(request: {
   text: string
   model: string
 }): Promise<Result<number[]>> {
-  const tok = await getToken()
-  if (tok.err) {
-    return { err: `Unable to get token: ${tok.err}` }
-  }
-  if (!tok.ok) {
-    return { err: "No token" }
-  }
-
   try {
-    const response = await fetch(routes.embed, {
+    const response = await fetchWithDittoHeaders(routes.embed, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(request),
     })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const data = await response.json()

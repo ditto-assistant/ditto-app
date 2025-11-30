@@ -1,6 +1,6 @@
 import { Result } from "@/types/common"
 import { BASE_URL } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Memory } from "@/api/getMemories"
 
 export async function fetchSingleMemory(
@@ -8,23 +8,13 @@ export async function fetchSingleMemory(
   pairID: string
 ): Promise<Result<Memory>> {
   try {
-    const tok = await getToken()
-    if (tok.err) {
-      console.error(tok.err)
-      return { err: "Unable to get token" }
-    }
-    if (!tok.ok) {
-      return { err: "No token" }
-    }
-
-    const response = await fetch(
-      `${BASE_URL}/api/v2/users/${userID}/conversations/${pairID}`,
-      {
-        headers: {
-          Authorization: `Bearer ${tok.ok.token}`,
-        },
-      }
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v2/users/${userID}/conversations/${pairID}`
     )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (!response.ok) {
       // Try to read error message from response body

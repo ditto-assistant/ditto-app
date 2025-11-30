@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { ModeToggle } from "@/components/mode-toggle"
 import { cn } from "@/lib/utils"
+import { formatLargeNumber } from "@/lib/formatNumber"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { updateUserName } from "@/api/updateUserName"
 import { toast } from "sonner"
@@ -363,7 +364,9 @@ const SubscriptionTabContent: React.FC = () => {
             <div className="flex items-center gap-2">
               <CreditCard className="h-5 w-5 text-muted-foreground" />
               <span className="font-medium">Balance:</span>
-              <span>{balance.data?.balance} tokens</span>
+              <span>
+                {formatLargeNumber(balance.data?.balance ?? 0)} tokens
+              </span>
             </div>
             <Button
               variant="default"

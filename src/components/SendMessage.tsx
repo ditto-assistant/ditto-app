@@ -278,7 +278,7 @@ export default function SendMessage({
             typeof img === "string" ? "image.jpg" : img.name || "image.jpg"
           updateToast(fileName, false)
 
-          const res = await uploadImage(userID, img)
+          const res = await uploadImage(img)
           if (res instanceof Error) throw res
           uploadedImageURIs.push(res)
 
@@ -297,7 +297,7 @@ export default function SendMessage({
 
           updateToast(doc.name, false)
 
-          const res = await uploadFile(userID, doc, "gallery")
+          const res = await uploadFile(doc, "gallery")
           if (res instanceof Error) throw res
           uploadedDocURIs.push({
             url: res.downloadURL,
@@ -319,7 +319,7 @@ export default function SendMessage({
 
           updateToast(audio.name, false)
 
-          const res = await uploadFile(userID, audio, "audio")
+          const res = await uploadFile(audio, "audio")
           if (res instanceof Error) throw res
           uploadedAudioURIs.push({
             url: res.downloadURL,
