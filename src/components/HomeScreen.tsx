@@ -1,5 +1,6 @@
 import { useState, useEffect, Suspense, useCallback, useRef } from "react"
 import { useSearchParams } from "react-router"
+import { useQueryClient } from "@tanstack/react-query"
 import ChatFeed from "@/components/ChatFeed"
 import SendMessage from "@/components/SendMessage"
 import CameraModal from "@/components/modals/CameraModal"
@@ -21,6 +22,7 @@ export default function HomeScreen() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
+  const queryClient = useQueryClient()
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = useState(false)
@@ -45,6 +47,11 @@ export default function HomeScreen() {
       setSearchParams({}, { replace: true })
     }
 
+    // Invalidate user cache after subscription checkout to show updated subscription status
+    if (subStatus) {
+      queryClient.invalidateQueries({ queryKey: ["user"] })
+    }
+
     if (tokenSuccess === "true") {
       const openTokenModal = modal.createOpenHandler("tokenCheckout")
       openTokenModal()
@@ -61,7 +68,7 @@ export default function HomeScreen() {
         openModalHandler()
       }
     }
-  }, [searchParams, modal, setSearchParams])
+  }, [searchParams, modal, setSearchParams, queryClient])
 
   // Handle showing What's New modal when app is reloaded after update
   useEffect(() => {
