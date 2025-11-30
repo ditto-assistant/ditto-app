@@ -258,11 +258,13 @@ const SubscriptionTabContent: React.FC = () => {
                   )?.name || "Free"}
                 </Badge>
               </div>
-              {user?.cancelAtPeriodEnd && user.currentPeriodEnd && (
-                <div className="text-xs text-amber-500">
-                  Ends on {user.currentPeriodEnd.toLocaleDateString()}
-                </div>
-              )}
+              {user?.cancelAtPeriodEnd &&
+                user.currentPeriodEnd &&
+                user.currentPeriodEnd > new Date() && (
+                  <div className="text-xs text-amber-500">
+                    Ends on {user.currentPeriodEnd.toLocaleDateString()}
+                  </div>
+                )}
             </div>
             {isSubscribed && (
               <form
