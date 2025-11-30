@@ -41,7 +41,7 @@ export function MemoryCountProvider({ children }: MemoryCountProviderProps) {
         throw new Error("User not authenticated")
       }
 
-      const result = await getConversationCount(user.uid)
+      const result = await getConversationCount()
       if (result instanceof Error) {
         throw result
       }

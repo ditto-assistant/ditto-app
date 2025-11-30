@@ -31,22 +31,8 @@ const PG_VECTOR_API_URL = getPGVectorAPIURL(MODE)
 
 export const routes = {
   // v1 API
-  balance: (
-    userID: string,
-    email: string,
-    version: string,
-    deviceID: string
-  ) => {
-    const url = new URL(`${BASE_URL}/v1/balance`)
-    url.searchParams.append("userID", userID)
-    url.searchParams.append("email", email ?? "")
-    url.searchParams.append("version", version)
-    url.searchParams.append("deviceID", deviceID)
-    return url.toString()
-  },
   checkoutSession: BASE_URL + "/v1/stripe/checkout-session",
   createPortalSession: BASE_URL + "/v1/stripe/portal-session",
-  embed: BASE_URL + "/v1/embed",
 
   // v2 API
   memories: BASE_URL + "/api/v2/get-memories",

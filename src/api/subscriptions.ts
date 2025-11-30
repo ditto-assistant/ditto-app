@@ -1,6 +1,6 @@
 import { Result } from "@/types/common"
 import { BASE_URL } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 export interface SubscriptionPrice {
   lookupKey: string
@@ -25,22 +25,18 @@ export interface SubscriptionResponse {
 export async function getSubscriptionTiers(): Promise<
   Result<SubscriptionResponse>
 > {
-  const tok = await getToken()
-  if (tok.err) {
-    return { err: `Unable to get token: ${tok.err}` }
-  }
-  if (!tok.ok) {
-    return { err: "No token" }
-  }
-
   try {
-    const response = await fetch(`${BASE_URL}/api/v2/subscriptions`, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-    })
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v2/subscriptions`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+      }
+    )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const data: SubscriptionResponse = await response.json()

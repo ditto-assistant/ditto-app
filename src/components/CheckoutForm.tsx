@@ -41,10 +41,10 @@ export function CheckoutForm({
       className="checkout-form"
     >
       <input type="hidden" name="product_type" value={"ditto_tokens"} />
-      <input type="hidden" name="userID" value={auth.user.uid} />
+      <input type="hidden" name="user_id" value={auth.user.uid} />
       <input type="hidden" name="email" value={auth.user.email} />
-      <input type="hidden" name="successURL" value={successURL} />
-      <input type="hidden" name="cancelURL" value={cancelURL} />
+      <input type="hidden" name="success_url" value={successURL} />
+      <input type="hidden" name="cancel_url" value={cancelURL} />
       <input type="hidden" name="usd" value={usd} />
       <input
         type="hidden"

@@ -1,6 +1,6 @@
 import { z } from "zod"
-import { getToken } from "@/api/auth"
 import { BASE_URL } from "@/firebaseConfig"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 // Response schemas
 export const UserDraftResponseSchema = z.object({
@@ -24,22 +24,18 @@ export async function savePromptDraft(
   prompt: string
 ): Promise<void | Error> {
   try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v3/users/${userID}/drafts`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+      }
+    )
 
-    const response = await fetch(`${BASE_URL}/api/v3/users/${userID}/drafts`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-      body: JSON.stringify({ prompt }),
-    })
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()
@@ -62,20 +58,14 @@ export async function getPromptDraft(
   userID: string
 ): Promise<UserDraftResponse | Error> {
   try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v3/users/${userID}/drafts`,
+      { method: "GET" }
+    )
 
-    const response = await fetch(`${BASE_URL}/api/v3/users/${userID}/drafts`, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-    })
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()

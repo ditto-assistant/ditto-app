@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { Result } from "@/types/common"
 import { BASE_URL } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { User, UserSchema } from "@/api/getUser"
 
 // Define the request schema for updating user name
@@ -13,27 +13,21 @@ export const UpdateUserNameRequestSchema = z.object({
 export type UpdateUserNameRequest = z.infer<typeof UpdateUserNameRequestSchema>
 
 export async function updateUserName(
-  userID: string,
   nameData: UpdateUserNameRequest
 ): Promise<Result<User>> {
-  const tok = await getToken()
-  if (tok.err) {
-    return { err: `Unable to get token: ${tok.err}` }
-  }
-  if (!tok.ok) {
-    return { err: "No token" }
-  }
-
-  const url = `${BASE_URL}/api/v2/users/${userID}/name`
   try {
-    const response = await fetch(url, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-      body: JSON.stringify(nameData),
-    })
+    const response = await fetchWithDittoHeaders(
+      (userID) => `${BASE_URL}/api/v2/users/${userID}/name`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(nameData),
+      }
+    )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const rawData: unknown = await response.json()

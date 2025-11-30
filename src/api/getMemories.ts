@@ -1,6 +1,6 @@
 import { Result } from "@/types/common"
 import { routes } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { z } from "zod"
 
 export type ContentTypeV2 =
@@ -78,6 +78,7 @@ export interface ParamsLongTermMemoriesV2 {
   nodeCounts: number[]
   nodeThresholds?: number[]
   vector?: number[]
+  query?: string // Backend will embed this for you if vector is not provided
   deepSearch?: boolean
 }
 
@@ -99,47 +100,29 @@ export interface MemoriesV2Response {
 }
 
 export async function getMemories(
-  params: GetMemoriesV2Request,
-  accept: "application/json"
-): Promise<Result<MemoriesV2Response>>
-export async function getMemories(
-  params: GetMemoriesV2Request,
-  accept: "text/plain"
-): Promise<Result<string>>
-export async function getMemories(
-  params: GetMemoriesV2Request,
-  accept: "application/json" | "text/plain"
-): Promise<Result<MemoriesV2Response | string>> {
+  params: GetMemoriesV2Request
+): Promise<Result<MemoriesV2Response>> {
   if (!params.longTerm && !params.shortTerm) {
     return { err: "No memories requested" }
   }
-  const tok = await getToken()
-  if (tok.err) {
-    console.error(tok.err)
-    return { err: "Unable to get token" }
-  }
-  if (!tok.ok) {
-    return { err: "No token" }
-  }
 
   try {
-    const response = await fetch(routes.memories, {
+    const response = await fetchWithDittoHeaders(() => routes.memories, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-        Accept: accept,
+        Accept: "application/json",
       },
       body: JSON.stringify(params),
     })
 
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
     if (response.ok) {
-      if (accept === "application/json") {
-        const data = (await response.json()) as MemoriesV2Response
-        return { ok: data }
-      } else {
-        return { ok: await response.text() }
-      }
+      const data = (await response.json()) as MemoriesV2Response
+      return { ok: data }
     } else {
       return {
         err: `Unable to retrieve memories. Error: ${response.status}`,

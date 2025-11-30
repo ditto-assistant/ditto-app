@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { BASE_URL } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 const WhatsNewPreferencesSchema = z.object({
   dismissedVersions: z.array(z.string()),
@@ -11,25 +11,18 @@ export type WhatsNewPreferences = z.infer<typeof WhatsNewPreferencesSchema>
 export async function getWhatsNewDismissedVersions(
   userID: string
 ): Promise<string[] | Error> {
-  const tok = await getToken()
-  if (tok.err) {
-    return new Error(`Unable to get token: ${tok.err}`)
-  }
-  if (!tok.ok) {
-    return new Error("No token")
-  }
-
   try {
-    const response = await fetch(
-      `${BASE_URL}/api/v3/users/${userID}/app-preferences/whats-new`,
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v3/users/${userID}/app-preferences/whats-new`,
       {
         method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${tok.ok.token}`,
-        },
+        headers: { "Content-Type": "application/json" },
       }
     )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()
@@ -57,26 +50,19 @@ export async function saveWhatsNewDismissedVersions(
   userID: string,
   dismissedVersions: string[]
 ): Promise<void | Error> {
-  const tok = await getToken()
-  if (tok.err) {
-    return new Error(`Unable to get token: ${tok.err}`)
-  }
-  if (!tok.ok) {
-    return new Error("No token")
-  }
-
   try {
-    const response = await fetch(
-      `${BASE_URL}/api/v3/users/${userID}/app-preferences/whats-new`,
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v3/users/${userID}/app-preferences/whats-new`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${tok.ok.token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dismissedVersions }),
       }
     )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()

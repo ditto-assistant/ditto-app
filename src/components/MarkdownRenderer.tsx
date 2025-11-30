@@ -8,7 +8,7 @@ import {
 import { toast } from "sonner"
 import { Copy, Link as LinkIcon } from "lucide-react"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
-import { usePlatform } from "@/hooks/usePlatform"
+import { getPlatformInfo } from "@/lib/platform"
 import { useTheme } from "@/components/theme-provider"
 import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 import { useAuth } from "@/hooks/useAuth"
@@ -345,7 +345,7 @@ const MarkdownRendererCore = ({
   className = "",
 }: MarkdownRendererProps) => {
   const { handleImageClick } = useImageViewerHandler()
-  const { isIOS } = usePlatform()
+  const { isIOS } = getPlatformInfo()
   const { theme } = useTheme()
   const { showMemoryNode } = useMemoryNodeViewer()
   const { user } = useAuth()

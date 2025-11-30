@@ -6,7 +6,6 @@ import {
   Camera,
   SendHorizonal,
   Expand,
-  CreditCard,
   Crown,
   X,
   Square,
@@ -25,14 +24,13 @@ import { cn, validateFileSizeCallback } from "@/lib/utils"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { ErrorPaymentRequired } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
-import { useBalance } from "@/hooks/useBalance"
 import { useMemoryStats, stringifyTopSubjects } from "@/hooks/useMemoryStats"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { usePlatform } from "@/hooks/usePlatform"
+import { getPlatformInfo } from "@/lib/platform"
 import { useUser } from "@/hooks/useUser"
 import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
 import { useTheme } from "@/components/theme-provider"
@@ -80,8 +78,7 @@ export default function SendMessage({
   const preferences = useModelPreferences()
   const { setMediaUrl } = useMediaViewer()
   const { theme } = useTheme()
-  const balance = useBalance()
-  const { isMobile, isIOS, isPWA, safeAreaBottom } = usePlatform()
+  const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
   const {
     addOptimisticMessage,
     updateOptimisticResponse,
@@ -108,24 +105,15 @@ export default function SendMessage({
   } = useComposeContext()
   const { triggerSync } = useMemorySyncContext()
   const modal = useModal()
-  const openTokenModal = modal.createOpenHandler("tokenCheckout")
   const openSubscriptionsTab = modal.createOpenHandler("settings", "general")
   const { user: authUser } = useAuth()
   const user = useUser()
   const memoryStats = useMemoryStats()
-  const [showSalesPitch, setShowSalesPitch] = useState(false)
+  const [paymentError, setPaymentError] = useState(false)
   const [autoScroll, setAutoScroll] = useState(false)
   const { hasCamera } = useCameraAvailability()
-  const shouldShowSalesPitch = useMemo(() => {
-    if (!balance.data) return false
-    const balanceRaw = balance.data.balanceRaw || 0
-    const hasZeroBalance = balanceRaw <= 0
-    return hasZeroBalance
-  }, [balance.data])
-
-  useEffect(() => {
-    setShowSalesPitch(shouldShowSalesPitch)
-  }, [shouldShowSalesPitch])
+  const showSalesPitch =
+    paymentError || (user.data?.balance ?? 1_000_000_000) <= 0
 
   // Check stream status on mount and poll while streaming
   useEffect(() => {
@@ -288,7 +276,7 @@ export default function SendMessage({
             typeof img === "string" ? "image.jpg" : img.name || "image.jpg"
           updateToast(fileName, false)
 
-          const res = await uploadImage(userID, img)
+          const res = await uploadImage(img)
           if (res instanceof Error) throw res
           uploadedImageURIs.push(res)
 
@@ -307,7 +295,7 @@ export default function SendMessage({
 
           updateToast(doc.name, false)
 
-          const res = await uploadFile(userID, doc, "gallery")
+          const res = await uploadFile(doc, "gallery")
           if (res instanceof Error) throw res
           uploadedDocURIs.push({
             url: res.downloadURL,
@@ -329,7 +317,7 @@ export default function SendMessage({
 
           updateToast(audio.name, false)
 
-          const res = await uploadFile(userID, audio, "audio")
+          const res = await uploadFile(audio, "audio")
           if (res instanceof Error) throw res
           uploadedAudioURIs.push({
             url: res.downloadURL,
@@ -556,7 +544,7 @@ export default function SendMessage({
       } catch (error) {
         if (error === ErrorPaymentRequired) {
           toast.error("Please upgrade to a paid plan to continue")
-          setShowSalesPitch(true)
+          setPaymentError(true)
           setIsWaitingForResponse(false)
           onStop()
         } else if (
@@ -917,53 +905,31 @@ export default function SendMessage({
             <CardContent className="p-3 pt-1 pb-2 text-sm">
               {(user?.data?.planTier ?? 0) > 0 ? (
                 <>
-                  You&apos;ve run out of tokens. Upgrade your plan or buy extra
-                  tokens to keep using{" "}
+                  You&apos;ve run out of tokens. Upgrade your plan to keep using{" "}
                   <Badge variant="outline" className="font-medium ml-1">
                     {preferences.preferences?.mainModel || ""}
                   </Badge>
                 </>
               ) : (
                 <>
-                  Subscribe or buy tokens to keep using{" "}
+                  Subscribe to keep using{" "}
                   <Badge variant="outline" className="font-medium ml-1">
                     {preferences.preferences?.mainModel || ""}
                   </Badge>
                 </>
               )}
             </CardContent>
-            <CardFooter className="flex flex-col gap-2 p-3 pt-0">
-              {!user?.data?.planTier && (
-                <Button
-                  variant="default"
-                  size="sm"
-                  className="w-full justify-start"
-                  onClick={openSubscriptionsTab}
-                >
-                  <Crown className="mr-2 h-4 w-4" /> Subscribe to a Plan
-                </Button>
-              )}
-
-              {(user?.data?.planTier ?? 0) > 0 &&
-                (user?.data?.planTier ?? 0) < 3 && (
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="w-full justify-start"
-                    onClick={openSubscriptionsTab}
-                  >
-                    <Crown className="mr-2 h-4 w-4" /> Manage Subscription
-                  </Button>
-                )}
-
+            <CardFooter className="p-3 pt-0">
               <Button
-                variant="outline"
+                variant="default"
                 size="sm"
                 className="w-full justify-start"
-                onClick={openTokenModal}
+                onClick={openSubscriptionsTab}
               >
-                <CreditCard className="mr-2 h-4 w-4" />
-                Buy Tokens
+                <Crown className="mr-2 h-4 w-4" />
+                {(user?.data?.planTier ?? 0) > 0
+                  ? "Manage Subscription"
+                  : "Subscribe to a Plan"}
               </Button>
             </CardFooter>
           </Card>

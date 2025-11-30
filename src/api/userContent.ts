@@ -1,6 +1,7 @@
 import { z } from "zod"
-import { getToken } from "@/api/auth"
 import { BASE_URL, routes } from "@/firebaseConfig"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { auth } from "@/lib/firebase"
 
 // Response schemas
 export const UploadImageResponseSchema = z.string()
@@ -66,34 +67,26 @@ export type CreatePresignedUploadRequest = z.infer<
  * Create a presigned upload URL for file upload
  */
 export async function createPresignedUpload(
-  userID: string,
   contentType?: string,
   fileSize?: number
 ): Promise<PresignedUploadResponse | Error> {
   try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
-
     const requestBody: CreatePresignedUploadRequest = {}
     if (contentType) requestBody.contentType = contentType
     if (fileSize) requestBody.fileSize = fileSize
 
-    const response = await fetch(
-      `${BASE_URL}/api/v2/users/${userID}/upload/presigned`,
+    const response = await fetchWithDittoHeaders(
+      (userID) => `${BASE_URL}/api/v2/users/${userID}/upload/presigned`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${tok.ok.token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(requestBody),
       }
     )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()
@@ -120,32 +113,27 @@ export async function createPresignedUpload(
  * Upload a file with full processing and return detailed response
  */
 export async function uploadFile(
-  userID: string,
   fileData: File,
   subfolder?: string
 ): Promise<UploadFileResponse | Error> {
   try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
-
     const formData = new FormData()
     formData.append("file", fileData)
     if (subfolder) {
       formData.append("subfolder", subfolder)
     }
 
-    const response = await fetch(`${BASE_URL}/api/v2/users/${userID}/upload`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-      body: formData,
-    })
+    const response = await fetchWithDittoHeaders(
+      (userID) => `${BASE_URL}/api/v2/users/${userID}/upload`,
+      {
+        method: "POST",
+        body: formData,
+      }
+    )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()
@@ -172,7 +160,6 @@ export async function uploadFile(
  * Upload a user image using presigned URL approach
  */
 export async function uploadImage(
-  userID: string,
   imageData: string | File
 ): Promise<string | Error> {
   try {
@@ -193,7 +180,6 @@ export async function uploadImage(
 
     // Get presigned upload URL
     const presignedResponse = await createPresignedUpload(
-      userID,
       contentType,
       file.size
     )
@@ -221,6 +207,11 @@ export async function uploadImage(
 
     // Extract the userID and path from the fileURL
     // URL format: https://content-prefix/userID/attachments/gallery/filename.jpg
+    const userID = auth.currentUser?.uid
+    if (!userID) {
+      return new Error("User not logged in")
+    }
+
     const url = new URL(presignedResponse.fileURL)
     const pathParts = url.pathname.split("/")
     const userIndex = pathParts.findIndex((part) => part === userID)
@@ -232,7 +223,7 @@ export async function uploadImage(
     // Extract the path after userID (e.g., "attachments/gallery/filename.jpg")
     const filePath = pathParts.slice(userIndex + 1).join("/")
 
-    const presignResult = await presignURLV2(userID, filePath)
+    const presignResult = await presignURLV2(filePath)
     if (presignResult instanceof Error) {
       return new Error(
         `Failed to presign uploaded image: ${presignResult.message}`
@@ -251,27 +242,18 @@ export async function uploadImage(
  * Delete a conversation by ID
  */
 export async function deleteConversation(
-  userID: string,
   conversationID: string
 ): Promise<void | Error> {
   try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
-
-    const response = await fetch(
-      `${BASE_URL}/api/v2/users/${userID}/conversations/${conversationID}`,
-      {
-        method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${tok.ok.token}`,
-        },
-      }
+    const response = await fetchWithDittoHeaders(
+      (userID) =>
+        `${BASE_URL}/api/v2/users/${userID}/conversations/${conversationID}`,
+      { method: "DELETE" }
     )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (response.status === 404) {
       return new Error("Conversation not found")
@@ -295,28 +277,28 @@ export async function deleteConversation(
  * Delete a memory pair from the knowledge graph
  */
 export async function deleteMemoryPairFromKG(
-  userID: string,
   pairID: string
 ): Promise<DeleteMemoryPairResponse | Error> {
-  try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
+  const userID = auth.currentUser?.uid
+  if (!userID) {
+    return new Error("User not logged in")
+  }
 
-    const response = await fetch(routes.kgDeleteMemoryPair(pairID), {
-      method: "DELETE",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-      body: JSON.stringify({
-        user_id: userID,
-      }),
-    })
+  try {
+    const response = await fetchWithDittoHeaders(
+      routes.kgDeleteMemoryPair(pairID),
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: userID,
+        }),
+      }
+    )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (response.status === 404) {
       // Memory pair not found in KG - this is not necessarily an error
@@ -359,7 +341,6 @@ export async function deleteMemoryPairFromKG(
  * Delete a conversation completely - from both Firestore and Knowledge Graph
  */
 export async function deleteConversationComplete(
-  userID: string,
   conversationID: string
 ): Promise<
   | {
@@ -370,7 +351,7 @@ export async function deleteConversationComplete(
 > {
   try {
     // First delete from Firestore
-    const firestoreResult = await deleteConversation(userID, conversationID)
+    const firestoreResult = await deleteConversation(conversationID)
     const firestoreDeleted = !(firestoreResult instanceof Error)
 
     if (firestoreResult instanceof Error) {
@@ -380,7 +361,7 @@ export async function deleteConversationComplete(
     }
 
     // Then delete from Knowledge Graph
-    const kgResult = await deleteMemoryPairFromKG(userID, conversationID)
+    const kgResult = await deleteMemoryPairFromKG(conversationID)
 
     if (kgResult instanceof Error) {
       console.warn(`Failed to delete from KG: ${kgResult.message}`)
@@ -405,22 +386,16 @@ export async function deleteConversationComplete(
 /**
  * Delete user account and all associated data
  */
-export async function deleteUserAccount(userID: string): Promise<void | Error> {
+export async function deleteUserAccount(): Promise<void | Error> {
   try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
+    const response = await fetchWithDittoHeaders(
+      (userID) => `${BASE_URL}/api/v2/users/${userID}/account`,
+      { method: "DELETE" }
+    )
 
-    const response = await fetch(`${BASE_URL}/api/v2/users/${userID}/account`, {
-      method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-    })
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()
@@ -439,27 +414,18 @@ export async function deleteUserAccount(userID: string): Promise<void | Error> {
 /**
  * Get conversation count for a user
  */
-export async function getConversationCount(
-  userID: string
-): Promise<ConversationCountResponse | Error> {
+export async function getConversationCount(): Promise<
+  ConversationCountResponse | Error
+> {
   try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
-
-    const response = await fetch(
-      `${BASE_URL}/api/v2/users/${userID}/conversation-count`,
-      {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${tok.ok.token}`,
-        },
-      }
+    const response = await fetchWithDittoHeaders(
+      (userID) => `${BASE_URL}/api/v2/users/${userID}/conversation-count`,
+      { method: "GET" }
     )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()

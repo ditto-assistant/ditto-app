@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { routes } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import {
   PairSearchResultSchema,
   PairRecentResultSchema,
@@ -126,26 +126,29 @@ export async function searchSubjects({
   topK?: number
   minSimilarity?: number
 }): Promise<Result<SubjectSearchResult>> {
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   try {
-    const response = await fetch(routes.kgSubjectsSearch, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        user_id: userID,
-        user_email: userEmail,
-        query,
-        top_k: topK,
-        min_similarity: minSimilarity,
-      }),
-    })
+    const response = await fetchWithDittoHeaders(
+      () => routes.kgSubjectsSearch,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          user_id: userID,
+          user_email: userEmail,
+          query,
+          top_k: topK,
+          min_similarity: minSimilarity,
+        }),
+      }
+    )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
     if (response.ok) {
       const rawData: unknown = await response.json()
       const validatedData = SubjectSearchResultSchema.safeParse(rawData)
@@ -174,16 +177,11 @@ export async function searchPairs({
   query: string
   topK?: number
 }): Promise<Result<PairSearchResult>> {
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   try {
-    const response = await fetch(routes.kgPairsSearch, {
+    const response = await fetchWithDittoHeaders(() => routes.kgPairsSearch, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
         Accept: "application/json",
       },
       body: JSON.stringify({
@@ -193,6 +191,11 @@ export async function searchPairs({
         top_k: topK,
       }),
     })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
     if (response.ok) {
       const rawData: unknown = await response.json()
       const validatedData = PairSearchResultSchema.safeParse(rawData)
@@ -225,16 +228,11 @@ export async function getSubjectPairs({
   query: string
   topK?: number
 }): Promise<Result<PairSearchResult>> {
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   try {
-    const response = await fetch(routes.kgSubjectPairs, {
+    const response = await fetchWithDittoHeaders(() => routes.kgSubjectPairs, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
         Accept: "application/json",
       },
       body: JSON.stringify({
@@ -246,6 +244,11 @@ export async function getSubjectPairs({
         top_k: topK,
       }),
     })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
     if (response.ok) {
       const rawData: unknown = await response.json()
       const validatedData = PairSearchResultSchema.safeParse(rawData)
@@ -277,25 +280,28 @@ export async function getTopSubjectsWithPairs({
   limit?: number
   pairsPerSubject?: number
 }): Promise<Result<GetTopSubjectsWithPairsResponse>> {
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   try {
-    const response = await fetch(routes.kgTopSubjectsWithPairs, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        user_id: userID,
-        user_email: userEmail,
-        limit,
-        pairs_per_subject: pairsPerSubject,
-      }),
-    })
+    const response = await fetchWithDittoHeaders(
+      () => routes.kgTopSubjectsWithPairs,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          user_id: userID,
+          user_email: userEmail,
+          limit,
+          pairs_per_subject: pairsPerSubject,
+        }),
+      }
+    )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
     if (response.ok) {
       const rawData: unknown = await response.json()
       const validatedResponse =
@@ -329,16 +335,11 @@ export async function getTopSubjects({
 }): Promise<
   Result<{ results: Subject[]; metadata: { limit: number; offset: number } }>
 > {
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   try {
-    const response = await fetch(routes.kgTopSubjects, {
+    const response = await fetchWithDittoHeaders(() => routes.kgTopSubjects, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
         Accept: "application/json",
       },
       body: JSON.stringify({
@@ -348,6 +349,11 @@ export async function getTopSubjects({
         offset,
       }),
     })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
     if (response.ok) {
       const rawData: unknown = await response.json()
       const validatedResponse = GetTopSubjectsResponseSchema.safeParse(rawData)
@@ -380,27 +386,30 @@ export async function getSubjectPairsRecent({
   limit?: number
   offset?: number
 }): Promise<Result<PairRecentResult>> {
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   try {
-    const response = await fetch(routes.kgSubjectPairsRecent, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        user_id: userID,
-        user_email: userEmail,
-        subject_id: subjectID,
-        subject_text: subjectText,
-        limit,
-        offset,
-      }),
-    })
+    const response = await fetchWithDittoHeaders(
+      () => routes.kgSubjectPairsRecent,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          user_id: userID,
+          user_email: userEmail,
+          subject_id: subjectID,
+          subject_text: subjectText,
+          limit,
+          offset,
+        }),
+      }
+    )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
     if (response.ok) {
       const rawData: unknown = await response.json()
       const validatedData = PairRecentResultSchema.safeParse(rawData)
@@ -431,10 +440,6 @@ export async function renameSubject({
   subjectId: string
   newSubjectText: string
 }): Promise<Result<RenameSubjectResponse>> {
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   // Sanitize the input text
   const sanitizedText = sanitizeSubjectText(newSubjectText)
 
@@ -446,19 +451,26 @@ export async function renameSubject({
   }
 
   try {
-    const response = await fetch(routes.kgRenameSubject(subjectId), {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        user_id: userID,
-        user_email: userEmail,
-        new_subject_text: sanitizedText,
-      }),
-    })
+    const response = await fetchWithDittoHeaders(
+      () => routes.kgRenameSubject(subjectId),
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          user_id: userID,
+          user_email: userEmail,
+          new_subject_text: sanitizedText,
+        }),
+      }
+    )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
     if (response.ok) {
       const rawData: unknown = await response.json()
       const validatedResponse = RenameSubjectResponseSchema.safeParse(rawData)
@@ -522,22 +534,21 @@ export async function getComprehensivePairDetails({
     return { ok: {} }
   }
 
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   try {
-    const response = await fetch(routes.pairDetails, {
+    const response = await fetchWithDittoHeaders(() => routes.pairDetails, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
         Accept: "application/json",
       },
       body: JSON.stringify({
         pair_ids: pairIDs,
       }),
     })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const rawData: unknown = await response.json()

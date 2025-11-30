@@ -1,6 +1,6 @@
 import { z } from "zod"
-import { getToken } from "@/api/auth"
 import { BASE_URL } from "@/firebaseConfig"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 // Response schema for the v2 presign endpoint
 export const PresignURLV2ResponseSchema = z.object({
@@ -14,31 +14,21 @@ export type PresignURLV2Response = z.infer<typeof PresignURLV2ResponseSchema>
  * Presigns a URL using the v2 endpoint with filepath validation
  */
 export async function presignURLV2(
-  userID: string,
   filePath: string
 ): Promise<PresignURLV2Response | Error> {
   try {
-    const tok = await getToken()
-    if (tok.err) {
-      return new Error(tok.err?.message ?? "No token")
-    }
-    if (!tok.ok) {
-      return new Error("No token")
-    }
-
-    const response = await fetch(
-      `${BASE_URL}/api/v2/users/${userID}/presign-url`,
+    const response = await fetchWithDittoHeaders(
+      (userID) => `${BASE_URL}/api/v2/users/${userID}/presign-url`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${tok.ok.token}`,
-        },
-        body: JSON.stringify({
-          filePath,
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filePath }),
       }
     )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()

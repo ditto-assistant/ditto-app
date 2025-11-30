@@ -15,9 +15,15 @@ build-dev:
 # build and serve the development version
 bs: build-dev serve
 
+# Format only changed files (staged + unstaged)
 format:
-	bun run format
+	./scripts/format-prettier.sh --write --diff
 alias fmt := format
+
+# Format all files
+format-all:
+	bun run format
+alias fmt-all := format-all
 
 # push a new tag to the remote repository
 tag-latest:
@@ -120,6 +126,22 @@ show-firebase-config: check-gcloud
 		--filter="displayName:'${FIREBASE_DEV_API_KEY_NAME}'" \
 		--format="table(keyString,restrictions.browserKeyRestrictions.allowedReferrers)" \
 		--project="$FIREBASE_PROJECT_ID"
+
+# List Firebase Auth authorized domains (API key referrers)
+list-auth-domains: check-gcloud
+	./scripts/list-auth-domains.sh prod
+
+# List Firebase Auth authorized domains for dev environment
+list-auth-domains-dev: check-gcloud
+	./scripts/list-auth-domains.sh dev
+
+# Clean up malformed and path-specific API key referrers
+cleanup-auth-domains: check-gcloud
+	./scripts/cleanup-auth-domains.sh prod
+
+# Clean up malformed and path-specific API key referrers (dev)
+cleanup-auth-domains-dev: check-gcloud
+	./scripts/cleanup-auth-domains.sh dev
 
 # Complete setup for new developers
 dev-setup: check-gcloud setup-dev-env

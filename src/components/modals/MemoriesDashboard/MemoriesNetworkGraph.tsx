@@ -21,7 +21,7 @@ import ChatMessage from "@/components/chat-message/ChatMessage"
 import MemoryCard from "@/components/MemoryCard"
 import { Memory } from "@/api/getMemories"
 import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
-import { usePlatform } from "@/hooks/usePlatform"
+import { getPlatformInfo } from "@/lib/platform"
 import { useTheme } from "@/components/theme-provider"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { DataSet } from "vis-data"
@@ -173,7 +173,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   const viewMode = externalViewMode ?? internalViewMode
   const setViewMode = onViewModeChange ?? setInternalViewMode
   const [currentCardIndex, setCurrentCardIndex] = useState(0)
-  const { isMobile } = usePlatform()
+  const { isMobile } = getPlatformInfo()
   const { theme } = useTheme()
 
   // Calculate effective theme for rendering (after theme hook)

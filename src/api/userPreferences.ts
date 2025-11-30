@@ -1,5 +1,5 @@
 import { BASE_URL } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import {
   PreferredModels,
   UserSchema,
@@ -29,23 +29,19 @@ export async function updateUserPreferences(
   userID: string,
   preferences: UserPreferencesUpdate
 ): Promise<User | Error> {
-  const tok = await getToken()
-  if (tok.err) {
-    return new Error(`Unable to get token: ${tok.err}`)
-  }
-  if (!tok.ok) {
-    return new Error("No token")
-  }
-
   try {
-    const response = await fetch(`${BASE_URL}/api/v2/users/${userID}`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-      body: JSON.stringify(preferences),
-    })
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v2/users/${userID}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(preferences),
+      }
+    )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     // Handle special error cases
     if (response.status === 402) {

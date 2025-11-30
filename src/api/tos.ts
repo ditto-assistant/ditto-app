@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { BASE_URL } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 // Define the Terms of Service schema
 export const TermsOfServiceSchema = z.object({
@@ -34,10 +34,9 @@ export async function fetchTermsOfService(
       ? `${BASE_URL}/api/v2/terms-of-service/${version}`
       : `${BASE_URL}/api/v2/terms-of-service`
 
-    const response = await fetch(url, {
-      headers: {
-        "Content-Type": "application/json",
-      },
+    // Use static URL - this is an unauthenticated endpoint
+    const response = await fetchWithDittoHeaders(url, {
+      headers: { "Content-Type": "application/json" },
     })
 
     if (!response.ok) {
@@ -73,22 +72,17 @@ export async function fetchTermsOfService(
 export async function checkTOSAcceptanceStatus(
   userId: string
 ): Promise<TOSAcceptanceStatus | Error> {
-  const tok = await getToken()
-  if (tok.err) {
-    return new Error(`Unable to get token: ${tok.err}`)
-  }
-  if (!tok.ok) {
-    return new Error("No token")
-  }
-
   try {
-    const url = `${BASE_URL}/api/v2/users/${userId}/tos-status`
-    const response = await fetch(url, {
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-    })
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v2/users/${userId}/tos-status`,
+      {
+        headers: { "Content-Type": "application/json" },
+      }
+    )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       return new Error(
@@ -125,27 +119,22 @@ export async function acceptTermsOfService(
   userId: string,
   tosId: number
 ): Promise<{ success: boolean } | Error> {
-  const tok = await getToken()
-  if (tok.err) {
-    return new Error(`Unable to get token: ${tok.err}`)
-  }
-  if (!tok.ok) {
-    return new Error("No token")
-  }
-
   try {
-    const url = `${BASE_URL}/api/v2/terms-of-service/accept`
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-      body: JSON.stringify({
-        userID: userId,
-        tosID: tosId,
-      }),
-    })
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v2/terms-of-service/accept`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userID: userId,
+          tosID: tosId,
+        }),
+      }
+    )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       return new Error(

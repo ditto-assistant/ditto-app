@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { Result } from "@/types/common"
 import { routes } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 // Response schemas
 export const SubjectWithCountSchema = z.object({
@@ -33,10 +33,6 @@ export async function getSubjectsForPairs(
     return { ok: new Map() }
   }
 
-  const tok = await getToken()
-  if (tok.err) return { err: "Unable to get token" }
-  if (!tok.ok) return { err: "No token" }
-
   try {
     // Validate request data
     const requestBody: GetSubjectsForPairsRequest = { pair_ids: pairIDs }
@@ -50,14 +46,15 @@ export async function getSubjectsForPairs(
       return { err: `Invalid request data: ${validatedRequest.error.message}` }
     }
 
-    const response = await fetch(routes.pairSubjects, {
+    const response = await fetchWithDittoHeaders(routes.pairSubjects, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(validatedRequest.data),
     })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const rawData: unknown = await response.json()

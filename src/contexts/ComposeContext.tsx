@@ -4,7 +4,6 @@ import React, {
   useRef,
   ReactNode,
   useState,
-  useEffect,
   useCallback,
   useMemo,
 } from "react"
@@ -86,8 +85,6 @@ export const ComposeProvider: React.FC<{ children: ReactNode }> = ({
   const closeComposeModal = useCallback(() => setIsOpen(false), [])
 
   const [isWaitingForResponse, setIsWaitingForResponse] = React.useState(false)
-
-  // perfect-debounce handles cleanup internally
 
   return (
     <ComposeContext.Provider

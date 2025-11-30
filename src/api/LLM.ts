@@ -4,6 +4,7 @@ import { getToken } from "@/api/auth"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { devLog } from "@/lib/utils"
 
 type TextCallback = (text: string) => void
@@ -31,16 +32,14 @@ export interface ToolCallInfo {
 // Cancel an active prompt streaming request
 export async function cancelPrompt(): Promise<boolean> {
   try {
-    const tok = await getToken()
-    if (tok.err) throw tok.err
-    if (!tok.ok) throw new Error("Unable to get token")
+    const response = await fetchWithDittoHeaders(
+      (userID) => routes.promptStop(userID),
+      { method: "POST" }
+    )
 
-    const response = await fetch(routes.promptStop(tok.ok.userID), {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-    })
+    if (response.status === 401) {
+      throw new Error("User not logged in")
+    }
 
     if (response.status === 404) {
       console.log("🛑 [LLM] No active stream to cancel")
@@ -66,16 +65,14 @@ export async function getStreamStatus(
   userID: string
 ): Promise<{ isStreaming: boolean }> {
   try {
-    const tok = await getToken()
-    if (tok.err) throw tok.err
-    if (!tok.ok) throw new Error("Unable to get token")
+    const response = await fetchWithDittoHeaders(
+      () => routes.promptStatus(userID),
+      { method: "GET" }
+    )
 
-    const response = await fetch(routes.promptStatus(userID), {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-    })
+    if (response.status === 401) {
+      throw new Error("User not logged in")
+    }
 
     if (!response.ok) {
       throw new Error(

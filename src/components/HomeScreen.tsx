@@ -1,12 +1,13 @@
 import { useState, useEffect, Suspense, useCallback, useRef } from "react"
 import { useSearchParams } from "react-router"
+import { useQueryClient } from "@tanstack/react-query"
 import ChatFeed from "@/components/ChatFeed"
 import SendMessage from "@/components/SendMessage"
 import CameraModal from "@/components/modals/CameraModal"
 import TopBar from "@/components/TopBar"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
-import { useBalance } from "@/hooks/useBalance"
+import { useUser } from "@/hooks/useUser"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
@@ -15,12 +16,13 @@ import { usePersonalityPreload } from "@/hooks/usePersonalityPreload"
 import { useAuth } from "@/hooks/useAuth"
 
 export default function HomeScreen() {
-  const balance = useBalance()
+  const userQuery = useUser()
   const modal = useModal()
   const { showTOS, setShowTOS } = useTOSCheck()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
+  const queryClient = useQueryClient()
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = useState(false)
@@ -37,10 +39,19 @@ export default function HomeScreen() {
     const openModal = searchParams.get("openModal") as ModalId
     const openTab = searchParams.get("openTab")
     const tokenSuccess = searchParams.get("tokenSuccess")
+    const subStatus = searchParams.get("sub_status")
+    const portalReturn = searchParams.get("portalReturn")
 
     // Clean up URL parameters immediately to prevent reopening on refresh
-    const currentUrl = window.location.pathname
-    window.history.replaceState({}, document.title, currentUrl)
+    // Using setSearchParams instead of window.history.replaceState to avoid conflicts
+    if (openModal || tokenSuccess || subStatus || portalReturn) {
+      setSearchParams({}, { replace: true })
+    }
+
+    // Invalidate user cache after subscription checkout to show updated subscription status
+    if (subStatus) {
+      queryClient.invalidateQueries({ queryKey: ["user"] })
+    }
 
     if (tokenSuccess === "true") {
       const openTokenModal = modal.createOpenHandler("tokenCheckout")
@@ -58,7 +69,7 @@ export default function HomeScreen() {
         openModalHandler()
       }
     }
-  }, [searchParams, modal])
+  }, [searchParams, modal, setSearchParams, queryClient, userQuery])
 
   // Handle showing What's New modal when app is reloaded after update
   useEffect(() => {
@@ -117,7 +128,7 @@ export default function HomeScreen() {
   // Removed Live Mode handlers
 
   return (
-    <div className="app fixed inset-0 touch-pan-y flex flex-col h-[100svh]">
+    <div className="app fixed inset-0 touch-pan-y flex flex-col h-svh">
       <Suspense fallback={<FullScreenSpinner />}>
         <div className="flex flex-col h-full">
           <TopBar />
@@ -130,7 +141,7 @@ export default function HomeScreen() {
                 imageCaptureHandlerRef.current = handler
               }}
               onStop={() => {
-                balance.refetch()
+                userQuery.refetch()
               }}
             />
           </div>

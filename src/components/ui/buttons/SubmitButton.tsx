@@ -1,10 +1,12 @@
 import React, { useEffect } from "react"
 import { useFormStatus } from "react-dom"
 import { ModalButton } from "./ModalButton"
-import { usePlatform } from "../../../hooks/usePlatform"
+import { getPlatformInfo } from "@/lib/platform"
 
-interface SubmitButtonProps
-  extends Omit<React.ComponentProps<typeof ModalButton>, "children"> {
+interface SubmitButtonProps extends Omit<
+  React.ComponentProps<typeof ModalButton>,
+  "children"
+> {
   submittingText?: string
   submitText?: string
   enableKeyboardShortcut?: boolean
@@ -19,7 +21,7 @@ export const SubmitButton: React.FC<SubmitButtonProps> = ({
   ...props
 }) => {
   const { pending } = useFormStatus()
-  const { isMobile } = usePlatform()
+  const { isMobile } = getPlatformInfo()
 
   useEffect(() => {
     if (isMobile || !enableKeyboardShortcut) return

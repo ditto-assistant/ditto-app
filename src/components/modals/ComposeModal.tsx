@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useCallback } from "react"
 import { PlaneTakeoff } from "lucide-react"
-import { usePlatform } from "@/hooks/usePlatform"
+import { getPlatformInfo } from "@/lib/platform"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
@@ -24,7 +24,7 @@ const ComposeModal: React.FC = () => {
     setIsOpen,
     closeComposeModal,
   } = useComposeContext()
-  const { isMobile } = usePlatform()
+  const { isMobile } = getPlatformInfo()
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
 
   const handleChange = useCallback(

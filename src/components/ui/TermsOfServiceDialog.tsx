@@ -93,7 +93,7 @@ export default function TermsOfServiceDialog({
         onConfirm: async () => {
           // Delete the user's account
           if (user?.uid) {
-            const result = await deleteUserAccount(user?.uid)
+            const result = await deleteUserAccount()
             if (result instanceof Error) {
               console.error("Error deleting user account:", result)
             }

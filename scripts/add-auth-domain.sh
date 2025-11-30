@@ -30,17 +30,23 @@ if [ -z "$1" ]; then
     echo "Usage: $0 <domain> [environment]"
     echo ""
     echo "Arguments:"
-    echo "  domain      : Domain to add (e.g., my-app--pr123.web.app or localhost:3000)"
+    echo "  domain      : Domain to add (protocol and trailing slash are optional)"
+    echo "               Examples: my-app--pr123.web.app, https://my-app--pr123.web.app/, localhost:3000"
     echo "  environment : 'dev' for development key, 'prod' for production key (default: prod)"
     echo ""
     echo "Examples:"
     echo "  $0 my-app--pr123.web.app prod"
+    echo "  $0 https://my-app--pr123.web.app/ prod"
     echo "  $0 localhost:3000 dev"
     exit 1
 fi
 
 DOMAIN=$1
 ENV_TYPE="${2:-prod}"
+
+# Normalize domain: strip protocol and trailing slashes
+# Use -E for extended regex (macOS compatible)
+DOMAIN=$(echo "$DOMAIN" | sed -E 's|^https?://||' | sed 's|/$||')
 
 # Validate environment type
 if [ "$ENV_TYPE" != "dev" ] && [ "$ENV_TYPE" != "prod" ]; then
@@ -88,7 +94,7 @@ API_KEY_CONFIG=$(gcloud services api-keys describe "$API_KEY_ID" \
     --location=global \
     --format=json)
 
-# Extract current allowed referrers
+# Extract current allowed referrers and clean up malformed entries
 CURRENT_REFERRERS=$(echo "$API_KEY_CONFIG" | jq -r '.restrictions.browserKeyRestrictions.allowedReferrers[]')
 
 # Build the referrer pattern
@@ -104,30 +110,67 @@ else
     REFERRER_PATTERNS=("https://${DOMAIN}/*")
 fi
 
-# Check if referrers already exist
+# Clean up malformed referrers (double https://, double slashes, etc.)
+CLEANED_REFERRERS=()
+while IFS= read -r referrer; do
+    # Skip malformed entries (double https://, triple slashes, etc.)
+    if [[ "$referrer" =~ ^https?://https?:// ]] || [[ "$referrer" =~ //// ]]; then
+        echo "   🧹 Skipping malformed referrer: $referrer"
+        continue
+    fi
+    # Skip if it's a malformed version of the domain we're adding
+    if [[ "$referrer" =~ https://https://.*${DOMAIN} ]] || [[ "$referrer" =~ https://.*${DOMAIN}// ]]; then
+        echo "   🧹 Skipping malformed referrer for this domain: $referrer"
+        continue
+    fi
+    CLEANED_REFERRERS+=("$referrer")
+done <<< "$CURRENT_REFERRERS"
+
+# Check if referrers already exist (check cleaned list)
 ALREADY_EXISTS=true
 for pattern in "${REFERRER_PATTERNS[@]}"; do
-    if ! echo "$CURRENT_REFERRERS" | grep -q "$pattern"; then
+    FOUND=false
+    for cleaned in "${CLEANED_REFERRERS[@]}"; do
+        if [ "$cleaned" = "$pattern" ]; then
+            FOUND=true
+            break
+        fi
+    done
+    if [ "$FOUND" = false ]; then
         ALREADY_EXISTS=false
         break
     fi
 done
 
+# Count original referrers
+ORIGINAL_COUNT=$(echo "$CURRENT_REFERRERS" | grep -c . || echo "0")
+
 if [ "$ALREADY_EXISTS" = true ]; then
     echo "   ✅ Domain already in API key referrers"
+    # Still update to clean up malformed entries if any were found
+    if [ ${#CLEANED_REFERRERS[@]} -lt "$ORIGINAL_COUNT" ]; then
+        echo "   🧹 Cleaning up malformed referrers..."
+        ALL_REFERRERS=$(IFS=','; echo "${CLEANED_REFERRERS[*]}")
+        gcloud services api-keys update "$API_KEY_ID" \
+            --location=global \
+            --allowed-referrers="$ALL_REFERRERS" \
+            --quiet > /dev/null
+        echo "   ✅ Cleaned up malformed referrers"
+    fi
 else
-    # Get all current referrers as comma-separated list
-    ALL_REFERRERS=$(echo "$API_KEY_CONFIG" | jq -r '.restrictions.browserKeyRestrictions.allowedReferrers | join(",")')
-
-    # Add new referrers
+    # Build final referrer list: cleaned referrers + new patterns
+    ALL_REFERRERS=("${CLEANED_REFERRERS[@]}")
     for pattern in "${REFERRER_PATTERNS[@]}"; do
-        ALL_REFERRERS="${ALL_REFERRERS},${pattern}"
+        ALL_REFERRERS+=("$pattern")
     done
+    
+    # Convert to comma-separated string
+    ALL_REFERRERS_STR=$(IFS=','; echo "${ALL_REFERRERS[*]}")
 
     # Update API key
     gcloud services api-keys update "$API_KEY_ID" \
         --location=global \
-        --allowed-referrers="$ALL_REFERRERS" \
+        --allowed-referrers="$ALL_REFERRERS_STR" \
         --quiet > /dev/null
 
     echo "   ✅ Added to API key referrers"

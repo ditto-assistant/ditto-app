@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { BASE_URL, routes } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 const PersonalitySyncStatusSchema = z.object({
   status: z.string(),
@@ -18,28 +18,21 @@ export type UpdatePersonalitySyncStatusRequest = {
   error?: string
 }
 
-export async function getPersonalitySyncStatus(
-  userID: string
-): Promise<PersonalitySyncStatus | Error> {
-  const tok = await getToken()
-  if (tok.err) {
-    return new Error(`Unable to get token: ${tok.err}`)
-  }
-  if (!tok.ok) {
-    return new Error("No token")
-  }
-
+export async function getPersonalitySyncStatus(): Promise<
+  PersonalitySyncStatus | Error
+> {
   try {
-    const response = await fetch(
-      `${BASE_URL}/api/v3/users/${userID}/personality-sync-status`,
+    const response = await fetchWithDittoHeaders(
+      (userID) => `${BASE_URL}/api/v3/users/${userID}/personality-sync-status`,
       {
         method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${tok.ok.token}`,
-        },
+        headers: { "Content-Type": "application/json" },
       }
     )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()
@@ -67,26 +60,19 @@ export async function updatePersonalitySyncStatus(
   userID: string,
   request: UpdatePersonalitySyncStatusRequest
 ): Promise<void | Error> {
-  const tok = await getToken()
-  if (tok.err) {
-    return new Error(`Unable to get token: ${tok.err}`)
-  }
-  if (!tok.ok) {
-    return new Error("No token")
-  }
-
   try {
-    const response = await fetch(
-      `${BASE_URL}/api/v3/users/${userID}/personality-sync-status`,
+    const response = await fetchWithDittoHeaders(
+      () => `${BASE_URL}/api/v3/users/${userID}/personality-sync-status`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${tok.ok.token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request),
       }
     )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()
@@ -114,25 +100,21 @@ export type PersonalityLastSync = z.infer<typeof PersonalityLastSyncSchema>
 export async function getPersonalityLastSync(
   userID: string
 ): Promise<PersonalityLastSync | Error> {
-  const tok = await getToken()
-  if (tok.err) {
-    return new Error(`Unable to get token: ${tok.err}`)
-  }
-  if (!tok.ok) {
-    return new Error("No token")
-  }
-
   try {
-    const response = await fetch(routes.personalityLastSync, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-      body: JSON.stringify({
-        user_id: userID,
-      }),
-    })
+    const response = await fetchWithDittoHeaders(
+      () => routes.personalityLastSync,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: userID,
+        }),
+      }
+    )
+
+    if (response.status === 401) {
+      return new Error("User not logged in")
+    }
 
     if (!response.ok) {
       const errorText = await response.text()

@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { Result } from "@/types/common"
 import { BASE_URL } from "@/firebaseConfig"
-import { getToken } from "@/api/auth"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Model } from "@/types/llm"
 
 // Define the preferred models schema
@@ -53,7 +53,6 @@ export const UserSchema = z.object({
   trialEnd: z.coerce.date().optional(),
   planTier: z.number(),
   stripeCustomerID: z.string().optional(),
-  isTierBoostedFromBalance: z.boolean().optional(),
   preferences: UserPreferencesSchema,
 })
 
@@ -64,23 +63,18 @@ export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type User = z.infer<typeof UserSchema>
 
 export async function getUser(): Promise<Result<User>> {
-  const tok = await getToken()
-  if (tok.err) {
-    return { err: `Unable to get token: ${tok.err}` }
-  }
-  if (!tok.ok) {
-    return { err: "No token" }
-  }
-
-  const url = `${BASE_URL}/api/v2/users/${tok.ok.userID}`
   try {
-    const response = await fetch(url, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-      },
-    })
+    const response = await fetchWithDittoHeaders(
+      (userID) => `${BASE_URL}/api/v2/users/${userID}`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+      }
+    )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
 
     if (response.ok) {
       const rawData: unknown = await response.json()
