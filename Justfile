@@ -15,9 +15,15 @@ build-dev:
 # build and serve the development version
 bs: build-dev serve
 
+# Format only changed files (staged + unstaged)
 format:
-	bun run format
+	./scripts/format-prettier.sh --write --diff
 alias fmt := format
+
+# Format all files
+format-all:
+	bun run format
+alias fmt-all := format-all
 
 # push a new tag to the remote repository
 tag-latest:
