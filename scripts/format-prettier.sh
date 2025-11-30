@@ -52,11 +52,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Get changed files for diff mode (both staged and unstaged)
+# Get changed files for diff mode (staged, unstaged, and untracked)
 get_changed_files() {
   {
+    # Staged files
     git diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true
+    # Unstaged files
     git diff --name-only --diff-filter=ACMR 2>/dev/null || true
+    # Untracked files
+    git ls-files --others --exclude-standard 2>/dev/null || true
   } | sort -u
 }
 
