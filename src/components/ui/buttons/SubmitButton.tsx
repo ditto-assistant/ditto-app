@@ -3,8 +3,10 @@ import { useFormStatus } from "react-dom"
 import { ModalButton } from "./ModalButton"
 import { getPlatformInfo } from "@/lib/platform"
 
-interface SubmitButtonProps
-  extends Omit<React.ComponentProps<typeof ModalButton>, "children"> {
+interface SubmitButtonProps extends Omit<
+  React.ComponentProps<typeof ModalButton>,
+  "children"
+> {
   submittingText?: string
   submitText?: string
   enableKeyboardShortcut?: boolean

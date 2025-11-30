@@ -75,9 +75,7 @@ const MemoryNodeModal = loadE(
 )
 const PersonalityAssessmentOverlay = loadE(
   () =>
-    import(
-      "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
-    )
+    import("@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay")
 )
 const ComposeModal = loadE(() => import("@/components/modals/ComposeModal"))
 // const TestWhatsNew = loadE(() => import("@/components/WhatsNew/TestWhatsNew"))
