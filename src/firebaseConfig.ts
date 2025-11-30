@@ -44,7 +44,6 @@ export const routes = {
   promptV2: BASE_URL + "/api/v2/prompt",
 
   // v3 API
-  balance: (userID: string) => BASE_URL + `/api/v3/users/${userID}/balance`,
   personalitySyncStatus: (userID: string) =>
     BASE_URL + `/api/v3/users/${userID}/personality-sync-status`,
   syncStatus: (userID: string) =>

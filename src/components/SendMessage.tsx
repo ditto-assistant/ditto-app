@@ -24,7 +24,6 @@ import { cn, validateFileSizeCallback } from "@/lib/utils"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { ErrorPaymentRequired } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
-import { useBalance } from "@/hooks/useBalance"
 import { useMemoryStats, stringifyTopSubjects } from "@/hooks/useMemoryStats"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
@@ -79,7 +78,6 @@ export default function SendMessage({
   const preferences = useModelPreferences()
   const { setMediaUrl } = useMediaViewer()
   const { theme } = useTheme()
-  const balance = useBalance()
   const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
   const {
     addOptimisticMessage,
@@ -115,7 +113,7 @@ export default function SendMessage({
   const [autoScroll, setAutoScroll] = useState(false)
   const { hasCamera } = useCameraAvailability()
   const showSalesPitch =
-    paymentError || (balance.data?.balance ?? 1_000_000_000) <= 0
+    paymentError || (user.data?.balance ?? 1_000_000_000) <= 0
 
   // Check stream status on mount and poll while streaming
   useEffect(() => {

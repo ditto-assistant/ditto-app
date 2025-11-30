@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
-import { useBalance } from "@/hooks/useBalance"
+import { useUser } from "@/hooks/useUser"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { CheckoutForm } from "@/components/CheckoutForm"
 import Modal from "@/components/modals/Modal"
@@ -20,7 +20,7 @@ const PricingTiers = [
 export default function TokenModal() {
   const { createCloseHandler } = useModal()
   const closeModal = createCloseHandler("tokenCheckout")
-  const balance = useBalance()
+  const user = useUser()
   const [amount, setAmount] = useState(10)
   const [showSuccess] = useState(() => {
     return window.sessionStorage.getItem("token_success") === "true"
@@ -90,11 +90,11 @@ export default function TokenModal() {
     >
       <div className="flex flex-col p-0 pb-6 overflow-x-hidden text-foreground w-full">
         <div className="text-center bg-background-darker p-3 w-full animate-in fade-in duration-300">
-          {!balance.isLoading ? (
+          {!user.isLoading ? (
             <p className="m-0 text-lg text-foreground">
               Current Balance:{" "}
               <span className="text-primary font-semibold px-0.5">
-                {balance.data?.balance}
+                {user.data?.balance}
               </span>{" "}
               tokens
             </p>

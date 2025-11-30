@@ -10,7 +10,6 @@ import { createPortal } from "react-dom"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AuthProvider } from "@/hooks/useAuth"
-import { BalanceProvider } from "@/hooks/useBalance"
 import { MemoryCountProvider } from "@/hooks/useMemoryCount"
 import { ModelPreferencesProvider } from "@/hooks/useModelPreferences"
 import { ImageViewerProvider } from "@/hooks/useImageViewer"
@@ -157,52 +156,50 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <BalanceProvider>
-          <MemoryCountProvider>
-            <ModelPreferencesProvider>
-              <ImageViewerProvider>
-                <MemoryNetworkProvider>
-                  <ConfirmationDialogProvider>
-                    <MemoryNodeViewerProvider>
-                      <ConversationProvider>
-                        <ServicesProvider>
-                          <PromptStorageProvider>
-                            <ComposeProvider>
-                              <MemorySyncProvider>
-                                <ReadAloudProvider>
-                                  <ThemeProvider
-                                    defaultTheme="system"
-                                    storageKey="ditto-ui-theme"
-                                  >
-                                    <FontSizeProvider>
-                                      <ComposeModal />
-                                      <ModalProvider registry={modalRegistry}>
-                                        <AppErrorBoundary>
-                                          <RouterProvider router={router} />
-                                        </AppErrorBoundary>
-                                        <UpdateNotification />
+        <MemoryCountProvider>
+          <ModelPreferencesProvider>
+            <ImageViewerProvider>
+              <MemoryNetworkProvider>
+                <ConfirmationDialogProvider>
+                  <MemoryNodeViewerProvider>
+                    <ConversationProvider>
+                      <ServicesProvider>
+                        <PromptStorageProvider>
+                          <ComposeProvider>
+                            <MemorySyncProvider>
+                              <ReadAloudProvider>
+                                <ThemeProvider
+                                  defaultTheme="system"
+                                  storageKey="ditto-ui-theme"
+                                >
+                                  <FontSizeProvider>
+                                    <ComposeModal />
+                                    <ModalProvider registry={modalRegistry}>
+                                      <AppErrorBoundary>
+                                        <RouterProvider router={router} />
+                                      </AppErrorBoundary>
+                                      <UpdateNotification />
 
-                                        <ToasterWrapper />
-                                        {/* <ReactQueryDevtools
+                                      <ToasterWrapper />
+                                      {/* <ReactQueryDevtools
                                           buttonPosition="top-left"
                                           initialIsOpen={false}
                                         /> */}
-                                      </ModalProvider>
-                                    </FontSizeProvider>
-                                  </ThemeProvider>
-                                </ReadAloudProvider>
-                              </MemorySyncProvider>
-                            </ComposeProvider>
-                          </PromptStorageProvider>
-                        </ServicesProvider>
-                      </ConversationProvider>
-                    </MemoryNodeViewerProvider>
-                  </ConfirmationDialogProvider>
-                </MemoryNetworkProvider>
-              </ImageViewerProvider>
-            </ModelPreferencesProvider>
-          </MemoryCountProvider>
-        </BalanceProvider>
+                                    </ModalProvider>
+                                  </FontSizeProvider>
+                                </ThemeProvider>
+                              </ReadAloudProvider>
+                            </MemorySyncProvider>
+                          </ComposeProvider>
+                        </PromptStorageProvider>
+                      </ServicesProvider>
+                    </ConversationProvider>
+                  </MemoryNodeViewerProvider>
+                </ConfirmationDialogProvider>
+              </MemoryNetworkProvider>
+            </ImageViewerProvider>
+          </ModelPreferencesProvider>
+        </MemoryCountProvider>
       </AuthProvider>
     </QueryClientProvider>
   )

@@ -7,7 +7,7 @@ import CameraModal from "@/components/modals/CameraModal"
 import TopBar from "@/components/TopBar"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
-import { useBalance } from "@/hooks/useBalance"
+import { useUser } from "@/hooks/useUser"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
@@ -16,7 +16,7 @@ import { usePersonalityPreload } from "@/hooks/usePersonalityPreload"
 import { useAuth } from "@/hooks/useAuth"
 
 export default function HomeScreen() {
-  const balance = useBalance()
+  const user = useUser()
   const modal = useModal()
   const { showTOS, setShowTOS } = useTOSCheck()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -140,7 +140,7 @@ export default function HomeScreen() {
                 imageCaptureHandlerRef.current = handler
               }}
               onStop={() => {
-                balance.refetch()
+                user.refetch()
               }}
             />
           </div>

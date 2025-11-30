@@ -1,7 +1,6 @@
 import React from "react"
 import { useFormStatus } from "react-dom"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useBalance } from "@/hooks/useBalance"
 import { useAuth, useAuthToken } from "@/hooks/useAuth"
 import { routes } from "@/firebaseConfig"
 import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
@@ -129,7 +128,6 @@ const SubscriptionTabContent: React.FC = () => {
   const { data: user, isLoading: isUserLoading } = useUser()
   const [isYearly, setIsYearly] = React.useState(false)
   const [isEditingName, setIsEditingName] = React.useState(false)
-  const balance = useBalance()
   const auth = useAuth()
   const userAvatar = useUserAvatar()
   const token = useAuthToken()
@@ -158,7 +156,6 @@ const SubscriptionTabContent: React.FC = () => {
   if (
     auth.isLoading ||
     token.isLoading ||
-    balance.isLoading ||
     isLoadingSubscriptions ||
     isUserLoading
   ) {
@@ -364,9 +361,7 @@ const SubscriptionTabContent: React.FC = () => {
             <div className="flex items-center gap-2">
               <CreditCard className="h-5 w-5 text-muted-foreground" />
               <span className="font-medium">Balance:</span>
-              <span>
-                {formatLargeNumber(balance.data?.balance ?? 0)} tokens
-              </span>
+              <span>{formatLargeNumber(user?.balance ?? 0)} tokens</span>
             </div>
             <Button
               variant="default"
