@@ -1,4 +1,4 @@
-import React from "react"
+import { useMemo, useState } from "react"
 import { useFormStatus } from "react-dom"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth, useAuthToken } from "@/hooks/useAuth"
@@ -35,32 +35,22 @@ const NameEditForm: React.FC<{
   onSuccess: () => void
 }> = ({ user, onCancel, onSuccess }) => {
   const queryClient = useQueryClient()
-
   const updateNameAction = async (formData: FormData) => {
-    const firstName = formData.get("firstName") as string
-    const lastName = formData.get("lastName") as string
-
-    if (!firstName.trim() || !lastName.trim()) {
-      toast.error("Both first and last name are required")
-      return
-    }
-
     if (!user?.uid) {
       toast.error("User not authenticated")
       return
     }
-
-    const result = await updateUserName(user.uid, {
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-    })
-
+    const firstName = (formData.get("firstName") as string).trim()
+    const lastName = (formData.get("lastName") as string).trim()
+    if (!firstName || !lastName) {
+      toast.error("Both first and last name are required")
+      return
+    }
+    const result = await updateUserName({ firstName, lastName })
     if (result.err) {
       toast.error(`Failed to update name: ${result.err}`)
       return
     }
-
-    // Update the cache with the new user data
     queryClient.setQueryData(["user"], result.ok)
     toast.success("Name updated successfully!")
     onSuccess()
@@ -126,31 +116,26 @@ const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
 
 const SubscriptionTabContent: React.FC = () => {
   const { data: user, isLoading: isUserLoading } = useUser()
-  const [isYearly, setIsYearly] = React.useState(false)
-  const [isEditingName, setIsEditingName] = React.useState(false)
+  const [isYearly, setIsYearly] = useState(false)
+  const [isEditingName, setIsEditingName] = useState(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
   const token = useAuthToken()
   const { data: subscriptionData, isLoading: isLoadingSubscriptions } =
     useSubscriptionTiers()
-  const [selectedPlan, setSelectedPlan] = React.useState<string>("")
   const { createOpenHandler, createCloseHandler } = useModal()
   const openTokenModal = createOpenHandler("tokenCheckout")
   const closeSettingsModal = createCloseHandler("settings")
   const { fontSize, setFontSize } = useFontSize()
   const { openWhatsNew } = useWhatsNew()
 
-  React.useEffect(() => {
-    if (subscriptionData?.tiers) {
-      // Select the first available plan of the current interval
-      const defaultTier = subscriptionData.tiers[0]
-      const defaultPrice = defaultTier.prices.find(
-        (p) => p.interval === (isYearly ? "year" : "month")
-      )
-      if (defaultPrice) {
-        setSelectedPlan(defaultPrice.lookupKey)
-      }
-    }
+  const selectedPlan = useMemo(() => {
+    if (!subscriptionData?.tiers) return ""
+    const defaultTier = subscriptionData.tiers[0]
+    const defaultPrice = defaultTier?.prices.find(
+      (p) => p.interval === (isYearly ? "year" : "month")
+    )
+    return defaultPrice?.lookupKey ?? ""
   }, [subscriptionData, isYearly])
 
   if (
@@ -190,20 +175,6 @@ const SubscriptionTabContent: React.FC = () => {
 
   const handleIntervalChange = (yearly: boolean) => {
     setIsYearly(yearly)
-    if (selectedPlan && subscriptionData) {
-      // Find the corresponding plan for the new interval
-      const currentTier = subscriptionData.tiers.find((tier) =>
-        tier.prices.some((price) => price.lookupKey === selectedPlan)
-      )
-      if (currentTier) {
-        const newPrice = currentTier.prices.find(
-          (p) => p.interval === (yearly ? "year" : "month")
-        )
-        if (newPrice) {
-          setSelectedPlan(newPrice.lookupKey)
-        }
-      }
-    }
   }
 
   const handleLogout = () => {
@@ -399,8 +370,8 @@ const SubscriptionTabContent: React.FC = () => {
                   aria-pressed={fontSize === size}
                   className={`px-3 py-1.5 rounded-md text-sm transition-colors ${
                     fontSize === size
-                      ? "bg-[var(--font-size-selector-selected)] text-[var(--font-size-selector-selected-text)] hover:opacity-90"
-                      : "bg-[var(--font-size-selector-unselected)] text-[var(--font-size-selector-unselected-text)] hover:bg-[var(--font-size-selector-unselected-hover)]"
+                      ? "bg-(--font-size-selector-selected) text-(--font-size-selector-selected-text) hover:opacity-90"
+                      : "bg-(--font-size-selector-unselected) text-(--font-size-selector-unselected-text) hover:bg-(--font-size-selector-unselected-hover)"
                   }`}
                 >
                   {size.charAt(0).toUpperCase() + size.slice(1)}

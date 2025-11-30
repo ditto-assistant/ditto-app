@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react"
+import { createContext, useContext, useEffect, useMemo, useState } from "react"
 import { useUserPreferences } from "@/hooks/useUser"
 import { useUser } from "@/hooks/useUser"
 
@@ -32,18 +32,16 @@ export function ThemeProvider({
   const { data: userData } = useUser()
   const { mutate: updatePreferences } = useUserPreferences()
 
-  // Initialize theme from user preferences or localStorage fallback
-  const [theme, setTheme] = useState<Theme>(
-    () =>
-      userData?.preferences?.theme ||
-      (localStorage.getItem(storageKey) as Theme) ||
-      defaultTheme
+  // Local theme state - only used when user manually changes theme before preferences load
+  const [localTheme, setLocalTheme] = useState<Theme>(
+    () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
   )
 
-  // Sync theme with user preferences when they load
-  if (userData?.preferences?.theme && userData.preferences.theme !== theme) {
-    setTheme(userData.preferences.theme)
-  }
+  // Derive effective theme: user preferences take priority over local state
+  const theme = useMemo(
+    () => userData?.preferences?.theme || localTheme,
+    [userData?.preferences?.theme, localTheme]
+  )
 
   // Apply theme class to document
   useEffect(() => {
@@ -86,8 +84,8 @@ export function ThemeProvider({
   const value = {
     theme,
     setTheme: (newTheme: Theme) => {
-      // Update local state
-      setTheme(newTheme)
+      // Update local state for immediate feedback
+      setLocalTheme(newTheme)
 
       // Persist to localStorage as fallback
       localStorage.setItem(storageKey, newTheme)
