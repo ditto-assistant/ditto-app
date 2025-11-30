@@ -53,17 +53,6 @@ export default function HomeScreen() {
       queryClient.invalidateQueries({ queryKey: ["user"] })
     }
 
-    // Force fresh user data refetch after returning from Stripe portal
-    // This ensures we get the latest data regardless of cache-control headers
-    if (portalReturn === "true") {
-      // Remove cached user data to force a fresh fetch
-      queryClient.removeQueries({ queryKey: ["user"] })
-      // Force refetch bypassing HTTP cache (disk cache)
-      userQuery.refetchFresh().catch((error) => {
-        console.error("Failed to refetch user data after portal return:", error)
-      })
-    }
-
     if (tokenSuccess === "true") {
       const openTokenModal = modal.createOpenHandler("tokenCheckout")
       openTokenModal()

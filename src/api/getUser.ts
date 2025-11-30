@@ -62,20 +62,13 @@ export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type User = z.infer<typeof UserSchema>
 
-/**
- * Fetches user data, optionally bypassing HTTP cache
- * @param cacheOption - 'default' uses browser cache, 'no-store' bypasses HTTP cache
- */
-export async function getUser(
-  cacheOption: "default" | "no-store" = "default"
-): Promise<Result<User>> {
+export async function getUser(): Promise<Result<User>> {
   try {
     const response = await fetchWithDittoHeaders(
       (userID) => `${BASE_URL}/api/v2/users/${userID}`,
       {
         method: "GET",
         headers: { "Content-Type": "application/json" },
-        ...(cacheOption === "no-store" && { cache: "no-store" }),
       }
     )
 
