@@ -40,16 +40,28 @@ export default function HomeScreen() {
     const openTab = searchParams.get("openTab")
     const tokenSuccess = searchParams.get("tokenSuccess")
     const subStatus = searchParams.get("sub_status")
+    const portalReturn = searchParams.get("portalReturn")
 
     // Clean up URL parameters immediately to prevent reopening on refresh
     // Using setSearchParams instead of window.history.replaceState to avoid conflicts
-    if (openModal || tokenSuccess || subStatus) {
+    if (openModal || tokenSuccess || subStatus || portalReturn) {
       setSearchParams({}, { replace: true })
     }
 
     // Invalidate user cache after subscription checkout to show updated subscription status
     if (subStatus) {
       queryClient.invalidateQueries({ queryKey: ["user"] })
+    }
+
+    // Force fresh user data refetch after returning from Stripe portal
+    // This ensures we get the latest data regardless of cache-control headers
+    if (portalReturn === "true") {
+      // Remove cached user data to force a fresh fetch
+      queryClient.removeQueries({ queryKey: ["user"] })
+      // Force refetch bypassing HTTP cache (disk cache)
+      userQuery.refetchFresh().catch((error) => {
+        console.error("Failed to refetch user data after portal return:", error)
+      })
     }
 
     if (tokenSuccess === "true") {
@@ -68,7 +80,7 @@ export default function HomeScreen() {
         openModalHandler()
       }
     }
-  }, [searchParams, modal, setSearchParams, queryClient])
+  }, [searchParams, modal, setSearchParams, queryClient, userQuery])
 
   // Handle showing What's New modal when app is reloaded after update
   useEffect(() => {

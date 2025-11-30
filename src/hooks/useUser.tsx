@@ -12,7 +12,9 @@ import {
  * Hook to fetch user profile data
  */
 export function useUser() {
-  return useQuery<User, Error>({
+  const queryClient = useQueryClient()
+
+  const query = useQuery<User, Error>({
     queryKey: ["user"],
     queryFn: async () => {
       const result = await getUser()
@@ -25,6 +27,35 @@ export function useUser() {
       return result.ok
     },
   })
+
+  /**
+   * Refetches user data bypassing HTTP cache (disk cache)
+   * Use this when you need fresh data regardless of cache-control headers
+   */
+  const refetchFresh = async () => {
+    return queryClient.fetchQuery({
+      queryKey: ["user"],
+      queryFn: async () => {
+        const result = await getUser("no-store")
+        if (result.err) {
+          throw new Error(result.err)
+        }
+        if (!result.ok) {
+          throw new Error("No data returned")
+        }
+        return result.ok
+      },
+    })
+  }
+
+  return {
+    data: query.data,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    error: query.error,
+    refetch: query.refetch,
+    refetchFresh,
+  }
 }
 
 /**
