@@ -33,7 +33,6 @@ export const routes = {
   // v1 API
   checkoutSession: BASE_URL + "/v1/stripe/checkout-session",
   createPortalSession: BASE_URL + "/v1/stripe/portal-session",
-  embed: BASE_URL + "/v1/embed",
 
   // v2 API
   memories: BASE_URL + "/api/v2/get-memories",

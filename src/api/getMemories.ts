@@ -78,6 +78,7 @@ export interface ParamsLongTermMemoriesV2 {
   nodeCounts: number[]
   nodeThresholds?: number[]
   vector?: number[]
+  query?: string // Backend will embed this for you if vector is not provided
   deepSearch?: boolean
 }
 
@@ -99,17 +100,8 @@ export interface MemoriesV2Response {
 }
 
 export async function getMemories(
-  params: GetMemoriesV2Request,
-  accept: "application/json"
-): Promise<Result<MemoriesV2Response>>
-export async function getMemories(
-  params: GetMemoriesV2Request,
-  accept: "text/plain"
-): Promise<Result<string>>
-export async function getMemories(
-  params: GetMemoriesV2Request,
-  accept: "application/json" | "text/plain"
-): Promise<Result<MemoriesV2Response | string>> {
+  params: GetMemoriesV2Request
+): Promise<Result<MemoriesV2Response>> {
   if (!params.longTerm && !params.shortTerm) {
     return { err: "No memories requested" }
   }
@@ -119,7 +111,7 @@ export async function getMemories(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Accept: accept,
+        Accept: "application/json",
       },
       body: JSON.stringify(params),
     })
@@ -129,12 +121,8 @@ export async function getMemories(
     }
 
     if (response.ok) {
-      if (accept === "application/json") {
-        const data = (await response.json()) as MemoriesV2Response
-        return { ok: data }
-      } else {
-        return { ok: await response.text() }
-      }
+      const data = (await response.json()) as MemoriesV2Response
+      return { ok: data }
     } else {
       return {
         err: `Unable to retrieve memories. Error: ${response.status}`,

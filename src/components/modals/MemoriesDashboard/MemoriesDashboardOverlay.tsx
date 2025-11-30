@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryStats } from "@/hooks/useMemoryStats"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { embed } from "@/api/embed"
 import { getMemories, Memory } from "@/api/getMemories"
 import { getComprehensivePairDetails, ComprehensivePairDetails } from "@/api/kg"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
@@ -213,35 +212,24 @@ export default function MemoriesDashboardOverlay() {
       )
       // If we don't have enough memories from subjects, fall back to embedding search
       const prompt = createTopSubjectsPrompt()
-      const embeddingResult = await embed({
+      const memoriesResponse = await getMemories({
         userID: user.uid,
-        text: prompt,
-        model: "text-embedding-005",
+        longTerm: {
+          query: prompt,
+          nodeCounts: preferences.memory.longTermMemoryChain,
+        },
+        stripImages: false,
       })
 
-      if (embeddingResult.ok) {
-        const memoriesResponse = await getMemories(
-          {
-            userID: user.uid,
-            longTerm: {
-              vector: embeddingResult.ok,
-              nodeCounts: preferences.memory.longTermMemoryChain,
-            },
-            stripImages: false,
-          },
-          "application/json"
-        )
-
-        if (memoriesResponse.ok) {
-          const fallbackMemories = memoriesResponse.ok?.longTerm || []
-          // Merge with existing memories (avoid duplicates)
-          const existingIds = new Set(allMemories.map((m) => m.id))
-          fallbackMemories.forEach((memory) => {
-            if (!existingIds.has(memory.id)) {
-              allMemories.push(memory)
-            }
-          })
-        }
+      if (memoriesResponse.ok) {
+        const fallbackMemories = memoriesResponse.ok?.longTerm || []
+        // Merge with existing memories (avoid duplicates)
+        const existingIds = new Set(allMemories.map((m) => m.id))
+        fallbackMemories.forEach((memory) => {
+          if (!existingIds.has(memory.id)) {
+            allMemories.push(memory)
+          }
+        })
       }
     }
 
@@ -335,27 +323,14 @@ export default function MemoriesDashboardOverlay() {
           showTopSubjectsModal: false,
         }))
 
-        const embeddingResult = await embed({
+        const memoriesResponse = await getMemories({
           userID: user.uid,
-          text: searchTerm,
-          model: "text-embedding-005",
-        })
-
-        if (embeddingResult.err) {
-          throw new Error(`Embedding failed: ${embeddingResult.err}`)
-        }
-
-        const memoriesResponse = await getMemories(
-          {
-            userID: user.uid,
-            longTerm: {
-              vector: embeddingResult.ok,
-              nodeCounts: preferences.memory.longTermMemoryChain,
-            },
-            stripImages: false,
+          longTerm: {
+            query: searchTerm,
+            nodeCounts: preferences.memory.longTermMemoryChain,
           },
-          "application/json"
-        )
+          stripImages: false,
+        })
 
         if (memoriesResponse.err) {
           throw new Error(memoriesResponse.err)

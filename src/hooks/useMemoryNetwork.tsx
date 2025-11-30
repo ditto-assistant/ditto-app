@@ -88,17 +88,14 @@ export function MemoryNetworkProvider({ children }: { children: ReactNode }) {
             if (!userID) throw new Error("User not authenticated")
             if (!preferences) throw new Error("Model preferences not available")
 
-            const memoriesResponse = await getMemories(
-              {
-                userID,
-                longTerm: {
-                  pairID: memory.id,
-                  nodeCounts: preferences.memory.longTermMemoryChain,
-                },
-                stripImages: false,
+            const memoriesResponse = await getMemories({
+              userID,
+              longTerm: {
+                pairID: memory.id,
+                nodeCounts: preferences.memory.longTermMemoryChain,
               },
-              "application/json"
-            )
+              stripImages: false,
+            })
             if (memoriesResponse.err) throw new Error(memoriesResponse.err)
 
             const fetched = Array.isArray(memoriesResponse.ok?.longTerm)
