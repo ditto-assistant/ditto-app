@@ -16,7 +16,7 @@ import { usePersonalityPreload } from "@/hooks/usePersonalityPreload"
 import { useAuth } from "@/hooks/useAuth"
 
 export default function HomeScreen() {
-  const user = useUser()
+  const userQuery = useUser()
   const modal = useModal()
   const { showTOS, setShowTOS } = useTOSCheck()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -127,7 +127,7 @@ export default function HomeScreen() {
   // Removed Live Mode handlers
 
   return (
-    <div className="app fixed inset-0 touch-pan-y flex flex-col h-[100svh]">
+    <div className="app fixed inset-0 touch-pan-y flex flex-col h-svh">
       <Suspense fallback={<FullScreenSpinner />}>
         <div className="flex flex-col h-full">
           <TopBar />
@@ -140,7 +140,7 @@ export default function HomeScreen() {
                 imageCaptureHandlerRef.current = handler
               }}
               onStop={() => {
-                user.refetch()
+                userQuery.refetch()
               }}
             />
           </div>
