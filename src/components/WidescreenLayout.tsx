@@ -1,4 +1,10 @@
-import React, { ReactNode, useEffect, useState, useRef, useCallback } from "react"
+import React, {
+  ReactNode,
+  useEffect,
+  useState,
+  useRef,
+  useCallback,
+} from "react"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
@@ -7,8 +13,13 @@ import MemoriesDashboardContent from "@/components/modals/MemoriesDashboard/Memo
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useTheme } from "@/components/theme-provider"
 import { useModal } from "@/hooks/useModal"
-import { Button } from "@/components/ui/button"
-import { X, ChevronRight, ChevronLeft, GripVertical, Brain, MessageSquare } from "lucide-react"
+import {
+  ChevronRight,
+  ChevronLeft,
+  GripVertical,
+  Brain,
+  MessageSquare,
+} from "lucide-react"
 import { Memory } from "@/api/getMemories"
 import { cn } from "@/lib/utils"
 import "./WidescreenLayout.css"
@@ -37,17 +48,16 @@ export default function WidescreenLayout({
   const { messages, optimisticMessage } = useConversationHistory()
   const { theme } = useTheme()
   const modal = useModal()
-  const [isReady, setIsReady] = useState(false)
   const lastAutoLoadedMessageIdRef = useRef<string | null>(null)
   const userSelectedMemoryRef = useRef<Memory | null>(null)
-  
+
   // Sidebar state
   const [sidebarWidth, setSidebarWidth] = useState(600)
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [isResizing, setIsResizing] = useState(false)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const resizeHandleRef = useRef<HTMLDivElement>(null)
-  
+
   // Track whether to show dashboard or individual message network
   const [showDashboard, setShowDashboard] = useState(true)
 
@@ -60,29 +70,41 @@ export default function WidescreenLayout({
       : theme
 
   // Find the latest message with output (most recent assistant message)
-  const getLatestMessage = (): Memory | null => {
+  const getLatestMessage = useCallback((): Memory | null => {
     if (messages.length === 0) return null
     // Messages are in reverse chronological order, so find the first one with output
     return messages.find((msg) => msg.output && msg.output.length > 0) || null
-  }
+  }, [messages])
 
   // Get user prompt text from input parts or prompt field
-  const getUserPromptText = useCallback((memory: Memory | { input?: Array<{ type: string; content?: string; text?: string }>; prompt?: string }): string => {
-    // First try prompt field (legacy)
-    if (memory.prompt) return memory.prompt
-    
-    // Then try to extract from input parts (v2)
-    if (memory.input && memory.input.length > 0) {
-      const textPart = memory.input.find((part) => part.type === "text")
-      if (textPart) {
-        return (textPart as { content?: string; text?: string }).content || 
-               (textPart as { content?: string; text?: string }).text || 
-               ""
+  const getUserPromptText = useCallback(
+    (
+      memory:
+        | Memory
+        | {
+            input?: Array<{ type: string; content?: string; text?: string }>
+            prompt?: string
+          }
+    ): string => {
+      // First try prompt field (legacy)
+      if (memory.prompt) return memory.prompt
+
+      // Then try to extract from input parts (v2)
+      if (memory.input && memory.input.length > 0) {
+        const textPart = memory.input.find((part) => part.type === "text")
+        if (textPart) {
+          return (
+            (textPart as { content?: string; text?: string }).content ||
+            (textPart as { content?: string; text?: string }).text ||
+            ""
+          )
+        }
       }
-    }
-    
-    return ""
-  }, [])
+
+      return ""
+    },
+    []
+  )
 
   // Track if user manually selected a memory (via clicking on a message)
   // This is handled by checking if currentRootMemory differs from latest message
@@ -131,7 +153,8 @@ export default function WidescreenLayout({
 
     // Don't load if this is an optimistic message without complete output yet
     // Wait for the complete response - check if output exists and has content
-    const hasCompleteOutput = latestMessage.output && latestMessage.output.length > 0
+    const hasCompleteOutput =
+      latestMessage.output && latestMessage.output.length > 0
     if (latestMessage.id.startsWith("optimistic-") && !hasCompleteOutput) {
       // Clear current memory if it's the optimistic one without output
       if (currentRootMemory?.id === latestMessage.id) {
@@ -192,17 +215,12 @@ export default function WidescreenLayout({
     setLoading,
     setCurrentRootMemory,
     showDashboard,
+    getLatestMessage,
   ])
 
-  // Check if memory network is ready (has loaded memories)
-  useEffect(() => {
-    if (isWidescreen && currentRootMemory) {
-      // Ready if we're not loading
-      setIsReady(!loading)
-    } else {
-      setIsReady(false)
-    }
-  }, [isWidescreen, currentRootMemory, loading])
+  // Derive isReady from current state instead of using effect
+  const isReady =
+    isWidescreen && currentRootMemory && !loading && memories.length > 0
 
   // Resize handle handlers
   const handleResizeStart = useCallback((e: React.MouseEvent) => {
@@ -276,7 +294,8 @@ export default function WidescreenLayout({
             cleanPrompt = cleanPrompt.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️")
           }
           return (
-            cleanPrompt.substring(0, 30) + (cleanPrompt.length > 30 ? "..." : "")
+            cleanPrompt.substring(0, 30) +
+            (cleanPrompt.length > 30 ? "..." : "")
           )
         })(),
         title: (() => {
@@ -380,7 +399,8 @@ export default function WidescreenLayout({
                         <button
                           className={cn(
                             "widescreen-sidebar-toggle-button",
-                            showDashboard && "widescreen-sidebar-toggle-button-active"
+                            showDashboard &&
+                              "widescreen-sidebar-toggle-button-active"
                           )}
                           onClick={() => {
                             setShowDashboard(true)
@@ -395,7 +415,8 @@ export default function WidescreenLayout({
                         <button
                           className={cn(
                             "widescreen-sidebar-toggle-button",
-                            !showDashboard && "widescreen-sidebar-toggle-button-active"
+                            !showDashboard &&
+                              "widescreen-sidebar-toggle-button-active"
                           )}
                           onClick={() => {
                             setShowDashboard(false)
@@ -475,4 +496,3 @@ export default function WidescreenLayout({
     </div>
   )
 }
-

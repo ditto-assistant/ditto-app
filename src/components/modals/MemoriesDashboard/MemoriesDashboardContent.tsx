@@ -28,7 +28,9 @@ interface MemoriesDashboardContentProps {
   onClose?: () => void
 }
 
-export default function MemoriesDashboardContent({ onClose }: MemoriesDashboardContentProps) {
+export default function MemoriesDashboardContent({
+  onClose: _onClose,
+}: MemoriesDashboardContentProps) {
   const { user } = useAuth()
   const { preferences } = useModelPreferences()
   const {
@@ -481,8 +483,8 @@ export default function MemoriesDashboardContent({ onClose }: MemoriesDashboardC
                 No Neural Pathways Found
               </h3>
               <p className="text-muted-foreground">
-                No memories match your search. Try a different term or return
-                to your top subjects.
+                No memories match your search. Try a different term or return to
+                your top subjects.
               </p>
               <div className="neural-connection" />
               <Button
@@ -669,9 +671,7 @@ export default function MemoriesDashboardContent({ onClose }: MemoriesDashboardC
             </div>
             <div className="space-y-3">
               <div className="bg-primary/10 border border-primary/30 rounded-lg p-3">
-                <h5 className="font-medium text-primary mb-2">
-                  Search Query
-                </h5>
+                <h5 className="font-medium text-primary mb-2">Search Query</h5>
                 <p className="text-sm text-foreground">
                   &ldquo;{networkState.searchTerm}&rdquo;
                 </p>
@@ -742,8 +742,7 @@ export default function MemoriesDashboardContent({ onClose }: MemoriesDashboardC
             </div>
             <div className="neural-connection"></div>
             <div className="mt-3 pt-3 border-t border-border/50 text-xs text-muted-foreground">
-              💡 This search explored your neural pathways for relevant
-              memories
+              💡 This search explored your neural pathways for relevant memories
             </div>
           </div>
         </>
@@ -751,4 +750,3 @@ export default function MemoriesDashboardContent({ onClose }: MemoriesDashboardC
     </div>
   )
 }
-
