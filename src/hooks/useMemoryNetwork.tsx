@@ -144,10 +144,17 @@ export function useMemoryNetwork() {
 
   const showMemoryNetwork = async (message: Memory) => {
     try {
-      // Set loading and open modal immediately for instant feedback
+      // Check if we're in widescreen mode (>= 1280px)
+      const isWidescreen = window.innerWidth >= 1280
+
+      // Set loading and set root memory immediately
       context.setLoading(true)
       context.setCurrentRootMemory(message)
-      openModal()
+
+      // Only open modal if not in widescreen mode (widescreen shows sidebar instead)
+      if (!isWidescreen) {
+        openModal()
+      }
 
       // Fetch data in background
       await context.fetchMemories(message)

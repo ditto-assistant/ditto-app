@@ -71,10 +71,13 @@ interface MemoriesNetworkGraphProps {
   onViewModeChange?: (mode: "cards" | "graph") => void
   showCardViewControls?: boolean
   // New props for reorganization
-  context?: "dashboard" | "chatfeed"
+  context?: "dashboard" | "chatfeed" | "widescreen"
   onSearch?: (searchTerm: string) => Promise<void>
   onReset?: () => void
   searchLoading?: boolean
+  // Control legend and neural activity visibility
+  defaultShowLegend?: boolean
+  defaultShowNeuralActivity?: boolean
 }
 
 const SUBJECT_NODE_COLOR = "#2ECC71"
@@ -124,6 +127,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   onSearch,
   onReset,
   searchLoading = false,
+  defaultShowLegend,
+  defaultShowNeuralActivity,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const networkRef = useRef<VisNetwork | null>(null)
@@ -142,8 +147,13 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   const { pairDetails: contextPairDetails } = useMemoryNetwork()
   const [isReady, setIsReady] = useState(false)
   // Removed isOpeningNode - no longer needed with inline chat view
-  const [showLegend, setShowLegend] = useState(true)
-  const [showNeuralActivity, setShowNeuralActivity] = useState(true)
+  // Auto-collapse legend and neural activity in widescreen context
+  const [showLegend, setShowLegend] = useState(
+    defaultShowLegend !== undefined ? defaultShowLegend : context !== "widescreen"
+  )
+  const [showNeuralActivity, setShowNeuralActivity] = useState(
+    defaultShowNeuralActivity !== undefined ? defaultShowNeuralActivity : context !== "widescreen"
+  )
   const [selectedNodeForModal, setSelectedNodeForModal] = useState<{
     memory: Memory | null
     position: { x: number; y: number }
@@ -333,14 +343,14 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     })
   }, [memories])
 
-  // Minimize overlays by default on mobile
+  // Minimize overlays by default on mobile and widescreen context
   useEffect(() => {
     const isSmall = window.matchMedia("(max-width: 768px)").matches
-    if (isSmall) {
+    if (isSmall || context === "widescreen") {
       setShowLegend(false)
       setShowNeuralActivity(false)
     }
-  }, [])
+  }, [context])
 
   const fitAllNodes = useCallback(() => {
     if (isFittingRef.current) return
@@ -1367,8 +1377,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             >
               <Maximize2 size={18} />
             </button>
-            {/* Only show card view button when not in ChatFeed context and showCardViewControls is true */}
-            {showCardViewControls && context !== "chatfeed" && (
+            {/* Only show card view button when not in ChatFeed or Widescreen context and showCardViewControls is true */}
+            {showCardViewControls && context !== "chatfeed" && context !== "widescreen" && (
               <button
                 className="memory-network-control-button"
                 onClick={() => setViewMode("cards")}
