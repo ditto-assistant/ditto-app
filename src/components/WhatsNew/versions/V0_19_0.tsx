@@ -12,7 +12,7 @@ const sections: Section[] = [
           "Wide screens now show your memory network in a dedicated sidebar. Explore connections between your memories alongside conversations.",
       },
       {
-        type: "new", 
+        type: "new",
         title: "Fullscreen Memory Dashboard",
         description:
           "Memory dashboard now uses your full screen for clearer navigation and better visual organization.",
@@ -36,7 +36,7 @@ const sections: Section[] = [
     features: [
       {
         type: "improved",
-        title: "Better Subject Management", 
+        title: "Better Subject Management",
         description:
           "Cleaner editing experience with improved cancel and selection controls.",
       },
@@ -60,14 +60,12 @@ const sections: Section[] = [
       {
         type: "fixed",
         title: "Faster Memory Graph",
-        description:
-          "Improved performance and smoother interactions.",
+        description: "Improved performance and smoother interactions.",
       },
       {
         type: "fixed",
         title: "Consistent Subject Editing",
-        description:
-          "Fixed editing workflow to prevent interface glitches.",
+        description: "Fixed editing workflow to prevent interface glitches.",
       },
     ],
   },
