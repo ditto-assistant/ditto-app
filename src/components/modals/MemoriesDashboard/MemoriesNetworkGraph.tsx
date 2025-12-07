@@ -1244,13 +1244,6 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     }
   }, [onFitReady, fitAllNodes])
 
-  // Expose fit function to parent component
-  useEffect(() => {
-    if (onFitReady && fitAllNodes) {
-      onFitReady(fitAllNodes)
-    }
-  }, [onFitReady, fitAllNodes])
-
   if (
     memories.length === 0 &&
     rootNodeConfig.isQueryNode &&
