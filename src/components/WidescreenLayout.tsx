@@ -222,6 +222,34 @@ export default function WidescreenLayout({
   const isReady =
     isWidescreen && currentRootMemory && !loading && memories.length > 0
 
+  // Switch to message view when a memory network is opened from a message while in dashboard view
+  const previousRootMemoryRef = useRef<Memory | null>(null)
+  useEffect(() => {
+    if (!isWidescreen) return
+
+    // Only switch if:
+    // 1. We have a currentRootMemory
+    // 2. We're currently in dashboard view
+    // 3. The currentRootMemory is different from the previous one (new selection)
+    if (
+      currentRootMemory &&
+      showDashboard &&
+      currentRootMemory.id !== previousRootMemoryRef.current?.id
+    ) {
+      // Use setTimeout to avoid calling setState synchronously within effect
+      const timeoutId = setTimeout(() => {
+        setShowDashboard(false)
+        // Track that this was a manual selection
+        userSelectedMemoryRef.current = currentRootMemory
+      }, 0)
+
+      return () => clearTimeout(timeoutId)
+    }
+
+    // Update the previous ref
+    previousRootMemoryRef.current = currentRootMemory
+  }, [currentRootMemory, isWidescreen, showDashboard, setShowDashboard])
+
   // Resize handle handlers
   const handleResizeStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault()

@@ -15,6 +15,7 @@ import {
   ChevronUp,
   Search,
   Loader2,
+  Focus,
 } from "lucide-react"
 import { toast } from "sonner"
 import ChatMessage from "@/components/chat-message/ChatMessage"
@@ -78,6 +79,8 @@ interface MemoriesNetworkGraphProps {
   // Control legend and neural activity visibility
   defaultShowLegend?: boolean
   defaultShowNeuralActivity?: boolean
+  // Expose fit function for external control
+  onFitReady?: (fitFn: () => void) => void
 }
 
 const SUBJECT_NODE_COLOR = "#2ECC71"
@@ -129,6 +132,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   searchLoading = false,
   defaultShowLegend,
   defaultShowNeuralActivity,
+  onFitReady,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const networkRef = useRef<VisNetwork | null>(null)
@@ -149,10 +153,14 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   // Removed isOpeningNode - no longer needed with inline chat view
   // Auto-collapse legend and neural activity in widescreen context
   const [showLegend, setShowLegend] = useState(
-    defaultShowLegend !== undefined ? defaultShowLegend : context !== "widescreen"
+    defaultShowLegend !== undefined
+      ? defaultShowLegend
+      : context !== "widescreen"
   )
   const [showNeuralActivity, setShowNeuralActivity] = useState(
-    defaultShowNeuralActivity !== undefined ? defaultShowNeuralActivity : context !== "widescreen"
+    defaultShowNeuralActivity !== undefined
+      ? defaultShowNeuralActivity
+      : context !== "widescreen"
   )
   const [selectedNodeForModal, setSelectedNodeForModal] = useState<{
     memory: Memory | null
@@ -240,7 +248,12 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     if (context === "chatfeed") {
       return "User's Message"
     }
-    return rootNodeConfig.label || "Loading..."
+    const label = rootNodeConfig.label || "Loading..."
+    // Truncate to 40 characters for better display in sidebar
+    if (label.length > 40) {
+      return label.substring(0, 40) + "..."
+    }
+    return label
   }
 
   // Custom hook for network initialization
@@ -1224,6 +1237,20 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     }
   }, [isReady, memories.length, fitAllNodes])
 
+  // Expose fit function to parent component
+  useEffect(() => {
+    if (onFitReady && fitAllNodes) {
+      onFitReady(fitAllNodes)
+    }
+  }, [onFitReady, fitAllNodes])
+
+  // Expose fit function to parent component
+  useEffect(() => {
+    if (onFitReady && fitAllNodes) {
+      onFitReady(fitAllNodes)
+    }
+  }, [onFitReady, fitAllNodes])
+
   if (
     memories.length === 0 &&
     rootNodeConfig.isQueryNode &&
@@ -1375,18 +1402,20 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
               onClick={fitAllNodes}
               title="Fit to screen"
             >
-              <Maximize2 size={18} />
+              <Focus size={18} />
             </button>
             {/* Only show card view button when not in ChatFeed or Widescreen context and showCardViewControls is true */}
-            {showCardViewControls && context !== "chatfeed" && context !== "widescreen" && (
-              <button
-                className="memory-network-control-button"
-                onClick={() => setViewMode("cards")}
-                title="Switch to Card View"
-              >
-                <Grid3X3 size={18} />
-              </button>
-            )}
+            {showCardViewControls &&
+              context !== "chatfeed" &&
+              context !== "widescreen" && (
+                <button
+                  className="memory-network-control-button"
+                  onClick={() => setViewMode("cards")}
+                  title="Switch to Card View"
+                >
+                  <Grid3X3 size={18} />
+                </button>
+              )}
           </div>
         )}
 

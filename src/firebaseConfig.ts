@@ -64,6 +64,8 @@ export const routes = {
     PG_VECTOR_API_URL + `/memory/pairs/${pairId}/delete`,
   kgRenameSubject: (subjectId: string) =>
     PG_VECTOR_API_URL + `/kg/subjects/${subjectId}/rename`,
+  kgUpdateSubjectDescription: (subjectId: string) =>
+    PG_VECTOR_API_URL + `/kg/subjects/${subjectId}/description`,
 
   // Personality Assessment Endpoints (PG Vector API)
   pairDetails: PG_VECTOR_API_URL + "/pairs/details",

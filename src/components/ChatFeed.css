@@ -48,6 +48,11 @@
   position: relative;
 }
 
+/* Ensure messages-container can contain absolutely positioned follow button in widescreen */
+.widescreen-chat-content .messages-container {
+  position: relative;
+}
+
 /* Follow button style for custom ScrollToBottom */
 .follow-button {
   display: flex;
@@ -90,6 +95,13 @@
   margin: 0 !important;
   /* Add a slight delay to ensure button taps don't interfere with scrolling */
   transition: transform 0.1s linear !important;
+}
+
+/* Position follow button relative to chat feed container in widescreen layout */
+.widescreen-chat-content .messages-container .follow-button {
+  position: absolute;
+  bottom: 90px;
+  right: 20px;
 }
 
 .follow-button:hover {
