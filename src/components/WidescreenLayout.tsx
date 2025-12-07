@@ -336,8 +336,8 @@ export default function WidescreenLayout({
       {/* Background gradient */}
       <div className="widescreen-background absolute inset-0" />
 
-      {/* Main content area - centered with cozy max-width */}
-      <div className="widescreen-main flex-1 flex items-center justify-center min-w-0">
+      {/* Main content area - fullscreen */}
+      <div className="widescreen-main flex-1 min-w-0">
         <div className="widescreen-chat-container">
           <div className="widescreen-chat-content">
             {topBar}
