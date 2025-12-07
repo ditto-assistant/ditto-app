@@ -372,16 +372,29 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
               <div
                 key={subject.id}
                 className="subject-card group bg-card border border-border rounded-lg p-4 hover:border-primary/30 transition-all cursor-pointer"
-                onClick={() => onSubjectClick(subject)}
+                onClick={() => {
+                  // Don't trigger subject click if we're editing this subject
+                  if (
+                    editingSubjectId === subject.id ||
+                    editingDescriptionId === subject.id
+                  ) {
+                    return
+                  }
+                  onSubjectClick(subject)
+                }}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
                     {editingSubjectId === subject.id ? (
-                      <div className="flex items-center gap-2 mb-2">
+                      <div
+                        className="flex items-center gap-2 mb-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <Input
                           value={editingText}
                           onChange={(e) => setEditingText(e.target.value)}
                           onKeyDown={handleKeyDown}
+                          onClick={(e) => e.stopPropagation()}
                           className="flex-1"
                           autoFocus
                           disabled={saving}
@@ -389,7 +402,10 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={saveEdit}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            saveEdit()
+                          }}
                           disabled={saving}
                           className="h-8 w-8 p-0"
                         >
@@ -398,7 +414,10 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={cancelEditing}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            cancelEditing()
+                          }}
                           disabled={saving}
                           className="h-8 w-8 p-0"
                         >
@@ -415,6 +434,7 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                             e.stopPropagation()
                             startEditing(subject)
                           }}
+                          onMouseDown={(e) => e.stopPropagation()}
                           className="opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-muted rounded"
                         >
                           <Edit2 className="h-3.5 w-3.5 text-muted-foreground" />
@@ -422,13 +442,17 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                       </div>
                     )}
                     {editingDescriptionId === subject.id ? (
-                      <div className="mb-2">
+                      <div
+                        className="mb-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <Textarea
                           value={editingDescriptionText}
                           onChange={(e) =>
                             setEditingDescriptionText(e.target.value)
                           }
                           onKeyDown={handleDescriptionKeyDown}
+                          onClick={(e) => e.stopPropagation()}
                           className="text-sm min-h-[60px] resize-none"
                           placeholder="Add a description..."
                           autoFocus
@@ -438,7 +462,10 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={saveDescriptionEdit}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              saveDescriptionEdit()
+                            }}
                             disabled={savingDescription}
                             className="h-7 px-2 text-xs"
                           >
@@ -448,7 +475,10 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={cancelEditingDescription}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              cancelEditingDescription()
+                            }}
                             disabled={savingDescription}
                             className="h-7 px-2 text-xs"
                           >
@@ -476,6 +506,7 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                             e.stopPropagation()
                             startEditingDescription(subject)
                           }}
+                          onMouseDown={(e) => e.stopPropagation()}
                           className="opacity-0 group-hover/desc:opacity-100 transition-opacity p-1 hover:bg-muted rounded flex-shrink-0"
                           title="Edit description"
                         >
