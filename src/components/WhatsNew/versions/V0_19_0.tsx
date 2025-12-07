@@ -7,67 +7,67 @@ const sections: Section[] = [
     features: [
       {
         type: "new",
-        title: "Widescreen Memory Network Sidebar",
+        title: "Sidebar Memory Network",
         description:
-          "On wide screens (1280px+), HeyDitto now features a dedicated sidebar showing your memory network! Explore connections between your memories with an interactive graph that updates in real-time as you chat.",
+          "Wide screens now show your memory network in a dedicated sidebar. Explore connections between your memories alongside conversations.",
       },
       {
-        type: "new",
+        type: "new", 
         title: "Fullscreen Memory Dashboard",
         description:
-          "The memory dashboard now takes full advantage of your screen space with a completely redesigned fullscreen layout. Navigate your knowledge graph with improved clarity and better visual organization.",
+          "Memory dashboard now uses your full screen for clearer navigation and better visual organization.",
       },
       {
         type: "new",
-        title: "Resizable Memory Graph",
+        title: "Resizable Memory Views",
         description:
-          "Take control of your memory visualization! The memory network graph now features resizable panels, allowing you to adjust the view to focus on what matters most to you.",
+          "Drag to resize memory panels and focus on what matters most.",
       },
       {
         type: "new",
-        title: "Auto-Fit Memory Network",
+        title: "Auto-Fit Layout",
         description:
-          "Memory networks now automatically adjust their layout to fit perfectly in your view. No more manually zooming and panning - your memories organize themselves beautifully on screen.",
+          "Memory networks automatically organize to fit your screen perfectly.",
       },
     ],
   },
   {
-    title: "Major Improvements",
+    title: "Improvements",
     features: [
       {
         type: "improved",
-        title: "Enhanced Subject Management",
+        title: "Better Subject Management", 
         description:
-          "Managing memory subjects is now more intuitive with improved editing capabilities. Cancel edits without losing your place, and enjoy better subject selection controls.",
+          "Cleaner editing experience with improved cancel and selection controls.",
       },
       {
         type: "improved",
-        title: "Cleaner Memory Dashboard UI",
+        title: "Refreshed Dashboard Design",
         description:
-          "The memory dashboard has been completely refreshed with better spacing, improved typography, and a more professional appearance that scales beautifully across different screen sizes.",
+          "Professional new look with better spacing and typography.",
       },
       {
         type: "improved",
-        title: "Optimized Header Layout",
+        title: "Cleaner Headers",
         description:
-          "The header now aligns perfectly in widescreen mode with improved spacing and better visual hierarchy, creating a more polished and professional appearance.",
+          "Better alignment and spacing for a more polished appearance.",
       },
     ],
   },
   {
-    title: "Bug Fixes & Polish",
+    title: "Bug Fixes",
     features: [
       {
         type: "fixed",
-        title: "Memory Graph Performance",
+        title: "Faster Memory Graph",
         description:
-          "Fixed duplicate useEffect calls in the memory network graph that could cause unnecessary re-renders and improved overall performance.",
+          "Improved performance and smoother interactions.",
       },
       {
         type: "fixed",
-        title: "Subject Editing Consistency",
+        title: "Consistent Subject Editing",
         description:
-          "Resolved an issue where canceling subject edits could leave the interface in an inconsistent state, ensuring smooth editing workflows.",
+          "Fixed editing workflow to prevent interface glitches.",
       },
     ],
   },
