@@ -135,8 +135,9 @@ export function useMemoryNetwork() {
 
   const showMemoryNetwork = async (message: Memory) => {
     try {
-      // Check if we're in widescreen mode (>= 1280px)
-      const isWidescreen = window.innerWidth >= 1280
+      // Check if we're in widescreen mode using matchMedia (same as useMediaQuery)
+      // This avoids scrollbar width inconsistencies with window.innerWidth
+      const isWidescreen = window.matchMedia("(min-width: 1280px)").matches
 
       // Set loading and set root memory immediately
       context.setLoading(true)
