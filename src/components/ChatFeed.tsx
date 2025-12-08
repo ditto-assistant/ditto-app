@@ -425,9 +425,6 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
         const isBottom =
           distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
 
-        // Detect scroll direction
-        const scrollDirection =
-          scrollTop > prevScrollTopRef.current ? "down" : "up"
         const isStreamingMode = streamingTimeoutRef.current !== null
 
         // Explicit detach tracking: check if user is detached from bottom

@@ -7,18 +7,35 @@ import { useAuth } from "./useAuth"
 // Query keys for consistent caching
 export const memoriesKeys = {
   all: ["memories"] as const,
-  search: (userID: string, queries: string[]) =>
-    [...memoriesKeys.all, "search", userID, queries.sort().join("|")] as const,
+  search: (
+    userID: string,
+    queries: string[],
+    stripImages: boolean,
+    alreadyFoundPairIDs: string[]
+  ) =>
+    [
+      ...memoriesKeys.all,
+      "search",
+      userID,
+      queries.sort().join("|"),
+      stripImages,
+      alreadyFoundPairIDs.sort().join("|"),
+    ] as const,
   byId: (userID: string, pairID: string) =>
     [...memoriesKeys.all, "byId", userID, pairID] as const,
   pairDetails: (pairIDs: string[]) =>
     ["pair-details", pairIDs.sort().join("|")] as const,
-  topSubjectsMemories: (userID: string, subjectTexts: string[]) =>
+  topSubjectsMemories: (
+    userID: string,
+    subjectTexts: string[],
+    fallbackPrompt?: string
+  ) =>
     [
       ...memoriesKeys.all,
       "top-subjects",
       userID,
       subjectTexts.sort().join("|"),
+      fallbackPrompt ?? "",
     ] as const,
 }
 
@@ -57,7 +74,12 @@ export function useMemoriesSearch(
   } = options
 
   const query = useQuery({
-    queryKey: memoriesKeys.search(user?.uid ?? "", queries),
+    queryKey: memoriesKeys.search(
+      user?.uid ?? "",
+      queries,
+      stripImages,
+      alreadyFoundPairIDs
+    ),
     queryFn: async () => {
       if (!user?.uid || queries.length === 0) {
         return []
@@ -167,7 +189,7 @@ export function useSearchMemoriesWithDetails(
   )
 
   const query = useQuery({
-    queryKey: memoriesKeys.search(user?.uid ?? "", currentQuery),
+    queryKey: memoriesKeys.search(user?.uid ?? "", currentQuery, false, []),
     queryFn: async (): Promise<MemoriesWithDetails> => {
       if (!user?.uid || currentQuery.length === 0) {
         return { memories: [], pairDetails: {} }
@@ -268,7 +290,11 @@ export function useTopSubjectsMemories(
   const { user } = useAuth()
 
   const query = useQuery({
-    queryKey: memoriesKeys.topSubjectsMemories(user?.uid ?? "", subjectTexts),
+    queryKey: memoriesKeys.topSubjectsMemories(
+      user?.uid ?? "",
+      subjectTexts,
+      fallbackPrompt
+    ),
     queryFn: async (): Promise<TopSubjectsMemoriesData> => {
       if (!user?.uid || subjectTexts.length === 0) {
         return { memories: [], pairDetails: {} }

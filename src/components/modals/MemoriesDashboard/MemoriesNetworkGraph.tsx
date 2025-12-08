@@ -5,7 +5,6 @@ import {
   Brain,
   X,
   Info,
-  Maximize2,
   ArrowLeft,
   Grid3X3,
   ChevronLeft,
@@ -281,7 +280,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
       }
 
       return false
-    }, [effectiveTheme]) // Add effectiveTheme as dependency
+    }, [])
   }
 
   const shouldRebuildNetwork = useNetworkInitialization()
@@ -960,7 +959,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             chosen: {
               node: function (
                 values: any,
-                id: string,
+                id: string | number,
                 selected: boolean,
                 hovering: boolean
               ) {
@@ -971,6 +970,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
                   values.shadowSize = 30
                 }
               },
+              label: false,
             },
             // Mobile-specific node improvements
             ...(isMobile && {
@@ -1268,7 +1268,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     >
       {/* Unified Header Controls - now part of the graph component */}
       <div
-        className="neural-dashboard-header flex-shrink-0 backdrop-blur-md border-b border-border/50"
+        className="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border/50"
         style={{
           background:
             effectiveTheme === "light"
