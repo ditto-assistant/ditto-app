@@ -3,6 +3,8 @@ import { getTopSubjects } from "@/api/kg"
 import { Subject } from "@/types/common"
 import { useQuery } from "@tanstack/react-query"
 
+const ONE_HOUR_MS = 1000 * 60 * 60
+
 export interface MemoryStats {
   topSubjects: Subject[]
   loading: boolean
@@ -15,10 +17,11 @@ export function useMemoryStats(limit: number = 15): MemoryStats {
   const query = useQuery<{ topSubjects: Subject[] }, Error>({
     queryKey: ["memory-stats", user?.uid, limit],
     enabled: !!user?.uid,
-    staleTime: 60 * 1000, // 1 minute cache
-    refetchOnMount: "always",
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
+    staleTime: ONE_HOUR_MS, // 1 hour cache (persisted to IndexedDB)
+    gcTime: ONE_HOUR_MS,
+    refetchOnMount: false, // Don't refetch if data is cached
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: async () => {
       if (!user?.uid) {
         return { topSubjects: [] }

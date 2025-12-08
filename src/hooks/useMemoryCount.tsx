@@ -7,6 +7,8 @@ import {
 import { useAuth } from "./useAuth"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 
+const ONE_HOUR_MS = 1000 * 60 * 60
+
 interface MemoryCountContextValue {
   count: number
   loading: boolean
@@ -48,9 +50,10 @@ export function MemoryCountProvider({ children }: MemoryCountProviderProps) {
       return result
     },
     enabled: !!user?.uid,
-    staleTime: 60 * 1000, // Consider data fresh for 1 minute
-    refetchOnWindowFocus: true,
-    refetchOnMount: true,
+    staleTime: ONE_HOUR_MS, // 1 hour cache (persisted to IndexedDB)
+    gcTime: ONE_HOUR_MS,
+    refetchOnWindowFocus: false, // Don't refetch if data is cached
+    refetchOnMount: false,
   })
 
   // Handle real-time updates by invalidating the query

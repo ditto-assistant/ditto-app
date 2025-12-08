@@ -1,5 +1,5 @@
 import MarkdownRenderer from "../MarkdownRenderer"
-import { ContentV2, CreateImageResultSchema } from "@/api/getMemories"
+import { ContentV2, CreateImageResultSchema } from "@/api/memories"
 import { z } from "zod"
 import {
   Wrench,

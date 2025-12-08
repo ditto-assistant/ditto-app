@@ -1,7 +1,7 @@
 import { Result } from "@/types/common"
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { Memory } from "@/api/getMemories"
+import { Memory } from "@/api/memories"
 
 export async function fetchSingleMemory(
   userID: string,

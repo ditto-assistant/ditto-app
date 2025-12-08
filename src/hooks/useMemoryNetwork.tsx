@@ -1,8 +1,7 @@
 import { ReactNode, createContext, useContext, useState } from "react"
 import { useModal } from "./useModal"
-import { getMemories, Memory } from "@/api/getMemories"
+import { getMemoryById, Memory } from "@/api/memories"
 import { getComprehensivePairDetails, ComprehensivePairDetails } from "@/api/kg"
-import { useModelPreferences } from "./useModelPreferences"
 import { auth } from "@/lib/firebase"
 import { toast } from "sonner"
 
@@ -46,7 +45,6 @@ export function MemoryNetworkProvider({ children }: { children: ReactNode }) {
   const [pairDetails, setPairDetails] = useState<
     Record<string, ComprehensivePairDetails>
   >({})
-  const { preferences } = useModelPreferences()
 
   function collectPairIds(root: Memory, children: Memory[]): string[] {
     const ids = new Set<string>()
@@ -86,21 +84,14 @@ export function MemoryNetworkProvider({ children }: { children: ReactNode }) {
 
             const userID = auth.currentUser?.uid
             if (!userID) throw new Error("User not authenticated")
-            if (!preferences) throw new Error("Model preferences not available")
 
-            const memoriesResponse = await getMemories({
-              userID,
-              longTerm: {
-                pairID: memory.id,
-                nodeCounts: preferences.memory.longTermMemoryChain,
-              },
+            // Use the V3 GET endpoint for pairID lookup (browser cacheable)
+            const memoriesResponse = await getMemoryById(userID, memory.id, {
               stripImages: false,
             })
             if (memoriesResponse.err) throw new Error(memoriesResponse.err)
 
-            const fetched = Array.isArray(memoriesResponse.ok?.longTerm)
-              ? (memoriesResponse.ok?.longTerm as Memory[])
-              : []
+            const fetched = memoriesResponse.ok || []
             setMemories(fetched)
 
             const allPairIds = collectPairIds(memory, fetched)

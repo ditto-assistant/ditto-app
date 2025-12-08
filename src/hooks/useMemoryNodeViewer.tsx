@@ -7,7 +7,7 @@ import {
   useRef,
 } from "react"
 import { useModal } from "./useModal"
-import { Memory } from "@/api/getMemories"
+import { Memory } from "@/api/memories"
 
 interface MemoryNodeViewerContextType {
   nodeData: Memory | null

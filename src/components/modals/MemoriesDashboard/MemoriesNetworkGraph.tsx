@@ -20,7 +20,7 @@ import {
 import { toast } from "sonner"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import MemoryCard from "@/components/MemoryCard"
-import { Memory } from "@/api/getMemories"
+import { Memory } from "@/api/memories"
 import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
 import { getPlatformInfo } from "@/lib/platform"
 import { useTheme } from "@/components/theme-provider"

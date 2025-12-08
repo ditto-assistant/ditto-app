@@ -11,9 +11,8 @@ import {
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryStats } from "@/hooks/useMemoryStats"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { getMemories, Memory } from "@/api/getMemories"
-import { getComprehensivePairDetails, ComprehensivePairDetails } from "@/api/kg"
+import { Memory, searchMemories } from "@/api/memories"
+import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import SubjectsManagementView from "./SubjectsManagementView"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
@@ -21,6 +20,7 @@ import { toast } from "sonner"
 import "@/components/modals/MemoryNetwork.css"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { Subject } from "@/types/common"
+import { useTopSubjectsMemories } from "@/hooks/useMemoriesSearch"
 
 interface NetworkState {
   memories: Memory[]
@@ -42,7 +42,6 @@ export default function MemoriesDashboardContent({
   onClose: _onClose,
 }: MemoriesDashboardContentProps) {
   const { user } = useAuth()
-  const { preferences } = useModelPreferences()
   const {
     topSubjects,
     loading: statsLoading,
@@ -133,23 +132,92 @@ export default function MemoriesDashboardContent({
     })
   }, [])
 
-  // Cache for top subjects data to make reset instant
-  const topSubjectsCacheRef = useRef<{
+  // Extract subject texts for the cached hook
+  const subjectTexts = useMemo(
+    () => topSubjects.slice(0, 10).map((s) => s.subject_text),
+    [topSubjects]
+  )
+
+  // Build fallback prompt for embedding search if not enough results
+  const fallbackPrompt = useMemo(() => {
+    if (topSubjects.length === 0) return undefined
+    const subjectsList = topSubjects
+      .slice(0, 10)
+      .map(
+        (subject) =>
+          `• ${subject.subject_text} (${subject.pair_count} memories)`
+      )
+      .join("\n")
+    return `Here are my most important memory subjects:\n\n${subjectsList}\n\nThese represent the key topics and themes in my conversations with you.`
+  }, [topSubjects])
+
+  // Use cached hook for top subjects memories (persisted in IndexedDB)
+  const {
+    data: topSubjectsData,
+    isLoading: topSubjectsLoading,
+    isError: topSubjectsError,
+    error: topSubjectsErrorMsg,
+  } = useTopSubjectsMemories(subjectTexts, fallbackPrompt)
+
+  // Search state for manual searches
+  const [searchState, setSearchState] = useState<{
+    isSearching: boolean
+    searchTerm: string | null
     memories: Memory[]
     pairDetails: Record<string, ComprehensivePairDetails>
-  } | null>(null)
-
-  const [networkState, setNetworkState] = useState<NetworkState>({
+    error: string | null
+  }>({
+    isSearching: false,
+    searchTerm: null,
     memories: [],
-    loading: true,
-    loadingType: "initial",
-    error: null,
-    searchTerm: "",
-    isInitialLoad: true,
     pairDetails: {},
-    showTopSubjectsModal: false,
-    showSearchQueryModal: false,
+    error: null,
   })
+
+  // Modal state
+  const [showTopSubjectsModal, setShowTopSubjectsModal] = useState(false)
+  const [showSearchQueryModal, setShowSearchQueryModal] = useState(false)
+
+  // Derive network state from hooks and search state
+  const networkState: NetworkState = useMemo(() => {
+    // If we have active search results, show those
+    if (searchState.searchTerm !== null) {
+      return {
+        memories: searchState.memories,
+        loading: searchState.isSearching,
+        loadingType: searchState.isSearching ? ("search" as const) : null,
+        error: searchState.error,
+        searchTerm: searchState.searchTerm,
+        isInitialLoad: false,
+        pairDetails: searchState.pairDetails,
+        showTopSubjectsModal,
+        showSearchQueryModal,
+      }
+    }
+
+    // Otherwise show top subjects data from cached hook
+    return {
+      memories: topSubjectsData?.memories ?? [],
+      loading: topSubjectsLoading || statsLoading,
+      loadingType: topSubjectsLoading ? ("initial" as const) : null,
+      error: topSubjectsError ? topSubjectsErrorMsg : statsError,
+      searchTerm: "Top Memory Subjects",
+      isInitialLoad: topSubjectsLoading && !topSubjectsData,
+      pairDetails: topSubjectsData?.pairDetails ?? {},
+      showTopSubjectsModal,
+      showSearchQueryModal,
+    }
+  }, [
+    searchState,
+    topSubjectsData,
+    topSubjectsLoading,
+    topSubjectsError,
+    topSubjectsErrorMsg,
+    statsLoading,
+    statsError,
+    showTopSubjectsModal,
+    showSearchQueryModal,
+  ])
   const [viewMode, setViewMode] = useState<"cards" | "graph">("graph")
 
   // Handle view mode change - if switching to cards and not in fullscreen, go fullscreen first
@@ -169,14 +237,6 @@ export default function MemoriesDashboardContent({
     [dashboardLayoutMode]
   )
 
-  // Clear cache when component unmounts
-  useEffect(() => {
-    return () => {
-      console.log("🗑️ Clearing top subjects cache on component unmount")
-      topSubjectsCacheRef.current = null
-    }
-  }, [])
-
   // Helper function to collect all pair IDs from memories
   const collectPairIds = useCallback((memories: Memory[]): string[] => {
     const ids = new Set<string>()
@@ -190,193 +250,26 @@ export default function MemoriesDashboardContent({
     return Array.from(ids)
   }, [])
 
-  // Create initial network view from top subjects
-  const createTopSubjectsPrompt = useCallback(() => {
-    if (topSubjects.length === 0) return ""
-
-    const subjectsList = topSubjects
-      .slice(0, 10) // Show top 10 subjects
-      .map(
-        (subject) =>
-          `• ${subject.subject_text} (${subject.pair_count} memories)`
-      )
-      .join("\n")
-
-    return `Here are my most important memory subjects:\n\n${subjectsList}\n\nThese represent the key topics and themes in my conversations with you.`
-  }, [topSubjects])
-
-  // Shared function to load top subjects with optimized endpoint
-  const loadTopSubjectsData = useCallback(async () => {
-    if (!user?.uid || !preferences || !topSubjects.length) {
-      return { memories: [], pairDetails: {} }
-    }
-
-    console.log("🔄 Loading top subjects data using optimized endpoint...")
-
-    const allMemories: Memory[] = []
-    const allPairDetails: Record<string, ComprehensivePairDetails> = {}
-
-    // Try to load memories for each top subject
-    for (const subject of topSubjects.slice(0, 10)) {
-      try {
-        const memoriesResponse = await getMemories({
-          userID: user.uid,
-          longTerm: {
-            query: subject.subject_text,
-            nodeCounts: preferences.memory.longTermMemoryChain,
-          },
-          stripImages: false,
-        })
-
-        if (memoriesResponse.ok) {
-          const subjectMemories = memoriesResponse.ok?.longTerm || []
-          // Avoid duplicates
-          const existingIds = new Set(allMemories.map((m) => m.id))
-          subjectMemories.forEach((memory) => {
-            if (!existingIds.has(memory.id)) {
-              allMemories.push(memory)
-            }
-          })
-        } else if (memoriesResponse.err) {
-          console.warn(
-            `Failed to load memories for subject "${subject.subject_text}":`,
-            memoriesResponse.err
-          )
-        }
-      } catch (error) {
-        console.error(
-          `Error loading memories for subject "${subject.subject_text}":`,
-          error
-        )
-      }
-    }
-
-    // Check if we have enough memories, regardless of which method was used
-    if (allMemories.length < 5) {
-      console.log(
-        "⚠️ Still not enough memories (" +
-          allMemories.length +
-          "), trying embedding search fallback"
-      )
-      // If we don't have enough memories from subjects, fall back to embedding search
-      const prompt = createTopSubjectsPrompt()
-      const memoriesResponse = await getMemories({
-        userID: user.uid,
-        longTerm: {
-          query: prompt,
-          nodeCounts: preferences.memory.longTermMemoryChain,
-        },
-        stripImages: false,
-      })
-
-      if (memoriesResponse.ok) {
-        const fallbackMemories = memoriesResponse.ok?.longTerm || []
-        // Merge with existing memories (avoid duplicates)
-        const existingIds = new Set(allMemories.map((m) => m.id))
-        fallbackMemories.forEach((memory) => {
-          if (!existingIds.has(memory.id)) {
-            allMemories.push(memory)
-          }
-        })
-      }
-    }
-
-    // Fetch comprehensive pair details for all collected memories
-    const allPairIds = collectPairIds(allMemories)
-
-    if (allPairIds.length > 0) {
-      const detailsResp = await getComprehensivePairDetails({
-        pairIDs: allPairIds,
-      })
-      if (detailsResp.ok) {
-        // Merge with existing pair details
-        Object.assign(allPairDetails, detailsResp.ok)
-      }
-    }
-
-    return { memories: allMemories, pairDetails: allPairDetails }
-  }, [
-    user?.uid,
-    preferences,
-    topSubjects,
-    createTopSubjectsPrompt,
-    collectPairIds,
-  ])
-
-  // Initialize the network with top subjects as a synthetic "search"
-  useEffect(() => {
-    const initializeNetwork = async () => {
-      if (!user?.uid || !preferences || statsLoading || !topSubjects.length) {
-        return
-      }
-
-      try {
-        setNetworkState((prev) => ({ ...prev, loading: true, error: null }))
-
-        const { memories, pairDetails } = await loadTopSubjectsData()
-
-        // Cache the top subjects data for instant reset
-        topSubjectsCacheRef.current = { memories, pairDetails }
-
-        setNetworkState({
-          memories: memories,
-          loading: false,
-          loadingType: null,
-          error: null,
-          searchTerm: "Top Memory Subjects",
-          isInitialLoad: false,
-          pairDetails: pairDetails,
-          showTopSubjectsModal: false,
-          showSearchQueryModal: false,
-        })
-      } catch (error) {
-        console.error("Error initializing network:", error)
-        setNetworkState((prev) => ({
-          ...prev,
-          loading: false,
-          error:
-            error instanceof Error
-              ? error.message
-              : "Failed to load memory network",
-          isInitialLoad: false,
-        }))
-      }
-    }
-
-    initializeNetwork()
-  }, [
-    user?.uid,
-    preferences,
-    topSubjects,
-    statsLoading,
-    createTopSubjectsPrompt,
-    loadTopSubjectsData,
-  ])
-
-  // Handle manual search - now will be called from MemoriesNetworkGraph
+  // Handle manual search - uses React Query caching via searchMemories
   const handleSearch = useCallback(
-    async (searchTerm: string) => {
-      if (!user?.uid || !preferences) {
+    async (term: string) => {
+      if (!user?.uid) {
         toast.error("User not authenticated")
         return
       }
 
       try {
-        setNetworkState((prev) => ({
+        // Set loading state
+        setShowTopSubjectsModal(false)
+        setSearchState((prev) => ({
           ...prev,
-          loading: true,
-          loadingType: "search",
+          isSearching: true,
+          searchTerm: term,
           error: null,
-          searchTerm,
-          showTopSubjectsModal: false,
         }))
 
-        const memoriesResponse = await getMemories({
-          userID: user.uid,
-          longTerm: {
-            query: searchTerm,
-            nodeCounts: preferences.memory.longTermMemoryChain,
-          },
+        // Fetch memories (cached by React Query)
+        const memoriesResponse = await searchMemories(user.uid, [term], {
           stripImages: false,
         })
 
@@ -384,9 +277,9 @@ export default function MemoriesDashboardContent({
           throw new Error(memoriesResponse.err)
         }
 
-        const memories = memoriesResponse.ok?.longTerm || []
+        const memories = memoriesResponse.ok || []
 
-        // Fetch pair details for search results
+        // Fetch pair details (cached by React Query)
         const allPairIds = collectPairIds(memories)
         let pairDetails: Record<string, ComprehensivePairDetails> = {}
 
@@ -399,26 +292,24 @@ export default function MemoriesDashboardContent({
           }
         }
 
-        setNetworkState((prev) => ({
-          ...prev,
+        setSearchState({
+          isSearching: false,
+          searchTerm: term,
           memories,
-          loading: false,
-          loadingType: null,
-          error: null,
           pairDetails,
-        }))
+          error: null,
+        })
       } catch (error) {
         console.error("Search error:", error)
-        setNetworkState((prev) => ({
+        setSearchState((prev) => ({
           ...prev,
-          loading: false,
-          loadingType: null,
+          isSearching: false,
           error: error instanceof Error ? error.message : "Search failed",
         }))
         toast.error("Search failed. Please try again.")
       }
     },
-    [user?.uid, preferences, collectPairIds]
+    [user?.uid, collectPairIds]
   )
 
   // Handle subject click - search for that subject in the graph
@@ -441,87 +332,33 @@ export default function MemoriesDashboardContent({
     [handleSearch]
   )
 
-  // Reset to top subjects view - now will be called from MemoriesNetworkGraph
-  const resetToTopSubjects = useCallback(async () => {
-    if (!user?.uid || !preferences || !topSubjects.length) {
-      return
-    }
-
+  // Reset to top subjects view - instant since data is cached by React Query
+  const resetToTopSubjects = useCallback(() => {
     // Ensure graph is visible when resetting
     setGraphVisibility("visible")
 
-    // Check if we have cached data for instant reset
-    if (topSubjectsCacheRef.current) {
-      console.log("✅ Using cached top subjects data for instant reset")
-      setNetworkState({
-        memories: topSubjectsCacheRef.current.memories,
-        loading: false,
-        loadingType: null,
-        error: null,
-        searchTerm: "Top Memory Subjects",
-        isInitialLoad: false,
-        pairDetails: topSubjectsCacheRef.current.pairDetails,
-        showTopSubjectsModal: false,
-        showSearchQueryModal: false,
-      })
-      // Trigger fit after state update
-      setTimeout(() => {
-        fitGraphRef.current?.()
-      }, 100)
-      return
-    }
+    // Clear search state to show cached top subjects data
+    setSearchState({
+      isSearching: false,
+      searchTerm: null,
+      memories: [],
+      pairDetails: {},
+      error: null,
+    })
+    setShowTopSubjectsModal(false)
+    setShowSearchQueryModal(false)
 
-    try {
-      setNetworkState((prev) => ({
-        ...prev,
-        loading: true,
-        loadingType: "reset",
-        error: null,
-        searchTerm: "Top Memory Subjects",
-        isInitialLoad: false,
-        showTopSubjectsModal: false,
-      }))
-
-      console.log("🔄 Resetting to optimized top subjects view...")
-
-      const { memories, pairDetails } = await loadTopSubjectsData()
-
-      // Update cache
-      topSubjectsCacheRef.current = { memories, pairDetails }
-
-      setNetworkState({
-        memories: memories,
-        loading: false,
-        loadingType: null,
-        error: null,
-        searchTerm: "Top Memory Subjects",
-        isInitialLoad: false,
-        pairDetails: pairDetails,
-        showTopSubjectsModal: false,
-        showSearchQueryModal: false,
-      })
-
-      // Trigger fit after state update
-      setTimeout(() => {
-        fitGraphRef.current?.()
-      }, 100)
-    } catch (error) {
-      console.error("Error resetting to top subjects:", error)
-      setNetworkState((prev) => ({
-        ...prev,
-        loading: false,
-        loadingType: null,
-        error: error instanceof Error ? error.message : "Failed to reset",
-        isInitialLoad: false,
-      }))
-    }
-  }, [user?.uid, preferences, topSubjects, loadTopSubjectsData])
+    // Trigger fit after state update
+    setTimeout(() => {
+      fitGraphRef.current?.()
+    }, 100)
+  }, [])
 
   // Handle neural subject click to run as query (from modal)
   const handleNeuralSubjectClick = useCallback(
     async (subjectText: string) => {
       // Close the modal first
-      setNetworkState((prev) => ({ ...prev, showTopSubjectsModal: false }))
+      setShowTopSubjectsModal(false)
 
       // Call the search handler directly with the subject text
       await handleSearch(subjectText)
@@ -531,16 +368,14 @@ export default function MemoriesDashboardContent({
 
   // Handle root node click to show appropriate modal
   const handleRootNodeClick = useCallback(() => {
-    setNetworkState((prev) => {
-      if (prev.searchTerm === "Top Memory Subjects") {
-        // Show top subjects modal for initial view
-        return { ...prev, showTopSubjectsModal: true }
-      } else {
-        // Show search query modal for search results
-        return { ...prev, showSearchQueryModal: true }
-      }
-    })
-  }, []) // No dependencies to prevent network re-render
+    if (networkState.searchTerm === "Top Memory Subjects") {
+      // Show top subjects modal for initial view
+      setShowTopSubjectsModal(true)
+    } else {
+      // Show search query modal for search results
+      setShowSearchQueryModal(true)
+    }
+  }, [networkState.searchTerm])
 
   // Format count for display
   const formatCount = (count: number): string => {
@@ -831,17 +666,12 @@ export default function MemoriesDashboardContent({
       </div>
 
       {/* Top Subjects Modal */}
-      {networkState.showTopSubjectsModal && topSubjects.length > 0 && (
+      {showTopSubjectsModal && topSubjects.length > 0 && (
         <>
           {/* Backdrop */}
           <div
             className="fixed inset-0 z-[99] bg-black/30"
-            onClick={() =>
-              setNetworkState((prev) => ({
-                ...prev,
-                showTopSubjectsModal: false,
-              }))
-            }
+            onClick={() => setShowTopSubjectsModal(false)}
           />
           <div
             className="neural-dashboard-legend fixed z-[100] bg-background/95 border border-border/50 rounded-lg p-4 shadow-lg"
@@ -869,12 +699,7 @@ export default function MemoriesDashboardContent({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() =>
-                  setNetworkState((prev) => ({
-                    ...prev,
-                    showTopSubjectsModal: false,
-                  }))
-                }
+                onClick={() => setShowTopSubjectsModal(false)}
                 className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground neural-glow"
               >
                 ×
@@ -912,17 +737,12 @@ export default function MemoriesDashboardContent({
       )}
 
       {/* Search Query Modal */}
-      {networkState.showSearchQueryModal && (
+      {showSearchQueryModal && (
         <>
           {/* Backdrop */}
           <div
             className="fixed inset-0 z-[99] bg-black/30"
-            onClick={() =>
-              setNetworkState((prev) => ({
-                ...prev,
-                showSearchQueryModal: false,
-              }))
-            }
+            onClick={() => setShowSearchQueryModal(false)}
           />
           <div
             className="neural-dashboard-legend fixed z-[100] bg-background/95 border border-border/50 rounded-lg p-4 shadow-lg"
@@ -950,12 +770,7 @@ export default function MemoriesDashboardContent({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() =>
-                  setNetworkState((prev) => ({
-                    ...prev,
-                    showSearchQueryModal: false,
-                  }))
-                }
+                onClick={() => setShowSearchQueryModal(false)}
                 className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground neural-glow"
               >
                 ×

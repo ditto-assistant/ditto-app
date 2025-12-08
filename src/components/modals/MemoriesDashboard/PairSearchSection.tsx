@@ -3,7 +3,7 @@ import { Info } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import MemoriesListView from "./MemoriesListView"
 import type { Subject, Pair } from "@/types/common"
-import { Memory } from "@/api/getMemories"
+import { Memory } from "@/api/memories"
 
 interface PairSearchSectionProps {
   selectedSubject: Subject

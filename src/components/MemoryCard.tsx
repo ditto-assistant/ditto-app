@@ -1,6 +1,6 @@
 import React, { useState } from "react"
 import { MessageCircle, ChevronDown, X } from "lucide-react"
-import { Memory } from "@/api/getMemories"
+import { Memory } from "@/api/memories"
 import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
 
 interface MemoryCardProps {

@@ -1,4 +1,4 @@
-import { Memory } from "@/api/getMemories"
+import { Memory } from "@/api/memories"
 import type { Subject, Pair } from "@/types/common"
 
 // Utility function to deduplicate subjects by ID

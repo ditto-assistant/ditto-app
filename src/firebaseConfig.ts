@@ -35,7 +35,6 @@ export const routes = {
   createPortalSession: BASE_URL + "/v1/stripe/portal-session",
 
   // v2 API
-  memories: BASE_URL + "/api/v2/get-memories",
   promptStatus: (userID: string) =>
     BASE_URL + `/api/v2/users/${userID}/prompt/status`,
   promptStop: (userID: string) =>

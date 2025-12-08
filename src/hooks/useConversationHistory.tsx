@@ -13,7 +13,7 @@ import {
 } from "@tanstack/react-query"
 import { useAuth, useAuthToken } from "./useAuth"
 import { BASE_URL } from "@/firebaseConfig"
-import { Memory } from "@/api/getMemories"
+import { Memory } from "@/api/memories"
 import { cancelPrompt, type PromptV2Content } from "@/api/LLM"
 import {
   onMemoryUpdated,
@@ -26,7 +26,7 @@ interface ConversationResponse {
 }
 
 import { ToolCallInfo } from "@/api/LLM"
-import { ContentV2 } from "@/api/getMemories"
+import { ContentV2 } from "@/api/memories"
 
 export interface OptimisticMemory extends Omit<Memory, "prompt" | "response"> {
   isOptimistic?: boolean

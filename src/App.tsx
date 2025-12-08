@@ -14,8 +14,9 @@ import { MemoryCountProvider } from "@/hooks/useMemoryCount"
 import { ModelPreferencesProvider } from "@/hooks/useModelPreferences"
 import { ImageViewerProvider } from "@/hooks/useImageViewer"
 import { getPlatformInfo } from "@/lib/platform"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools"
+import { queryClient, persistOptions } from "@/lib/queryClient"
 import { ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { MemoryNetworkProvider } from "@/hooks/useMemoryNetwork"
@@ -79,8 +80,6 @@ const PersonalityAssessmentOverlay = loadE(
 )
 const ComposeModal = loadE(() => import("@/components/modals/ComposeModal"))
 // const TestWhatsNew = loadE(() => import("@/components/WhatsNew/TestWhatsNew"))
-const queryClient = new QueryClient()
-
 const router = createBrowserRouter(
   createRoutesFromElements(
     <Route path="/" errorElement={<RouterErrorBoundary />}>
@@ -152,7 +151,10 @@ const ToasterWrapper = () => {
 
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={persistOptions}
+    >
       <AuthProvider>
         <MemoryCountProvider>
           <ModelPreferencesProvider>
@@ -199,7 +201,7 @@ function App() {
           </ModelPreferencesProvider>
         </MemoryCountProvider>
       </AuthProvider>
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   )
 }
 

@@ -5,7 +5,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import { toast } from "sonner"
 import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
-import { Memory } from "@/api/getMemories"
+import { Memory } from "@/api/memories"
 import {
   Collapsible,
   CollapsibleContent,

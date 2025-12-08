@@ -20,7 +20,7 @@ import {
   Brain,
   MessageSquare,
 } from "lucide-react"
-import { Memory } from "@/api/getMemories"
+import { Memory } from "@/api/memories"
 import { cn } from "@/lib/utils"
 import "./WidescreenLayout.css"
 import "@/components/modals/MemoryNetwork.css"
