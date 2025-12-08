@@ -53,35 +53,6 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const limit = 20
 
-  // Load initial subjects
-  useEffect(() => {
-    loadSubjects()
-  }, [])
-
-  // Debounced search
-  useEffect(() => {
-    if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current)
-    }
-
-    if (searchQuery.trim()) {
-      setIsSearching(true)
-      searchTimeoutRef.current = setTimeout(() => {
-        performSearch(searchQuery)
-      }, 300)
-    } else {
-      // Reset to top subjects when search is cleared
-      setOffset(0)
-      loadSubjects()
-    }
-
-    return () => {
-      if (searchTimeoutRef.current) {
-        clearTimeout(searchTimeoutRef.current)
-      }
-    }
-  }, [searchQuery])
-
   const loadSubjects = useCallback(async () => {
     if (!user?.uid) return
 
@@ -173,6 +144,35 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
     },
     [user?.uid]
   )
+
+  // Load initial subjects
+  useEffect(() => {
+    loadSubjects()
+  }, [loadSubjects])
+
+  // Debounced search
+  useEffect(() => {
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current)
+    }
+
+    if (searchQuery.trim()) {
+      setIsSearching(true)
+      searchTimeoutRef.current = setTimeout(() => {
+        performSearch(searchQuery)
+      }, 300)
+    } else {
+      // Reset to top subjects when search is cleared
+      setOffset(0)
+      loadSubjects()
+    }
+
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current)
+      }
+    }
+  }, [searchQuery, loadSubjects, performSearch])
 
   const startEditing = (subject: Subject) => {
     setEditingSubjectId(subject.id)
