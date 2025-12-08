@@ -356,14 +356,14 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     })
   }, [memories])
 
-  // Minimize overlays by default on mobile and widescreen context
+  // Minimize overlays on mobile (widescreen is handled by initial state)
   useEffect(() => {
     const isSmall = window.matchMedia("(max-width: 768px)").matches
-    if (isSmall || context === "widescreen") {
+    if (isSmall) {
       setShowLegend(false)
       setShowNeuralActivity(false)
     }
-  }, [context])
+  }, [])
 
   const fitAllNodes = useCallback(() => {
     if (isFittingRef.current) return
