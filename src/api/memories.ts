@@ -112,7 +112,7 @@ const MemorySchema: z.ZodType<Memory> = z.object({
 })
 
 const MemoriesResponseSchema = z.object({
-  memories: z.array(MemorySchema).optional(),
+  memories: z.array(MemorySchema).nullable(),
 })
 
 /**

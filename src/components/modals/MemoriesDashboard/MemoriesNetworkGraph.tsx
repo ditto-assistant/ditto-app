@@ -280,7 +280,15 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
       }
 
       return false
-    }, [])
+      // These deps are intentional - we want to recompute the hash when data changes
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [
+      memories,
+      rootNodeConfig.id,
+      rootNodeConfig.label,
+      pairDetails,
+      effectiveTheme,
+    ])
   }
 
   const shouldRebuildNetwork = useNetworkInitialization()
