@@ -17,14 +17,14 @@ export const memoriesKeys = {
       ...memoriesKeys.all,
       "search",
       userID,
-      queries.sort().join("|"),
+      [...queries].sort().join("|"),
       stripImages,
-      alreadyFoundPairIDs.sort().join("|"),
+      [...alreadyFoundPairIDs].sort().join("|"),
     ] as const,
   byId: (userID: string, pairID: string) =>
     [...memoriesKeys.all, "byId", userID, pairID] as const,
   pairDetails: (pairIDs: string[]) =>
-    ["pair-details", pairIDs.sort().join("|")] as const,
+    ["pair-details", [...pairIDs].sort().join("|")] as const,
   topSubjectsMemories: (
     userID: string,
     subjectTexts: string[],
@@ -34,7 +34,7 @@ export const memoriesKeys = {
       ...memoriesKeys.all,
       "top-subjects",
       userID,
-      subjectTexts.sort().join("|"),
+      [...subjectTexts].sort().join("|"),
       fallbackPrompt ?? "",
     ] as const,
 }
