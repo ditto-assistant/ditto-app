@@ -3,6 +3,7 @@ import { get, set, del } from "idb-keyval"
 import {
   PersistedClient,
   Persister,
+  PersistQueryClientOptions,
 } from "@tanstack/react-query-persist-client"
 
 // Cache configuration
@@ -10,7 +11,10 @@ const ONE_HOUR_MS = 1000 * 60 * 60
 const CACHE_BUSTER = "v1" // Increment to invalidate all caches on deploy
 
 /**
- * Creates an IndexedDB persister for React Query cache
+ * Creates an IndexedDB persister for React Query cache.
+ * Uses JSON serialization to ensure only serializable data is stored,
+ * avoiding DataCloneError with functions, Dates, etc.
+ *
  * https://tanstack.com/query/v4/docs/framework/react/plugins/persistQueryClient#building-a-persister
  */
 export function createIDBPersister(
@@ -18,13 +22,31 @@ export function createIDBPersister(
 ): Persister {
   return {
     persistClient: async (client: PersistedClient) => {
-      await set(idbValidKey, client)
+      try {
+        // JSON serialize to strip non-serializable data (functions, symbols, etc.)
+        const serialized = JSON.stringify(client)
+        await set(idbValidKey, serialized)
+      } catch (err) {
+        // Silently fail if IndexedDB write fails (e.g., private browsing, serialization error)
+        console.warn("Failed to persist query client to IndexedDB:", err)
+      }
     },
     restoreClient: async () => {
-      return await get<PersistedClient>(idbValidKey)
+      try {
+        const serialized = await get<string>(idbValidKey)
+        if (!serialized) return undefined
+        return JSON.parse(serialized) as PersistedClient
+      } catch (err) {
+        console.warn("Failed to restore query client from IndexedDB:", err)
+        return undefined
+      }
     },
     removeClient: async () => {
-      await del(idbValidKey)
+      try {
+        await del(idbValidKey)
+      } catch (err) {
+        console.warn("Failed to remove query client from IndexedDB:", err)
+      }
     },
   }
 }
@@ -48,8 +70,14 @@ export const queryClient = new QueryClient({
 
 export const persister = createIDBPersister()
 
-export const persistOptions = {
+export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister,
   maxAge: ONE_HOUR_MS,
   buster: CACHE_BUSTER,
+  dehydrateOptions: {
+    // Only persist successful queries (not pending/error states)
+    shouldDehydrateQuery: (query) => {
+      return query.state.status === "success"
+    },
+  },
 }
