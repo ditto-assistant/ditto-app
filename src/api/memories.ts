@@ -85,7 +85,7 @@ export interface Memory {
 // V3 Memories API
 // ============================================================================
 
-const MemorySchema = z.object({
+const MemorySchema: z.ZodType<Memory> = z.object({
   id: z.string(),
   score: z.number().optional().default(0),
   prompt: z.string().optional(),
@@ -94,7 +94,7 @@ const MemorySchema = z.object({
   vector_distance: z.number().optional().default(0),
   depth: z.number().optional().default(0),
   similarity: z.number().optional(),
-  children: z.array(z.lazy((): z.ZodTypeAny => MemorySchema)).optional(),
+  children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(z.any()).optional(),
   output: z.array(z.any()).optional(),
   seedMemories: z
@@ -112,7 +112,7 @@ const MemorySchema = z.object({
 })
 
 const MemoriesResponseSchema = z.object({
-  memories: z.array(MemorySchema),
+  memories: z.array(MemorySchema).optional(),
 })
 
 /**
@@ -151,7 +151,7 @@ export async function getMemoryById(
         console.error("Validation error:", validated.error)
         return { err: "Invalid response from server" }
       }
-      return { ok: validated.data.memories }
+      return { ok: validated.data.memories ?? [] }
     } else {
       const errorText = await response.text()
       return {
@@ -217,7 +217,7 @@ export async function searchMemories(
         console.error("Validation error:", validated.error)
         return { err: "Invalid response from server" }
       }
-      return { ok: validated.data.memories }
+      return { ok: validated.data.memories ?? [] }
     } else {
       const errorText = await response.text()
       return {
