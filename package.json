@@ -71,7 +71,7 @@
     "husky": "^9.1.7",
     "playwright": "^1.57.0",
     "postcss": "^8.5.6",
-    "prettier": "^3.7.3",
+    "prettier": "^3.7.4",
     "shadcn": "^3.5.1",
     "tailwindcss": "^4.1.17",
     "tailwindcss-animate": "^1.0.7",
