@@ -1,7 +1,36 @@
-// Mock virtual:pwa-register for tests
+/**
+ * Bun Test Setup
+ *
+ * This file is preloaded before all tests via bunfig.toml.
+ * It provides:
+ * 1. DOM environment via happy-dom (required for React Testing Library)
+ * 2. Global mocks for Firebase and other external dependencies
+ *
+ * Note: happy-dom is the minimal DOM implementation needed for React testing.
+ * Bun provides native Web APIs (File, fetch, Request, Response) but not DOM.
+ */
+
+import { GlobalRegistrator } from "@happy-dom/global-registrator"
 import { mock } from "bun:test"
 
-// Mock the virtual PWA register module
+// Register happy-dom globals (document, window, etc.)
+GlobalRegistrator.register()
+
+// Ensure document.body exists for React Testing Library
+if (
+  typeof document !== "undefined" &&
+  document.documentElement &&
+  !document.body
+) {
+  const body = document.createElement("body")
+  document.documentElement.appendChild(body)
+}
+
+// ============================================================================
+// Virtual Module Mocks
+// ============================================================================
+
+// Mock the virtual PWA register module (Vite plugin)
 mock.module("virtual:pwa-register", () => ({
   registerSW: mock(() => ({
     onNeedRefresh: mock(),
@@ -11,54 +40,63 @@ mock.module("virtual:pwa-register", () => ({
   })),
 }))
 
-// Mock browser globals for Node.js test environment
-if (typeof window === "undefined") {
-  // Mock localStorage
-  const localStorageMock = {
-    getItem: mock(() => null),
-    setItem: mock(() => {}),
-    removeItem: mock(() => {}),
-    clear: mock(() => {}),
-    length: 0,
-    key: mock(() => null),
-  }
+// ============================================================================
+// Firebase Mocks
+// ============================================================================
 
-  // Mock window object
-  globalThis.window = {
-    localStorage: localStorageMock,
-    __updateSW: mock(),
-    location: {
-      reload: mock(),
-    },
-    dispatchEvent: mock(),
-    CustomEvent: mock(),
-    addEventListener: mock(),
-    removeEventListener: mock(),
-  } as unknown as Window & typeof globalThis
-
-  // Mock document
-  globalThis.document = {
-    defaultView: globalThis.window,
-    addEventListener: mock(),
-    removeEventListener: mock(),
-    getElementsByTagName: mock(() => []),
-    head: {
-      appendChild: mock(),
-      removeChild: mock(),
-    },
-    createElement: mock(() => ({
-      setAttribute: mock(),
-      appendChild: mock(),
-      textContent: "",
-      styleSheet: null,
-      style: {},
-    })),
-    createTextNode: mock(() => ({})),
-  } as unknown as Document & typeof globalThis
-
-  // Mock localStorage globally
-  globalThis.localStorage = localStorageMock
+const mockAuth = {
+  onAuthStateChanged: mock(() => mock(() => {})), // Returns unsubscribe function
+  signOut: mock(() => Promise.resolve()),
+  currentUser: null,
 }
 
-// Mock other problematic modules if needed
-// Add any other global test setup here
+// Mock Firebase at package level BEFORE any imports
+mock.module("firebase/app", () => ({
+  initializeApp: mock(() => ({
+    name: "[DEFAULT]",
+    options: {},
+    automaticDataCollectionEnabled: false,
+  })),
+  getApps: mock(() => []),
+  getApp: mock(() => ({
+    name: "[DEFAULT]",
+    options: {},
+  })),
+}))
+
+mock.module("firebase/auth", () => ({
+  getAuth: mock(() => mockAuth),
+  onAuthStateChanged: mock(() => mock(() => {})),
+  signOut: mock(() => Promise.resolve()),
+  connectAuthEmulator: mock(() => {}),
+}))
+
+// Mock the wrapper modules
+mock.module("@/lib/firebase", () => ({
+  auth: mockAuth,
+}))
+
+mock.module("@/firebaseConfig", () => ({
+  firebaseConfig: {
+    apiKey: "test-key-for-testing-only-do-not-use-in-production",
+    authDomain: "test.firebaseapp.com",
+    projectId: "test-project",
+    storageBucket: "test.appspot.com",
+    messagingSenderId: "123456789",
+    appId: "test-app-id",
+    measurementId: "G-TEST123",
+  },
+  BASE_URL: "http://localhost:3400",
+  routes: {
+    checkoutSession: "http://localhost:3400/v1/stripe/checkout-session",
+    createPortalSession: "http://localhost:3400/v1/stripe/portal-session",
+    promptStatus: () => "http://localhost:3400/api/v2/users/test/prompt/status",
+    promptStop: () => "http://localhost:3400/api/v2/users/test/prompt/stop",
+    promptV2: "http://localhost:3400/api/v2/prompt",
+    personalitySyncStatus: () =>
+      "http://localhost:3400/api/v3/users/test/personality-sync-status",
+    syncStatus: () => "http://localhost:3400/api/v3/users/test/sync-status",
+    whatsNewPreferences: () =>
+      "http://localhost:3400/api/v3/users/test/app-preferences/whats-new",
+  },
+}))

@@ -1,0 +1,13 @@
+# Bun configuration
+# See: https://bun.sh/docs/runtime/bunfig
+
+[test]
+# Preload test setup - this registers happy-dom and mocks before tests run
+preload = ["./src/test-setup.ts"]
+
+# Timeout for tests (default is 5000ms)
+timeout = 10000
+
+# Root directory for test discovery
+root = "src"
+
