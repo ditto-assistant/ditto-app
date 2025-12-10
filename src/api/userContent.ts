@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { BASE_URL, routes } from "@/firebaseConfig"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { fetchWithDittoHeaders, waitForAuthReady } from "@/lib/fetch"
 import { auth } from "@/lib/firebase"
 
 // Response schemas
@@ -279,8 +279,8 @@ export async function deleteConversation(
 export async function deleteMemoryPairFromKG(
   pairID: string
 ): Promise<DeleteMemoryPairResponse | Error> {
-  const userID = auth.currentUser?.uid
-  if (!userID) {
+  const user = await waitForAuthReady()
+  if (!user) {
     return new Error("User not logged in")
   }
 
@@ -291,7 +291,7 @@ export async function deleteMemoryPairFromKG(
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          user_id: userID,
+          user_id: user.uid,
         }),
       }
     )

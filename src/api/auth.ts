@@ -1,4 +1,4 @@
-import { auth } from "@/lib/firebase"
+import { waitForAuthReady } from "@/lib/fetch"
 
 interface TokenSuccess {
   token: string
@@ -13,20 +13,22 @@ interface TokenResult {
 
 /**
  * Retrieves the authentication token for the current user.
+ * Waits for Firebase auth to be ready before checking the user state.
  *
  * @returns {Promise<TokenResult>} A promise that resolves to an object containing either success or error data
  */
 export async function getToken(): Promise<TokenResult> {
-  if (!auth.currentUser) {
+  const user = await waitForAuthReady()
+  if (!user) {
     return { err: new Error("User not logged in") }
   }
   try {
-    const token = await auth.currentUser.getIdToken()
+    const token = await user.getIdToken()
     return {
       ok: {
         token: token,
-        userID: auth.currentUser.uid,
-        email: auth.currentUser.email,
+        userID: user.uid,
+        email: user.email,
       },
     }
   } catch (error) {

@@ -2,7 +2,7 @@ import { ReactNode, createContext, useContext, useState } from "react"
 import { useModal } from "./useModal"
 import { getMemoryById, Memory } from "@/api/memories"
 import { getComprehensivePairDetails, ComprehensivePairDetails } from "@/api/kg"
-import { auth } from "@/lib/firebase"
+import { waitForAuthReady } from "@/lib/fetch"
 import { toast } from "sonner"
 
 // Recursively filter out a memory by ID from a memories array
@@ -82,11 +82,11 @@ export function MemoryNetworkProvider({ children }: { children: ReactNode }) {
             // Don't set loading here - it's already set by showMemoryNetwork
             setCurrentRootMemory(memory)
 
-            const userID = auth.currentUser?.uid
-            if (!userID) throw new Error("User not authenticated")
+            const user = await waitForAuthReady()
+            if (!user) throw new Error("User not authenticated")
 
             // Use the V3 GET endpoint for pairID lookup (browser cacheable)
-            const memoriesResponse = await getMemoryById(userID, memory.id, {
+            const memoriesResponse = await getMemoryById(user.uid, memory.id, {
               stripImages: false,
             })
             if (memoriesResponse.err) throw new Error(memoriesResponse.err)
