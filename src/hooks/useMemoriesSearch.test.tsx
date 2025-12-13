@@ -63,9 +63,10 @@ function createWrapper() {
     },
   })
 
-  return ({ children }: { children: ReactNode }) => (
+  const TestWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
+  return TestWrapper
 }
 
 // ============================================================================

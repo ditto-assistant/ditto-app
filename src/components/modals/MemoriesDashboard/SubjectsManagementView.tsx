@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   getTopSubjects,
   searchSubjects,
@@ -52,6 +53,7 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
   const [savingDescription, setSavingDescription] = useState(false)
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const limit = 20
+  const { count: totalMemoryCount } = useMemoryCount()
 
   const loadSubjects = useCallback(async () => {
     if (!user?.uid) return
@@ -282,8 +284,6 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
     }
   }
 
-  const totalPairs = subjects.reduce((sum, s) => sum + (s.pair_count || 0), 0)
-
   return (
     <div className="subjects-management-view flex flex-col h-full bg-background">
       {/* Header */}
@@ -334,7 +334,7 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
           <div className="flex items-center gap-4 text-sm text-muted-foreground">
             <span>
               <Hash className="h-3 w-3 inline mr-1" />
-              {totalPairs.toLocaleString()} total memories
+              {totalMemoryCount.toLocaleString()} total memories
             </span>
           </div>
         </div>
