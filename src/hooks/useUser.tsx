@@ -1,12 +1,12 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { getUser, User } from "@/api/getUser"
-import { useAuth } from "./useAuth"
 import {
-  updateUserPreferences,
   ErrorPaymentRequired,
   UserPreferencesUpdate,
+  updateUserPreferences,
 } from "@/api/userPreferences"
+import { useAuth } from "./useAuth"
 
 /**
  * Hook to fetch user profile data

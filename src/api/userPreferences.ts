@@ -1,11 +1,11 @@
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import {
-  PreferredModels,
-  UserSchema,
-  User,
-  ToolPreferences,
   MemoryPreferences,
+  PreferredModels,
+  ToolPreferences,
+  User,
+  UserSchema,
 } from "./getUser"
 
 // Special error for payment required

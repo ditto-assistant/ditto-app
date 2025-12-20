@@ -1,10 +1,10 @@
 import { Trash } from "lucide-react"
 import { toast } from "sonner"
-import Modal from "./Modal"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 import ChatMessage from "../chat-message/ChatMessage"
 import { Button } from "../ui/button"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import Modal from "./Modal"
 
 export default function MemoryNodeModal() {
   const { nodeData, onDelete, hideMemoryNode } = useMemoryNodeViewer()

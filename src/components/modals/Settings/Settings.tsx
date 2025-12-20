@@ -1,27 +1,26 @@
 // External dependencies
 import { deleteUser, getAuth } from "firebase/auth"
-import { toast } from "sonner"
-import { useMemo } from "react"
 import {
+  Crown,
   MemoryStick,
   Settings as SettingsIcon,
-  Crown,
   Skull,
 } from "lucide-react"
+import { useMemo } from "react"
+import { toast } from "sonner"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
-import { clearStorage } from "@/lib/deviceId"
-import { useAuth } from "@/hooks/useAuth"
-import { useModal } from "@/hooks/useModal"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
-import { ModalButton } from "@/components/ui/buttons/ModalButton"
+import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
+import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
 // Settings Components
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
-import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
-
-import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
+import { ModalButton } from "@/components/ui/buttons/ModalButton"
+import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useModal } from "@/hooks/useModal"
+import { clearStorage } from "@/lib/deviceId"
 
 export default function Settings() {
   const { signOut, user } = useAuth()

@@ -1,9 +1,9 @@
+import { Loader2, Volume, Volume2 } from "lucide-react"
 import React from "react"
-import { Volume2, Volume, Loader2 } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
-import { useReadAloud } from "@/hooks/useReadAloud"
 import { ReadTarget } from "@/api/readAloud"
+import { Button } from "@/components/ui/button"
+import { useReadAloud } from "@/hooks/useReadAloud"
+import { cn } from "@/lib/utils"
 
 interface ReadAloudButtonProps {
   pairID: string

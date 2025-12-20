@@ -1,16 +1,15 @@
-import { useMemo } from "react"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { useModelDetails } from "@/hooks/useModelDetails"
-import { Model } from "@/types/llm"
-import { Vendor } from "@/types/llm"
 import {
-  SiOpenai,
-  SiGoogle,
   SiAnthropic,
+  SiGoogle,
+  SiOpenai,
   SiX,
 } from "@icons-pack/react-simple-icons"
-import { Bolt, Zap, Brain, Coins } from "lucide-react"
+import { Bolt, Brain, Coins, Zap } from "lucide-react"
+import { useMemo } from "react"
+import { useModelDetails } from "@/hooks/useModelDetails"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { cn } from "@/lib/utils"
+import { Model, Vendor } from "@/types/llm"
 
 // Helper for provider icons (duplicated from ModelCard to keep components self-contained or could be util)
 const getVendorIcon = (vendor: Vendor, className?: string) => {

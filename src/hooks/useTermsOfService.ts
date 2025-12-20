@@ -1,8 +1,8 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  fetchTermsOfService,
-  checkTOSAcceptanceStatus,
   acceptTermsOfService,
+  checkTOSAcceptanceStatus,
+  fetchTermsOfService,
   TermsOfService,
   TOSAcceptanceStatus,
 } from "@/api/tos"

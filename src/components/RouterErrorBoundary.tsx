@@ -1,6 +1,6 @@
+import { AlertTriangle, Bug, ExternalLink, Home } from "lucide-react"
 import React from "react"
-import { useRouteError, isRouteErrorResponse } from "react-router"
-import { AlertTriangle, ExternalLink, Home, Bug } from "lucide-react"
+import { isRouteErrorResponse, useRouteError } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"

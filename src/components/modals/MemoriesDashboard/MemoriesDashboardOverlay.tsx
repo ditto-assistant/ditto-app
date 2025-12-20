@@ -1,15 +1,15 @@
-import React, { useEffect, useState, useRef, useCallback, useMemo } from "react"
-import { Brain, Loader2, Target, RotateCcw } from "lucide-react"
+import { Brain, Loader2, RotateCcw, Target } from "lucide-react"
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "sonner"
+import { getMemories, Memory } from "@/api/getMemories"
+import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
+import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryStats } from "@/hooks/useMemoryStats"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { getMemories, Memory } from "@/api/getMemories"
-import { getComprehensivePairDetails, ComprehensivePairDetails } from "@/api/kg"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
-import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
-import { toast } from "sonner"
 import "@/components/modals/MemoryNetwork.css"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 
@@ -296,14 +296,7 @@ export default function MemoriesDashboardOverlay() {
     }
 
     initializeNetwork()
-  }, [
-    user?.uid,
-    preferences,
-    topSubjects,
-    statsLoading,
-    createTopSubjectsPrompt,
-    loadTopSubjectsData,
-  ])
+  }, [user?.uid, preferences, topSubjects, statsLoading, loadTopSubjectsData])
 
   // Handle manual search - now will be called from MemoriesNetworkGraph
   const handleSearch = useCallback(
@@ -698,7 +691,7 @@ export default function MemoriesDashboardOverlay() {
               }
             />
             <div
-              className="neural-dashboard-legend fixed z-[100] bg-background/95 border border-border/50 rounded-lg p-4 shadow-lg"
+              className="neural-dashboard-legend fixed z-100 bg-background/95 border border-border/50 rounded-lg p-4 shadow-lg"
               style={{
                 top: "50%",
                 left: "50%",

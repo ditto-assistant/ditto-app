@@ -1,12 +1,11 @@
-import React from "react"
 import {
+  Brain,
   LucideIcon,
   MessageSquareWarning,
   Settings,
-  Brain,
   UserCheck,
 } from "lucide-react"
-import { useModal } from "@/hooks/useModal"
+import React from "react"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,9 +13,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useModal } from "@/hooks/useModal"
+import { useReadAloud } from "@/hooks/useReadAloud"
 import { cn } from "@/lib/utils"
 import TopBarAudioPlayer from "./TopBarAudioPlayer"
-import { useReadAloud } from "@/hooks/useReadAloud"
 
 // Main TopBar Component
 const TopBar: React.FC = () => {

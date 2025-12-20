@@ -1,18 +1,19 @@
 #!/usr/bin/env bun
+
 /**
  * Playwright script for automated login to Ditto app
  * Uses Bun APIs for improved performance
  */
 
+import fs from "fs"
+import { dirname, resolve } from "path"
 import {
-  chromium,
   type Browser,
   type BrowserContext,
+  chromium,
   type Page,
 } from "playwright"
 import { fileURLToPath } from "url"
-import { dirname, resolve } from "path"
-import fs from "fs"
 
 // Get current file directory
 const __filename = fileURLToPath(import.meta.url)

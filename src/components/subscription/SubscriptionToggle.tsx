@@ -1,6 +1,6 @@
+import { Label } from "@radix-ui/react-label"
 import React from "react"
 import { Switch } from "@/components/ui/switch"
-import { Label } from "@radix-ui/react-label"
 import { cn } from "@/lib/utils"
 
 interface SubscriptionToggleProps {

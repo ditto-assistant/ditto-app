@@ -1,14 +1,14 @@
-import { LLMModel, ImageModel } from "@/api/services"
+import { ImageModel, LLMModel } from "@/api/services"
+import { Badge } from "@/components/ui/badge"
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog"
-import { Badge } from "@/components/ui/badge"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { Vendor } from "@/types/llm"
-import { triggerHaptic, HapticPattern } from "@/lib/haptics"
 
 interface ModelDetailsProps {
   model: LLMModel | ImageModel | null

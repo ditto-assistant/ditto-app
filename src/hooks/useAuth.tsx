@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { User } from "firebase/auth"
+import { createContext, useContext, useEffect } from "react"
 import { auth } from "../lib/firebase"
 import { preloadAvatar } from "./useUserAvatar"
 

@@ -1,12 +1,12 @@
-import React, { useRef, useState, useEffect, ReactNode } from "react"
+import { Crown, Maximize2, Minimize2, X } from "lucide-react"
+import React, { ReactNode, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { Button } from "@/components/ui/button"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
-import { Crown, Maximize2, Minimize2, X } from "lucide-react"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { cn } from "@/lib/utils"
 
 export interface ModalTab {
   id: string

@@ -1,17 +1,17 @@
-import { useState, useRef, useEffect } from "react"
-import { useImageViewer } from "@/hooks/useImageViewer"
 import {
   Download,
+  Pause,
+  Play,
+  RotateCcw,
+  Volume2,
   ZoomIn,
   ZoomOut,
-  RotateCcw,
-  Play,
-  Pause,
-  Volume2,
 } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 import Modal from "@/components/modals/Modal"
-import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { Button } from "@/components/ui/button"
+import { useImageViewer } from "@/hooks/useImageViewer"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import "./ImageViewer.css"
 
 type MediaType = "image" | "pdf" | "audio" | "video"
@@ -86,7 +86,7 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
       audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
       audio.removeEventListener("ended", handleEnded)
     }
-  }, [type, url])
+  }, [type])
 
   const handleDownload = () => {
     triggerHaptic(HapticPattern.Medium)

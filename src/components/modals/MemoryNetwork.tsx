@@ -1,8 +1,8 @@
-import Modal from "./Modal"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
-import { LoadingSpinner } from "../ui/loading/LoadingSpinner"
 import { useTheme } from "@/components/theme-provider"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { LoadingSpinner } from "../ui/loading/LoadingSpinner"
+import Modal from "./Modal"
 import "./MemoryNetwork.css"
 
 export default function MemoryNetworkModal() {

@@ -1,24 +1,24 @@
-import { useState, useEffect } from "react"
-import { useNavigate, useSearchParams } from "react-router"
-import { useAuth } from "@/hooks/useAuth"
-import { Eye, EyeOff, AlertCircle } from "lucide-react"
 import { SiGoogle } from "@icons-pack/react-simple-icons"
+import { FirebaseError } from "firebase/app"
 import {
-  GoogleAuthProvider,
-  signInWithPopup,
-  signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
 } from "firebase/auth"
-import { auth } from "@/lib/firebase"
-import { getUser } from "@/api/getUser"
-import { createUser } from "@/api/createUser"
-import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import { Input } from "@/components/ui/input"
-import { Button } from "@/components/ui/button"
+import { AlertCircle, Eye, EyeOff } from "lucide-react"
+import { useEffect, useState } from "react"
+import { useNavigate, useSearchParams } from "react-router"
 import { toast } from "sonner"
-import { FirebaseError } from "firebase/app"
+import { createUser } from "@/api/createUser"
+import { getUser } from "@/api/getUser"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
+import { useAuth } from "@/hooks/useAuth"
+import { auth } from "@/lib/firebase"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: "Please verify your email before signing in.",

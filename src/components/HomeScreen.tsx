@@ -1,19 +1,19 @@
-import { useState, useEffect, Suspense, useCallback, useRef } from "react"
-import { useSearchParams } from "react-router"
 import { useQueryClient } from "@tanstack/react-query"
+import { Suspense, useCallback, useEffect, useRef, useState } from "react"
+import { useSearchParams } from "react-router"
 import ChatFeed from "@/components/ChatFeed"
-import SendMessage from "@/components/SendMessage"
 import CameraModal from "@/components/modals/CameraModal"
+import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
-import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
-import { useUser } from "@/hooks/useUser"
+import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
+import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { usePersonalityPreload } from "@/hooks/usePersonalityPreload"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
+import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { getUpdateState } from "@/lib/updateService"
-import { usePersonalityPreload } from "@/hooks/usePersonalityPreload"
-import { useAuth } from "@/hooks/useAuth"
 
 export default function HomeScreen() {
   const userQuery = useUser()
@@ -69,7 +69,7 @@ export default function HomeScreen() {
         openModalHandler()
       }
     }
-  }, [searchParams, modal, setSearchParams, queryClient, userQuery])
+  }, [searchParams, modal, setSearchParams, queryClient])
 
   // Handle showing What's New modal when app is reloaded after update
   useEffect(() => {

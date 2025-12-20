@@ -1,7 +1,7 @@
-import { getDeviceID } from "./deviceId"
-import { getPlatformString } from "./platform"
-import { auth } from "./firebase"
 import packageJson from "../../package.json"
+import { getDeviceID } from "./deviceId"
+import { auth } from "./firebase"
+import { getPlatformString } from "./platform"
 
 export async function fetchWithDittoHeaders(
   urlOrBuilder: string | ((userID: string) => string),

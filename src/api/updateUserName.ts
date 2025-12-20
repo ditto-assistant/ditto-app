@@ -1,8 +1,8 @@
 import { z } from "zod"
-import { Result } from "@/types/common"
+import { User, UserSchema } from "@/api/getUser"
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { User, UserSchema } from "@/api/getUser"
+import { Result } from "@/types/common"
 
 // Define the request schema for updating user name
 export const UpdateUserNameRequestSchema = z.object({
