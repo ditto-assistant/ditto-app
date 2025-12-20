@@ -5,7 +5,6 @@ import {
   Check,
   X,
   ChevronRight,
-  Maximize2,
   Brain,
   Hash,
   Loader2,
@@ -298,17 +297,6 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
             </span>
           )}
         </div>
-        {onOpenGraph && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onOpenGraph}
-            className="gap-2"
-          >
-            <Maximize2 className="h-4 w-4" />
-            Full Graph
-          </Button>
-        )}
       </div>
 
       {/* Search Bar */}

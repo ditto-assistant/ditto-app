@@ -44,139 +44,121 @@
   background-color: transparent !important;
 }
 
-/* Dashboard Graph Resize Handle - Horizontal */
-.dashboard-graph-resize-handle {
-  position: relative;
-  width: 100%;
-  height: 12px;
-  background: transparent;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  cursor: row-resize;
-  transition: all 0.3s ease;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.dashboard-graph-resize-handle:hover {
-  background: rgba(114, 137, 218, 0.1);
-}
-
-.dashboard-graph-resize-handle-active {
-  background: rgba(114, 137, 218, 0.2);
-  cursor: row-resize;
-}
-
-.dashboard-graph-resize-handle-grip {
+/* Memory Mini-Map Overlay - Fixed top right square */
+.memory-minimap-overlay {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted-foreground);
-  opacity: 0;
-  transition: opacity 0.2s ease;
+  top: 16px;
+  right: 16px;
+  width: 120px;
+  height: 120px;
+  border-radius: 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.15),
+    0 0 0 1px rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+  z-index: 20;
+  transition: all 0.2s ease;
+}
+
+.memory-minimap-overlay:hover {
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.2),
+    0 0 0 1px rgba(114, 137, 218, 0.3);
+  border-color: var(--primary);
+}
+
+.memory-minimap-overlay .memory-minimap-graph {
+  width: 100%;
+  height: 100%;
+  position: relative;
   pointer-events: none;
 }
 
-.dashboard-graph-resize-handle:hover .dashboard-graph-resize-handle-grip {
-  opacity: 1;
+.memory-minimap-overlay .memory-minimap-graph .vis-network {
+  width: 100% !important;
+  height: 100% !important;
 }
 
-/* Collapse button - always visible by default */
-.dashboard-graph-resize-handle-collapse {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 28px;
-  height: 28px;
+/* Disable interaction on mini-map graph */
+.memory-minimap-overlay .memory-minimap-graph canvas {
+  pointer-events: none !important;
+}
+
+.memory-minimap-overlay .memory-minimap-loading,
+.memory-minimap-overlay .memory-minimap-error,
+.memory-minimap-overlay .memory-minimap-empty {
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
+  background: var(--muted);
+}
+
+.memory-minimap-overlay .memory-minimap-expand {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   background: var(--background);
   border: 1px solid var(--border);
   color: var(--foreground);
-  border-radius: 6px;
-  opacity: 1;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  z-index: 11;
-  pointer-events: all;
-  padding: 0;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-}
-
-.dashboard-graph-resize-handle-collapse svg {
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.dashboard-graph-resize-handle:hover .dashboard-graph-resize-handle-collapse {
-  opacity: 1;
-}
-
-.dashboard-graph-resize-handle-collapse:hover {
-  background: var(--accent);
-  border-color: var(--primary);
-  color: var(--primary);
-  transform: translate(-50%, -50%) scale(1.05);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-.dashboard-graph-resize-handle-collapse:active {
-  transform: translate(-50%, -50%) scale(0.95);
-}
-
-/* Expand button when collapsed */
-.dashboard-graph-resize-handle-collapsed {
-  position: relative;
-  height: 8px;
-  background: rgba(114, 137, 218, 0.15);
-  margin: 0;
-  cursor: pointer;
-}
-
-.dashboard-graph-resize-handle-expand {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 28px;
-  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--background);
-  border: 1px solid var(--border);
-  color: var(--foreground);
-  border-radius: 6px;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  z-index: 11;
-  pointer-events: all;
-  padding: 0;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  transition: all 0.2s ease;
+  z-index: 25;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
 }
 
-.dashboard-graph-resize-handle-expand svg {
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.dashboard-graph-resize-handle-expand:hover {
-  background: var(--accent);
+.memory-minimap-overlay .memory-minimap-expand:hover {
+  background: var(--primary);
   border-color: var(--primary);
-  color: var(--primary);
-  transform: translate(-50%, -50%) scale(1.05);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  color: white;
+  transform: scale(1.1);
+  box-shadow: 0 4px 12px rgba(114, 137, 218, 0.4);
 }
 
-.dashboard-graph-resize-handle-expand:active {
-  transform: translate(-50%, -50%) scale(0.95);
+.memory-minimap-overlay .memory-minimap-expand:active {
+  transform: scale(0.95);
+}
+
+/* Light mode mini-map */
+[data-theme="light"] .memory-minimap-overlay,
+:not(.dark) .memory-minimap-overlay {
+  background: white;
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="light"] .memory-minimap-overlay:hover,
+:not(.dark) .memory-minimap-overlay:hover {
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.12),
+    0 0 0 1px rgba(37, 99, 235, 0.3);
+}
+
+/* Mobile adjustments for mini-map overlay */
+@media (max-width: 768px) {
+  .memory-minimap-overlay {
+    width: 100px;
+    height: 100px;
+    top: 12px;
+    right: 12px;
+  }
+
+  .memory-minimap-overlay .memory-minimap-expand {
+    width: 22px;
+    height: 22px;
+    bottom: 5px;
+    right: 5px;
+  }
 }
 
 /* Target the vis-network container div as well */

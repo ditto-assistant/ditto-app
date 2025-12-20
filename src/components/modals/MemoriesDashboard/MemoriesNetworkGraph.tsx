@@ -71,7 +71,7 @@ interface MemoriesNetworkGraphProps {
   onViewModeChange?: (mode: "cards" | "graph") => void
   showCardViewControls?: boolean
   // New props for reorganization
-  context?: "dashboard" | "chatfeed" | "widescreen"
+  context?: "dashboard" | "chatfeed" | "widescreen" | "minimap"
   onSearch?: (searchTerm: string) => Promise<void>
   onReset?: () => void
   searchLoading?: boolean
@@ -154,12 +154,12 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   const [showLegend, setShowLegend] = useState(
     defaultShowLegend !== undefined
       ? defaultShowLegend
-      : context !== "widescreen"
+      : context !== "widescreen" && context !== "minimap"
   )
   const [showNeuralActivity, setShowNeuralActivity] = useState(
     defaultShowNeuralActivity !== undefined
       ? defaultShowNeuralActivity
-      : context !== "widescreen"
+      : context !== "widescreen" && context !== "minimap"
   )
   const [selectedNodeForModal, setSelectedNodeForModal] = useState<{
     memory: Memory | null
@@ -1274,129 +1274,131 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
       className="flex flex-col w-full h-full relative"
       data-theme={effectiveTheme}
     >
-      {/* Unified Header Controls - now part of the graph component */}
-      <div
-        className="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border/50"
-        style={{
-          background:
-            effectiveTheme === "light"
-              ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
-              : "rgba(18, 18, 18, 0.9)",
-        }}
-      >
-        {/* Top Row - Compact Controls */}
-        <div className="flex items-center justify-between p-3">
-          {/* Left Side - View Toggle */}
-          <div className="flex items-center gap-2 flex-1">
-            <div className="flex bg-white dark:bg-transparent rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 p-1 h-10">
-              <button
-                onClick={() => setViewMode("cards")}
-                className={cn(
-                  "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                  viewMode === "cards"
-                    ? "bg-blue-500 text-white shadow-md"
-                    : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
-                )}
-              >
-                Cards
-              </button>
-              <button
-                onClick={() => setViewMode("graph")}
-                className={cn(
-                  "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                  viewMode === "graph"
-                    ? "bg-blue-500 text-white shadow-md"
-                    : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
-                )}
-              >
-                Graph
-              </button>
-            </div>
-          </div>
-
-          {/* Center - Query Title */}
-          <div className="flex-1 flex justify-center">
-            <div className="h-10 px-4 md:px-5 rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 bg-white dark:bg-transparent flex items-center gap-2 max-w-[85vw] md:max-w-xl">
-              <Target className="h-4 w-4 text-cyan-400 dark:text-cyan-400" />
-              <span className="query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-black dark:text-cyan-400">
-                {getQueryIndicatorText()}
-              </span>
-            </div>
-          </div>
-
-          {/* Right Side - Reset and Search Toggle */}
-          <div className="flex items-center gap-2 flex-1 justify-end">
-            {onReset && (
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={handleReset}
-                className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
-                title="Reset to Top Subjects"
-              >
-                <RotateCcw className="h-5 w-5 text-black dark:text-muted-foreground" />
-              </Button>
-            )}
-            {onSearch && (
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setSearchExpanded(!searchExpanded)}
-                className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
-                title={searchExpanded ? "Hide Search" : "Show Search"}
-              >
-                {searchExpanded ? (
-                  <ChevronUp className="h-5 w-5 text-black dark:text-muted-foreground" />
-                ) : (
-                  <Search className="h-5 w-5 text-black dark:text-muted-foreground" />
-                )}
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Collapsible Search Section */}
-        {onSearch && (
-          <div
-            className={cn(
-              "transition-all duration-300 ease-in-out overflow-hidden",
-              searchExpanded ? "max-h-32 opacity-100" : "max-h-0 opacity-0"
-            )}
-          >
-            <div className="p-3 pt-0">
-              <div className="flex gap-2 items-center">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4 neural-glow" />
-                  <Input
-                    ref={searchInputRef}
-                    placeholder="Search your neural memories..."
-                    className="neural-dashboard-search-input pl-10 bg-background/80 border-border/60 focus:border-primary/50 focus:ring-primary/20"
-                    onKeyPress={handleKeyPress}
-                    disabled={searchLoading}
-                  />
-                </div>
-                <Button
-                  onClick={handleSearch}
-                  disabled={searchLoading}
-                  className="neural-dashboard-button px-4 bg-primary hover:bg-primary/90 h-9"
-                >
-                  {searchLoading ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    "Search"
+      {/* Unified Header Controls - now part of the graph component - hidden for minimap */}
+      {context !== "minimap" && (
+        <div
+          className="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border/50"
+          style={{
+            background:
+              effectiveTheme === "light"
+                ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
+                : "rgba(18, 18, 18, 0.9)",
+          }}
+        >
+          {/* Top Row - Compact Controls */}
+          <div className="flex items-center justify-between p-3">
+            {/* Left Side - View Toggle */}
+            <div className="flex items-center gap-2 flex-1">
+              <div className="flex bg-white dark:bg-transparent rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 p-1 h-10">
+                <button
+                  onClick={() => setViewMode("cards")}
+                  className={cn(
+                    "px-3 py-1 rounded-full text-xs font-medium transition-all",
+                    viewMode === "cards"
+                      ? "bg-blue-500 text-white shadow-md"
+                      : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
                   )}
-                </Button>
+                >
+                  Cards
+                </button>
+                <button
+                  onClick={() => setViewMode("graph")}
+                  className={cn(
+                    "px-3 py-1 rounded-full text-xs font-medium transition-all",
+                    viewMode === "graph"
+                      ? "bg-blue-500 text-white shadow-md"
+                      : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
+                  )}
+                >
+                  Graph
+                </button>
               </div>
             </div>
-            <div className="neural-connection mx-3 mb-3"></div>
+
+            {/* Center - Query Title */}
+            <div className="flex-1 flex justify-center">
+              <div className="h-10 px-4 md:px-5 rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 bg-white dark:bg-transparent flex items-center gap-2 max-w-[85vw] md:max-w-xl">
+                <Target className="h-4 w-4 text-cyan-400 dark:text-cyan-400" />
+                <span className="query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-black dark:text-cyan-400">
+                  {getQueryIndicatorText()}
+                </span>
+              </div>
+            </div>
+
+            {/* Right Side - Reset and Search Toggle */}
+            <div className="flex items-center gap-2 flex-1 justify-end">
+              {onReset && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleReset}
+                  className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
+                  title="Reset to Top Subjects"
+                >
+                  <RotateCcw className="h-5 w-5 text-black dark:text-muted-foreground" />
+                </Button>
+              )}
+              {onSearch && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setSearchExpanded(!searchExpanded)}
+                  className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
+                  title={searchExpanded ? "Hide Search" : "Show Search"}
+                >
+                  {searchExpanded ? (
+                    <ChevronUp className="h-5 w-5 text-black dark:text-muted-foreground" />
+                  ) : (
+                    <Search className="h-5 w-5 text-black dark:text-muted-foreground" />
+                  )}
+                </Button>
+              )}
+            </div>
           </div>
-        )}
-      </div>
+
+          {/* Collapsible Search Section */}
+          {onSearch && (
+            <div
+              className={cn(
+                "transition-all duration-300 ease-in-out overflow-hidden",
+                searchExpanded ? "max-h-32 opacity-100" : "max-h-0 opacity-0"
+              )}
+            >
+              <div className="p-3 pt-0">
+                <div className="flex gap-2 items-center">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4 neural-glow" />
+                    <Input
+                      ref={searchInputRef}
+                      placeholder="Search your neural memories..."
+                      className="neural-dashboard-search-input pl-10 bg-background/80 border-border/60 focus:border-primary/50 focus:ring-primary/20"
+                      onKeyPress={handleKeyPress}
+                      disabled={searchLoading}
+                    />
+                  </div>
+                  <Button
+                    onClick={handleSearch}
+                    disabled={searchLoading}
+                    className="neural-dashboard-button px-4 bg-primary hover:bg-primary/90 h-9"
+                  >
+                    {searchLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Search"
+                    )}
+                  </Button>
+                </div>
+              </div>
+              <div className="neural-connection mx-3 mb-3"></div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div className="flex-1 relative overflow-hidden">
-        {/* Network Controls */}
-        {viewMode === "graph" && (
+        {/* Network Controls - hidden for minimap */}
+        {viewMode === "graph" && context !== "minimap" && (
           <div className="memory-network-controls">
             <button
               className="memory-network-control-button"
@@ -1405,10 +1407,11 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             >
               <Focus size={18} />
             </button>
-            {/* Only show card view button when not in ChatFeed or Widescreen context and showCardViewControls is true */}
+            {/* Only show card view button when not in ChatFeed, Widescreen, or Minimap context and showCardViewControls is true */}
             {showCardViewControls &&
               context !== "chatfeed" &&
-              context !== "widescreen" && (
+              context !== "widescreen" &&
+              context !== "minimap" && (
                 <button
                   className="memory-network-control-button"
                   onClick={() => setViewMode("cards")}
@@ -1453,7 +1456,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             <div className="legend-note">Node size = connection count</div>
           </div>
         ) : (
-          viewMode === "graph" && (
+          viewMode === "graph" &&
+          context !== "minimap" && (
             <button
               className="memory-network-legend-toggle"
               onClick={() => setShowLegend(true)}
@@ -1465,69 +1469,73 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
         )}
 
         {/* Network Statistics */}
-        {viewMode === "graph" && showNeuralActivity && (
-          <div className="memory-network-stats">
-            <div className="memory-network-stats-title">
-              <div className="flex items-center justify-between">
-                <span>🧠 Neural Activity</span>
-                <button
-                  onClick={() => setShowNeuralActivity(false)}
-                  className="text-white/60 hover:text-white/90 transition-colors p-1 rounded hover:bg-white/10"
-                  title="Hide Neural Activity"
-                >
-                  <X size={14} />
-                </button>
+        {viewMode === "graph" &&
+          showNeuralActivity &&
+          context !== "minimap" && (
+            <div className="memory-network-stats">
+              <div className="memory-network-stats-title">
+                <div className="flex items-center justify-between">
+                  <span>🧠 Neural Activity</span>
+                  <button
+                    onClick={() => setShowNeuralActivity(false)}
+                    className="text-white/60 hover:text-white/90 transition-colors p-1 rounded hover:bg-white/10"
+                    title="Hide Neural Activity"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+              <div className="memory-network-stats-item">
+                <span>Memories:</span>
+                <span className="memory-network-stats-value">
+                  {networkStats.totalMemories}
+                </span>
+              </div>
+              <div className="memory-network-stats-item">
+                <span>Subjects:</span>
+                <span className="memory-network-stats-value">
+                  {networkStats.totalSubjects}
+                </span>
+              </div>
+              <div className="memory-network-stats-item">
+                <span>Key Subjects:</span>
+                <span className="memory-network-stats-value">
+                  {networkStats.keySubjects}
+                </span>
+              </div>
+              <div className="memory-network-stats-item">
+                <span>Max Depth:</span>
+                <span className="memory-network-stats-value">
+                  {networkStats.memoryDepth}
+                </span>
+              </div>
+              <div className="memory-network-stats-item">
+                <span>Avg Subjects:</span>
+                <span className="memory-network-stats-value">
+                  {networkStats.avgSubjectsPerMemory}
+                </span>
               </div>
             </div>
-            <div className="memory-network-stats-item">
-              <span>Memories:</span>
-              <span className="memory-network-stats-value">
-                {networkStats.totalMemories}
-              </span>
-            </div>
-            <div className="memory-network-stats-item">
-              <span>Subjects:</span>
-              <span className="memory-network-stats-value">
-                {networkStats.totalSubjects}
-              </span>
-            </div>
-            <div className="memory-network-stats-item">
-              <span>Key Subjects:</span>
-              <span className="memory-network-stats-value">
-                {networkStats.keySubjects}
-              </span>
-            </div>
-            <div className="memory-network-stats-item">
-              <span>Max Depth:</span>
-              <span className="memory-network-stats-value">
-                {networkStats.memoryDepth}
-              </span>
-            </div>
-            <div className="memory-network-stats-item">
-              <span>Avg Subjects:</span>
-              <span className="memory-network-stats-value">
-                {networkStats.avgSubjectsPerMemory}
-              </span>
-            </div>
-          </div>
-        )}
+          )}
 
         {/* Neural Activity Toggle Button (when hidden) */}
-        {viewMode === "graph" && !showNeuralActivity && (
-          <button
-            onClick={() => setShowNeuralActivity(true)}
-            className="memory-network-control-button"
-            style={{
-              position: "absolute",
-              bottom: "16px",
-              left: "16px",
-              zIndex: 30,
-            }}
-            title="Show Neural Activity"
-          >
-            <BarChart3 size={20} />
-          </button>
-        )}
+        {viewMode === "graph" &&
+          !showNeuralActivity &&
+          context !== "minimap" && (
+            <button
+              onClick={() => setShowNeuralActivity(true)}
+              className="memory-network-control-button"
+              style={{
+                position: "absolute",
+                bottom: "16px",
+                left: "16px",
+                zIndex: 30,
+              }}
+              title="Show Neural Activity"
+            >
+              <BarChart3 size={20} />
+            </button>
+          )}
 
         {/* Floating Memory Preview */}
         {selectedNodeForModal && selectedNodeForModal.memory && (

@@ -1,13 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from "react"
-import {
-  Brain,
-  Loader2,
-  Target,
-  RotateCcw,
-  GripHorizontal,
-  ChevronUp,
-  ChevronDown,
-} from "lucide-react"
+import { Brain, Loader2, Target, RotateCcw, Maximize2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryStats } from "@/hooks/useMemoryStats"
@@ -49,88 +41,12 @@ export default function MemoriesDashboardContent({
   } = useMemoryStats(15)
   const { count: totalMemoryCount } = useMemoryCount()
 
-  // Dashboard layout mode: 'compact' (subjects management) or 'fullscreen' (graph)
+  // Dashboard layout mode: 'compact' (subjects with mini-map) or 'fullscreen' (graph)
   const [dashboardLayoutMode, setDashboardLayoutMode] = useState<
     "compact" | "fullscreen"
   >("compact")
 
-  // Graph height state for resizing (in pixels)
-  const [graphHeight, setGraphHeight] = useState<number>(300) // Default to ~1/3 of typical viewport
-  const [isResizingGraph, setIsResizingGraph] = useState(false)
-  const graphContainerRef = useRef<HTMLDivElement>(null)
   const fitGraphRef = useRef<(() => void) | null>(null)
-
-  // Graph visibility state: 'collapsed' (hidden), 'visible' (shown with custom height)
-  const [graphVisibility, setGraphVisibility] = useState<
-    "collapsed" | "visible"
-  >("visible")
-
-  // Resize handlers for graph height
-  const handleGraphResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault()
-    setIsResizingGraph(true)
-  }, [])
-
-  const handleGraphResize = useCallback(
-    (e: MouseEvent) => {
-      if (!isResizingGraph || !graphContainerRef.current) return
-
-      const container = graphContainerRef.current.closest(
-        ".flex.flex-col.h-full"
-      )
-      if (!container) return
-
-      const containerRect = container.getBoundingClientRect()
-      const newHeight = e.clientY - containerRect.top
-
-      // Constrain between min and max heights
-      const minHeight = 150
-      const maxHeight = Math.max(containerRect.height * 0.9, 300)
-
-      if (newHeight >= minHeight && newHeight <= maxHeight) {
-        setGraphHeight(newHeight)
-      } else if (newHeight < minHeight) {
-        // Auto-collapse if dragged too small
-        setGraphVisibility("collapsed")
-        setIsResizingGraph(false)
-      }
-    },
-    [isResizingGraph]
-  )
-
-  const handleGraphResizeEnd = useCallback(() => {
-    setIsResizingGraph(false)
-  }, [])
-
-  useEffect(() => {
-    if (isResizingGraph) {
-      document.addEventListener("mousemove", handleGraphResize)
-      document.addEventListener("mouseup", handleGraphResizeEnd)
-      document.body.style.cursor = "row-resize"
-      document.body.style.userSelect = "none"
-
-      return () => {
-        document.removeEventListener("mousemove", handleGraphResize)
-        document.removeEventListener("mouseup", handleGraphResizeEnd)
-        document.body.style.cursor = ""
-        document.body.style.userSelect = ""
-      }
-    }
-  }, [isResizingGraph, handleGraphResize, handleGraphResizeEnd])
-
-  // Toggle collapse
-  const toggleGraphCollapse = useCallback(() => {
-    setGraphVisibility((prev) => {
-      const newVisibility = prev === "collapsed" ? "visible" : "collapsed"
-      // When expanding, trigger fit after animation completes
-      if (newVisibility === "visible" && fitGraphRef.current) {
-        setTimeout(() => {
-          fitGraphRef.current?.()
-        }, 550) // Wait for animation to complete (500ms + small buffer)
-      }
-      return newVisibility
-    })
-  }, [])
 
   // Extract subject texts for the cached hook
   const subjectTexts = useMemo(
@@ -315,8 +231,8 @@ export default function MemoriesDashboardContent({
   // Handle subject click - search for that subject in the graph
   const handleSubjectClick = useCallback(
     async (subject: Subject) => {
-      // Ensure graph is visible and search for the subject
-      setGraphVisibility("visible")
+      // Go to fullscreen graph and search for the subject
+      setDashboardLayoutMode("fullscreen")
       await handleSearch(subject.subject_text)
     },
     [handleSearch]
@@ -325,8 +241,8 @@ export default function MemoriesDashboardContent({
   // Handle view pairs - show pairs for a subject
   const handleViewPairs = useCallback(
     async (subject: Subject) => {
-      // Ensure graph is visible and search for the subject
-      setGraphVisibility("visible")
+      // Go to fullscreen graph and search for the subject
+      setDashboardLayoutMode("fullscreen")
       await handleSearch(subject.subject_text)
     },
     [handleSearch]
@@ -334,9 +250,6 @@ export default function MemoriesDashboardContent({
 
   // Reset to top subjects view - instant since data is cached by React Query
   const resetToTopSubjects = useCallback(() => {
-    // Ensure graph is visible when resetting
-    setGraphVisibility("visible")
-
     // Clear search state to show cached top subjects data
     setSearchState({
       isSearching: false,
@@ -405,127 +318,64 @@ export default function MemoriesDashboardContent({
     [networkState.searchTerm, networkState.memories.length]
   )
 
-  // If in compact mode, show subjects management view with optional graph
+  // If in compact mode, show subjects management view with mini-map overlay
   if (dashboardLayoutMode === "compact") {
     return (
-      <div className="flex flex-col h-full">
-        {/* Graph Section */}
-        <div
-          ref={graphContainerRef}
-          className={`relative bg-background overflow-hidden transition-all duration-500 ease-in-out ${
-            graphVisibility === "collapsed" ? "h-0 opacity-0" : "opacity-100"
-          }`}
-          style={{
-            height:
-              graphVisibility === "collapsed" ? "0px" : `${graphHeight}px`,
-            minHeight: graphVisibility === "collapsed" ? "0px" : "150px",
-            maxHeight: graphVisibility === "collapsed" ? "0px" : "90%",
+      <div className="flex flex-col h-full relative">
+        <SubjectsManagementView
+          onSubjectClick={handleSubjectClick}
+          onOpenGraph={() => {
+            setDashboardLayoutMode("fullscreen")
           }}
-        >
-          {/* Graph Content */}
+          onViewPairs={handleViewPairs}
+        />
+
+        {/* Mini-Map Overlay - Fixed top right */}
+        <div className="memory-minimap-overlay">
           {networkState.loading && networkState.isInitialLoad ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <LoadingSpinner size={24} inline={true} />
-              <p className="text-sm text-muted-foreground mt-2">
-                Loading network...
-              </p>
+            <div className="memory-minimap-loading">
+              <LoadingSpinner size={18} inline={true} />
             </div>
           ) : networkState.error ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
-              <Target className="h-8 w-8 text-destructive mb-2" />
-              <p className="text-sm text-muted-foreground">
-                {networkState.error}
-              </p>
+            <div className="memory-minimap-error">
+              <Target className="h-4 w-4 text-destructive" />
             </div>
           ) : networkState.memories.length === 0 ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
-              <Brain className="h-8 w-8 text-muted-foreground mb-2 opacity-50" />
-              <p className="text-sm text-muted-foreground">
-                No memories to display
-              </p>
+            <div className="memory-minimap-empty">
+              <Brain className="h-5 w-5 text-muted-foreground opacity-50" />
             </div>
           ) : (
-            <MemoriesNetworkGraph
-              key={`graph-${networkState.searchTerm}-${networkState.memories.length}`}
-              memories={networkState.memories}
-              rootNodeConfig={rootNodeConfig}
-              pairDetails={networkState.pairDetails}
-              onRootNodeClick={handleRootNodeClick}
-              viewMode={viewMode}
-              onViewModeChange={handleViewModeChange}
-              showCardViewControls={false}
-              context="widescreen"
-              onSearch={handleSearch}
-              onReset={resetToTopSubjects}
-              searchLoading={networkState.loading}
-              defaultShowLegend={false}
-              defaultShowNeuralActivity={false}
-              onFitReady={(fitFn) => {
-                fitGraphRef.current = fitFn
-              }}
-            />
-          )}
-        </div>
-
-        {/* Resize Handle */}
-        <div
-          className={`dashboard-graph-resize-handle ${
-            isResizingGraph ? "dashboard-graph-resize-handle-active" : ""
-          } ${graphVisibility === "collapsed" ? "dashboard-graph-resize-handle-collapsed" : ""}`}
-          onMouseDown={handleGraphResizeStart}
-          style={{
-            cursor: graphVisibility === "collapsed" ? "pointer" : "row-resize",
-          }}
-        >
-          {/* Collapse button - always visible */}
-          {graphVisibility !== "collapsed" && (
-            <button
-              onClick={toggleGraphCollapse}
-              className="dashboard-graph-resize-handle-collapse"
-              title="Collapse graph"
-            >
-              <ChevronUp className="h-3 w-3" />
-            </button>
-          )}
-          {graphVisibility === "collapsed" && (
-            <button
-              onClick={toggleGraphCollapse}
-              className="dashboard-graph-resize-handle-expand"
-              title="Show graph"
-            >
-              <ChevronDown className="h-3 w-3" />
-            </button>
-          )}
-          {/* Resize handle grip - revealed on hover */}
-          <div className="dashboard-graph-resize-handle-grip">
-            <GripHorizontal className="h-4 w-4" />
-          </div>
-        </div>
-
-        {/* Subjects List Section */}
-        <div className="flex-1 overflow-hidden min-h-0 flex flex-col">
-          {graphVisibility === "collapsed" && (
-            <div className="p-2 border-b border-border flex-shrink-0">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={toggleGraphCollapse}
-                className="h-7 px-2 text-xs w-full justify-start"
-              >
-                <Brain className="h-3 w-3 mr-2" />
-                Show Network Graph
-              </Button>
+            <div className="memory-minimap-graph">
+              <MemoriesNetworkGraph
+                key={`minimap-${networkState.searchTerm}-${networkState.memories.length}`}
+                memories={networkState.memories}
+                rootNodeConfig={rootNodeConfig}
+                pairDetails={networkState.pairDetails}
+                onRootNodeClick={handleRootNodeClick}
+                viewMode="graph"
+                onViewModeChange={handleViewModeChange}
+                showCardViewControls={false}
+                context="minimap"
+                onSearch={handleSearch}
+                onReset={resetToTopSubjects}
+                searchLoading={networkState.loading}
+                defaultShowLegend={false}
+                defaultShowNeuralActivity={false}
+                onFitReady={(fitFn) => {
+                  fitGraphRef.current = fitFn
+                }}
+              />
             </div>
           )}
-          <div className="flex-1 overflow-hidden min-h-0">
-            <SubjectsManagementView
-              onSubjectClick={handleSubjectClick}
-              onOpenGraph={() => {
-                setDashboardLayoutMode("fullscreen")
-              }}
-              onViewPairs={handleViewPairs}
-            />
-          </div>
+
+          {/* Expand Button Overlay */}
+          <button
+            className="memory-minimap-expand"
+            onClick={() => setDashboardLayoutMode("fullscreen")}
+            title="Full Graph"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
     )
@@ -545,12 +395,22 @@ export default function MemoriesDashboardContent({
           }}
           className="gap-2"
         >
-          <RotateCcw className="h-4 w-4" />
-          Back to Subjects
+          <X className="h-4 w-4" />
+          Close Graph
         </Button>
         <h2 className="text-sm font-semibold text-muted-foreground">
-          Full Network Graph
+          Memory Network
         </h2>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={resetToTopSubjects}
+          className="gap-2"
+          disabled={networkState.searchTerm === "Top Memory Subjects"}
+        >
+          <RotateCcw className="h-4 w-4" />
+          Reset
+        </Button>
       </div>
 
       {/* Network Visualization */}
