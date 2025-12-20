@@ -1,10 +1,10 @@
-import { LLMModel, ImageModel } from "@/api/services"
+import { ChevronDown, ChevronUp } from "lucide-react"
+import { useMemo, useState } from "react"
+import { ImageModel, LLMModel } from "@/api/services"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { ModelRow } from "./ModelRow"
-import { useState, useMemo } from "react"
-import { ModelDetails } from "./ModelDetails"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
-import { ChevronUp, ChevronDown } from "lucide-react"
+import { ModelDetails } from "./ModelDetails"
+import { ModelRow } from "./ModelRow"
 
 interface ModelGroupProps {
   title: string

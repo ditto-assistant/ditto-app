@@ -1,5 +1,5 @@
+import { ChevronDown, MessageCircle, X } from "lucide-react"
 import React, { useState } from "react"
-import { MessageCircle, ChevronDown, X } from "lucide-react"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
 
@@ -31,8 +31,7 @@ const MemoryCard: React.FC<MemoryCardProps> = ({
   const [subjectsCollapsed, setSubjectsCollapsed] = useState(true)
 
   // Clean prompt text by replacing markdown image syntax with emoji
-  const cleanPrompt =
-    memory.prompt?.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
+  const cleanPrompt = memory.prompt?.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
   const cleanResponse =
     memory.response?.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
 

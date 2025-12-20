@@ -1,14 +1,14 @@
-import { Badge } from "../ui/badge"
 import {
-  SiOpenai,
-  SiGoogle,
   SiAnthropic,
+  SiGoogle,
+  SiOpenai,
   SiX,
 } from "@icons-pack/react-simple-icons"
-import { triggerHaptic, HapticPattern } from "@/lib/haptics"
-import { cn } from "@/lib/utils"
-import { FilterValues } from "./useAllServices"
 import { Layers } from "lucide-react"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { cn } from "@/lib/utils"
+import { Badge } from "../ui/badge"
+import { FilterValues } from "./useAllServices"
 
 interface ModelFiltersProps {
   activeFilters: FilterValues

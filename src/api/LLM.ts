@@ -1,11 +1,11 @@
-import { ErrorPaymentRequired } from "@/types/errors"
-import { routes } from "@/firebaseConfig"
 import { getToken } from "@/api/auth"
-import { getUserTimezoneOffset } from "@/lib/time"
+import { routes } from "@/firebaseConfig"
 import { getDeviceID } from "@/lib/deviceId"
-import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { fetchEventSource } from "@/lib/fetch-event-source"
+import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
+import { ErrorPaymentRequired } from "@/types/errors"
 
 type TextCallback = (text: string) => void
 

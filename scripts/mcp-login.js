@@ -7,7 +7,7 @@
  */
 
 import { execFile } from "child_process"
-import { resolve, dirname } from "path"
+import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 
 // Get current file directory

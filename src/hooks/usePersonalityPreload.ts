@@ -1,7 +1,7 @@
-import { useEffect, useCallback } from "react"
-import { PersonalityStorage } from "@/lib/personalityStorage"
+import { useCallback, useEffect } from "react"
 import { routes } from "@/firebaseConfig"
 import { auth } from "@/lib/firebase"
+import { PersonalityStorage } from "@/lib/personalityStorage"
 
 /**
  * Hook to preload personality assessments on app startup

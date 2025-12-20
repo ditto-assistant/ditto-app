@@ -1,10 +1,10 @@
-import { ReactNode, createContext, useContext, useState } from "react"
-import { useModal } from "./useModal"
-import { getMemories, Memory } from "@/api/getMemories"
-import { getComprehensivePairDetails, ComprehensivePairDetails } from "@/api/kg"
-import { useModelPreferences } from "./useModelPreferences"
-import { auth } from "@/lib/firebase"
+import { createContext, ReactNode, useContext, useState } from "react"
 import { toast } from "sonner"
+import { getMemories, Memory } from "@/api/getMemories"
+import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
+import { auth } from "@/lib/firebase"
+import { useModal } from "./useModal"
+import { useModelPreferences } from "./useModelPreferences"
 
 // Recursively filter out a memory by ID from a memories array
 const filterMemoryById = (memories: Memory[], idToRemove: string): Memory[] => {

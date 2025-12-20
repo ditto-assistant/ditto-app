@@ -1,12 +1,12 @@
+import { ExternalLink, Eye, FileText } from "lucide-react"
 import { useState } from "react"
-import { Eye, ExternalLink, FileText } from "lucide-react"
-import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
-import { useAuth } from "@/hooks/useAuth"
-import { fetchSingleMemory } from "@/api/getSingleMemory"
 import { toast } from "sonner"
-import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { Memory } from "@/api/getMemories"
+import { fetchSingleMemory } from "@/api/getSingleMemory"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { useAuth } from "@/hooks/useAuth"
+import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 
 interface MemoryResultCardProps {
   result: {

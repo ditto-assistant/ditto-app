@@ -1,11 +1,11 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  getPersonalitySyncStatus,
-  updatePersonalitySyncStatus,
   getPersonalityLastSync,
-  PersonalitySyncStatus,
+  getPersonalitySyncStatus,
   PersonalityLastSync,
+  PersonalitySyncStatus,
   UpdatePersonalitySyncStatusRequest,
+  updatePersonalitySyncStatus,
 } from "@/api/personalitySync"
 import { useAuth } from "./useAuth"
 

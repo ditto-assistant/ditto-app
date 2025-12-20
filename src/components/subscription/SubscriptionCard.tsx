@@ -1,16 +1,16 @@
+import { Check } from "lucide-react"
 import React from "react"
 import { SubscriptionTier } from "@/api/subscriptions"
-import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
 import {
   Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
 } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Check } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 interface SubscriptionCardProps {
   tier: SubscriptionTier

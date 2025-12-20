@@ -1,5 +1,5 @@
 import React from "react"
-import { VersionSection, Section } from "./VersionTemplate"
+import { Section, VersionSection } from "./VersionTemplate"
 
 // Define sections for version 0.11.57
 const sections: Section[] = [

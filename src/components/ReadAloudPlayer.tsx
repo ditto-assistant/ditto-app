@@ -1,9 +1,9 @@
-import React, { useState, useRef, useEffect } from "react"
-import { Pause, Play, Volume2, AlertCircle } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
-import { useReadAloud } from "@/hooks/useReadAloud"
+import { AlertCircle, Pause, Play, Volume2 } from "lucide-react"
+import React, { useEffect, useRef, useState } from "react"
 import { ReadTarget } from "@/api/readAloud"
+import { Button } from "@/components/ui/button"
+import { useReadAloud } from "@/hooks/useReadAloud"
+import { cn } from "@/lib/utils"
 
 interface ReadAloudPlayerProps {
   pairID: string

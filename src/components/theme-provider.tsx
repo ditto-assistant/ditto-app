@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react"
-import { useUserPreferences } from "@/hooks/useUser"
-import { useUser } from "@/hooks/useUser"
+import { useUser, useUserPreferences } from "@/hooks/useUser"
 
 type Theme = "dark" | "light" | "system"
 

@@ -1,17 +1,17 @@
-import React, { useRef, useEffect, useCallback } from "react"
 import { PlaneTakeoff } from "lucide-react"
-import { getPlatformInfo } from "@/lib/platform"
+import React, { useCallback, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
-import { Textarea } from "@/components/ui/textarea"
-import { cn } from "@/lib/utils"
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog"
+import { Textarea } from "@/components/ui/textarea"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { getPlatformInfo } from "@/lib/platform"
+import { cn } from "@/lib/utils"
 
 // Modal component for fullscreen compose using ShadCN Dialog
 const ComposeModal: React.FC = () => {

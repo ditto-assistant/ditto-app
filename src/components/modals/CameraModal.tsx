@@ -1,7 +1,7 @@
-import { useRef, useState, useEffect, useCallback, useMemo } from "react"
-import { FlipVertical, X, AlertCircle } from "lucide-react"
-import { HapticPattern, VibrationPatterns, triggerHaptic } from "@/lib/haptics"
+import { AlertCircle, FlipVertical, X } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
+import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 
 interface CameraModalProps {
   isOpen: boolean

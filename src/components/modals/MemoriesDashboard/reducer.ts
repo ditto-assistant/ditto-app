@@ -1,5 +1,5 @@
-import { DashboardState, DashboardAction } from "./types"
-import { deduplicateSubjects, deduplicatePairs } from "./utils"
+import { DashboardAction, DashboardState } from "./types"
+import { deduplicatePairs, deduplicateSubjects } from "./utils"
 
 // Reducer function
 export const dashboardReducer = (

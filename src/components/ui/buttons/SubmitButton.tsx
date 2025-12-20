@@ -1,12 +1,10 @@
-import React, { useEffect } from "react"
+import { useEffect } from "react"
 import { useFormStatus } from "react-dom"
-import { ModalButton } from "./ModalButton"
 import { getPlatformInfo } from "@/lib/platform"
+import { ModalButton } from "./ModalButton"
 
-interface SubmitButtonProps extends Omit<
-  React.ComponentProps<typeof ModalButton>,
-  "children"
-> {
+interface SubmitButtonProps
+  extends Omit<React.ComponentProps<typeof ModalButton>, "children"> {
   submittingText?: string
   submitText?: string
   enableKeyboardShortcut?: boolean

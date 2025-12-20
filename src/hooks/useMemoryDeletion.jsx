@@ -1,9 +1,9 @@
 import { useCallback } from "react"
-import { deleteConversationComplete } from "@/api/userContent"
-import { useConfirmationDialog } from "./useConfirmationDialog"
 import { toast } from "sonner"
-import { useAuth } from "./useAuth"
+import { deleteConversationComplete } from "@/api/userContent"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import { useAuth } from "./useAuth"
+import { useConfirmationDialog } from "./useConfirmationDialog"
 
 export const useMemoryDeletion = () => {
   const { showConfirmationDialog } = useConfirmationDialog()

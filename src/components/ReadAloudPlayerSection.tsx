@@ -1,10 +1,10 @@
-import React, { useState } from "react"
 import { ChevronDown, ChevronUp } from "lucide-react"
+import React, { useState } from "react"
+import { ReadTarget } from "@/api/readAloud"
 import { Button } from "@/components/ui/button"
 import { useReadAloud } from "@/hooks/useReadAloud"
-import { ReadTarget } from "@/api/readAloud"
-import ReadAloudPlayer from "./ReadAloudPlayer"
 import { cn } from "@/lib/utils"
+import ReadAloudPlayer from "./ReadAloudPlayer"
 
 interface ReadAloudPlayerSectionProps {
   pairID: string

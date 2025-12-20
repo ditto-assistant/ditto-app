@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect, useRef } from "react"
-import { startSync, getSyncStatus, SyncStatus } from "@/api/sync"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { getSyncStatus, SyncStatus, startSync } from "@/api/sync"
 import { useAuth } from "@/hooks/useAuth"
 
 export const useMemorySync = (isStreaming: boolean = false) => {

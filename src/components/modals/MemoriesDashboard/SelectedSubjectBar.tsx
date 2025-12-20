@@ -1,5 +1,5 @@
-import React from "react"
 import { Edit2 } from "lucide-react"
+import React from "react"
 import type { Subject } from "@/types/common"
 
 interface SelectedSubjectBarProps {
