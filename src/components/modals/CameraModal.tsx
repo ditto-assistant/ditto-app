@@ -153,7 +153,14 @@ export default function CameraModal({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, currentDeviceIndex, availableDevices.length, isLoadingDevices])
+  }, [
+    isOpen,
+    currentDeviceIndex,
+    isLoadingDevices,
+    availableDevices[currentDeviceIndex]?.deviceId,
+    startCamera,
+    stopCameraFeed,
+  ])
   // Note: startCamera and stopCameraFeed are stable callbacks, omitted from deps
 
   const handleSnap = () => {

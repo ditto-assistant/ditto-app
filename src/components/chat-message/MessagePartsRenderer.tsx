@@ -73,7 +73,7 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
         audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
         audio.removeEventListener("ended", handleEnded)
       }
-    }, [url])
+    }, [])
 
     const handlePlayPause = () => {
       const audio = audioRef.current

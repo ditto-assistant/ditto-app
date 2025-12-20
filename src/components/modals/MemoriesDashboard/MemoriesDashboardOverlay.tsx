@@ -296,14 +296,7 @@ export default function MemoriesDashboardOverlay() {
     }
 
     initializeNetwork()
-  }, [
-    user?.uid,
-    preferences,
-    topSubjects,
-    statsLoading,
-    createTopSubjectsPrompt,
-    loadTopSubjectsData,
-  ])
+  }, [user?.uid, preferences, topSubjects, statsLoading, loadTopSubjectsData])
 
   // Handle manual search - now will be called from MemoriesNetworkGraph
   const handleSearch = useCallback(
@@ -698,7 +691,7 @@ export default function MemoriesDashboardOverlay() {
               }
             />
             <div
-              className="neural-dashboard-legend fixed z-[100] bg-background/95 border border-border/50 rounded-lg p-4 shadow-lg"
+              className="neural-dashboard-legend fixed z-100 bg-background/95 border border-border/50 rounded-lg p-4 shadow-lg"
               style={{
                 top: "50%",
                 left: "50%",

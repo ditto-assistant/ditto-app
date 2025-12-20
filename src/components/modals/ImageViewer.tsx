@@ -86,7 +86,7 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
       audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
       audio.removeEventListener("ended", handleEnded)
     }
-  }, [type, url])
+  }, [type])
 
   const handleDownload = () => {
     triggerHaptic(HapticPattern.Medium)

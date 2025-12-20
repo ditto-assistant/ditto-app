@@ -69,7 +69,7 @@ export default function HomeScreen() {
         openModalHandler()
       }
     }
-  }, [searchParams, modal, setSearchParams, queryClient, userQuery])
+  }, [searchParams, modal, setSearchParams, queryClient])
 
   // Handle showing What's New modal when app is reloaded after update
   useEffect(() => {
