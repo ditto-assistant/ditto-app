@@ -1,5 +1,4 @@
-import React from "react"
-import { VersionSection, Section } from "./VersionTemplate"
+import { Section, VersionSection } from "./VersionTemplate"
 
 const sections: Section[] = [
   {

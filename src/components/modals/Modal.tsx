@@ -261,7 +261,7 @@ export default function Modal({
     if (activeTab instanceof HTMLElement) {
       activeTab.focus()
     }
-  }, [modalState, activeTabId])
+  }, [modalState])
 
   const handleTabChange = (tabId: string) => {
     triggerHaptic(HapticPattern.Light)

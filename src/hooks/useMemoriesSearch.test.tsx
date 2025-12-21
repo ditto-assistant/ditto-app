@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
-import { describe, expect, it, beforeEach, mock } from "bun:test"
-import type { Memory } from "@/api/memories"
+import { beforeEach, describe, expect, it, mock } from "bun:test"
 import type { ComprehensivePairDetails } from "@/api/kg"
+import type { Memory } from "@/api/memories"
+import type { Result } from "@/types/common"
 
 // ============================================================================
 // Test-specific mocks (API and auth)
@@ -9,7 +10,9 @@ import type { ComprehensivePairDetails } from "@/api/kg"
 // ============================================================================
 
 // Create mock functions
-const mockSearchMemories = mock(() => Promise.resolve({ ok: [] as Memory[] }))
+const mockSearchMemories = mock<() => Promise<Result<Memory[]>>>(() =>
+  Promise.resolve({ ok: [] as Memory[] })
+)
 const mockGetComprehensivePairDetails = mock(() =>
   Promise.resolve({ ok: {} as Record<string, ComprehensivePairDetails> })
 )
@@ -19,7 +22,9 @@ const mockUser = {
   email: "test@example.com",
 }
 
-const mockUseAuth = mock(() => ({ user: mockUser }))
+const mockUseAuth = mock<() => { user: typeof mockUser | null }>(() => ({
+  user: mockUser,
+}))
 
 // Mock API modules
 mock.module("@/api/memories", () => ({
@@ -38,8 +43,8 @@ mock.module("./useAuth", () => ({
 // Imports (after mocks are registered)
 // ============================================================================
 
-import { renderHook, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { act, renderHook, waitFor } from "@testing-library/react"
 import { ReactNode } from "react"
 
 import {
@@ -124,7 +129,7 @@ describe("useMemoriesSearch", () => {
     })
 
     it("does not search when user is not authenticated", async () => {
-      mockUseAuth.mockReturnValueOnce({ user: null })
+      mockUseAuth.mockReturnValueOnce({ user: null as null })
 
       const { result } = renderHook(() => useMemoriesSearch(["test"]), {
         wrapper: createWrapper(),
@@ -191,7 +196,7 @@ describe("useMemoriesSearch", () => {
     it("handles API errors", async () => {
       mockSearchMemories.mockResolvedValueOnce({
         err: "Network error occurred",
-      })
+      } as { err: string })
 
       const { result } = renderHook(() => useMemoriesSearch(["test"]), {
         wrapper: createWrapper(),
@@ -215,7 +220,9 @@ describe("useMemoriesSearch", () => {
       await waitFor(() => expect(result.current.isLoading).toBe(false))
       expect(mockSearchMemories).toHaveBeenCalledTimes(1)
 
-      result.current.refetch()
+      act(() => {
+        result.current.refetch()
+      })
 
       await waitFor(() => expect(mockSearchMemories).toHaveBeenCalledTimes(2))
     })
@@ -230,9 +237,13 @@ describe("usePairDetails", () => {
   it("fetches pair details for given IDs", async () => {
     const mockDetails: Record<string, ComprehensivePairDetails> = {
       "pair-1": {
-        similarity: 0.95,
+        id: "pair-1",
+        title: "Memory Pair",
+        description: "",
+        timestamp: null,
+        timestamp_formatted: "",
         subjects: [],
-      } as ComprehensivePairDetails,
+      },
     }
 
     mockGetComprehensivePairDetails.mockResolvedValueOnce({ ok: mockDetails })
@@ -282,9 +293,13 @@ describe("useSearchMemoriesWithDetails", () => {
 
     const mockDetails: Record<string, ComprehensivePairDetails> = {
       "pair-1": {
-        similarity: 0.95,
+        id: "pair-1",
+        title: "Memory Pair",
+        description: "",
+        timestamp: null,
+        timestamp_formatted: "",
         subjects: [],
-      } as ComprehensivePairDetails,
+      },
     }
 
     mockSearchMemories.mockResolvedValueOnce({ ok: mockMemories })
@@ -316,7 +331,9 @@ describe("useSearchMemoriesWithDetails", () => {
 
     expect(result.current.searchTerm).toBe("")
 
-    result.current.search("new query")
+    act(() => {
+      result.current.search("new query")
+    })
 
     await waitFor(() => expect(result.current.searchTerm).toBe("new query"))
     expect(mockSearchMemories).toHaveBeenCalledWith(

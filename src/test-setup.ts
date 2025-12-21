@@ -10,8 +10,8 @@
  * Bun provides native Web APIs (File, fetch, Request, Response) but not DOM.
  */
 
-import { GlobalRegistrator } from "@happy-dom/global-registrator"
 import { mock } from "bun:test"
+import { GlobalRegistrator } from "@happy-dom/global-registrator"
 
 // Register happy-dom globals (document, window, etc.)
 GlobalRegistrator.register()

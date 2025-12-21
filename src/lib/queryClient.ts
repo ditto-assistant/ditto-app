@@ -1,10 +1,10 @@
 import { QueryClient } from "@tanstack/react-query"
-import { get, set, del } from "idb-keyval"
 import {
   PersistedClient,
   Persister,
   PersistQueryClientOptions,
 } from "@tanstack/react-query-persist-client"
+import { del, get, set } from "idb-keyval"
 
 // Cache configuration
 const ONE_HOUR_MS = 1000 * 60 * 60

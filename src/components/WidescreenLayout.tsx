@@ -1,26 +1,26 @@
-import React, {
-  ReactNode,
-  useEffect,
-  useState,
-  useRef,
-  useCallback,
-} from "react"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
-import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
-import MemoriesDashboardContent from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
-import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
-import { useTheme } from "@/components/theme-provider"
-import { useModal } from "@/hooks/useModal"
 import {
-  ChevronRight,
-  ChevronLeft,
-  GripVertical,
   Brain,
+  ChevronLeft,
+  ChevronRight,
+  GripVertical,
   MessageSquare,
 } from "lucide-react"
+import React, {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import { Memory } from "@/api/memories"
+import MemoriesDashboardContent from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
+import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
+import { useTheme } from "@/components/theme-provider"
+import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { useModal } from "@/hooks/useModal"
 import { cn } from "@/lib/utils"
 import "./WidescreenLayout.css"
 import "@/components/modals/MemoryNetwork.css"
@@ -248,7 +248,7 @@ export default function WidescreenLayout({
 
     // Update the previous ref
     previousRootMemoryRef.current = currentRootMemory
-  }, [currentRootMemory, isWidescreen, showDashboard, setShowDashboard])
+  }, [currentRootMemory, isWidescreen, showDashboard])
 
   // Resize handle handlers
   const handleResizeStart = useCallback((e: React.MouseEvent) => {

@@ -1,40 +1,40 @@
-import React, { Suspense, lazy } from "react"
+import { ReactQueryDevtools } from "@tanstack/react-query-devtools"
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
+import React, { lazy, Suspense } from "react"
+import { createPortal } from "react-dom"
 import {
   createBrowserRouter,
-  RouterProvider,
-  Route,
   createRoutesFromElements,
+  Route,
+  RouterProvider,
 } from "react-router"
-import { Toaster } from "@/components/ui/sonner"
-import { createPortal } from "react-dom"
+import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
+import { ThemeProvider } from "@/components/theme-provider"
+import UpdateNotification from "@/components/UpdateNotification"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
-import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
-import { AuthProvider } from "@/hooks/useAuth"
-import { MemoryCountProvider } from "@/hooks/useMemoryCount"
-import { ModelPreferencesProvider } from "@/hooks/useModelPreferences"
-import { ImageViewerProvider } from "@/hooks/useImageViewer"
-import { getPlatformInfo } from "@/lib/platform"
-import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
-import { ReactQueryDevtools } from "@tanstack/react-query-devtools"
-import { queryClient, persistOptions } from "@/lib/queryClient"
-import { ModalProvider, ModalRegistry } from "@/hooks/useModal"
-import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
-import { MemoryNetworkProvider } from "@/hooks/useMemoryNetwork"
-import { MemoryNodeViewerProvider } from "@/hooks/useMemoryNodeViewer"
-import { ConversationProvider } from "./hooks/useConversationHistory"
-import { PromptStorageProvider } from "@/hooks/usePromptStorage"
+import { Toaster } from "@/components/ui/sonner"
+import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { MemorySyncProvider } from "@/contexts/MemorySyncContext"
-import { ServicesProvider } from "@/hooks/useServices"
-import { ReadAloudProvider } from "@/hooks/useReadAloud"
-import { initUpdateService } from "@/lib/updateService"
-import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
-import UpdateNotification from "@/components/UpdateNotification"
-import WhatsNew from "@/components/WhatsNew/WhatsNew"
-import Layout from "./components/ui/Layout"
-import { ThemeProvider } from "@/components/theme-provider"
+import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
+import { AuthProvider } from "@/hooks/useAuth"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
-import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
+import { ImageViewerProvider } from "@/hooks/useImageViewer"
+import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
+import { MemoryCountProvider } from "@/hooks/useMemoryCount"
+import { MemoryNetworkProvider } from "@/hooks/useMemoryNetwork"
+import { MemoryNodeViewerProvider } from "@/hooks/useMemoryNodeViewer"
+import { ModalProvider, ModalRegistry } from "@/hooks/useModal"
+import { ModelPreferencesProvider } from "@/hooks/useModelPreferences"
+import { PromptStorageProvider } from "@/hooks/usePromptStorage"
+import { ReadAloudProvider } from "@/hooks/useReadAloud"
+import { ServicesProvider } from "@/hooks/useServices"
+import { getPlatformInfo } from "@/lib/platform"
+import { persistOptions, queryClient } from "@/lib/queryClient"
+import { initUpdateService } from "@/lib/updateService"
+import Layout from "./components/ui/Layout"
+import { ConversationProvider } from "./hooks/useConversationHistory"
 
 initUpdateService()
 
@@ -76,7 +76,9 @@ const MemoryNodeModal = loadE(
 )
 const PersonalityAssessmentOverlay = loadE(
   () =>
-    import("@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay")
+    import(
+      "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
+    )
 )
 const ComposeModal = loadE(() => import("@/components/modals/ComposeModal"))
 // const TestWhatsNew = loadE(() => import("@/components/WhatsNew/TestWhatsNew"))

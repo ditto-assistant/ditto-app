@@ -1,27 +1,27 @@
-import React, { useState, useEffect, useCallback, useRef } from "react"
 import {
-  Search,
-  Edit2,
-  Check,
-  X,
-  ChevronRight,
   Brain,
+  Check,
+  ChevronRight,
+  Edit2,
   Hash,
   Loader2,
+  Search,
+  X,
 } from "lucide-react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
+import {
+  getTopSubjects,
+  renameSubject,
+  searchSubjects,
+  updateSubjectDescription,
+} from "@/api/kg"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
-import {
-  getTopSubjects,
-  searchSubjects,
-  renameSubject,
-  updateSubjectDescription,
-} from "@/api/kg"
 import { Subject } from "@/types/common"
-import { toast } from "sonner"
 import "@/components/modals/MemoryNetwork.css"
 
 interface SubjectsManagementViewProps {

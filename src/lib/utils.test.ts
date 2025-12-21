@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test"
 import {
-  validateFileSize,
-  validateFileSizeCallback,
   MAX_FILE_SIZE_BYTES,
   MAX_FILE_SIZE_MB,
+  validateFileSize,
+  validateFileSizeCallback,
 } from "./utils"
 
 describe("validateFileSize", () => {

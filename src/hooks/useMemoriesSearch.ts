@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { useState, useCallback } from "react"
-import { searchMemories, Memory } from "@/api/memories"
-import { getComprehensivePairDetails, ComprehensivePairDetails } from "@/api/kg"
+import { useCallback, useState } from "react"
+import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
+import { Memory, searchMemories } from "@/api/memories"
 import { useAuth } from "./useAuth"
 
 // Query keys for consistent caching
