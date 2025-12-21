@@ -248,8 +248,7 @@
 
 /* Adjust SubjectsManagementView when inside container with docked minimap */
 /* Header row padding and border fix */
-.memory-dashboard-with-minimap
-  .subjects-management-view
+.memory-dashboard-with-minimap .subjects-management-view
   > .flex.items-center.justify-between.p-4.border-b {
   padding-right: 148px;
   border-bottom: none;
