@@ -1,10 +1,10 @@
 import { createContext, ReactNode, useContext, useState } from "react"
 import { toast } from "sonner"
-import { getMemories, Memory } from "@/api/getMemories"
+import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
-import { auth } from "@/lib/firebase"
+import { getMemoryById } from "@/api/memories"
+import { waitForAuthReady } from "@/lib/fetch"
 import { useModal } from "./useModal"
-import { useModelPreferences } from "./useModelPreferences"
 
 // Recursively filter out a memory by ID from a memories array
 const filterMemoryById = (memories: Memory[], idToRemove: string): Memory[] => {

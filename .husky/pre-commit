@@ -1,1 +1,8 @@
-./scripts/run-tool.ts biome check --staged
+# Run biome check, but allow commits if no files were processed (e.g., YAML-only changes)
+OUTPUT=$(./scripts/run-tool.ts biome check --staged 2>&1) || {
+  if echo "$OUTPUT" | grep -q "No files were processed"; then
+    exit 0
+  fi
+  echo "$OUTPUT"
+  exit 1
+}
