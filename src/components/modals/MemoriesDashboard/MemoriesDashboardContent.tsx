@@ -318,10 +318,11 @@ export default function MemoriesDashboardContent({
     [networkState.searchTerm, networkState.memories.length]
   )
 
-  // If in compact mode, show subjects management view with mini-map overlay
+  // If in compact mode, show subjects management view with docked mini-map
   if (dashboardLayoutMode === "compact") {
     return (
-      <div className="flex flex-col h-full relative">
+      <div className="flex flex-col h-full bg-background relative memory-dashboard-with-minimap">
+        {/* Subjects list - with padding to avoid minimap */}
         <SubjectsManagementView
           onSubjectClick={handleSubjectClick}
           onOpenGraph={() => {
@@ -330,8 +331,8 @@ export default function MemoriesDashboardContent({
           onViewPairs={handleViewPairs}
         />
 
-        {/* Mini-Map Overlay - Fixed top right */}
-        <div className="memory-minimap-overlay">
+        {/* Docked Mini-Map - positioned absolutely but content avoids it */}
+        <div className="memory-minimap-docked">
           {networkState.loading && networkState.isInitialLoad ? (
             <div className="memory-minimap-loading">
               <LoadingSpinner size={18} inline={true} />
