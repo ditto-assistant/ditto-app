@@ -1,51 +1,51 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  Brain,
-  User,
-  Award,
-  X as LucideX,
-  RefreshCw,
-  MessageSquare,
-  Clock,
-  Sparkles,
-  Zap,
-  ChevronRight,
-  Star,
-  CheckCircle,
   AlertCircle,
-  Loader2,
-  Timer,
-  Info,
-  Heart,
-  Users,
-  Target,
+  Award,
+  Brain,
+  CheckCircle,
+  ChevronRight,
+  Clock,
   Coffee,
+  Heart,
+  Info,
+  Loader2,
+  X as LucideX,
+  MessageSquare,
+  RefreshCw,
+  Sparkles,
+  Star,
+  Target,
+  Timer,
+  User,
+  Users,
+  Zap,
 } from "lucide-react"
-import { useAuth } from "@/hooks/useAuth"
-import { usePersonalityAssessments } from "./hooks/usePersonalityAssessments"
-import { useMemoryCount } from "@/hooks/useMemoryCount"
-import Modal from "@/components/modals/Modal"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
-import { cn } from "@/lib/utils"
-import BigFiveResults from "./components/BigFiveResults"
-import MBTIResults from "./components/MBTIResults"
-import DISCResults from "./components/DISCResults"
-import { BigFivePentagon } from "./components/BigFivePentagon"
+import Modal from "@/components/modals/Modal"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { routes } from "@/firebaseConfig"
+import { useAuth } from "@/hooks/useAuth"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
-  PersonalityAssessment,
-  BigFiveResults as BigFiveResultsType,
-  MBTIResults as MBTIResultsType,
-  DISCResults as DISCResultsType,
-} from "./types/assessmentTypes"
-import {
-  usePersonalitySyncStatus,
   usePersonalityLastSync,
+  usePersonalitySyncStatus,
   useUpdatePersonalitySyncStatus,
 } from "@/hooks/usePersonalitySyncStatus"
+import { cn } from "@/lib/utils"
+import { BigFivePentagon } from "./components/BigFivePentagon"
+import BigFiveResults from "./components/BigFiveResults"
+import DISCResults from "./components/DISCResults"
+import MBTIResults from "./components/MBTIResults"
+import { usePersonalityAssessments } from "./hooks/usePersonalityAssessments"
+import {
+  BigFiveResults as BigFiveResultsType,
+  DISCResults as DISCResultsType,
+  MBTIResults as MBTIResultsType,
+  PersonalityAssessment,
+} from "./types/assessmentTypes"
 
 interface LastSyncStatus {
   can_sync: boolean

@@ -1,8 +1,8 @@
 import { useAllServices } from "@/hooks/useAllServices"
-import { ModelList } from "./ModelList"
-import { ModelFilters } from "./ModelFilters"
-import { SelectedModel } from "./SelectedModel"
 import { cn } from "@/lib/utils"
+import { ModelFilters } from "./ModelFilters"
+import { ModelList } from "./ModelList"
+import { SelectedModel } from "./SelectedModel"
 
 export const ModelPreferencesModal: React.FC = () => {
   // Get all models data with filtering, grouping, etc.

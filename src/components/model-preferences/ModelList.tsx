@@ -1,21 +1,21 @@
-import { useUser } from "@/hooks/useUser"
-import { LLMModel, ImageModel } from "@/api/services"
-import { useModal } from "@/hooks/useModal"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { useState, useMemo } from "react"
-import { ModelDetails } from "./ModelDetails"
-import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
-import { ModelCard } from "./ModelCard"
-import { ModelRow } from "./ModelRow" // Keeping for list view if needed or fallback
+import { ArrowUpDown, Check } from "lucide-react"
+import { useMemo, useState } from "react"
+import { ImageModel, LLMModel } from "@/api/services"
+import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Button } from "@/components/ui/button"
-import { ArrowUpDown, Check } from "lucide-react"
+import { useModal } from "@/hooks/useModal"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { useUser } from "@/hooks/useUser"
+import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
+import { ModelCard } from "./ModelCard"
+import { ModelDetails } from "./ModelDetails"
+import { ModelRow } from "./ModelRow" // Keeping for list view if needed or fallback
 
 interface ModelListProps {
   models: (LLMModel | ImageModel)[]

@@ -1,5 +1,5 @@
-import { useEffect, RefObject } from "react"
 import { debounce } from "perfect-debounce"
+import { RefObject, useEffect } from "react"
 
 interface UseAutoResizeTextareaOptions {
   value: string

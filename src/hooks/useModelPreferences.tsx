@@ -1,15 +1,15 @@
-import { useContext, createContext } from "react"
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { createContext, useContext } from "react"
 import { toast } from "sonner"
-import { DEFAULT_PREFERENCES, MEMORY_CONFIG } from "@/constants"
-import { ModelPreferences } from "@/types/llm"
-import { useAuth } from "./useAuth"
-import { useUser } from "./useUser"
+import { User } from "@/api/getUser"
 import {
   UserPreferencesUpdate,
   updateUserPreferences,
 } from "@/api/userPreferences"
-import { User } from "@/api/getUser"
+import { DEFAULT_PREFERENCES, MEMORY_CONFIG } from "@/constants"
+import { ModelPreferences } from "@/types/llm"
+import { useAuth } from "./useAuth"
+import { useUser } from "./useUser"
 
 const ModelPreferencesContext = createContext<
   ReturnType<typeof useModels> | undefined

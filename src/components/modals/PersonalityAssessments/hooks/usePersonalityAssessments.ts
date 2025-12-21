@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from "react"
-import { auth } from "@/lib/firebase"
+import { useCallback, useEffect, useState } from "react"
 import { routes } from "@/firebaseConfig"
+import { auth } from "@/lib/firebase"
 import { PersonalityStorage } from "@/lib/personalityStorage"
 import { PersonalityAssessment } from "../types/assessmentTypes"
 

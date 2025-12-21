@@ -1,4 +1,5 @@
 import { $ } from "bun"
+
 const BROWSERTOOLS_PORT = 3025
 
 /**

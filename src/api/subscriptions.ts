@@ -1,6 +1,6 @@
-import { Result } from "@/types/common"
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { Result } from "@/types/common"
 
 export interface SubscriptionPrice {
   lookupKey: string

@@ -1,7 +1,7 @@
 import { z } from "zod"
-import { Result } from "@/types/common"
 import { routes } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { Result } from "@/types/common"
 
 // Response schemas
 export const SubjectWithCountSchema = z.object({

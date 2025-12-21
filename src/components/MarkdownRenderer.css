@@ -582,7 +582,7 @@
 }
 
 .markdown-table-row:hover {
-  background-color: var(--muted/50);
+  background-color: var(--muted / 50);
 }
 
 .markdown-table-row:last-child {
@@ -690,7 +690,7 @@
 }
 
 .dark .markdown-table-row:hover {
-  background-color: var(--muted/30);
+  background-color: var(--muted / 30);
 }
 
 .dark .markdown-table-cell {

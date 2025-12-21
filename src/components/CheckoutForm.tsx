@@ -1,8 +1,8 @@
+import { JSX } from "react"
+import { Button } from "@/components/ui/button"
+import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth, useAuthToken } from "@/hooks/useAuth"
 import { routes } from "../firebaseConfig"
-import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
-import { Button } from "@/components/ui/button"
-import { JSX } from "react"
 import "./CheckoutForm.css"
 
 interface CheckoutFormProps {

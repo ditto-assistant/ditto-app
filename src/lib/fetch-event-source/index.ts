@@ -1,6 +1,6 @@
 export {
-  fetchEventSource,
-  type FetchEventSourceInit,
   EventStreamContentType,
+  type FetchEventSourceInit,
+  fetchEventSource,
 } from "./fetch"
 export type { EventSourceMessage } from "./parse"

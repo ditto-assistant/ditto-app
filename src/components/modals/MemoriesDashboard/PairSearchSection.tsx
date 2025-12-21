@@ -1,9 +1,9 @@
-import React from "react"
 import { Info } from "lucide-react"
+import React from "react"
+import { Memory } from "@/api/getMemories"
 import { Button } from "@/components/ui/button"
+import type { Pair, Subject } from "@/types/common"
 import MemoriesListView from "./MemoriesListView"
-import type { Subject, Pair } from "@/types/common"
-import { Memory } from "@/api/memories"
 
 interface PairSearchSectionProps {
   selectedSubject: Subject

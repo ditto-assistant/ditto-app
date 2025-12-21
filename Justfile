@@ -15,9 +15,9 @@ build-dev:
 # build and serve the development version
 bs: build-dev serve
 
-# Format only changed files (staged + unstaged)
+# Format only staged files
 format:
-	./scripts/format-prettier.sh --write --diff
+	bun scripts/run-tool.ts biome check --write --staged
 alias fmt := format
 
 # Format all files

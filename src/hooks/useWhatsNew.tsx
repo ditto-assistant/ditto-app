@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { getUpdateState } from "@/lib/updateService"
-import { useModal } from "./useModal"
 import { useAuth } from "./useAuth"
+import { useModal } from "./useModal"
 import {
-  useWhatsNewDismissedVersions,
   useSaveWhatsNewDismissedVersions,
+  useWhatsNewDismissedVersions,
 } from "./useWhatsNewPreferences"
 
 interface UseWhatsNewReturn {

@@ -1,8 +1,8 @@
-import React, { useState, useCallback, useRef, useEffect } from "react"
-import { Zap, Info } from "lucide-react"
-import { useUser } from "@/hooks/useUser"
-import { Slider } from "@/components/ui/slider"
+import { Info, Zap } from "lucide-react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { Slider } from "@/components/ui/slider"
+import { useUser } from "@/hooks/useUser"
 import { cn } from "@/lib/utils"
 
 interface MemorySliderProps {

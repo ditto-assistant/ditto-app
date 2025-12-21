@@ -1,5 +1,5 @@
+import { ChevronUp, Pause, Play, RotateCcw, RotateCw } from "lucide-react"
 import React from "react"
-import { Play, Pause, RotateCcw, RotateCw, ChevronUp } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { cn } from "@/lib/utils"

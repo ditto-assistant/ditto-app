@@ -1,13 +1,13 @@
-import { useState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
-import { useUser } from "@/hooks/useUser"
-import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+import { CheckCircle, Coins } from "lucide-react"
+import { useEffect, useState } from "react"
 import { CheckoutForm } from "@/components/CheckoutForm"
 import Modal from "@/components/modals/Modal"
+import { Button } from "@/components/ui/button"
+import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useModal } from "@/hooks/useModal"
-import { CheckCircle, Coins } from "lucide-react"
+import { useUser } from "@/hooks/useUser"
+import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
-import { HapticPattern, VibrationPatterns, triggerHaptic } from "@/lib/haptics"
 
 const PricingTiers = [
   { price: 5, tokens: "5B", bonus: "0%" },

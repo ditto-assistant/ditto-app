@@ -1,49 +1,33 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react"
+import {
+  AudioLines,
+  Camera,
+  Crown,
+  Expand,
+  FileText,
+  Image,
+  Paperclip,
+  SendHorizonal,
+  Square,
+  X,
+} from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import {
-  Paperclip,
-  Image,
-  Camera,
-  SendHorizonal,
-  Expand,
-  Crown,
-  X,
-  Square,
-  FileText,
-  AudioLines,
-} from "lucide-react"
-import {
-  prompt,
   cancelPrompt,
   getStreamStatus,
   type PromptV2Content,
+  prompt,
 } from "@/api/LLM"
-import { uploadImage, uploadFile } from "@/api/userContent"
-import { PersonalityStorage } from "@/lib/personalityStorage"
-import { cn, validateFileSizeCallback } from "@/lib/utils"
-import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { ErrorPaymentRequired } from "@/types/errors"
-import { useAuth } from "@/hooks/useAuth"
-import { useMemoryStats, stringifyTopSubjects } from "@/hooks/useMemoryStats"
-import { useComposeContext } from "@/contexts/ComposeContext"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
-import { useMediaViewer } from "@/hooks/useImageViewer"
-import { useModal } from "@/hooks/useModal"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { getPlatformInfo } from "@/lib/platform"
-import { useUser } from "@/hooks/useUser"
-import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
+import { uploadFile, uploadImage } from "@/api/userContent"
 import { useTheme } from "@/components/theme-provider"
-import { useCameraAvailability } from "@/hooks/useCameraAvailability"
-import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
   CardContent,
+  CardFooter,
   CardHeader,
   CardTitle,
-  CardFooter,
 } from "@/components/ui/card"
 import {
   DropdownMenu,
@@ -57,6 +41,22 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useComposeContext } from "@/contexts/ComposeContext"
+import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
+import { useAuth } from "@/hooks/useAuth"
+import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useCameraAvailability } from "@/hooks/useCameraAvailability"
+import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useMediaViewer } from "@/hooks/useImageViewer"
+import { stringifyTopSubjects, useMemoryStats } from "@/hooks/useMemoryStats"
+import { useModal } from "@/hooks/useModal"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { useUser } from "@/hooks/useUser"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { PersonalityStorage } from "@/lib/personalityStorage"
+import { getPlatformInfo } from "@/lib/platform"
+import { cn, validateFileSizeCallback } from "@/lib/utils"
+import { ErrorPaymentRequired } from "@/types/errors"
 
 interface SendMessageProps {
   onCameraOpen: () => void

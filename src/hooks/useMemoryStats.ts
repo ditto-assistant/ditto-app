@@ -1,7 +1,7 @@
-import { useAuth } from "./useAuth"
+import { useQuery } from "@tanstack/react-query"
 import { getTopSubjects } from "@/api/kg"
 import { Subject } from "@/types/common"
-import { useQuery } from "@tanstack/react-query"
+import { useAuth } from "./useAuth"
 
 const ONE_HOUR_MS = 1000 * 60 * 60
 

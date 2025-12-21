@@ -1,29 +1,29 @@
-import React, { useEffect, useRef, useState, useCallback } from "react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
 import "./ChatFeed.css"
 import { ChevronDown } from "lucide-react"
 import { toast } from "sonner"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { useComposeContext } from "@/contexts/ComposeContext"
+import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
 import {
   OptimisticMemory,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
-import { getPlatformInfo } from "@/lib/platform"
-import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useReducedMotion } from "@/hooks/useReducedMotion"
-import { useComposeContext } from "@/contexts/ComposeContext"
-import ChatMessage from "./chat-message/ChatMessage"
-import TypingIndicator from "./chat-message/TypingIndicator"
+import { getPlatformInfo } from "@/lib/platform"
 import {
+  A11Y_CONSTANTS,
   SCROLL_CONSTANTS,
   UI_CONSTANTS,
-  A11Y_CONSTANTS,
 } from "./ChatFeed/constants"
 import type {
   CustomScrollToBottomProps,
-  ScrollBehavior,
   ForceScrollFunction,
+  ScrollBehavior,
   ScrollDetectionFunction,
 } from "./ChatFeed/types"
+import ChatMessage from "./chat-message/ChatMessage"
+import TypingIndicator from "./chat-message/TypingIndicator"
 
 // Custom hook for timeout cleanup management
 function useTimeoutCleanup() {
@@ -425,6 +425,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
         const isBottom =
           distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
 
+        // Detect scroll direction
         const isStreamingMode = streamingTimeoutRef.current !== null
 
         // Explicit detach tracking: check if user is detached from bottom

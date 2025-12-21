@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { getLLMModel, getImageModel } from "@/api/modelServices"
-import { Model } from "@/types/llm"
+import { getImageModel, getLLMModel } from "@/api/modelServices"
 import { useAuth } from "@/hooks/useAuth"
+import { Model } from "@/types/llm"
 
 /**
  * Hook for fetching a specific LLM model by ID

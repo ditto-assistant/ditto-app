@@ -1,32 +1,32 @@
 import {
-  createContext,
-  useContext,
-  ReactNode,
-  useState,
-  useCallback,
-  useEffect,
-} from "react"
-import {
+  InfiniteData,
   useInfiniteQuery,
   useQueryClient,
-  InfiniteData,
 } from "@tanstack/react-query"
-import { useAuth, useAuthToken } from "./useAuth"
-import { BASE_URL } from "@/firebaseConfig"
-import { Memory } from "@/api/memories"
-import { cancelPrompt, type PromptV2Content } from "@/api/LLM"
 import {
-  onMemoryUpdated,
+  createContext,
+  ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react"
+import { Memory } from "@/api/getMemories"
+import { cancelPrompt, type PromptV2Content } from "@/api/LLM"
+import { BASE_URL } from "@/firebaseConfig"
+import {
   type MemoryUpdatedEventDetail,
+  onMemoryUpdated,
 } from "@/lib/memoryEvents"
+import { useAuth, useAuthToken } from "./useAuth"
 
 interface ConversationResponse {
   items: Memory[]
   nextCursor: string
 }
 
+import { ContentV2 } from "@/api/getMemories"
 import { ToolCallInfo } from "@/api/LLM"
-import { ContentV2 } from "@/api/memories"
 
 export interface OptimisticMemory extends Omit<Memory, "prompt" | "response"> {
   isOptimistic?: boolean

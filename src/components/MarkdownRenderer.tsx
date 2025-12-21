@@ -1,25 +1,25 @@
+import { Copy, Link as LinkIcon } from "lucide-react"
 import React from "react"
 import ReactMarkdown from "react-markdown"
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter"
 import {
-  vscDarkPlus,
   oneLight,
+  vscDarkPlus,
 } from "react-syntax-highlighter/dist/esm/styles/prism"
-import { toast } from "sonner"
-import { Copy, Link as LinkIcon } from "lucide-react"
-import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
-import { getPlatformInfo } from "@/lib/platform"
-import { useTheme } from "@/components/theme-provider"
-import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
-import { useAuth } from "@/hooks/useAuth"
-import { fetchSingleMemory } from "@/api/getSingleMemory"
-import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
-import { Memory } from "@/api/memories"
+import addClasses from "rehype-class-names"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
-import addClasses from "rehype-class-names"
+import { toast } from "sonner"
+import { Memory } from "@/api/getMemories"
+import { fetchSingleMemory } from "@/api/getSingleMemory"
+import { useTheme } from "@/components/theme-provider"
+import { useAuth } from "@/hooks/useAuth"
+import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
+import { getPlatformInfo } from "@/lib/platform"
 import "./MarkdownRenderer.css"
-import { triggerHaptic, HapticPattern } from "@/lib/haptics"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 interface MarkdownRendererProps {
   className?: string

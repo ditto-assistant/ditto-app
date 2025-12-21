@@ -1,5 +1,5 @@
-import { Memory } from "@/api/memories"
-import type { Subject, Pair } from "@/types/common"
+import { Memory } from "@/api/getMemories"
+import type { Pair, Subject } from "@/types/common"
 
 // Utility function to deduplicate subjects by ID
 export const deduplicateSubjects = (

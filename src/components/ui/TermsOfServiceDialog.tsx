@@ -1,8 +1,7 @@
 import { useNavigate } from "react-router"
+import { toast } from "sonner"
 import { deleteUserAccount } from "@/api/userContent"
-import { useAuth } from "@/hooks/useAuth"
-import { useTermsOfService } from "@/hooks/useTermsOfService"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -10,9 +9,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
+import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { cn } from "@/lib/utils"
-import { toast } from "sonner"
 import MarkdownRenderer from "../MarkdownRenderer"
 
 export interface TermsOfServiceProps {

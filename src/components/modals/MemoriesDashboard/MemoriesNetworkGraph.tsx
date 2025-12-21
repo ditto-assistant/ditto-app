@@ -1,40 +1,40 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react"
-import { debounce } from "perfect-debounce"
 import {
+  ArrowLeft,
   BarChart3,
   Brain,
-  X,
-  Info,
-  ArrowLeft,
-  Grid3X3,
   ChevronLeft,
   ChevronRight,
-  Target,
-  RotateCcw,
   ChevronUp,
-  Search,
+  Grid3X3,
+  Info,
   Loader2,
-  Focus,
+  Maximize2,
+  RotateCcw,
+  Search,
+  Target,
+  X,
 } from "lucide-react"
+import { debounce } from "perfect-debounce"
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import ChatMessage from "@/components/chat-message/ChatMessage"
-import MemoryCard from "@/components/MemoryCard"
-import { Memory } from "@/api/memories"
-import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
-import { getPlatformInfo } from "@/lib/platform"
-import { useTheme } from "@/components/theme-provider"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { DataSet } from "vis-data"
 import {
-  Network as VisNetwork,
-  Node,
   Edge,
-  Options,
   FitOptions,
+  Node,
+  Options,
+  Network as VisNetwork,
 } from "vis-network"
+import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
+import ChatMessage from "@/components/chat-message/ChatMessage"
+import MemoryCard from "@/components/MemoryCard"
+import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
 // Using WeakMap to allow garbage collection when references are no longer needed

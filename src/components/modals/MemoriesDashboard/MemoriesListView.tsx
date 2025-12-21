@@ -1,7 +1,7 @@
 import React from "react"
+import { Memory } from "@/api/getMemories"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import { Pair } from "@/types/common"
-import { Memory } from "@/api/memories"
 
 interface MemoriesListViewProps {
   memories: (Pair & { level?: number })[] // Updated to include the level property

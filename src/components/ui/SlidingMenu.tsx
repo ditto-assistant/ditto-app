@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from "react"
 import "./SlidingMenu.css"
-import { useUser } from "@/hooks/useUser"
 import { Crown } from "lucide-react"
-import { useModal } from "@/hooks/useModal"
 import { createPortal } from "react-dom"
+import { useModal } from "@/hooks/useModal"
+import { useUser } from "@/hooks/useUser"
 
 interface MenuItem {
   icon: React.ReactNode

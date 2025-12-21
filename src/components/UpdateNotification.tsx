@@ -1,18 +1,19 @@
 import { useEffect, useState } from "react"
-import {
-  getUpdateState,
-  applyUpdate,
-  UPDATE_READY,
-  UPDATE_ERROR,
-} from "@/lib/updateService"
 import { Button } from "@/components/ui/button"
+import { getPlatformInfo } from "@/lib/platform"
+import {
+  applyUpdate,
+  getUpdateState,
+  UPDATE_ERROR,
+  UPDATE_READY,
+} from "@/lib/updateService"
 import { cn } from "@/lib/utils"
 import { UpdateServiceState } from "@/types/common"
-import { getPlatformInfo } from "@/lib/platform"
 
 const UpdateNotification = () => {
-  const [updateState, setUpdateState] =
-    useState<UpdateServiceState>(getUpdateState())
+  const [updateState, setUpdateState] = useState<UpdateServiceState>(
+    getUpdateState()
+  )
   const [visible, setVisible] = useState<boolean>(false)
   const { isPWA, safeAreaBottom } = getPlatformInfo()
 

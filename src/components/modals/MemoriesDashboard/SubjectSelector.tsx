@@ -1,8 +1,8 @@
+import { Check, Edit2, X } from "lucide-react"
 import React from "react"
-import { Edit2, Check, X } from "lucide-react"
-import type { Subject } from "@/types/common"
-import { renameSubject } from "@/api/kg"
 import { toast } from "sonner"
+import { renameSubject } from "@/api/kg"
+import type { Subject } from "@/types/common"
 
 interface SubjectSelectorProps {
   subjects: Subject[]

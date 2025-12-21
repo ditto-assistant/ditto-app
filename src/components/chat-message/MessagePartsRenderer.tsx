@@ -1,17 +1,17 @@
-import MarkdownRenderer from "../MarkdownRenderer"
-import { ContentV2, CreateImageResultSchema } from "@/api/memories"
-import { z } from "zod"
 import {
-  Wrench,
-  Play,
-  Volume2,
-  FileText,
-  Pause,
   Brain,
   ChevronDown,
   ChevronRight,
+  FileText,
   Image as ImageIcon,
+  Pause,
+  Play,
+  Volume2,
+  Wrench,
 } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { z } from "zod"
+import { ContentV2, CreateImageResultSchema } from "@/api/getMemories"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -19,7 +19,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
-import { useState, useRef, useEffect } from "react"
+import MarkdownRenderer from "../MarkdownRenderer"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 
@@ -73,7 +73,7 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
         audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
         audio.removeEventListener("ended", handleEnded)
       }
-    }, [url])
+    }, [])
 
     const handlePlayPause = () => {
       const audio = audioRef.current

@@ -1,16 +1,16 @@
-import { LLMModel, ImageModel } from "@/api/services"
-import { Vendor } from "@/types/llm"
-import { triggerHaptic, HapticPattern } from "@/lib/haptics"
-import { Button } from "@/components/ui/button"
 import {
-  SiOpenai,
-  SiGoogle,
   SiAnthropic,
+  SiGoogle,
+  SiOpenai,
   SiX,
 } from "@icons-pack/react-simple-icons"
-import { Bolt, Microchip, Info, ZapIcon } from "lucide-react"
+import { Bolt, Info, Microchip, ZapIcon } from "lucide-react"
+import { ImageModel, LLMModel } from "@/api/services"
+import { Button } from "@/components/ui/button"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
-import { getSpeedMeter, getIntelligenceMeter, getCostMeter } from "./meters"
+import { Vendor } from "@/types/llm"
+import { getCostMeter, getIntelligenceMeter, getSpeedMeter } from "./meters"
 import "./ModelRow.css"
 
 // Vendor color mappings for visual consistency

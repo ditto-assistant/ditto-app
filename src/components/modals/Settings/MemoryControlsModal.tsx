@@ -1,11 +1,11 @@
+import { X, Zap } from "lucide-react"
 import React, { useCallback, useState } from "react"
+import { Button } from "@/components/ui/button"
 import { MemorySlider } from "@/components/ui/sliders/MemorySlider"
-import { MemoryVisualization } from "./MemoryVisualization"
 import { MEMORY_CONFIG } from "@/constants"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
-import { Zap, X } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { MemoryVisualization } from "./MemoryVisualization"
 import "./MemoryControlsModal.css"
 
 const redirectToGeneralTab = () => {

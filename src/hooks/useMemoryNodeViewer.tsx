@@ -1,13 +1,13 @@
 import {
-  ReactNode,
   createContext,
+  ReactNode,
   useCallback,
   useContext,
-  useState,
   useRef,
+  useState,
 } from "react"
+import { Memory } from "@/api/getMemories"
 import { useModal } from "./useModal"
-import { Memory } from "@/api/memories"
 
 interface MemoryNodeViewerContextType {
   nodeData: Memory | null

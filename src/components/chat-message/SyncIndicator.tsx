@@ -1,5 +1,5 @@
+import { Brain, CheckCircle, Sparkles, Zap } from "lucide-react"
 import React from "react"
-import { Brain, Sparkles, Zap, CheckCircle } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 interface SyncIndicatorProps {

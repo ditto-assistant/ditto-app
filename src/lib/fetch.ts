@@ -1,8 +1,8 @@
-import { getDeviceID } from "./deviceId"
-import { getPlatformString } from "./platform"
-import { auth } from "./firebase"
 import { User } from "firebase/auth"
 import packageJson from "../../package.json"
+import { getDeviceID } from "./deviceId"
+import { auth } from "./firebase"
+import { getPlatformString } from "./platform"
 
 // Promise that resolves when Firebase auth state is determined (after page refresh)
 let authReadyPromise: Promise<User | null> | null = null

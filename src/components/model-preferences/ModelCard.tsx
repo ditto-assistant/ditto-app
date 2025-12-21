@@ -1,14 +1,14 @@
-import React from "react"
-import { LLMModel, ImageModel } from "@/api/services"
-import { Vendor } from "@/types/llm"
 import {
-  SiOpenai,
-  SiGoogle,
   SiAnthropic,
+  SiGoogle,
+  SiOpenai,
   SiX,
 } from "@icons-pack/react-simple-icons"
-import { Bolt, Microchip, Play, Brain, Zap } from "lucide-react"
+import { Bolt, Brain, Microchip, Play, Zap } from "lucide-react"
+import React from "react"
+import { ImageModel, LLMModel } from "@/api/services"
 import { cn } from "@/lib/utils"
+import { Vendor } from "@/types/llm"
 import "./ModelCard.css"
 
 // Vendor color mappings for gradients

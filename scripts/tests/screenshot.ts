@@ -4,10 +4,10 @@
  */
 
 import { $ } from "bun"
-import { loginToDitto } from "./playwright-login"
-import { fileURLToPath } from "url"
-import { dirname, resolve, join } from "path"
+import { dirname, join, resolve } from "path"
 import type { Browser, Page } from "playwright"
+import { fileURLToPath } from "url"
+import { loginToDitto } from "./playwright-login"
 
 // Get current file directory
 const __filename = fileURLToPath(import.meta.url)

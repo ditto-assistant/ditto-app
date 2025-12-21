@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
+import { ImageModel, LLMModel } from "@/api/services"
 import { useServices } from "./useServices"
 import { useUser } from "./useUser"
-import { LLMModel, ImageModel } from "@/api/services"
 
 /**
  * Interface for filter values

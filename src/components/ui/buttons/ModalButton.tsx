@@ -1,6 +1,6 @@
+import { Loader } from "lucide-react"
 import React from "react"
 import { Button } from "@/components/ui/button"
-import { Loader } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 interface ModalButtonProps extends React.ComponentProps<typeof Button> {

@@ -1,16 +1,16 @@
-import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
-import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   createContext,
+  Fragment,
+  ReactNode,
+  Suspense,
   useCallback,
   useContext,
-  ReactNode,
-  useReducer,
-  Fragment,
-  Suspense,
   useMemo,
+  useReducer,
   useRef,
 } from "react"
+import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 export type ModalId =
   | "feedback"

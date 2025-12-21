@@ -1,9 +1,9 @@
+import { Copy, Network, Trash } from "lucide-react"
 import React from "react"
-import { Copy, Trash, Network } from "lucide-react"
-import { cn } from "@/lib/utils"
-import { triggerHaptic, HapticPattern } from "@/lib/haptics"
-import ReadAloudButton from "../ReadAloudButton"
 import { Button } from "@/components/ui/button"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { cn } from "@/lib/utils"
+import ReadAloudButton from "../ReadAloudButton"
 
 interface MessageActionsProps {
   isUser: boolean
