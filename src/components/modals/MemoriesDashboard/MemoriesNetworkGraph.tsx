@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Focus,
   Grid3X3,
   Info,
   Loader2,
