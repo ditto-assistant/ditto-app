@@ -7,6 +7,7 @@ import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
+import WidescreenLayout from "@/components/WidescreenLayout"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { usePersonalityPreload } from "@/hooks/usePersonalityPreload"
@@ -128,24 +129,26 @@ export default function HomeScreen() {
   // Removed Live Mode handlers
 
   return (
-    <div className="app fixed inset-0 touch-pan-y flex flex-col h-svh">
+    <>
       <Suspense fallback={<FullScreenSpinner />}>
-        <div className="flex flex-col h-full">
-          <TopBar />
-          <ChatFeed />
-          {/* Keep SendMessage mounted when camera is open to preserve attachment state */}
-          <div style={{ display: isCameraOpen ? "none" : "block" }}>
-            <SendMessage
-              onCameraOpen={handleCameraOpen}
-              onImageCapture={(handler) => {
-                imageCaptureHandlerRef.current = handler
-              }}
-              onStop={() => {
-                userQuery.refetch()
-              }}
-            />
-          </div>
-        </div>
+        <WidescreenLayout
+          topBar={<TopBar />}
+          chatFeed={<ChatFeed />}
+          sendMessage={
+            /* Keep SendMessage mounted when camera is open to preserve attachment state */
+            <div style={{ display: isCameraOpen ? "none" : "block" }}>
+              <SendMessage
+                onCameraOpen={handleCameraOpen}
+                onImageCapture={(handler) => {
+                  imageCaptureHandlerRef.current = handler
+                }}
+                onStop={() => {
+                  userQuery.refetch()
+                }}
+              />
+            </div>
+          }
+        />
       </Suspense>
 
       <CameraModal
@@ -159,6 +162,6 @@ export default function HomeScreen() {
         onOpenChange={setShowTOS}
         isNewAccount={true} // Always show Accept/Decline for users who haven't accepted TOS
       />
-    </div>
+    </>
   )
 }

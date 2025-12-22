@@ -43,6 +43,294 @@
   background-color: transparent !important;
 }
 
+/* Memory Mini-Map Overlay - Fixed top right square */
+.memory-minimap-overlay {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 120px;
+  height: 120px;
+  border-radius: 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.15),
+    0 0 0 1px rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+  z-index: 20;
+  transition: all 0.2s ease;
+}
+
+.memory-minimap-overlay:hover {
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.2),
+    0 0 0 1px rgba(114, 137, 218, 0.3);
+  border-color: var(--primary);
+}
+
+.memory-minimap-overlay .memory-minimap-graph {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  pointer-events: none;
+}
+
+.memory-minimap-overlay .memory-minimap-graph .vis-network {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Disable interaction on mini-map graph */
+.memory-minimap-overlay .memory-minimap-graph canvas {
+  pointer-events: none !important;
+}
+
+.memory-minimap-overlay .memory-minimap-loading,
+.memory-minimap-overlay .memory-minimap-error,
+.memory-minimap-overlay .memory-minimap-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--muted);
+}
+
+.memory-minimap-overlay .memory-minimap-expand {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  z-index: 25;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+.memory-minimap-overlay .memory-minimap-expand:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+  transform: scale(1.1);
+  box-shadow: 0 4px 12px rgba(114, 137, 218, 0.4);
+}
+
+.memory-minimap-overlay .memory-minimap-expand:active {
+  transform: scale(0.95);
+}
+
+/* Light mode mini-map */
+[data-theme="light"] .memory-minimap-overlay,
+:not(.dark) .memory-minimap-overlay {
+  background: white;
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="light"] .memory-minimap-overlay:hover,
+:not(.dark) .memory-minimap-overlay:hover {
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.12),
+    0 0 0 1px rgba(37, 99, 235, 0.3);
+}
+
+/* Docked Mini-Map - positioned in top right but content avoids it */
+.memory-dashboard-with-minimap {
+  position: relative;
+}
+
+.memory-minimap-docked {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 120px;
+  height: 120px;
+  border-radius: 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.15),
+    0 0 0 1px rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+  z-index: 20;
+  transition: all 0.2s ease;
+}
+
+.memory-minimap-docked:hover {
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.2),
+    0 0 0 1px rgba(114, 137, 218, 0.3);
+  border-color: var(--primary);
+}
+
+.memory-minimap-docked .memory-minimap-graph {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  pointer-events: none;
+}
+
+.memory-minimap-docked .memory-minimap-graph .vis-network {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.memory-minimap-docked .memory-minimap-graph canvas {
+  pointer-events: none !important;
+}
+
+.memory-minimap-docked .memory-minimap-loading,
+.memory-minimap-docked .memory-minimap-error,
+.memory-minimap-docked .memory-minimap-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--muted);
+}
+
+.memory-minimap-docked .memory-minimap-expand {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  z-index: 25;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+.memory-minimap-docked .memory-minimap-expand:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+  transform: scale(1.1);
+  box-shadow: 0 4px 12px rgba(114, 137, 218, 0.4);
+}
+
+.memory-minimap-docked .memory-minimap-expand:active {
+  transform: scale(0.95);
+}
+
+/* Light mode docked mini-map */
+[data-theme="light"] .memory-minimap-docked,
+:not(.dark) .memory-minimap-docked {
+  background: white;
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="light"] .memory-minimap-docked:hover,
+:not(.dark) .memory-minimap-docked:hover {
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.12),
+    0 0 0 1px rgba(37, 99, 235, 0.3);
+}
+
+/* Adjust SubjectsManagementView when inside container with docked minimap */
+/* Header row padding and border fix */
+.memory-dashboard-with-minimap .subjects-management-view
+  > .flex.items-center.justify-between.p-4.border-b {
+  padding-right: 148px;
+  border-bottom: none;
+  position: relative;
+}
+
+.memory-dashboard-with-minimap
+  .subjects-management-view
+  > .flex.items-center.justify-between.p-4.border-b::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 148px;
+  height: 1px;
+  background: var(--border);
+}
+
+/* Search bar row padding and border fix */
+.memory-dashboard-with-minimap .subjects-management-view > .p-4.border-b {
+  padding-right: 148px;
+  border-bottom: none;
+  position: relative;
+}
+
+.memory-dashboard-with-minimap
+  .subjects-management-view
+  > .p-4.border-b::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 148px;
+  height: 1px;
+  background: var(--border);
+}
+
+/* Mobile adjustments for mini-map */
+@media (max-width: 768px) {
+  .memory-minimap-overlay {
+    width: 100px;
+    height: 100px;
+    top: 12px;
+    right: 12px;
+  }
+
+  .memory-minimap-overlay .memory-minimap-expand {
+    width: 22px;
+    height: 22px;
+    bottom: 5px;
+    right: 5px;
+  }
+
+  .memory-minimap-docked {
+    width: 100px;
+    height: 100px;
+  }
+
+  .memory-minimap-docked .memory-minimap-expand {
+    width: 22px;
+    height: 22px;
+    bottom: 5px;
+    right: 5px;
+  }
+
+  .memory-dashboard-with-minimap
+    .subjects-management-view
+    > .flex.items-center.justify-between.p-4.border-b,
+  .memory-dashboard-with-minimap .subjects-management-view > .p-4.border-b {
+    padding-right: 124px;
+  }
+
+  .memory-dashboard-with-minimap
+    .subjects-management-view
+    > .flex.items-center.justify-between.p-4.border-b::after,
+  .memory-dashboard-with-minimap
+    .subjects-management-view
+    > .p-4.border-b::after {
+    right: 124px;
+  }
+}
+
 /* Target the vis-network container div as well */
 .light #memory-network-container,
 :root:not(.dark) #memory-network-container,
@@ -543,6 +831,93 @@
     min-width: 95vw !important;
     max-height: 95vh !important;
     margin: 0 !important;
+  }
+}
+
+/* Subjects Management View Styles */
+.subjects-management-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--background);
+}
+
+/* Minimized Graph View Styles */
+.neural-dashboard-container .minimized-graph-container {
+  position: relative;
+  overflow: hidden;
+}
+
+.neural-dashboard-container .minimized-graph-container .vis-network {
+  pointer-events: auto;
+}
+
+/* Graph Controls - Floating buttons */
+.graph-controls-container {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 100;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.graph-controls-container button {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.subjects-management-view .subject-card {
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.subjects-management-view .subject-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.subjects-management-view .subject-card:active {
+  transform: translateY(0);
+}
+
+.subjects-management-view .line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Ensure proper scrolling */
+.subjects-management-view > div:last-child {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+}
+
+.subjects-management-view > div:last-child::-webkit-scrollbar {
+  width: 6px;
+}
+
+.subjects-management-view > div:last-child::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.subjects-management-view > div:last-child::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+}
+
+@media (max-width: 480px) {
+  .memory-preview-card {
+    /* Extra small screen modal centering */
+    width: 95vw !important;
+    max-width: 95vw !important;
+    min-width: 95vw !important;
+    max-height: 95vh !important;
+    margin: 0 !important;
     padding: 12px !important;
     /* Force absolute centering */
     left: 50% !important;
@@ -578,9 +953,18 @@
 
 /* ChatMessage component optimization within memory network modal */
 .chat-message-modal .memory-preview-content {
-  /* Override any inherited styles that might cause issues */
-  max-height: none !important;
-  overflow: visible !important;
+  /* Allow scrolling in chat message modal */
+  max-height: calc(85vh - 120px) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  flex: 1 !important;
+  min-height: 0 !important;
+  -webkit-overflow-scrolling: touch !important;
+  /* Enable text selection */
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  -moz-user-select: text !important;
+  -ms-user-select: text !important;
 }
 
 .chat-message-modal .memory-preview-content .space-y-6 {
@@ -597,6 +981,29 @@
   overflow: visible !important;
   margin: 0 !important;
   padding: 0 !important;
+  /* Enable text selection in chat messages */
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  -moz-user-select: text !important;
+  -ms-user-select: text !important;
+}
+
+/* Enable text selection for all text content in chat message modal */
+.chat-message-modal .memory-preview-content * {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  -moz-user-select: text !important;
+  -ms-user-select: text !important;
+}
+
+/* But keep buttons and interactive elements non-selectable */
+.chat-message-modal .memory-preview-content button,
+.chat-message-modal .memory-preview-content [role="button"],
+.chat-message-modal .memory-preview-header {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -moz-user-select: none !important;
+  -ms-user-select: none !important;
 }
 
 /* Chat message modal backdrop - highest priority */

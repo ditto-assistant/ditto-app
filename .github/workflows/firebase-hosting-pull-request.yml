@@ -28,8 +28,68 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
+
       - uses: FirebaseExtended/action-hosting-deploy@v0
+        id: firebase_deploy
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           projectId: ditto-app-dev
+
+      # Add preview domain to Firebase API key authorized referrers
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+
+      - name: Add preview domain to API key referrers
+        run: |
+          # Extract domain from the details_url output
+          PREVIEW_URL="${{ steps.firebase_deploy.outputs.details_url }}"
+          if [ -z "$PREVIEW_URL" ]; then
+            echo "⚠️ No preview URL found, skipping domain authorization"
+            exit 0
+          fi
+          
+          # Extract just the domain (strip protocol and path)
+          DOMAIN=$(echo "$PREVIEW_URL" | sed -E 's|^https?://||' | sed 's|/.*$||')
+          echo "📍 Preview domain: $DOMAIN"
+          
+          # Get current API key config
+          API_KEY_ID="${{ secrets.FIREBASE_API_KEY_ID }}"
+          if [ -z "$API_KEY_ID" ]; then
+            echo "⚠️ FIREBASE_API_KEY_ID secret not set, skipping domain authorization"
+            exit 0
+          fi
+          
+          echo "🔐 Adding domain to API key referrers..."
+          
+          # Get current referrers
+          CURRENT_REFERRERS=$(gcloud services api-keys describe "$API_KEY_ID" \
+            --location=global \
+            --format="value(restrictions.browserKeyRestrictions.allowedReferrers)" \
+            --project=ditto-app-dev 2>/dev/null || echo "")
+          
+          # Build the new referrer pattern
+          NEW_REFERRER="https://${DOMAIN}/*"
+          
+          # Check if already exists
+          if echo "$CURRENT_REFERRERS" | grep -q "$NEW_REFERRER"; then
+            echo "✅ Domain already authorized"
+            exit 0
+          fi
+          
+          # Add new referrer to the list
+          if [ -n "$CURRENT_REFERRERS" ]; then
+            ALL_REFERRERS="${CURRENT_REFERRERS};${NEW_REFERRER}"
+          else
+            ALL_REFERRERS="$NEW_REFERRER"
+          fi
+          
+          # Update API key with new referrer
+          gcloud services api-keys update "$API_KEY_ID" \
+            --location=global \
+            --allowed-referrers="$ALL_REFERRERS" \
+            --project=ditto-app-dev
+          
+          echo "✅ Domain '$DOMAIN' added to API key referrers"

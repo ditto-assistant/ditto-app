@@ -35,7 +35,6 @@ export const routes = {
   createPortalSession: BASE_URL + "/v1/stripe/portal-session",
 
   // v2 API
-  memories: BASE_URL + "/api/v2/get-memories",
   promptStatus: (userID: string) =>
     BASE_URL + `/api/v2/users/${userID}/prompt/status`,
   promptStop: (userID: string) =>
@@ -64,6 +63,8 @@ export const routes = {
     PG_VECTOR_API_URL + `/memory/pairs/${pairId}/delete`,
   kgRenameSubject: (subjectId: string) =>
     PG_VECTOR_API_URL + `/kg/subjects/${subjectId}/rename`,
+  kgUpdateSubjectDescription: (subjectId: string) =>
+    PG_VECTOR_API_URL + `/kg/subjects/${subjectId}/description`,
 
   // Personality Assessment Endpoints (PG Vector API)
   pairDetails: PG_VECTOR_API_URL + "/pairs/details",

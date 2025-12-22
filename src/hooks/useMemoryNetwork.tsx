@@ -1,10 +1,10 @@
 import { createContext, ReactNode, useContext, useState } from "react"
 import { toast } from "sonner"
-import { getMemories, Memory } from "@/api/getMemories"
+import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
-import { auth } from "@/lib/firebase"
+import { getMemoryById } from "@/api/memories"
+import { waitForAuthReady } from "@/lib/fetch"
 import { useModal } from "./useModal"
-import { useModelPreferences } from "./useModelPreferences"
 
 // Recursively filter out a memory by ID from a memories array
 const filterMemoryById = (memories: Memory[], idToRemove: string): Memory[] => {
@@ -46,7 +46,6 @@ export function MemoryNetworkProvider({ children }: { children: ReactNode }) {
   const [pairDetails, setPairDetails] = useState<
     Record<string, ComprehensivePairDetails>
   >({})
-  const { preferences } = useModelPreferences()
 
   function collectPairIds(root: Memory, children: Memory[]): string[] {
     const ids = new Set<string>()
@@ -84,23 +83,16 @@ export function MemoryNetworkProvider({ children }: { children: ReactNode }) {
             // Don't set loading here - it's already set by showMemoryNetwork
             setCurrentRootMemory(memory)
 
-            const userID = auth.currentUser?.uid
-            if (!userID) throw new Error("User not authenticated")
-            if (!preferences) throw new Error("Model preferences not available")
+            const user = await waitForAuthReady()
+            if (!user) throw new Error("User not authenticated")
 
-            const memoriesResponse = await getMemories({
-              userID,
-              longTerm: {
-                pairID: memory.id,
-                nodeCounts: preferences.memory.longTermMemoryChain,
-              },
+            // Use the V3 GET endpoint for pairID lookup (browser cacheable)
+            const memoriesResponse = await getMemoryById(user.uid, memory.id, {
               stripImages: false,
             })
             if (memoriesResponse.err) throw new Error(memoriesResponse.err)
 
-            const fetched = Array.isArray(memoriesResponse.ok?.longTerm)
-              ? (memoriesResponse.ok?.longTerm as Memory[])
-              : []
+            const fetched = memoriesResponse.ok || []
             setMemories(fetched)
 
             const allPairIds = collectPairIds(memory, fetched)
@@ -144,10 +136,18 @@ export function useMemoryNetwork() {
 
   const showMemoryNetwork = async (message: Memory) => {
     try {
-      // Set loading and open modal immediately for instant feedback
+      // Check if we're in widescreen mode using matchMedia (same as useMediaQuery)
+      // This avoids scrollbar width inconsistencies with window.innerWidth
+      const isWidescreen = window.matchMedia("(min-width: 1280px)").matches
+
+      // Set loading and set root memory immediately
       context.setLoading(true)
       context.setCurrentRootMemory(message)
-      openModal()
+
+      // Only open modal if not in widescreen mode (widescreen shows sidebar instead)
+      if (!isWidescreen) {
+        openModal()
+      }
 
       // Fetch data in background
       await context.fetchMemories(message)

@@ -490,6 +490,64 @@ export async function renameSubject({
   }
 }
 
+export async function updateSubjectDescription({
+  userID,
+  userEmail,
+  subjectId,
+  newDescription,
+}: {
+  userID?: string
+  userEmail?: string
+  subjectId: string
+  newDescription: string
+}): Promise<Result<RenameSubjectResponse>> {
+  // Sanitize the input text (descriptions can be longer, so we'll allow up to 1000 chars)
+  const sanitizedDescription = newDescription
+    .trim()
+    .slice(0, 1000) // Limit to 1000 characters
+    .replace(/[<>]/g, "") // Remove potential HTML/XML tags
+    .replace(/[\x00-\x1F\x7F]/g, "") // Remove control characters
+
+  try {
+    const response = await fetchWithDittoHeaders(
+      () => routes.kgUpdateSubjectDescription(subjectId),
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          user_id: userID,
+          user_email: userEmail,
+          new_description: sanitizedDescription,
+        }),
+      }
+    )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
+    if (response.ok) {
+      const rawData: unknown = await response.json()
+      const validatedResponse = RenameSubjectResponseSchema.safeParse(rawData)
+      if (!validatedResponse.success) {
+        return {
+          err: `updateSubjectDescription: Invalid response data: ${validatedResponse.error.flatten()}`,
+        }
+      }
+      return { ok: validatedResponse.data }
+    } else {
+      return {
+        err: `Unable to update subject description. Error: ${response.status}`,
+      }
+    }
+  } catch (error) {
+    return { err: `Unable to update subject description. Error: ${error}` }
+  }
+}
+
 export const PairSubjectSchema = z.object({
   id: z.string(),
   subject_text: z.string(),

@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools"
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
 import React, { lazy, Suspense } from "react"
 import { createPortal } from "react-dom"
 import {
@@ -31,6 +31,7 @@ import { PromptStorageProvider } from "@/hooks/usePromptStorage"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { ServicesProvider } from "@/hooks/useServices"
 import { getPlatformInfo } from "@/lib/platform"
+import { persistOptions, queryClient } from "@/lib/queryClient"
 import { initUpdateService } from "@/lib/updateService"
 import Layout from "./components/ui/Layout"
 import { ConversationProvider } from "./hooks/useConversationHistory"
@@ -81,8 +82,6 @@ const PersonalityAssessmentOverlay = loadE(
 )
 const ComposeModal = loadE(() => import("@/components/modals/ComposeModal"))
 // const TestWhatsNew = loadE(() => import("@/components/WhatsNew/TestWhatsNew"))
-const queryClient = new QueryClient()
-
 const router = createBrowserRouter(
   createRoutesFromElements(
     <Route path="/" errorElement={<RouterErrorBoundary />}>
@@ -154,7 +153,10 @@ const ToasterWrapper = () => {
 
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={persistOptions}
+    >
       <AuthProvider>
         <MemoryCountProvider>
           <ModelPreferencesProvider>
@@ -201,7 +203,7 @@ function App() {
           </ModelPreferencesProvider>
         </MemoryCountProvider>
       </AuthProvider>
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   )
 }
 
