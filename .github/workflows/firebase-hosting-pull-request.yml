@@ -42,6 +42,9 @@ jobs:
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
 
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
       - name: Authorize preview domain for Firebase
         run: |
           # Extract domain from the details_url output
