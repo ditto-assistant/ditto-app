@@ -9,7 +9,7 @@ on:
 
 jobs:
   biome:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
       - name: Checkout
@@ -26,7 +26,7 @@ jobs:
         run: ./scripts/run-tool.ts biome check
 
   depcheck:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
       - name: Checkout
@@ -43,7 +43,7 @@ jobs:
         run: ./scripts/run-tool.ts depcheck
 
   dead-code-check:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
       - name: Checkout
@@ -60,7 +60,7 @@ jobs:
         run: ./scripts/run-tool.ts ts-prune
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
       - name: Checkout
