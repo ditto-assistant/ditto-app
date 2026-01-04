@@ -8,13 +8,14 @@ on:
       - main
 jobs:
   build_and_deploy:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
 
       - uses: actions/checkout@v4
+
       - run: bun install
       - run: bun run build
         env:
