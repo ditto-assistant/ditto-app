@@ -423,7 +423,7 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                             startEditing(subject)
                           }}
                           onMouseDown={(e) => e.stopPropagation()}
-                          className="opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-muted rounded"
+                          className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1 hover:bg-muted rounded"
                         >
                           <Edit2 className="h-3.5 w-3.5 text-muted-foreground" />
                         </button>
@@ -495,7 +495,7 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                             startEditingDescription(subject)
                           }}
                           onMouseDown={(e) => e.stopPropagation()}
-                          className="opacity-0 group-hover/desc:opacity-100 transition-opacity p-1 hover:bg-muted rounded flex-shrink-0"
+                          className="opacity-100 md:opacity-0 md:group-hover/desc:opacity-100 transition-opacity p-1 hover:bg-muted rounded flex-shrink-0"
                           title="Edit description"
                         >
                           <Edit2 className="h-3 w-3 text-muted-foreground" />
@@ -524,11 +524,11 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                         e.stopPropagation()
                         onViewPairs(subject)
                       }}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity h-8"
+                      className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity h-8"
                     >
                       View
                     </Button>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity" />
                   </div>
                 </div>
               </div>
