@@ -92,18 +92,35 @@ jobs:
           # ===========================================
           echo "🔐 Adding domain to Firebase Auth authorized domains..."
 
-          # Get current authorized domains
-          CURRENT_DOMAINS=$(gcloud identity-platform config describe \
-            --project=ditto-app-dev \
-            --format="value(authorizedDomains)" 2>/dev/null || echo "")
+          # Get access token for REST API
+          ACCESS_TOKEN=$(gcloud auth print-access-token)
 
-          if echo "$CURRENT_DOMAINS" | grep -q "$DOMAIN"; then
+          # Get current config
+          CURRENT_CONFIG=$(curl -s -H "Authorization: Bearer $ACCESS_TOKEN" \
+            "https://identitytoolkit.googleapis.com/admin/v2/projects/ditto-app-dev/config")
+
+          # Check if domain already exists
+          if echo "$CURRENT_CONFIG" | grep -q "$DOMAIN"; then
             echo "✅ Domain already in Firebase Auth authorized domains"
           else
-            # Add the new domain
-            gcloud identity-platform config update \
-              --project=ditto-app-dev \
-              --add-authorized-domain="$DOMAIN"
+            # Extract current authorized domains and add new one
+            CURRENT_DOMAINS=$(echo "$CURRENT_CONFIG" | jq -r '.authorizedDomains // [] | join(",")')
+
+            if [ -n "$CURRENT_DOMAINS" ]; then
+              NEW_DOMAINS="${CURRENT_DOMAINS},${DOMAIN}"
+            else
+              NEW_DOMAINS="$DOMAIN"
+            fi
+
+            # Convert to JSON array
+            DOMAINS_JSON=$(echo "$NEW_DOMAINS" | tr ',' '\n' | jq -R . | jq -s .)
+
+            # Update config with new domain
+            curl -s -X PATCH \
+              -H "Authorization: Bearer $ACCESS_TOKEN" \
+              -H "Content-Type: application/json" \
+              "https://identitytoolkit.googleapis.com/admin/v2/projects/ditto-app-dev/config?updateMask=authorizedDomains" \
+              -d "{\"authorizedDomains\": $DOMAINS_JSON}"
 
             echo "✅ Domain added to Firebase Auth authorized domains"
           fi
