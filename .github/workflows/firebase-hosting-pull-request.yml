@@ -73,7 +73,7 @@ jobs:
               echo "✅ Domain already in API key referrers"
             else
               if [ -n "$CURRENT_REFERRERS" ]; then
-                ALL_REFERRERS="${CURRENT_REFERRERS};${NEW_REFERRER}"
+                ALL_REFERRERS="${CURRENT_REFERRERS},${NEW_REFERRER}"
               else
                 ALL_REFERRERS="$NEW_REFERRER"
               fi
