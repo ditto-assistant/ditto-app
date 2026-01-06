@@ -314,6 +314,25 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     }
   }, [memories, pairDetails])
 
+  // Ref to hold current data values for the network building effect.
+  // This allows the effect to read current values without depending on them,
+  // since shouldRebuildNetwork already handles detecting when data changes.
+  const buildDataRef = useRef({
+    memories,
+    rootNodeConfig,
+    pairDetails,
+    networkStats,
+    theme,
+  })
+  // Update ref synchronously on every render (before effects run)
+  buildDataRef.current = {
+    memories,
+    rootNodeConfig,
+    pairDetails,
+    networkStats,
+    theme,
+  }
+
   // Memoize ranked memories for card view
   const rankedMemories = useMemo(() => {
     const allMemories: Array<{
@@ -547,10 +566,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   )
 
   // Network building effect - simplified and stable
-  // We intentionally limit dependencies here - including all used values would cause
-  // infinite loops since networkStats, isReady, etc. update when the network renders.
-  // The effect should only re-run when the network structure actually needs to change.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional to prevent infinite loop
+  // Data is read from buildDataRef to avoid depending on values that change when the network renders.
+  // shouldRebuildNetwork already detects when data actually changes via hashing.
   useEffect(() => {
     if (
       !shouldRebuildNetwork ||
@@ -561,6 +578,10 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     }
 
     const buildNetwork = () => {
+      // Read current data from ref to avoid stale closures while keeping deps minimal
+      const { memories, rootNodeConfig, pairDetails, networkStats, theme } =
+        buildDataRef.current
+
       let effectiveTheme = theme
       if (theme === "system") {
         effectiveTheme = window.matchMedia("(prefers-color-scheme: dark)")
@@ -1221,14 +1242,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     }
 
     buildNetwork()
-  }, [
-    shouldRebuildNetwork,
-    handleNodeClick,
-    fitAllNodes,
-    isMobile,
-    onRootNodeClick,
-    effectiveTheme,
-  ])
+  }, [shouldRebuildNetwork, handleNodeClick, fitAllNodes, isMobile, isReady])
 
   useEffect(() => {
     if (
