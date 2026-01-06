@@ -51,7 +51,7 @@ export default function HomeScreen() {
 
     // Invalidate user cache after subscription checkout to show updated subscription status
     if (subStatus) {
-      queryClient.invalidateQueries({ queryKey: ["user"] })
+      queryClient.invalidateQueries({ queryKey: ["user", user?.uid] })
     }
 
     if (tokenSuccess === "true") {
@@ -70,7 +70,7 @@ export default function HomeScreen() {
         openModalHandler()
       }
     }
-  }, [searchParams, modal, setSearchParams, queryClient])
+  }, [searchParams, modal, setSearchParams, queryClient, user?.uid])
 
   // Handle showing What's New modal when app is reloaded after update
   useEffect(() => {

@@ -156,7 +156,7 @@ function useModels() {
       // Update user data directly if we got it from the API
       if (data.updatedUser) {
         console.log("Updating user cache with:", data.updatedUser)
-        queryClient.setQueryData(["user"], data.updatedUser)
+        queryClient.setQueryData(["user", user?.uid], data.updatedUser)
       }
     },
     onError: (error) => {
