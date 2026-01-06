@@ -547,6 +547,10 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   )
 
   // Network building effect - simplified and stable
+  // We intentionally limit dependencies here - including all used values would cause
+  // infinite loops since networkStats, isReady, etc. update when the network renders.
+  // The effect should only re-run when the network structure actually needs to change.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional to prevent infinite loop
   useEffect(() => {
     if (
       !shouldRebuildNetwork ||
@@ -1217,27 +1221,13 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     }
 
     buildNetwork()
-    // we do not need to re-run this effect when all dependencies change
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     shouldRebuildNetwork,
     handleNodeClick,
     fitAllNodes,
     isMobile,
-    isReady,
-    memories.forEach,
-    memories.length,
-    networkStats.keySubjects,
-    networkStats.totalMemories,
-    networkStats.totalSubjects,
-    pairDetails,
-    rootNodeConfig.color,
-    rootNodeConfig.id,
-    rootNodeConfig.isQueryNode,
-    rootNodeConfig.label,
-    rootNodeConfig.originalMemory,
-    rootNodeConfig.title,
-    theme,
+    onRootNodeClick,
+    effectiveTheme,
   ])
 
   useEffect(() => {
