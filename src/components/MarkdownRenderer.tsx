@@ -559,8 +559,16 @@ const MarkdownRendererCore = ({
               const match = /language-(\w+)/.exec(className)
               const language = match ? match[1] : "text"
 
-              // Extract the code content
-              const code = String(codeProps.children || "").trim()
+              // Create a CodeElement structure for extractCodeContent
+              const codeElement: CodeElement = {
+                props: {
+                  className: className,
+                  children: codeProps.children,
+                },
+              }
+
+              // Extract the code content using the helper function
+              const code = extractCodeContent(codeElement)
 
               return (
                 <div className="code-block-wrapper">
