@@ -117,7 +117,7 @@ class MarkdownErrorBoundary extends React.Component<
 interface ReactMarkdownCodeProps {
   className?: string
   children?: React.ReactNode[] | React.ReactNode
-  node?: { tagName: string }
+  node?: any // Contains AST node information including parent
 }
 
 interface CodeElement {
@@ -504,19 +504,17 @@ const MarkdownRendererCore = ({
           ),
           // Handle inline code with copy button - this component only handles inline code
           // since code blocks are handled by the pre component below
-          code: ({ className, children, ...props }) => {
+          code: ({ className, children, node, ...props }) => {
             const value = String(children).trim()
 
-            // Check if this is inline code by looking for the inline-code class
-            // The rehype-class-names plugin adds "inline-code" only to code:not(pre code)
-            // This handles all cases: inline code, code blocks with language, and code blocks without language
-            const isInlineCode = className?.includes("inline-code")
+            // Check if this code element is inside a pre tag by checking the parent node
+            // node?.parent?.tagName will be 'pre' for code blocks, undefined for inline code
+            const isInsidePre = node?.parent?.tagName === "pre"
 
-            // Only add copy button for inline code
+            // Only add copy button for inline code (not inside pre tags)
             // Code blocks (inside pre tags) are handled by the pre component
-            if (isInlineCode) {
+            if (!isInsidePre) {
               // For inline code, we wrap it with a container to position the copy button
-              // The inline-code class is now handled by rehype-class-names plugin
               return (
                 <span className="inline-code-container">
                   <code className={className} {...props}>
@@ -536,7 +534,7 @@ const MarkdownRendererCore = ({
               )
             }
 
-            // For code blocks, just return the code element without wrapper
+            // For code blocks (inside pre), just return the code element without wrapper
             // The pre component will handle the rendering and copy button
             return (
               <code className={className} {...props}>
