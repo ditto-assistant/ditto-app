@@ -507,12 +507,14 @@ const MarkdownRendererCore = ({
           code: ({ className, children, ...props }) => {
             const value = String(children).trim()
 
-            // Check if this is a code block (has language-* class) or inline code
-            const isCodeBlock = className && /language-\w+/.test(className)
+            // Check if this is inline code by looking for the inline-code class
+            // The rehype-class-names plugin adds "inline-code" only to code:not(pre code)
+            // This handles all cases: inline code, code blocks with language, and code blocks without language
+            const isInlineCode = className?.includes("inline-code")
 
-            // Only add copy button for inline code (no language class)
-            // Code blocks (with language-* class) are handled by the pre component
-            if (!isCodeBlock) {
+            // Only add copy button for inline code
+            // Code blocks (inside pre tags) are handled by the pre component
+            if (isInlineCode) {
               // For inline code, we wrap it with a container to position the copy button
               // The inline-code class is now handled by rehype-class-names plugin
               return (
