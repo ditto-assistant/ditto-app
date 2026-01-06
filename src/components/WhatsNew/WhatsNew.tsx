@@ -45,7 +45,8 @@ import V0_17_4 from "./versions/V0_17_4"
 import V0_18_0 from "./versions/V0_18_0"
 import V0_19_0 from "./versions/V0_19_0"
 
-import V0_19_1 from "./versions/V0_19_1";
+import V0_19_1 from "./versions/V0_19_1"
+
 // Add imports for future versions here
 
 // Map versions to their components
@@ -92,7 +93,7 @@ const versionComponents: Record<string, React.ComponentType> = {
   "0.17.4": V0_17_4,
   "0.18.0": V0_18_0,
   "0.19.0": V0_19_0,
-    "0.19.1": V0_19_1,
+  "0.19.1": V0_19_1,
   // Add future versions here
 }
 

@@ -124,16 +124,6 @@ interface CodeElement {
   props: ReactMarkdownCodeProps
 }
 
-// Type guards for safe property access
-const isCodeElement = (element: any): element is CodeElement => {
-  return (
-    element &&
-    typeof element === "object" &&
-    element.props &&
-    typeof element.props === "object"
-  )
-}
-
 const extractCodeContent = (codeElement: CodeElement): string => {
   const { children } = codeElement.props
 
