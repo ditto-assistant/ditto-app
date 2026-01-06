@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
+import { getPlatformInfo } from "@/lib/platform"
 import { Subject } from "@/types/common"
 import "@/components/modals/MemoryNetwork.css"
 
@@ -82,7 +83,7 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
       setLoading(false)
       setIsSearching(false)
     }
-  }, [user?.uid, limit])
+  }, [user?.uid])
 
   const loadMoreSubjects = useCallback(async () => {
     if (!user?.uid || loading || isSearching || !hasMore) return
@@ -111,7 +112,7 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
     } finally {
       setLoading(false)
     }
-  }, [user?.uid, limit, offset, loading, isSearching, hasMore])
+  }, [user?.uid, offset, loading, isSearching, hasMore])
 
   const performSearch = useCallback(
     async (query: string) => {
@@ -180,10 +181,10 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
     setEditingText(subject.subject_text)
   }
 
-  const cancelEditing = () => {
+  const cancelEditing = useCallback(() => {
     setEditingSubjectId(null)
     setEditingText("")
-  }
+  }, [])
 
   const saveEdit = useCallback(async () => {
     if (!editingSubjectId || !editingText.trim() || !user?.uid) return
@@ -219,7 +220,7 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
     } finally {
       setSaving(false)
     }
-  }, [editingSubjectId, editingText, user?.uid])
+  }, [editingSubjectId, editingText, user?.uid, cancelEditing])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -234,10 +235,10 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
     setEditingDescriptionText(subject.description || "")
   }
 
-  const cancelEditingDescription = () => {
+  const cancelEditingDescription = useCallback(() => {
     setEditingDescriptionId(null)
     setEditingDescriptionText("")
-  }
+  }, [])
 
   const saveDescriptionEdit = useCallback(async () => {
     if (!editingDescriptionId || !user?.uid) return
@@ -273,10 +274,15 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
     } finally {
       setSavingDescription(false)
     }
-  }, [editingDescriptionId, editingDescriptionText, user?.uid])
+  }, [
+    editingDescriptionId,
+    editingDescriptionText,
+    user?.uid,
+    cancelEditingDescription,
+  ])
 
   const handleDescriptionKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && e.ctrlKey) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       saveDescriptionEdit()
     } else if (e.key === "Escape") {
       cancelEditingDescription()
@@ -474,7 +480,8 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                             Cancel
                           </Button>
                           <span className="text-xs text-muted-foreground ml-auto">
-                            Ctrl+Enter to save, Esc to cancel
+                            {getPlatformInfo().isMac ? "⌘" : "Ctrl"}+Enter to
+                            save, Esc to cancel
                           </span>
                         </div>
                       </div>

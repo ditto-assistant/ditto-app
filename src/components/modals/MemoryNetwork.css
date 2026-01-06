@@ -8,7 +8,8 @@
       rgba(114, 137, 218, 0.3) 0%,
       rgba(46, 204, 113, 0.3) 50%,
       rgba(241, 196, 15, 0.3) 100%
-    ), rgb(25, 25, 25) !important;
+    ),
+    rgb(25, 25, 25) !important;
 }
 
 /* Light mode version */
@@ -356,7 +357,8 @@
       rgba(100, 120, 200, 0.35) 0%,
       rgba(60, 180, 120, 0.35) 50%,
       rgba(200, 160, 50, 0.35) 100%
-    ), rgba(255, 255, 255, 0.98) !important;
+    ),
+    rgba(255, 255, 255, 0.98) !important;
 }
 
 /* Target the Modal wrapper for memory network */
@@ -369,7 +371,8 @@
       rgba(100, 120, 200, 0.35) 0%,
       rgba(60, 180, 120, 0.35) 50%,
       rgba(200, 160, 50, 0.35) 100%
-    ), rgba(255, 255, 255, 0.98) !important;
+    ),
+    rgba(255, 255, 255, 0.98) !important;
 }
 
 .neural-dashboard-header {
@@ -634,7 +637,8 @@
       rgba(114, 137, 218, 0.3) 0%,
       rgba(46, 204, 113, 0.3) 50%,
       rgba(241, 196, 15, 0.3) 100%
-    ), rgba(0, 0, 0, 0.85);
+    ),
+    rgba(0, 0, 0, 0.85);
   backdrop-filter: blur(15px);
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 16px;

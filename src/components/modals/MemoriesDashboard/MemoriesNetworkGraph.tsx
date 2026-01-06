@@ -256,43 +256,23 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     return label
   }
 
-  // Custom hook for network initialization
-  const useNetworkInitialization = () => {
-    const lastDataRef = useRef<string>("")
-
-    return useMemo(() => {
-      // Create a simple hash of the important data
-      const dataHash = JSON.stringify({
-        memoriesLength: memories.length,
-        memoriesIds: memories
-          .map((m) => m.id)
-          .sort()
-          .join(","), // Track actual memory IDs
-        rootId: rootNodeConfig.id,
-        rootLabel: rootNodeConfig.label,
-        pairDetailsKeys: Object.keys(pairDetails).sort().join(","),
-        pairDetailsLength: Object.keys(pairDetails).length, // Track pair details count
-        effectiveTheme, // Use effectiveTheme instead of theme
-      })
-
-      if (lastDataRef.current !== dataHash) {
-        lastDataRef.current = dataHash
-        return true
-      }
-
-      return false
-      // These deps are intentional - we want to recompute the hash when data changes
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [
-      memories,
-      rootNodeConfig.id,
-      rootNodeConfig.label,
-      pairDetails,
-      effectiveTheme,
-    ])
-  }
-
-  const shouldRebuildNetwork = useNetworkInitialization()
+  // Track data changes to determine when network needs rebuilding
+  // NOTE: We only update the ref inside the effect, not during render!
+  // This ensures the effect sees "true" and can act on it before we mark it as processed.
+  const lastBuiltHashRef = useRef<string>("")
+  const currentDataHash = JSON.stringify({
+    memoriesLength: memories.length,
+    memoriesIds: memories
+      .map((m) => m.id)
+      .sort()
+      .join(","),
+    rootId: rootNodeConfig.id,
+    rootLabel: rootNodeConfig.label,
+    pairDetailsKeys: Object.keys(pairDetails).sort().join(","),
+    pairDetailsLength: Object.keys(pairDetails).length,
+    effectiveTheme,
+  })
+  const shouldRebuildNetwork = lastBuiltHashRef.current !== currentDataHash
 
   // Memoize network statistics for rendering
   const networkStats = useMemo(() => {
@@ -319,6 +299,25 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           : 1,
     }
   }, [memories, pairDetails])
+
+  // Ref to hold current data values for the network building effect.
+  // This allows the effect to read current values without depending on them,
+  // since shouldRebuildNetwork already handles detecting when data changes.
+  const buildDataRef = useRef({
+    memories,
+    rootNodeConfig,
+    pairDetails,
+    networkStats,
+    theme,
+  })
+  // Update ref synchronously on every render (before effects run)
+  buildDataRef.current = {
+    memories,
+    rootNodeConfig,
+    pairDetails,
+    networkStats,
+    theme,
+  }
 
   // Memoize ranked memories for card view
   const rankedMemories = useMemo(() => {
@@ -437,14 +436,13 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   }, [viewMode])
 
   // Cleanup all modals when memories change to prevent stale modal states
+  // biome-ignore lint/correctness/useExhaustiveDependencies: memories triggers cleanup intentionally
   useEffect(() => {
-    return () => {
-      // Cleanup function to clear all modals when component unmounts or memories change
-      setShowChatMessage(null)
-      setSelectedNodeForModal(null)
-      setSelectedKeySubject(null)
-      setIsAnimatingBack(false)
-    }
+    // Clear modals when memories change (not just on unmount)
+    setShowChatMessage(null)
+    setSelectedNodeForModal(null)
+    setSelectedKeySubject(null)
+    setIsAnimatingBack(false)
   }, [memories])
 
   const isFittingRef = useRef<boolean>(false)
@@ -553,6 +551,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   )
 
   // Network building effect - simplified and stable
+  // Data is read from buildDataRef to avoid depending on values that change when the network renders.
+  // shouldRebuildNetwork already detects when data actually changes via hashing.
   useEffect(() => {
     if (
       !shouldRebuildNetwork ||
@@ -562,7 +562,13 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
       return
     }
 
+    // Mark this hash as processed so we don't rebuild again until data changes
+    lastBuiltHashRef.current = currentDataHash
     const buildNetwork = () => {
+      // Read current data from ref to avoid stale closures while keeping deps minimal
+      const { memories, rootNodeConfig, pairDetails, networkStats, theme } =
+        buildDataRef.current
+
       let effectiveTheme = theme
       if (theme === "system") {
         effectiveTheme = window.matchMedia("(prefers-color-scheme: dark)")
@@ -1223,15 +1229,13 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     }
 
     buildNetwork()
-    // we do not need to re-run this effect when all dependencies change
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     shouldRebuildNetwork,
+    currentDataHash,
     handleNodeClick,
     fitAllNodes,
     isMobile,
-    onRootNodeClick,
-    effectiveTheme,
+    isReady,
   ])
 
   useEffect(() => {
@@ -1408,11 +1412,11 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             >
               <Focus size={18} />
             </button>
-            {/* Only show card view button when not in ChatFeed, Widescreen, or Minimap context and showCardViewControls is true */}
+            {/* Only show card view button when not in ChatFeed or Widescreen context and showCardViewControls is true */}
+            {/* Note: minimap check is already done at line 1399 */}
             {showCardViewControls &&
               context !== "chatfeed" &&
-              context !== "widescreen" &&
-              context !== "minimap" && (
+              context !== "widescreen" && (
                 <button
                   className="memory-network-control-button"
                   onClick={() => setViewMode("cards")}
@@ -1543,11 +1547,11 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           <>
             {/* Backdrop for click-outside */}
             <div
-              className="fixed inset-0 z-[9999] bg-black/30"
+              className="fixed inset-0 z-9999 bg-black/30"
               onClick={() => setSelectedNodeForModal(null)}
             />
             <div
-              className="fixed z-[10000]"
+              className="fixed z-10000"
               style={{
                 left: "50%",
                 top: "50%",
@@ -1592,11 +1596,11 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           <>
             {/* Backdrop for click-outside */}
             <div
-              className="fixed inset-0 z-[9999] bg-black/30"
+              className="fixed inset-0 z-9999 bg-black/30"
               onClick={() => setSelectedKeySubject(null)}
             />
             <div
-              className="memory-preview-card fixed z-[10000]"
+              className="memory-preview-card fixed z-10000"
               style={{
                 left: "50%",
                 top: "50%",
@@ -1706,7 +1710,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           <>
             {/* Backdrop for click-outside */}
             <div
-              className="fixed inset-0 z-[99999] bg-black/30"
+              className="fixed inset-0 z-99999 bg-black/30"
               onClick={() => {
                 setShowChatMessage(null)
                 // Clear any other modal states to prevent conflicts
@@ -1715,7 +1719,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
               }}
             />
             <div
-              className={`memory-preview-card chat-message-modal fixed z-[100000] transition-all duration-300 ease-in-out ${
+              className={`memory-preview-card chat-message-modal fixed z-100000 transition-all duration-300 ease-in-out ${
                 isAnimatingBack
                   ? "animate-slide-out-left"
                   : "animate-slide-in-right"

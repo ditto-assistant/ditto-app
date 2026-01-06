@@ -45,7 +45,7 @@ export default function WidescreenLayout({
     setLoading,
     setCurrentRootMemory,
   } = useMemoryNetwork()
-  const { messages, optimisticMessage } = useConversationHistory()
+  const { messages } = useConversationHistory()
   const { theme } = useTheme()
   const modal = useModal()
   const lastAutoLoadedMessageIdRef = useRef<string | null>(null)
@@ -206,8 +206,6 @@ export default function WidescreenLayout({
     }
   }, [
     isWidescreen,
-    messages,
-    optimisticMessage,
     currentRootMemory,
     memories.length,
     loading,
