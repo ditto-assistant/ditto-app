@@ -1249,17 +1249,17 @@
   background: #22c55e;
 }
 
-/* Copy button styling */
-.copy-button {
+/* Copy button styling - scoped to MemoryNetwork to avoid affecting other components */
+.memoryNetwork .copy-button {
   opacity: 0;
   transition: all 0.2s ease;
 }
 
-.copy-button:hover {
+.memoryNetwork .copy-button:hover {
   transform: scale(1.1);
 }
 
-.group:hover .copy-button {
+.memoryNetwork .group:hover .copy-button {
   opacity: 1;
 }
 

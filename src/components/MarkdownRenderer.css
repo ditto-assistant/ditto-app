@@ -441,11 +441,12 @@
   background-color: var(--more-muted) !important;
 }
 
-/* 
+/*
  * Code block copy button with WCAG AA compliant contrast
  * Uses the primary color with white text for good contrast (>4.5:1 ratio)
+ * More specific selector to override global .copy-button styles
  */
-.copy-button {
+.copy-button-container .copy-button {
   background: var(--primary);
   color: var(--primary-foreground);
   border: none;
@@ -457,16 +458,17 @@
   justify-content: center;
   transition: all 0.2s ease;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  opacity: 1;
 }
 
-.copy-button:hover {
+.copy-button-container .copy-button:hover {
   opacity: 0.9;
   transform: translateY(-1px);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
 }
 
 /* Focus styles for accessibility */
-.copy-button:focus-visible {
+.copy-button-container .copy-button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }

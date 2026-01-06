@@ -117,21 +117,11 @@ class MarkdownErrorBoundary extends React.Component<
 interface ReactMarkdownCodeProps {
   className?: string
   children?: React.ReactNode[] | React.ReactNode
-  node?: { tagName: string }
+  node?: any // Contains AST node information including parent
 }
 
 interface CodeElement {
   props: ReactMarkdownCodeProps
-}
-
-// Type guards for safe property access
-const isCodeElement = (element: any): element is CodeElement => {
-  return (
-    element &&
-    typeof element === "object" &&
-    element.props &&
-    typeof element.props === "object"
-  )
 }
 
 const extractCodeContent = (codeElement: CodeElement): string => {
@@ -504,11 +494,24 @@ const MarkdownRendererCore = ({
           ),
           // Handle inline code with copy button - this component only handles inline code
           // since code blocks are handled by the pre component below
-          code: ({ className, children, ...props }) => {
+          code: ({ className, children, node, ...props }) => {
             const value = String(children).trim()
 
-            // For inline code, we wrap it with a container to position the copy button
-            // The inline-code class is now handled by rehype-class-names plugin
+            // Check if this code element is inside a pre tag by checking the parent node
+            // node?.parent?.tagName will be 'pre' for code blocks, undefined/null for inline code
+            const isInsidePre = node?.parent?.tagName === "pre"
+
+            // For code blocks (inside pre), just return the plain code element
+            // The pre component will handle the rendering and copy button
+            if (isInsidePre) {
+              return (
+                <code className={className} {...props}>
+                  {children}
+                </code>
+              )
+            }
+
+            // For inline code, wrap it with a container to position the copy button
             return (
               <span className="inline-code-container">
                 <code className={className} {...props}>
@@ -530,28 +533,29 @@ const MarkdownRendererCore = ({
 
           // Handle pre blocks specifically for code blocks
           pre: ({ children, ...props }) => {
-            // Find code element and get its props
-            let codeElement: CodeElement | null = null
+            // Extract code element - children should be a code element for markdown code blocks
+            const codeChild = React.Children.toArray(children)[0]
 
-            // Check if children has a 'code-0' key (React structures children this way)
+            // Check if this is a React element with props
             if (
-              children &&
-              typeof children === "object" &&
-              "code-0" in children &&
-              isCodeElement((children as any)["code-0"])
+              codeChild &&
+              React.isValidElement(codeChild) &&
+              codeChild.props
             ) {
-              codeElement = (children as any)["code-0"]
-            }
-            // Check if children itself is the code element
-            else if (isCodeElement(children)) {
-              codeElement = children
-            }
-
-            if (codeElement) {
-              const { className } = codeElement.props
-              const match = /language-(\w+)/.exec(className || "")
+              const codeProps = codeChild.props as any
+              const className = codeProps.className || ""
+              const match = /language-(\w+)/.exec(className)
               const language = match ? match[1] : "text"
 
+              // Create a CodeElement structure for extractCodeContent
+              const codeElement: CodeElement = {
+                props: {
+                  className: className,
+                  children: codeProps.children,
+                },
+              }
+
+              // Extract the code content using the helper function
               const code = extractCodeContent(codeElement)
 
               return (
