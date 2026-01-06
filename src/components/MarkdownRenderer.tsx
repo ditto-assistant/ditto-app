@@ -546,12 +546,6 @@ const MarkdownRendererCore = ({
             // Extract code element - children should be a code element for markdown code blocks
             const codeChild = React.Children.toArray(children)[0]
 
-            console.log("PRE component called", {
-              codeChild,
-              isValidElement: React.isValidElement(codeChild),
-              hasProps: codeChild && React.isValidElement(codeChild) && !!(codeChild as any).props,
-            })
-
             // Check if this is a React element with props
             if (
               codeChild &&
@@ -563,12 +557,6 @@ const MarkdownRendererCore = ({
               const match = /language-(\w+)/.exec(className)
               const language = match ? match[1] : "text"
 
-              console.log("PRE extracting code", {
-                className,
-                language,
-                children: codeProps.children,
-              })
-
               // Create a CodeElement structure for extractCodeContent
               const codeElement: CodeElement = {
                 props: {
@@ -579,8 +567,6 @@ const MarkdownRendererCore = ({
 
               // Extract the code content using the helper function
               const code = extractCodeContent(codeElement)
-
-              console.log("PRE rendering code block", { code })
 
               return (
                 <div className="code-block-wrapper">
