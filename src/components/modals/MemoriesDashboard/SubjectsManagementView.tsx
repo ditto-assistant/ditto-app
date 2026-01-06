@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
+import { getPlatformInfo } from "@/lib/platform"
 import { Subject } from "@/types/common"
 import "@/components/modals/MemoryNetwork.css"
 
@@ -281,7 +282,7 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
   ])
 
   const handleDescriptionKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && e.ctrlKey) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       saveDescriptionEdit()
     } else if (e.key === "Escape") {
       cancelEditingDescription()
@@ -479,7 +480,8 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
                             Cancel
                           </Button>
                           <span className="text-xs text-muted-foreground ml-auto">
-                            Ctrl+Enter to save, Esc to cancel
+                            {getPlatformInfo().isMac ? "⌘" : "Ctrl"}+Enter to
+                            save, Esc to cancel
                           </span>
                         </div>
                       </div>
