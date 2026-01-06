@@ -72,7 +72,8 @@ export function useTermsOfService(
       }
       return result.success
     },
-    onSuccess: () => {
+    onSuccess: (success) => {
+      if (!success) return
       // Directly set the TOS status as accepted instead of refetching
       // This avoids race conditions where the refetch returns stale data
       queryClient.setQueryData<TOSAcceptanceStatus>(
