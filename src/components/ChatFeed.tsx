@@ -219,6 +219,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     isDetachedFromBottomRef,
   ])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs are intentionally omitted - ref.current values don't trigger re-renders
   useEffect(() => {
     if (onScrollToTopRef) {
       onScrollToTopRef.current = detectScrollToTop
@@ -313,12 +314,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     scrollToBottom,
     addTimeout,
     scrollContainerRefExternal,
-    forceScrollToBottomRef,
-    isInitialScrollRef,
-    streamingTimeoutRef.current,
-    userScrollingImageRef,
-    userScrollingManualRef,
-    // Refs are intentionally omitted to prevent infinite re-renders
+    // Refs are intentionally omitted - ref.current values don't trigger re-renders
   ])
 
   useEffect(() => {
@@ -548,6 +544,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     ]
   )
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs are intentionally omitted - ref.current values don't trigger re-renders
   useEffect(() => {
     // Only enter streaming mode if there are optimistic messages
     if (!hasOptimisticMessages) {
@@ -740,13 +737,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     scrollToBottom,
     addTimeout,
     cancelRaf,
-    isDetachedFromBottomRef, // Clear persistent scroll flag when streaming ends
-    persistentManualScrollDuringStreamRef, // Set streaming mode timeout - we're considered "streaming" for X seconds after content changes
-    streamingTimeoutRef,
-    userScrollingImageRef.current,
-    userScrollingKeyboardRef.current,
-    userScrollingManualRef.current,
-    // Refs are intentionally omitted to prevent infinite re-renders
+    // Refs are intentionally omitted - ref.current values don't trigger re-renders
   ])
 
   // Cleanup on unmount

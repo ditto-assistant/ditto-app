@@ -256,37 +256,23 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     return label
   }
 
-  // Custom hook for network initialization
-  const useNetworkInitialization = () => {
-    const lastDataRef = useRef<string>("")
-
-    return useMemo(() => {
-      // Create a simple hash of the important data
-      const dataHash = JSON.stringify({
-        memoriesLength: memories.length,
-        memoriesIds: memories
-          .map((m) => m.id)
-          .sort()
-          .join(","), // Track actual memory IDs
-        rootId: rootNodeConfig.id,
-        rootLabel: rootNodeConfig.label,
-        pairDetailsKeys: Object.keys(pairDetails).sort().join(","),
-        pairDetailsLength: Object.keys(pairDetails).length, // Track pair details count
-        effectiveTheme, // Use effectiveTheme instead of theme
-      })
-
-      if (lastDataRef.current !== dataHash) {
-        lastDataRef.current = dataHash
-        return true
-      }
-
-      return false
-      // These deps are intentional - we want to recompute the hash when data changes
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [memories, rootNodeConfig.id, rootNodeConfig.label])
-  }
-
-  const shouldRebuildNetwork = useNetworkInitialization()
+  // Track data changes to determine when network needs rebuilding
+  // NOTE: We only update the ref inside the effect, not during render!
+  // This ensures the effect sees "true" and can act on it before we mark it as processed.
+  const lastBuiltHashRef = useRef<string>("")
+  const currentDataHash = JSON.stringify({
+    memoriesLength: memories.length,
+    memoriesIds: memories
+      .map((m) => m.id)
+      .sort()
+      .join(","),
+    rootId: rootNodeConfig.id,
+    rootLabel: rootNodeConfig.label,
+    pairDetailsKeys: Object.keys(pairDetails).sort().join(","),
+    pairDetailsLength: Object.keys(pairDetails).length,
+    effectiveTheme,
+  })
+  const shouldRebuildNetwork = lastBuiltHashRef.current !== currentDataHash
 
   // Memoize network statistics for rendering
   const networkStats = useMemo(() => {
@@ -450,15 +436,14 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   }, [viewMode])
 
   // Cleanup all modals when memories change to prevent stale modal states
+  // biome-ignore lint/correctness/useExhaustiveDependencies: memories triggers cleanup intentionally
   useEffect(() => {
-    return () => {
-      // Cleanup function to clear all modals when component unmounts or memories change
-      setShowChatMessage(null)
-      setSelectedNodeForModal(null)
-      setSelectedKeySubject(null)
-      setIsAnimatingBack(false)
-    }
-  }, [])
+    // Clear modals when memories change (not just on unmount)
+    setShowChatMessage(null)
+    setSelectedNodeForModal(null)
+    setSelectedKeySubject(null)
+    setIsAnimatingBack(false)
+  }, [memories])
 
   const isFittingRef = useRef<boolean>(false)
   const fitTimeoutRef = useRef<NodeJS.Timeout | null>(null)
@@ -577,6 +562,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
       return
     }
 
+    // Mark this hash as processed so we don't rebuild again until data changes
+    lastBuiltHashRef.current = currentDataHash
     const buildNetwork = () => {
       // Read current data from ref to avoid stale closures while keeping deps minimal
       const { memories, rootNodeConfig, pairDetails, networkStats, theme } =
@@ -1242,7 +1229,14 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     }
 
     buildNetwork()
-  }, [shouldRebuildNetwork, handleNodeClick, fitAllNodes, isMobile, isReady])
+  }, [
+    shouldRebuildNetwork,
+    currentDataHash,
+    handleNodeClick,
+    fitAllNodes,
+    isMobile,
+    isReady,
+  ])
 
   useEffect(() => {
     if (
@@ -1418,7 +1412,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             >
               <Focus size={18} />
             </button>
-            {/* Only show card view button when not in ChatFeed, Widescreen, or Minimap context and showCardViewControls is true */}
+            {/* Only show card view button when not in ChatFeed or Widescreen context and showCardViewControls is true */}
+            {/* Note: minimap check is already done at line 1399 */}
             {showCardViewControls &&
               context !== "chatfeed" &&
               context !== "widescreen" && (
