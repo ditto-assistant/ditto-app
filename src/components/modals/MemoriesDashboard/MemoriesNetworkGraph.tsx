@@ -283,13 +283,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
       return false
       // These deps are intentional - we want to recompute the hash when data changes
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [
-      memories,
-      rootNodeConfig.id,
-      rootNodeConfig.label,
-      pairDetails,
-      effectiveTheme,
-    ])
+    }, [memories, rootNodeConfig.id, rootNodeConfig.label])
   }
 
   const shouldRebuildNetwork = useNetworkInitialization()
@@ -445,7 +439,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
       setSelectedKeySubject(null)
       setIsAnimatingBack(false)
     }
-  }, [memories])
+  }, [])
 
   const isFittingRef = useRef<boolean>(false)
   const fitTimeoutRef = useRef<NodeJS.Timeout | null>(null)
@@ -1230,8 +1224,20 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     handleNodeClick,
     fitAllNodes,
     isMobile,
-    onRootNodeClick,
-    effectiveTheme,
+    isReady,
+    memories.forEach,
+    memories.length,
+    networkStats.keySubjects,
+    networkStats.totalMemories,
+    networkStats.totalSubjects,
+    pairDetails,
+    rootNodeConfig.color,
+    rootNodeConfig.id,
+    rootNodeConfig.isQueryNode,
+    rootNodeConfig.label,
+    rootNodeConfig.originalMemory,
+    rootNodeConfig.title,
+    theme,
   ])
 
   useEffect(() => {
@@ -1411,8 +1417,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
             {/* Only show card view button when not in ChatFeed, Widescreen, or Minimap context and showCardViewControls is true */}
             {showCardViewControls &&
               context !== "chatfeed" &&
-              context !== "widescreen" &&
-              context !== "minimap" && (
+              context !== "widescreen" && (
                 <button
                   className="memory-network-control-button"
                   onClick={() => setViewMode("cards")}
@@ -1543,11 +1548,11 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           <>
             {/* Backdrop for click-outside */}
             <div
-              className="fixed inset-0 z-[9999] bg-black/30"
+              className="fixed inset-0 z-9999 bg-black/30"
               onClick={() => setSelectedNodeForModal(null)}
             />
             <div
-              className="fixed z-[10000]"
+              className="fixed z-10000"
               style={{
                 left: "50%",
                 top: "50%",
@@ -1592,11 +1597,11 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           <>
             {/* Backdrop for click-outside */}
             <div
-              className="fixed inset-0 z-[9999] bg-black/30"
+              className="fixed inset-0 z-9999 bg-black/30"
               onClick={() => setSelectedKeySubject(null)}
             />
             <div
-              className="memory-preview-card fixed z-[10000]"
+              className="memory-preview-card fixed z-10000"
               style={{
                 left: "50%",
                 top: "50%",
@@ -1706,7 +1711,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
           <>
             {/* Backdrop for click-outside */}
             <div
-              className="fixed inset-0 z-[99999] bg-black/30"
+              className="fixed inset-0 z-99999 bg-black/30"
               onClick={() => {
                 setShowChatMessage(null)
                 // Clear any other modal states to prevent conflicts
@@ -1715,7 +1720,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
               }}
             />
             <div
-              className={`memory-preview-card chat-message-modal fixed z-[100000] transition-all duration-300 ease-in-out ${
+              className={`memory-preview-card chat-message-modal fixed z-100000 transition-all duration-300 ease-in-out ${
                 isAnimatingBack
                   ? "animate-slide-out-left"
                   : "animate-slide-in-right"

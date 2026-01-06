@@ -307,13 +307,17 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     detectScrollToTop,
-    initialScrollBehavior,
     isScrolledToBottom,
     onScrollToTopRef,
     forceScrollToBottom,
     scrollToBottom,
     addTimeout,
     scrollContainerRefExternal,
+    forceScrollToBottomRef,
+    isInitialScrollRef,
+    streamingTimeoutRef.current,
+    userScrollingImageRef,
+    userScrollingManualRef,
     // Refs are intentionally omitted to prevent infinite re-renders
   ])
 
@@ -395,7 +399,13 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
       if (scrollTimeout) clearTimeout(scrollTimeout)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isScrolledToBottom, scrollToBottom, addTimeout])
+  }, [
+    isScrolledToBottom,
+    scrollToBottom,
+    addTimeout,
+    userScrollingKeyboardRef,
+    userScrollingManualRef,
+  ])
   // Refs are intentionally omitted to prevent infinite re-renders
 
   // RAF debounced scroll handler ref to prevent conflicts with streaming updates
@@ -725,13 +735,17 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    hasOptimisticMessages, // Use memoized optimistic detection instead of raw messages
-    isScrolledToBottom,
-    initialScrollBehavior,
+    hasOptimisticMessages,
     onScrollComplete,
     scrollToBottom,
     addTimeout,
     cancelRaf,
+    isDetachedFromBottomRef, // Clear persistent scroll flag when streaming ends
+    persistentManualScrollDuringStreamRef, // Set streaming mode timeout - we're considered "streaming" for X seconds after content changes
+    streamingTimeoutRef,
+    userScrollingImageRef.current,
+    userScrollingKeyboardRef.current,
+    userScrollingManualRef.current,
     // Refs are intentionally omitted to prevent infinite re-renders
   ])
 
@@ -1023,7 +1037,7 @@ const ChatFeed: React.FC = () => {
 
     // Update the previous sync count
     previousSyncCountRef.current = currentSyncCount
-  }, [syncsInProgress, hasOptimisticMessages, addTimeout])
+  }, [syncsInProgress, addTimeout])
 
   useEffect(() => {
     // Don't check sync status while streaming - it causes excessive requests

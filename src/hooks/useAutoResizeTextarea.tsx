@@ -16,7 +16,7 @@ export function useAutoResizeTextarea(
   textAreaRef: RefObject<HTMLTextAreaElement | null>,
   options: UseAutoResizeTextareaOptions
 ): void {
-  const { value, maxHeight = 200, debounceMs = 100, onScrollChange } = options
+  const { maxHeight = 200, debounceMs = 100, onScrollChange } = options
 
   useEffect(() => {
     const autoResizeTextarea = () => {
@@ -45,5 +45,5 @@ export function useAutoResizeTextarea(
     }, debounceMs)
 
     debouncedResize()
-  }, [value, maxHeight, debounceMs, onScrollChange, textAreaRef])
+  }, [maxHeight, debounceMs, onScrollChange, textAreaRef])
 }
