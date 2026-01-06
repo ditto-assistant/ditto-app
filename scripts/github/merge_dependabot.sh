@@ -93,23 +93,22 @@ while IFS= read -r pr_json; do
     done < <(echo "$pr_json" | jq -r '.statusCheckRollup[].conclusion')
     
     if [ "$checks_passed" = true ]; then
-        log INFO "All checks passed for PR #$pr_number, proceeding with approval..."
-        
-        # Leave a comment instructing dependabot to squash and merge
-        log INFO "Commenting on PR #$pr_number..."
-        if gh pr review "$pr_number" --comment -b "@dependabot squash and merge"; then
-            log INFO "Successfully commented on PR #$pr_number"
-        else
-            log INFO "❌ Failed to comment on PR #$pr_number"
-            continue
-        fi
-        
-        # Approve the PR
+        log INFO "All checks passed for PR #$pr_number, proceeding with merge..."
+
+        # Approve and squash merge the PR using gh CLI
         log INFO "Approving PR #$pr_number..."
         if gh pr review "$pr_number" --approve; then
             log INFO "Successfully approved PR #$pr_number"
         else
             log INFO "❌ Failed to approve PR #$pr_number"
+            continue
+        fi
+
+        log INFO "Squash merging PR #$pr_number..."
+        if gh pr merge "$pr_number" --squash --auto; then
+            log INFO "Successfully enabled auto-merge for PR #$pr_number"
+        else
+            log INFO "❌ Failed to merge PR #$pr_number"
         fi
     else
         log INFO "⚠️ Skipping PR #$pr_number due to failed checks"

@@ -72,9 +72,18 @@ export function useTermsOfService(
       }
       return result.success
     },
-    onSuccess: () => {
-      // Invalidate and refetch the status
-      queryClient.invalidateQueries({ queryKey: ["tosStatus", userId] })
+    onSuccess: (success) => {
+      if (!success) return
+      // Directly set the TOS status as accepted instead of refetching
+      // This avoids race conditions where the refetch returns stale data
+      queryClient.setQueryData<TOSAcceptanceStatus>(
+        ["tosStatus", userId],
+        (oldData) => ({
+          has_accepted: true,
+          tos_version: tosData?.version ?? oldData?.tos_version,
+          accepted_at: new Date().toISOString(),
+        })
+      )
     },
   })
 
