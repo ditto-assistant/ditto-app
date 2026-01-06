@@ -12,8 +12,10 @@ import { useAuth } from "./useAuth"
  * Hook to fetch user profile data
  */
 export function useUser() {
+  const { user: authUser } = useAuth()
+
   return useQuery<User, Error>({
-    queryKey: ["user"],
+    queryKey: ["user", authUser?.uid],
     queryFn: async () => {
       const result = await getUser()
       if (result.err) {
@@ -51,7 +53,7 @@ export function useUserPreferences() {
     onSuccess: (updatedUser) => {
       toast.success("Preferences updated successfully")
       // Directly update user data in cache instead of invalidating
-      queryClient.setQueryData(["user"], updatedUser)
+      queryClient.setQueryData(["user", user?.uid], updatedUser)
     },
     onError: (error) => {
       // Special handling for payment errors

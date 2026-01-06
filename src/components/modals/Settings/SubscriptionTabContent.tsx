@@ -51,7 +51,7 @@ const NameEditForm: React.FC<{
       toast.error(`Failed to update name: ${result.err}`)
       return
     }
-    queryClient.setQueryData(["user"], result.ok)
+    queryClient.setQueryData(["user", user.uid], result.ok)
     toast.success("Name updated successfully!")
     onSuccess()
   }
