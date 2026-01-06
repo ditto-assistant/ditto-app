@@ -118,7 +118,6 @@ interface ReactMarkdownCodeProps {
   className?: string
   children?: React.ReactNode[] | React.ReactNode
   node?: { tagName: string }
-  inline?: boolean
 }
 
 interface CodeElement {
@@ -505,12 +504,15 @@ const MarkdownRendererCore = ({
           ),
           // Handle inline code with copy button - this component only handles inline code
           // since code blocks are handled by the pre component below
-          code: ({ className, children, inline, ...props }) => {
+          code: ({ className, children, ...props }) => {
             const value = String(children).trim()
 
-            // Only add copy button for inline code (when inline === true)
-            // Code blocks (inline === false or inside pre) are handled by the pre component
-            if (inline) {
+            // Check if this is a code block (has language-* class) or inline code
+            const isCodeBlock = className && /language-\w+/.test(className)
+
+            // Only add copy button for inline code (no language class)
+            // Code blocks (with language-* class) are handled by the pre component
+            if (!isCodeBlock) {
               // For inline code, we wrap it with a container to position the copy button
               // The inline-code class is now handled by rehype-class-names plugin
               return (
