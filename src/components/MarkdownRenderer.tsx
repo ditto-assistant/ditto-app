@@ -508,38 +508,36 @@ const MarkdownRendererCore = ({
             const value = String(children).trim()
 
             // Check if this code element is inside a pre tag by checking the parent node
-            // node?.parent?.tagName will be 'pre' for code blocks, undefined for inline code
+            // node?.parent?.tagName will be 'pre' for code blocks, undefined/null for inline code
             const isInsidePre = node?.parent?.tagName === "pre"
 
-            // Only add copy button for inline code (not inside pre tags)
-            // Code blocks (inside pre tags) are handled by the pre component
-            if (!isInsidePre) {
-              // For inline code, we wrap it with a container to position the copy button
+            // For code blocks (inside pre), just return the plain code element
+            // The pre component will handle the rendering and copy button
+            if (isInsidePre) {
               return (
-                <span className="inline-code-container">
-                  <code className={className} {...props}>
-                    {children}
-                  </code>
-                  <button
-                    className="inline-copy-button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleCopy(value)
-                    }}
-                    title="Copy code"
-                  >
-                    <Copy />
-                  </button>
-                </span>
+                <code className={className} {...props}>
+                  {children}
+                </code>
               )
             }
 
-            // For code blocks (inside pre), just return the code element without wrapper
-            // The pre component will handle the rendering and copy button
+            // For inline code, wrap it with a container to position the copy button
             return (
-              <code className={className} {...props}>
-                {children}
-              </code>
+              <span className="inline-code-container">
+                <code className={className} {...props}>
+                  {children}
+                </code>
+                <button
+                  className="inline-copy-button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    handleCopy(value)
+                  }}
+                  title="Copy code"
+                >
+                  <Copy />
+                </button>
+              </span>
             )
           },
 
@@ -547,6 +545,12 @@ const MarkdownRendererCore = ({
           pre: ({ children, ...props }) => {
             // Extract code element - children should be a code element for markdown code blocks
             const codeChild = React.Children.toArray(children)[0]
+
+            console.log("PRE component called", {
+              codeChild,
+              isValidElement: React.isValidElement(codeChild),
+              hasProps: codeChild && React.isValidElement(codeChild) && !!(codeChild as any).props,
+            })
 
             // Check if this is a React element with props
             if (
@@ -559,6 +563,12 @@ const MarkdownRendererCore = ({
               const match = /language-(\w+)/.exec(className)
               const language = match ? match[1] : "text"
 
+              console.log("PRE extracting code", {
+                className,
+                language,
+                children: codeProps.children,
+              })
+
               // Create a CodeElement structure for extractCodeContent
               const codeElement: CodeElement = {
                 props: {
@@ -569,6 +579,8 @@ const MarkdownRendererCore = ({
 
               // Extract the code content using the helper function
               const code = extractCodeContent(codeElement)
+
+              console.log("PRE rendering code block", { code })
 
               return (
                 <div className="code-block-wrapper">
