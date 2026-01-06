@@ -7,9 +7,9 @@ const sections: Section[] = [
     features: [
       {
         type: "new",
-        title: "Gemini 2.0 Flash Experimental",
+        title: "Gemini 3 Flash",
         description:
-          "Try Google's latest Gemini 2.0 Flash experimental model for faster, more efficient conversations.",
+          "Try Google's latest Gemini 3 Flash model for faster, more efficient conversations.",
       },
     ],
   },
