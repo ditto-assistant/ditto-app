@@ -18,6 +18,9 @@ export function useAutoResizeTextarea(
 ): void {
   const { value, maxHeight = 200, debounceMs = 100, onScrollChange } = options
 
+  // value is intentionally in deps to trigger resize when content changes,
+  // even though it's not directly read in the effect body
+  // biome-ignore lint/correctness/useExhaustiveDependencies: value triggers resize on content change
   useEffect(() => {
     const autoResizeTextarea = () => {
       if (!textAreaRef.current) return

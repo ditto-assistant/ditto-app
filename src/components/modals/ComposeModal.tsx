@@ -24,7 +24,7 @@ const ComposeModal: React.FC = () => {
     setIsOpen,
     closeComposeModal,
   } = useComposeContext()
-  const { isMobile } = getPlatformInfo()
+  const { isMobile, isMac } = getPlatformInfo()
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
 
   const handleChange = useCallback(
@@ -106,7 +106,11 @@ const ComposeModal: React.FC = () => {
             >
               <PlaneTakeoff className="h-4 w-4" />
               <span>Send</span>
-              {!isMobile && <span className="text-xs opacity-75">⌘↵</span>}
+              {!isMobile && (
+                <span className="text-xs opacity-75">
+                  {isMac ? "⌘" : "Ctrl+"}↵
+                </span>
+              )}
             </Button>
           </div>
           <DialogTitle className="sr-only">Compose Message</DialogTitle>

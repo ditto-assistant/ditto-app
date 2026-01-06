@@ -7,6 +7,7 @@
 export interface PlatformInfo {
   isMobile: boolean
   isIOS: boolean
+  isMac: boolean
   isPWA: boolean
   safeAreaBottom: number
 }
@@ -54,6 +55,9 @@ function calculatePlatformInfo(): PlatformInfo {
     /iPad|iPhone|iPod/.test(userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
 
+  // macOS detection (includes iOS for Cmd key support)
+  const isMac = navigator.platform.startsWith("Mac") || isIOS
+
   // PWA detection
   const isPWA = isPWAMode()
 
@@ -64,6 +68,7 @@ function calculatePlatformInfo(): PlatformInfo {
   return {
     isMobile,
     isIOS,
+    isMac,
     isPWA,
     safeAreaBottom,
   }

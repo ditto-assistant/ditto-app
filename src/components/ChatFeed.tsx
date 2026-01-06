@@ -219,6 +219,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     isDetachedFromBottomRef,
   ])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs are intentionally omitted - ref.current values don't trigger re-renders
   useEffect(() => {
     if (onScrollToTopRef) {
       onScrollToTopRef.current = detectScrollToTop
@@ -307,14 +308,13 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     detectScrollToTop,
-    initialScrollBehavior,
     isScrolledToBottom,
     onScrollToTopRef,
     forceScrollToBottom,
     scrollToBottom,
     addTimeout,
     scrollContainerRefExternal,
-    // Refs are intentionally omitted to prevent infinite re-renders
+    // Refs are intentionally omitted - ref.current values don't trigger re-renders
   ])
 
   useEffect(() => {
@@ -395,7 +395,13 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
       if (scrollTimeout) clearTimeout(scrollTimeout)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isScrolledToBottom, scrollToBottom, addTimeout])
+  }, [
+    isScrolledToBottom,
+    scrollToBottom,
+    addTimeout,
+    userScrollingKeyboardRef,
+    userScrollingManualRef,
+  ])
   // Refs are intentionally omitted to prevent infinite re-renders
 
   // RAF debounced scroll handler ref to prevent conflicts with streaming updates
@@ -538,6 +544,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     ]
   )
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs are intentionally omitted - ref.current values don't trigger re-renders
   useEffect(() => {
     // Only enter streaming mode if there are optimistic messages
     if (!hasOptimisticMessages) {
@@ -725,14 +732,12 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    hasOptimisticMessages, // Use memoized optimistic detection instead of raw messages
-    isScrolledToBottom,
-    initialScrollBehavior,
+    hasOptimisticMessages,
     onScrollComplete,
     scrollToBottom,
     addTimeout,
     cancelRaf,
-    // Refs are intentionally omitted to prevent infinite re-renders
+    // Refs are intentionally omitted - ref.current values don't trigger re-renders
   ])
 
   // Cleanup on unmount
@@ -1023,7 +1028,7 @@ const ChatFeed: React.FC = () => {
 
     // Update the previous sync count
     previousSyncCountRef.current = currentSyncCount
-  }, [syncsInProgress, hasOptimisticMessages, addTimeout])
+  }, [syncsInProgress, addTimeout])
 
   useEffect(() => {
     // Don't check sync status while streaming - it causes excessive requests
