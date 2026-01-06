@@ -118,6 +118,7 @@ interface ReactMarkdownCodeProps {
   className?: string
   children?: React.ReactNode[] | React.ReactNode
   node?: { tagName: string }
+  inline?: boolean
 }
 
 interface CodeElement {
@@ -504,27 +505,39 @@ const MarkdownRendererCore = ({
           ),
           // Handle inline code with copy button - this component only handles inline code
           // since code blocks are handled by the pre component below
-          code: ({ className, children, ...props }) => {
+          code: ({ className, children, inline, ...props }) => {
             const value = String(children).trim()
 
-            // For inline code, we wrap it with a container to position the copy button
-            // The inline-code class is now handled by rehype-class-names plugin
+            // Only add copy button for inline code
+            // Code blocks (inline === false) are handled by the pre component
+            if (inline !== false) {
+              // For inline code, we wrap it with a container to position the copy button
+              // The inline-code class is now handled by rehype-class-names plugin
+              return (
+                <span className="inline-code-container">
+                  <code className={className} {...props}>
+                    {children}
+                  </code>
+                  <button
+                    className="inline-copy-button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleCopy(value)
+                    }}
+                    title="Copy code"
+                  >
+                    <Copy />
+                  </button>
+                </span>
+              )
+            }
+
+            // For code blocks, just return the code element without wrapper
+            // The pre component will handle the rendering and copy button
             return (
-              <span className="inline-code-container">
-                <code className={className} {...props}>
-                  {children}
-                </code>
-                <button
-                  className="inline-copy-button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleCopy(value)
-                  }}
-                  title="Copy code"
-                >
-                  <Copy />
-                </button>
-              </span>
+              <code className={className} {...props}>
+                {children}
+              </code>
             )
           },
 
