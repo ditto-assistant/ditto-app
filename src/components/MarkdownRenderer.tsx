@@ -508,9 +508,9 @@ const MarkdownRendererCore = ({
           code: ({ className, children, inline, ...props }) => {
             const value = String(children).trim()
 
-            // Only add copy button for inline code
-            // Code blocks (inline === false) are handled by the pre component
-            if (inline !== false) {
+            // Only add copy button for inline code (when inline === true)
+            // Code blocks (inline === false or inside pre) are handled by the pre component
+            if (inline) {
               // For inline code, we wrap it with a container to position the copy button
               // The inline-code class is now handled by rehype-class-names plugin
               return (
