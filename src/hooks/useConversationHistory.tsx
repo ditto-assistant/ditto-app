@@ -204,7 +204,22 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
   // Finalize an optimistic message by setting its final response
   const finalizeOptimisticMessage = (finalizedPairId: string) => {
     setOptimisticMessage((prev) => {
-      if (!prev) return prev
+      if (!prev) {
+        // Rare edge case: no optimistic message to finalize
+        // Fall back to refetching the latest page after a delay
+        console.warn(
+          "[finalizeOptimisticMessage] No optimistic message to finalize, scheduling refetch in 1s",
+          {
+            finalizedPairId,
+            userId: user?.uid,
+            hasToken: !!tok.data,
+          }
+        )
+        setTimeout(() => {
+          refetch()
+        }, 1000)
+        return prev
+      }
       // Convert optimistic message to final Memory format
       const finalizedMessage: Memory = {
         id: finalizedPairId, // Use the finalized pairId instead of optimistic ID
@@ -236,8 +251,9 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           }
 
           // Check if the finalized message already exists in the first page (React Strict Mode)
-          const firstPageItems = oldData.pages[0].items
-          const messageExists = firstPageItems[0]?.id === finalizedPairId
+          const messageExists = oldData.pages[0].items.some(
+            (item) => item.id === finalizedPairId
+          )
           if (messageExists) {
             // Message already exists, return old data without modification
             return oldData
