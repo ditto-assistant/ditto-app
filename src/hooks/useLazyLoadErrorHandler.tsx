@@ -1,7 +1,8 @@
-import React, {
-  Component,
+import {
   createContext,
   createSignal,
+  ErrorBoundary,
+  JSX,
   useContext,
 } from "solid-js"
 import { handleLazyLoadError } from "@/lib/updateService"
@@ -23,60 +24,52 @@ const ErrorBoundaryContext = createContext<ErrorBoundaryContextType>({
 export const useErrorBoundaryContext = () => useContext(ErrorBoundaryContext)
 
 // Error boundary for catching lazy loading errors
-class LazyLoadErrorBoundary extends Component<
-  {
-    children: JSX.Element
-    onError: (error: Error, isOutdated: boolean) => void
-  },
-  { hasError: boolean; isOutdated: boolean }
-> {
-  state = {
-    hasError: false,
-    isOutdated: false,
+function LazyLoadErrorBoundary(props: {
+  children: JSX.Element
+  onError: (error: Error, isOutdated: boolean) => void
+}) {
+  const [hasError, setHasError] = createSignal(false)
+  const [isOutdated, setIsOutdated] = createSignal(false)
+
+  const resetError = () => {
+    setHasError(false)
+    setIsOutdated(false)
   }
 
-  static getDerivedStateFromError(_: Error) {
-    return { hasError: true }
-  }
-
-  componentDidCatch(error: Error) {
+  const fallback = (error: Error, reset: () => void) => {
     // Check if error is related to outdated app version
-    const isOutdated = handleLazyLoadError(error)
-    this.setState({ isOutdated })
-    this.props.onError(error, isOutdated)
-  }
+    const outdated = handleLazyLoadError(error)
+    setHasError(true)
+    setIsOutdated(outdated)
+    props.onError(error, outdated)
 
-  resetError = () => {
-    this.setState({ hasError: false, isOutdated: false })
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <ErrorBoundaryContext.Provider
-          value={{
-            hasError: this.state.hasError,
-            isOutdated: this.state.isOutdated,
-            resetError: this.resetError,
-          }}
-        >
-          {this.props.children}
-        </ErrorBoundaryContext.Provider>
-      )
+    const contextValue = {
+      hasError: true,
+      isOutdated: outdated,
+      resetError: () => {
+        reset()
+        resetError()
+      },
     }
 
     return (
-      <ErrorBoundaryContext.Provider
-        value={{
-          hasError: this.state.hasError,
-          isOutdated: this.state.isOutdated,
-          resetError: this.resetError,
-        }}
-      >
-        {this.props.children}
+      <ErrorBoundaryContext.Provider value={contextValue}>
+        {props.children}
       </ErrorBoundaryContext.Provider>
     )
   }
+
+  const contextValue = {
+    hasError: hasError(),
+    isOutdated: isOutdated(),
+    resetError,
+  }
+
+  return (
+    <ErrorBoundaryContext.Provider value={contextValue}>
+      <ErrorBoundary fallback={fallback}>{props.children}</ErrorBoundary>
+    </ErrorBoundaryContext.Provider>
+  )
 }
 
 // Hook for component errors
@@ -95,9 +88,9 @@ export const useLazyLoadErrorHandler = () => {
     setIsOutdated(false)
   }
 
-  const ErrorBoundaryWrapper = ({ children }: { children: JSX.Element }) => (
+  const ErrorBoundaryWrapper = (props: { children: JSX.Element }) => (
     <LazyLoadErrorBoundary onError={handleError}>
-      {children}
+      {props.children}
     </LazyLoadErrorBoundary>
   )
 

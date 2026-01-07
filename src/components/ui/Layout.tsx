@@ -1,14 +1,13 @@
-import { Outlet } from "@solidjs/router"
-import { JSX } from "solid-js"
+import { Component, JSX } from "solid-js"
 import "../../styles/layouts/layout.css"
 
 interface LayoutProps {
   children?: JSX.Element
-  className: string
+  class: string
 }
 
-const Layout: Component<LayoutProps> = ({ children, className }) => {
-  return <div className={className}>{children || <Outlet />}</div>
+const Layout: Component<LayoutProps> = (props) => {
+  return <div class={props.class}>{props.children}</div>
 }
 
 export default Layout
