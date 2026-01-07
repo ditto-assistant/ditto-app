@@ -51,46 +51,6 @@ function useTimeoutCleanup() {
   return { addTimeout, clearAllTimeouts }
 }
 
-// Custom hook for scroll state management
-function useScrollState() {
-  const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
-  const [isScrolledToBottom, setIsScrolledToBottom] = createSignal(true)
-
-  // Consolidated scroll flags
-  let userScrollingImageRef = false
-  let userScrollingKeyboardRef = false
-  let userScrollingManualRef = false
-  let streamingTimeoutRef: NodeJS.Timeout | null = null
-  // Persistent flag that prevents ALL auto-scroll during entire stream duration once user scrolls away
-  let persistentManualScrollDuringStreamRef = false
-
-  // Explicit detach tracking for more reliable scroll-jacking prevention
-  let isDetachedFromBottomRef = false
-  let lastManualScrollAtRef: number = 0
-
-  // Scroll position tracking
-  let isInitialScrollRef = true
-  let prevScrollTopRef = 0
-  let scrollHeightRef = 0
-
-  return {
-    showScrollToBottom,
-    setShowScrollToBottom,
-    isScrolledToBottom,
-    setIsScrolledToBottom,
-    userScrollingImageRef,
-    userScrollingKeyboardRef,
-    userScrollingManualRef,
-    streamingTimeoutRef,
-    persistentManualScrollDuringStreamRef,
-    isDetachedFromBottomRef,
-    lastManualScrollAtRef,
-    isInitialScrollRef,
-    prevScrollTopRef,
-    scrollHeightRef,
-  }
-}
-
 const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
   children,
   onScroll,
@@ -111,22 +71,26 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
   const prefersReducedMotion = useReducedMotion()
   const { addTimeout, clearAllTimeouts } = useTimeoutCleanup()
 
-  const {
-    showScrollToBottom,
-    setShowScrollToBottom,
-    isScrolledToBottom,
-    setIsScrolledToBottom,
-    userScrollingImageRef,
-    userScrollingKeyboardRef,
-    userScrollingManualRef,
-    streamingTimeoutRef,
-    persistentManualScrollDuringStreamRef,
-    isDetachedFromBottomRef,
-    lastManualScrollAtRef,
-    isInitialScrollRef,
-    prevScrollTopRef,
-    scrollHeightRef,
-  } = useScrollState()
+  // Signals
+  const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
+  const [isScrolledToBottom, setIsScrolledToBottom] = createSignal(true)
+
+  // Ref variables
+  let userScrollingImageRef = false
+  let userScrollingKeyboardRef = false
+  let userScrollingManualRef = false
+  let streamingTimeoutRef: NodeJS.Timeout | null = null
+  // Persistent flag that prevents ALL auto-scroll during entire stream duration once user scrolls away
+  let persistentManualScrollDuringStreamRef = false
+
+  // Explicit detach tracking for more reliable scroll-jacking prevention
+  let isDetachedFromBottomRef = false
+  let lastManualScrollAtRef: number = 0
+
+  // Scroll position tracking
+  let isInitialScrollRef = true
+  let prevScrollTopRef = 0
+  let scrollHeightRef = 0
 
   // Define clearAllScrollFlags inside this component to access onManualScrollStateChange
   const clearAllScrollFlags =
