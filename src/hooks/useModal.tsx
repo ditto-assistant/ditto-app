@@ -2,7 +2,6 @@ import {
   createContext,
   createMemo,
   createSignal,
-  Fragment,
   JSX,
   Suspense,
   useContext,
@@ -239,9 +238,9 @@ export function ModalProvider({ children, registry }: ModalProviderProps) {
       <>
         {children}
         {Object.entries(state.modals).map(([id, modal]) => (
-          <Fragment key={id}>
-            <Suspense fallback={<LoadingSpinner />}>{modal.content}</Suspense>
-          </Fragment>
+          <Suspense key={id} fallback={<LoadingSpinner />}>
+            {modal.content}
+          </Suspense>
         ))}
       </>
     </ModalContext.Provider>
