@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useCallback, useState } from "react"
+import { createSignal } from "solid-js"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemories } from "@/api/memories"
 import { useAuth } from "./useAuth"
@@ -62,7 +62,7 @@ interface UseMemoriesSearchResult {
  * @param queries - Array of search queries
  * @param options - Search options
  */
-export function useMemoriesSearch(
+export function createMemoriesSearch(
   queries: string[],
   options: UseMemoriesSearchOptions = {}
 ): UseMemoriesSearchResult {
@@ -177,10 +177,10 @@ export function useSearchMemoriesWithDetails(
   defaultQueries?: string[]
 ): UseSearchMemoriesWithDetailsResult {
   const { user } = useAuth()
-  const [currentQuery, setCurrentQuery] = useState<string[]>(
+  const [currentQuery, setCurrentQuery] = createSignal<string[]>(
     defaultQueries ?? []
   )
-  const [searchTerm, setSearchTerm] = useState<string>(
+  const [searchTerm, setSearchTerm] = createSignal<string>(
     defaultQueries?.length === 1
       ? defaultQueries[0]
       : (defaultQueries?.length ?? 0) > 1
@@ -236,21 +236,25 @@ export function useSearchMemoriesWithDetails(
     gcTime: ONE_HOUR_MS,
   })
 
-  const search = useCallback((term: string) => {
-    setSearchTerm(term)
-    setCurrentQuery([term])
-  }, [])
+  const search =
+    ((term: string) => {
+      setSearchTerm(term)
+      setCurrentQuery([term])
+    },
+    [])
 
-  const reset = useCallback(() => {
-    setSearchTerm(
-      defaultQueries?.length === 1
-        ? defaultQueries[0]
-        : (defaultQueries?.length ?? 0) > 1
-          ? "Top Memory Subjects"
-          : ""
-    )
-    setCurrentQuery(defaultQueries ?? [])
-  }, [defaultQueries])
+  const reset =
+    (() => {
+      setSearchTerm(
+        defaultQueries?.length === 1
+          ? defaultQueries[0]
+          : (defaultQueries?.length ?? 0) > 1
+            ? "Top Memory Subjects"
+            : ""
+      )
+      setCurrentQuery(defaultQueries ?? [])
+    },
+    [defaultQueries])
 
   return {
     data: query.data ?? null,

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { debounce } from "perfect-debounce"
-import { createContext, useContext } from "react"
+import { createContext, useContext } from "solid-js"
 import { getPromptDraft, savePromptDraft } from "@/api/userDrafts"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -29,11 +29,7 @@ export function usePromptStorage() {
   return context
 }
 
-export function PromptStorageProvider({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export function PromptStorageProvider({ children }: { children: JSX.Element }) {
   const value = usePromptStorageData()
   return (
     <PromptStorageContext.Provider value={value}>

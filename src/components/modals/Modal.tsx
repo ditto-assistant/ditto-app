@@ -1,6 +1,6 @@
-import { Crown, Maximize2, Minimize2, X } from "lucide-react"
-import React, { ReactNode, useEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
+import { Crown, Maximize2, Minimize2, X } from "lucide-solid"
+import { createEffect, createSignal, JSX } from "solid-js"
+import { Portal } from "solid-js/web"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
@@ -11,26 +11,26 @@ import { cn } from "@/lib/utils"
 export interface ModalTab {
   id: string
   label: string
-  content: ReactNode
+  content: JSX.Element
   customClass?: string
   minimumTier?: number
-  icon?: ReactNode
+  icon?: JSX.Element
   /** Optional custom sales pitch shown on locked tabs */
-  salesPitch?: ReactNode
+  salesPitch?: JSX.Element
 }
 
 interface ModalProps {
   id: ModalId
   title: string
-  children?: ReactNode
+  children?: JSX.Element
   fullScreen?: boolean
   tabs?: ModalTab[]
   defaultTabId?: string
   onTabChange?: (tabId: string) => void
-  icon?: React.ReactNode
+  icon?: JSX.Element
   useGradientTitle?: boolean
-  headerLeftContent?: ReactNode
-  headerRightContent?: ReactNode
+  headerLeftContent?: JSX.Element
+  headerRightContent?: JSX.Element
   notResizable?: boolean
 }
 
@@ -60,21 +60,21 @@ export default function Modal({
   const { data: user } = useUser()
   const modalRef = useRef<HTMLDivElement>(null)
   const tabsContainerRef = useRef<HTMLDivElement>(null)
-  const [isDragging, setIsDragging] = useState(false)
-  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 })
-  const [position, setPosition] = useState({ x: 100, y: 100 })
-  const [size, setSize] = useState({ width: 250, height: 400 })
-  const [isFullscreen, setIsFullscreen] = useState(fullScreen)
-  const [localTransform, setLocalTransform] = useState({ x: 0, y: 0 })
-  const [isResizing, setIsResizing] = useState(false)
-  const [resizeStart, setResizeStart] = useState({ x: 0, y: 0 })
-  const [resizeEdge, setResizeEdge] = useState<string | null>(null)
-  const [activeTabId, setActiveTabId] = useState<string | undefined>(
+  const [isDragging, setIsDragging] = createSignal(false)
+  const [dragOffset, setDragOffset] = createSignal({ x: 0, y: 0 })
+  const [position, setPosition] = createSignal({ x: 100, y: 100 })
+  const [size, setSize] = createSignal({ width: 250, height: 400 })
+  const [isFullscreen, setIsFullscreen] = createSignal(fullScreen)
+  const [localTransform, setLocalTransform] = createSignal({ x: 0, y: 0 })
+  const [isResizing, setIsResizing] = createSignal(false)
+  const [resizeStart, setResizeStart] = createSignal({ x: 0, y: 0 })
+  const [resizeEdge, setResizeEdge] = createSignal<string | null>(null)
+  const [activeTabId, setActiveTabId] = createSignal<string | undefined>(
     defaultTabId || (tabs && tabs.length > 0 ? tabs[0].id : undefined)
   )
-  const [prevInitialTabId, setPrevInitialTabId] = useState<string | undefined>(
-    undefined
-  )
+  const [prevInitialTabId, setPrevInitialTabId] = createSignal<
+    string | undefined
+  >(undefined)
 
   const closeModal = createCloseHandler(id)
   const bringToFront = createBringToFrontHandler(id)
@@ -123,7 +123,7 @@ export default function Modal({
   }
 
   // Handle window bounds and dragging/resizing
-  useEffect(() => {
+  createEffect(() => {
     const getBoundedPosition = (
       x: number,
       y: number,
@@ -242,7 +242,7 @@ export default function Modal({
   ])
 
   // Close modal on Escape key press
-  useEffect(() => {
+  createEffect(() => {
     if (!modalState) return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -254,7 +254,7 @@ export default function Modal({
   }, [modalState, closeModal])
 
   // Focus the active tab content container to capture key events
-  useEffect(() => {
+  createEffect(() => {
     if (!modalState || !tabsContainerRef.current) return
     const activeTab =
       tabsContainerRef.current.querySelector(`[data-state=active]`)
@@ -304,7 +304,7 @@ export default function Modal({
         transform: `translate(${localTransform.x}px, ${localTransform.y}px)`,
       }
 
-  return createPortal(
+  return Portal(
     <div
       ref={modalRef}
       className={cn(

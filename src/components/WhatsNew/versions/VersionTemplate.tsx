@@ -1,4 +1,14 @@
-import React from "react"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 
 // Feature types
 export type FeatureType = "new" | "improved" | "fixed"

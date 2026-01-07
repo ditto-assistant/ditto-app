@@ -1,12 +1,12 @@
-import { ExternalLink, Eye, FileText } from "lucide-react"
-import { useState } from "react"
+import { ExternalLink, Eye, FileText } from "lucide-solid"
+import { createSignal } from "solid-js"
 import { toast } from "sonner"
 import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { createMemoryDeletion } from "@/hooks/createMemoryDeletion"
+import { createMemoryNodeViewer } from "@/hooks/createMemoryNodeViewer"
 import { useAuth } from "@/hooks/useAuth"
-import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
-import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 
 interface MemoryResultCardProps {
   result: {
@@ -24,11 +24,11 @@ interface MemoryResultCardProps {
 }
 
 export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
-  const { showMemoryNode } = useMemoryNodeViewer()
+  const { showMemoryNode } = createMemoryNodeViewer()
   const { user } = useAuth()
-  const { confirmMemoryDeletion } = useMemoryDeletion()
-  const [isLoading, setIsLoading] = useState(false)
-  const [isExpanded, setIsExpanded] = useState(false)
+  const { confirmMemoryDeletion } = createMemoryDeletion()
+  const [isLoading, setIsLoading] = createSignal(false)
+  const [isExpanded, setIsExpanded] = createSignal(false)
 
   const handleDelete = async (memory: Memory) => {
     if (!memory) return

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react"
+import React, { createEffect, useRef } from "solid-js"
 import { cn } from "@/lib/utils"
 
 interface MemoryVisualizationProps {
@@ -8,7 +8,7 @@ interface MemoryVisualizationProps {
   className?: string
 }
 
-export const MemoryVisualization: React.FC<MemoryVisualizationProps> = ({
+export const MemoryVisualization: Component<MemoryVisualizationProps> = ({
   shortTermCount,
   longTermLevel1,
   longTermLevel2,
@@ -16,7 +16,7 @@ export const MemoryVisualization: React.FC<MemoryVisualizationProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
-  useEffect(() => {
+  createEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
 

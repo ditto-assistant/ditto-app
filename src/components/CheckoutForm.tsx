@@ -1,4 +1,4 @@
-import { JSX } from "react"
+import { JSX } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth, useAuthToken } from "@/hooks/useAuth"

@@ -1,5 +1,5 @@
-import { Bug, ExternalLink, Lightbulb } from "lucide-react"
-import React, { useState } from "react"
+import { Bug, ExternalLink, Lightbulb } from "lucide-solid"
+import React, { createSignal } from "solid-js"
 import { toast } from "sonner"
 import { BASE_URL } from "@/firebaseConfig"
 import { useAuth, useAuthToken } from "@/hooks/useAuth"
@@ -18,9 +18,9 @@ type FeedbackType = "bug" | "feature-request"
 export default function FeedbackModal() {
   const { createCloseHandler } = useModal()
   const closeModal = createCloseHandler("feedback")
-  const [selectedType, setSelectedType] = useState<FeedbackType>("bug")
-  const [feedback, setFeedback] = useState("")
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [selectedType, setSelectedType] = createSignal<FeedbackType>("bug")
+  const [feedback, setFeedback] = createSignal("")
+  const [isSubmitting, setIsSubmitting] = createSignal(false)
   const auth = useAuth()
   const token = useAuthToken()
 

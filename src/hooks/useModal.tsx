@@ -1,14 +1,14 @@
 import {
   createContext,
   Fragment,
-  ReactNode,
+  JSX.Element,
   Suspense,
-  useCallback,
+  ,
   useContext,
-  useMemo,
+  createMemo,
   useReducer,
-  useRef,
-} from "react"
+  createSignal,
+} from "solid-js"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
@@ -24,7 +24,7 @@ export type ModalId =
   | "memories"
   | "personalityAssessments"
 type ModalRegistration = {
-  component: ReactNode
+  component: JSX.Element
 }
 
 export type ModalRegistry = Partial<Record<ModalId, ModalRegistration>>
@@ -37,7 +37,7 @@ interface ModalState {
 
 export interface SingleModalState {
   zIndex: number
-  content: ReactNode
+  content: JSX.Element
   initialTabId?: string
 }
 
@@ -45,7 +45,7 @@ type ModalAction =
   | {
       type: "OPEN_MODAL"
       id: ModalId
-      content: ReactNode
+      content: JSX.Element
       initialTabId?: string
     }
   | { type: "CLOSE_MODAL"; id: ModalId }
@@ -138,7 +138,7 @@ interface ModalContextType {
 const ModalContext = createContext<ModalContextType | null>(null)
 
 interface ModalProviderProps {
-  children: ReactNode
+  children: JSX.Element
   registry: ModalRegistry
 }
 
@@ -146,7 +146,7 @@ export function ModalProvider({ children, registry }: ModalProviderProps) {
   const [state, dispatch] = useReducer(modalReducer, { modals: {} })
 
   // Store stable references to all modal handlers to avoid recreating them
-  const stableHandlers = useRef(
+  const stableHandlers = createSignal(
     new Map<
       ModalId,
       {
@@ -159,7 +159,7 @@ export function ModalProvider({ children, registry }: ModalProviderProps) {
   )
 
   // Function to get or create a stable handler for a modal
-  const getOrCreateHandlers = useCallback(
+  const getOrCreateHandlers = (
     (id: ModalId) => {
       if (!stableHandlers.current.has(id)) {
         // Create stable handlers only once per modal ID
@@ -191,7 +191,7 @@ export function ModalProvider({ children, registry }: ModalProviderProps) {
   )
 
   // Factory functions that return stable handler references
-  const createOpenHandler = useCallback(
+  const createOpenHandler = (
     (id: ModalId, initialTabId?: string) => {
       const handlers = getOrCreateHandlers(id)
       // Return the stable handler directly when no initialTabId is provided
@@ -204,29 +204,29 @@ export function ModalProvider({ children, registry }: ModalProviderProps) {
     [getOrCreateHandlers]
   )
 
-  const createCloseHandler = useCallback(
+  const createCloseHandler = (
     (id: ModalId) => {
       return getOrCreateHandlers(id).close
     },
     [getOrCreateHandlers]
   )
 
-  const createBringToFrontHandler = useCallback(
+  const createBringToFrontHandler = (
     (id: ModalId) => {
       return getOrCreateHandlers(id).bringToFront
     },
     [getOrCreateHandlers]
   )
 
-  const closeAllModals = useCallback(() => dispatch({ type: "CLOSE_ALL" }), [])
+  const closeAllModals = (() => dispatch({ type: "CLOSE_ALL" }), [])
 
-  const getModalState = useCallback(
+  const getModalState = (
     (id: ModalId) => state.modals[id],
     [state.modals]
   )
 
   // Memoize the context value to prevent unnecessary rerenders
-  const contextValue = useMemo(
+  const contextValue = createMemo(
     () => ({
       createOpenHandler,
       createCloseHandler,

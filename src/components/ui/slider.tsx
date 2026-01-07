@@ -1,5 +1,5 @@
 import * as SliderPrimitive from "@radix-ui/react-slider"
-import * as React from "react"
+import { Component, JSX } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
@@ -11,8 +11,8 @@ function Slider({
   max = 100,
   onValueCommit,
   ...props
-}: React.ComponentProps<typeof SliderPrimitive.Root>) {
-  const _values = React.useMemo(
+}: ComponentProps<typeof SliderPrimitive.Root>) {
+  const _values = React.createMemo(
     () =>
       Array.isArray(value)
         ? value

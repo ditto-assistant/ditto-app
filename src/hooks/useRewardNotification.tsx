@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react"
+import React, { createSignal } from "solid-js"
 import RewardNotification from "@/components/ui/RewardNotification"
 
 interface RewardNotificationState {
@@ -8,39 +8,47 @@ interface RewardNotificationState {
 }
 
 export const useRewardNotification = () => {
-  const [notification, setNotification] = useState<RewardNotificationState>({
-    isVisible: false,
-    message: "",
-    key: 0,
-  })
-
-  const showReward = useCallback((message: string) => {
-    setNotification((prev) => ({
-      isVisible: true,
-      message,
-      key: prev.key + 1, // Force re-render for new animations
-    }))
-  }, [])
-
-  const hideReward = useCallback(() => {
-    setNotification((prev) => ({
-      ...prev,
+  const [notification, setNotification] = createSignal<RewardNotificationState>(
+    {
       isVisible: false,
-    }))
-  }, [])
+      message: "",
+      key: 0,
+    }
+  )
 
-  const RewardNotificationComponent = useCallback(() => {
-    if (!notification.isVisible) return null
+  const showReward =
+    ((message: string) => {
+      setNotification((prev) => ({
+        isVisible: true,
+        message,
+        key: prev.key + 1, // Force re-render for new animations
+      }))
+    },
+    [])
 
-    return (
-      <RewardNotification
-        key={notification.key}
-        message={notification.message}
-        onComplete={hideReward}
-        duration={2000}
-      />
-    )
-  }, [notification, hideReward])
+  const hideReward =
+    (() => {
+      setNotification((prev) => ({
+        ...prev,
+        isVisible: false,
+      }))
+    },
+    [])
+
+  const RewardNotificationComponent =
+    (() => {
+      if (!notification.isVisible) return null
+
+      return (
+        <RewardNotification
+          key={notification.key}
+          message={notification.message}
+          onComplete={hideReward}
+          duration={2000}
+        />
+      )
+    },
+    [notification, hideReward])
 
   return {
     showReward,

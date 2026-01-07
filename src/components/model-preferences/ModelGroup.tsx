@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronUp } from "lucide-react"
-import { useMemo, useState } from "react"
+import { ChevronDown, ChevronUp } from "lucide-solid"
+import { createMemo, createSignal } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
@@ -25,13 +25,13 @@ export const ModelGroup = ({
 }: ModelGroupProps) => {
   // Hooks: must be at top
   const { preferences, updatePreferences } = useModelPreferences()
-  const [selectedModelDetails, setSelectedModelDetails] = useState<
+  const [selectedModelDetails, setSelectedModelDetails] = createSignal<
     LLMModel | ImageModel | null
   >(null)
-  const [sortBy, setSortBy] = useState<
+  const [sortBy, setSortBy] = createSignal<
     "speed" | "intelligence" | "cost" | null
   >(null)
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+  const [sortDirection, setSortDirection] = createSignal<"asc" | "desc">("desc")
 
   const isLLMGroup =
     models && models.length > 0 && "costPerMillionInputTokens" in models[0]
@@ -47,7 +47,7 @@ export const ModelGroup = ({
       : models
 
   // Sort models based on active sort - must be before early returns
-  const sortedModels = useMemo(() => {
+  const sortedModels = createMemo(() => {
     if (!sortBy) return filteredModels
 
     const sorted = [...filteredModels]

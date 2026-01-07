@@ -1,5 +1,15 @@
-import { Copy, Network, Trash } from "lucide-react"
-import React from "react"
+import { Copy, Network, Trash } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
@@ -18,7 +28,7 @@ interface MessageActionsProps {
   onShowMemories: () => void
 }
 
-const MessageActions: React.FC<MessageActionsProps> = ({
+const MessageActions: Component<MessageActionsProps> = ({
   isUser,
   pairID,
   showSyncIndicator,

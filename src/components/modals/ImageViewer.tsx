@@ -6,8 +6,8 @@ import {
   Volume2,
   ZoomIn,
   ZoomOut,
-} from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+} from "lucide-solid"
+import { createEffect, createSignal, useRef } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { useImageViewer } from "@/hooks/useImageViewer"
@@ -55,21 +55,21 @@ export default function ImageViewer() {
 }
 
 function MediaViewer({ url, type, filename }: MediaViewerProps) {
-  const [controlsVisible, setControlsVisible] = useState(true)
-  const [scale, setScale] = useState(1)
-  const [position, setPosition] = useState({ x: 0, y: 0 })
-  const [isDragging, setIsDragging] = useState(false)
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 })
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [currentTime, setCurrentTime] = useState(0)
-  const [duration, setDuration] = useState(0)
+  const [controlsVisible, setControlsVisible] = createSignal(true)
+  const [scale, setScale] = createSignal(1)
+  const [position, setPosition] = createSignal({ x: 0, y: 0 })
+  const [isDragging, setIsDragging] = createSignal(false)
+  const [dragStart, setDragStart] = createSignal({ x: 0, y: 0 })
+  const [isPlaying, setIsPlaying] = createSignal(false)
+  const [currentTime, setCurrentTime] = createSignal(0)
+  const [duration, setDuration] = createSignal(0)
 
   const imageRef = useRef<HTMLImageElement>(null)
   const audioRef = useRef<HTMLAudioElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
   // Audio event handlers
-  useEffect(() => {
+  createEffect(() => {
     const audio = audioRef.current
     if (!audio || type !== "audio") return
 
@@ -179,7 +179,7 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
   }
 
   // Touch event handling for pinch zoom
-  useEffect(() => {
+  createEffect(() => {
     const container = containerRef.current
     if (!container) return
 

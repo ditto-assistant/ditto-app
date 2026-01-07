@@ -1,5 +1,5 @@
 import * as SwitchPrimitive from "@radix-ui/react-switch"
-import * as React from "react"
+import { Component, JSX } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
@@ -7,7 +7,7 @@ function Switch({
   className,
   onCheckedChange,
   ...props
-}: React.ComponentProps<typeof SwitchPrimitive.Root>) {
+}: ComponentProps<typeof SwitchPrimitive.Root>) {
   // Create a handler that vibrates on toggle
   const handleCheckedChange = (checked: boolean) => {
     // Vibrate when toggled - 15ms is a good balance for toggle feedback

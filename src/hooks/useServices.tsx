@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query"
-import { createContext, useContext } from "react"
+import { createContext, useContext } from "solid-js"
 import { getImageModels, getPromptModels, PageParams } from "@/api/services"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -75,7 +75,7 @@ function useImageModelsQuery(userId?: string) {
   })
 }
 
-export function ServicesProvider({ children }: { children: React.ReactNode }) {
+export function ServicesProvider({ children }: { children: JSX.Element }) {
   const { user } = useAuth()
 
   const promptQuery = usePromptModelsQuery(user?.uid)

@@ -1,5 +1,5 @@
-import { ArrowUpDown, Check } from "lucide-react"
-import { useMemo, useState } from "react"
+import { ArrowUpDown, Check } from "lucide-solid"
+import { createMemo, createSignal } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import {
@@ -35,19 +35,19 @@ export const ModelList = ({
   const { data: user } = useUser()
   const { createOpenHandler } = useModal()
   const { preferences, updatePreferences } = useModelPreferences()
-  const [selectedModelDetails, setSelectedModelDetails] = useState<
+  const [selectedModelDetails, setSelectedModelDetails] = createSignal<
     LLMModel | ImageModel | null
   >(null)
-  const [sortBy, setSortBy] = useState<
+  const [sortBy, setSortBy] = createSignal<
     "speed" | "intelligence" | "cost" | null
   >(null)
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+  const [sortDirection, setSortDirection] = createSignal<"asc" | "desc">("desc")
 
   const isLLMGroup =
     models.length > 0 && "costPerMillionInputTokens" in models[0]
 
   // Sort models based on active sort - must be before early returns
-  const sortedModels = useMemo(() => {
+  const sortedModels = createMemo(() => {
     if (!sortBy) return models
 
     const sorted = [...models]

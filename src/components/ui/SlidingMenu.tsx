@@ -1,12 +1,12 @@
-import React, { useEffect, useRef } from "react"
+import React, { createEffect, useRef } from "solid-js"
 import "./SlidingMenu.css"
-import { Crown } from "lucide-react"
-import { createPortal } from "react-dom"
+import { Crown } from "lucide-solid"
+import { Portal } from "solid-js/web"
 import { useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
 
 interface MenuItem {
-  icon: React.ReactNode
+  icon: JSX.Element
   text: string
   onClick: () => void
   minimumTier?: number
@@ -20,7 +20,7 @@ interface SlidingMenuProps {
   menuTitle?: string
 }
 
-const SlidingMenu: React.FC<SlidingMenuProps> = ({
+const SlidingMenu: Component<SlidingMenuProps> = ({
   menuItems,
   isOpen,
   onClose,
@@ -53,7 +53,7 @@ const SlidingMenu: React.FC<SlidingMenuProps> = ({
   }
 
   // Close menu when clicking outside
-  useEffect(() => {
+  createEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
         isOpen &&
@@ -73,7 +73,7 @@ const SlidingMenu: React.FC<SlidingMenuProps> = ({
   }, [isOpen, onClose, triggerRef])
 
   // Render menu in a portal so it's positioned relative to viewport
-  return createPortal(
+  return Portal(
     <div className={`sliding-menu-overlay ${isOpen ? "open" : ""}`}>
       <div ref={menuRef} className={`sliding-menu ${isOpen ? "open" : ""}`}>
         <div className="sliding-menu-header">

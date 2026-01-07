@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useContext, useState } from "react"
+import { createContext, createSignal, JSX, useContext } from "solid-js"
 import { toast } from "sonner"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
@@ -37,13 +37,13 @@ const MemoryNetworkContext = createContext<
   MemoryNetworkContextType | undefined
 >(undefined)
 
-export function MemoryNetworkProvider({ children }: { children: ReactNode }) {
-  const [memories, setMemories] = useState<Memory[]>([])
-  const [loading, setLoading] = useState(false)
-  const [currentRootMemory, setCurrentRootMemory] = useState<Memory | null>(
+export function MemoryNetworkProvider({ children }: { children: JSX.Element }) {
+  const [memories, setMemories] = createSignal<Memory[]>([])
+  const [loading, setLoading] = createSignal(false)
+  const [currentRootMemory, setCurrentRootMemory] = createSignal<Memory | null>(
     null
   )
-  const [pairDetails, setPairDetails] = useState<
+  const [pairDetails, setPairDetails] = createSignal<
     Record<string, ComprehensivePairDetails>
   >({})
 
@@ -123,11 +123,11 @@ export function MemoryNetworkProvider({ children }: { children: ReactNode }) {
   )
 }
 
-export function useMemoryNetwork() {
+export function createMemoryNetwork() {
   const context = useContext(MemoryNetworkContext)
   if (context === undefined) {
     throw new Error(
-      "useMemoryNetwork must be used within a MemoryNetworkProvider"
+      "createMemoryNetwork must be used within a MemoryNetworkProvider"
     )
   }
   const { createOpenHandler, createCloseHandler } = useModal()

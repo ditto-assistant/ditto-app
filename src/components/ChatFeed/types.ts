@@ -1,4 +1,4 @@
-import { MutableRefObject, ReactNode } from "react"
+import { MutableRefObject, ReactNode } from "solid-js"
 
 // Scroll behavior type - consolidated from multiple boolean flags
 export type ScrollBehavior = "smooth" | "auto"

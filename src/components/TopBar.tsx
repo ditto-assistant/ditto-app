@@ -4,8 +4,18 @@ import {
   MessageSquareWarning,
   Settings,
   UserCheck,
-} from "lucide-react"
-import React from "react"
+} from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,7 +29,7 @@ import { cn } from "@/lib/utils"
 import TopBarAudioPlayer from "./TopBarAudioPlayer"
 
 // Main TopBar Component
-const TopBar: React.FC = () => {
+const TopBar: Component = () => {
   const modal = useModal()
   const { theme } = useTheme()
   const { isSupported, currentPairId } = useReadAloud()
@@ -112,7 +122,7 @@ interface TopBarIconButtonProps {
   iconClassName?: string
 }
 
-const TopBarIconButton: React.FC<TopBarIconButtonProps> = ({
+const TopBarIconButton: Component<TopBarIconButtonProps> = ({
   icon: Icon,
   tooltip,
   onClick,
@@ -143,7 +153,7 @@ const TopBarIconButton: React.FC<TopBarIconButtonProps> = ({
 }
 
 // TopBar Logo Component
-const TopBarLogo: React.FC = () => {
+const TopBarLogo: Component = () => {
   return (
     <div className="flex items-center">
       <picture>
@@ -171,10 +181,10 @@ const TopBarLogo: React.FC = () => {
 
 // TopBar Button Group Component
 interface TopBarButtonGroupProps {
-  children: React.ReactNode
+  children: JSX.Element
 }
 
-const TopBarButtonGroup: React.FC<TopBarButtonGroupProps> = ({ children }) => {
+const TopBarButtonGroup: Component<TopBarButtonGroupProps> = ({ children }) => {
   return <div className="flex items-center gap-2">{children}</div>
 }
 

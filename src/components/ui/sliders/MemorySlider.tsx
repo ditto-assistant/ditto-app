@@ -1,5 +1,5 @@
-import { Info, Zap } from "lucide-react"
-import React, { useCallback, useEffect, useRef, useState } from "react"
+import { Info, Zap } from "lucide-solid"
+import React, { createEffect, createSignal, useRef } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
 import { useUser } from "@/hooks/useUser"
@@ -23,10 +23,10 @@ function useDebounce<T>(
   delay: number
 ): [(...args: T[]) => void, boolean] {
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [isSaving, setIsSaving] = useState(false)
+  const [isSaving, setIsSaving] = createSignal(false)
 
-  const debouncedCallback = useCallback(
-    (...args: T[]) => {
+  const debouncedCallback =
+    ((...args: T[]) => {
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current)
       }
@@ -37,13 +37,12 @@ function useDebounce<T>(
         console.log("debouncedCallback", args)
       }, delay)
     },
-    [callback, delay]
-  )
+    [callback, delay])
 
   return [debouncedCallback, isSaving]
 }
 
-export const MemorySlider: React.FC<MemorySliderProps> = ({
+export const MemorySlider: Component<MemorySliderProps> = ({
   label,
   values,
   onChange,
@@ -56,13 +55,13 @@ export const MemorySlider: React.FC<MemorySliderProps> = ({
   minimumTier,
 }) => {
   const { data: user } = useUser()
-  const [localValues, setLocalValues] = useState<number[]>(values)
+  const [localValues, setLocalValues] = createSignal<number[]>(values)
 
   // Debounced callback to avoid spamming the API. Only called on *commit*.
   const [debouncedOnChange] = useDebounce(onChange, debounceMs)
 
   // Keep local state in sync if parent props change (e.g. external reset)
-  useEffect(() => {
+  createEffect(() => {
     setLocalValues(values)
   }, [values])
 
@@ -74,8 +73,8 @@ export const MemorySlider: React.FC<MemorySliderProps> = ({
    * We purposefully do *not* call the debounced API hook here to
    * keep the component snappy while dragging.
    */
-  const handleSlideChange = useCallback(
-    (index: number) => (newValue: number[]) => {
+  const handleSlideChange =
+    ((index: number) => (newValue: number[]) => {
       const value = newValue[0]
       // Functional update to avoid stale closures
       setLocalValues((prev) => {
@@ -84,15 +83,14 @@ export const MemorySlider: React.FC<MemorySliderProps> = ({
         return next
       })
     },
-    []
-  )
+    [])
 
   /**
    * Fires once the user releases the thumb. This is the place to
    * propagate the change upstream (debounced).
    */
-  const handleSlideCommit = useCallback(
-    (index: number) => (newValue: number[]) => {
+  const handleSlideCommit =
+    ((index: number) => (newValue: number[]) => {
       const value = newValue[0]
       setLocalValues((prev) => {
         const next = [...prev]
@@ -102,8 +100,7 @@ export const MemorySlider: React.FC<MemorySliderProps> = ({
         return next
       })
     },
-    [debouncedOnChange]
-  )
+    [debouncedOnChange])
 
   // Ensure we always have exactly 2 values for long-term memory
   const displayValues = showLongTermLevels

@@ -1,17 +1,17 @@
-import { Brain, Loader2, Maximize2, RotateCcw, Target, X } from "lucide-react"
-import { useCallback, useMemo, useRef, useState } from "react"
+import { Brain, Loader2, Maximize2, RotateCcw, Target, X } from "lucide-solid"
+import { createMemo, createSignal, useRef } from "solid-js"
 import { toast } from "sonner"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemories } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+import { createMemoryStats } from "@/hooks/createMemoryStats"
 import { useAuth } from "@/hooks/useAuth"
-import { useMemoryStats } from "@/hooks/useMemoryStats"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import SubjectsManagementView from "./SubjectsManagementView"
 import "@/components/modals/MemoryNetwork.css"
-import { useTopSubjectsMemories } from "@/hooks/useMemoriesSearch"
-import { useMemoryCount } from "@/hooks/useMemoryCount"
+import { useTopSubjectsMemories } from "@/hooks/createMemoriesSearch"
+import { createMemoryCount } from "@/hooks/createMemoryCount"
 import { Subject } from "@/types/common"
 
 interface NetworkState {
@@ -38,24 +38,24 @@ export default function MemoriesDashboardContent({
     topSubjects,
     loading: statsLoading,
     error: statsError,
-  } = useMemoryStats(15)
-  const { count: totalMemoryCount } = useMemoryCount()
+  } = createMemoryStats(15)
+  const { count: totalMemoryCount } = createMemoryCount()
 
   // Dashboard layout mode: 'compact' (subjects with mini-map) or 'fullscreen' (graph)
-  const [dashboardLayoutMode, setDashboardLayoutMode] = useState<
+  const [dashboardLayoutMode, setDashboardLayoutMode] = createSignal<
     "compact" | "fullscreen"
   >("compact")
 
   const fitGraphRef = useRef<(() => void) | null>(null)
 
   // Extract subject texts for the cached hook
-  const subjectTexts = useMemo(
+  const subjectTexts = createMemo(
     () => topSubjects.slice(0, 10).map((s) => s.subject_text),
     [topSubjects]
   )
 
   // Build fallback prompt for embedding search if not enough results
-  const fallbackPrompt = useMemo(() => {
+  const fallbackPrompt = createMemo(() => {
     if (topSubjects.length === 0) return undefined
     const subjectsList = topSubjects
       .slice(0, 10)
@@ -76,7 +76,7 @@ export default function MemoriesDashboardContent({
   } = useTopSubjectsMemories(subjectTexts, fallbackPrompt)
 
   // Search state for manual searches
-  const [searchState, setSearchState] = useState<{
+  const [searchState, setSearchState] = createSignal<{
     isSearching: boolean
     searchTerm: string | null
     memories: Memory[]
@@ -91,11 +91,11 @@ export default function MemoriesDashboardContent({
   })
 
   // Modal state
-  const [showTopSubjectsModal, setShowTopSubjectsModal] = useState(false)
-  const [showSearchQueryModal, setShowSearchQueryModal] = useState(false)
+  const [showTopSubjectsModal, setShowTopSubjectsModal] = createSignal(false)
+  const [showSearchQueryModal, setShowSearchQueryModal] = createSignal(false)
 
   // Derive network state from hooks and search state
-  const networkState: NetworkState = useMemo(() => {
+  const networkState: NetworkState = createMemo(() => {
     // If we have active search results, show those
     if (searchState.searchTerm !== null) {
       return {
@@ -134,11 +134,11 @@ export default function MemoriesDashboardContent({
     showTopSubjectsModal,
     showSearchQueryModal,
   ])
-  const [viewMode, setViewMode] = useState<"cards" | "graph">("graph")
+  const [viewMode, setViewMode] = createSignal<"cards" | "graph">("graph")
 
   // Handle view mode change - if switching to cards and not in fullscreen, go fullscreen first
-  const handleViewModeChange = useCallback(
-    (mode: "cards" | "graph") => {
+  const handleViewModeChange =
+    ((mode: "cards" | "graph") => {
       if (mode === "cards" && dashboardLayoutMode !== "fullscreen") {
         // Switch to fullscreen first, then set cards mode
         setDashboardLayoutMode("fullscreen")
@@ -150,25 +150,26 @@ export default function MemoriesDashboardContent({
         setViewMode(mode)
       }
     },
-    [dashboardLayoutMode]
-  )
+    [dashboardLayoutMode])
 
   // Helper function to collect all pair IDs from memories
-  const collectPairIds = useCallback((memories: Memory[]): string[] => {
-    const ids = new Set<string>()
-    const collectFromMemory = (memory: Memory) => {
-      ids.add(memory.id)
-      if (memory.children) {
-        memory.children.forEach(collectFromMemory)
+  const collectPairIds =
+    ((memories: Memory[]): string[] => {
+      const ids = new Set<string>()
+      const collectFromMemory = (memory: Memory) => {
+        ids.add(memory.id)
+        if (memory.children) {
+          memory.children.forEach(collectFromMemory)
+        }
       }
-    }
-    memories.forEach(collectFromMemory)
-    return Array.from(ids)
-  }, [])
+      memories.forEach(collectFromMemory)
+      return Array.from(ids)
+    },
+    [])
 
   // Handle manual search - uses React Query caching via searchMemories
-  const handleSearch = useCallback(
-    async (term: string) => {
+  const handleSearch =
+    (async (term: string) => {
       if (!user?.uid) {
         toast.error("User not authenticated")
         return
@@ -225,70 +226,70 @@ export default function MemoriesDashboardContent({
         toast.error("Search failed. Please try again.")
       }
     },
-    [user?.uid, collectPairIds]
-  )
+    [user?.uid, collectPairIds])
 
   // Handle subject click - search for that subject in the graph
-  const handleSubjectClick = useCallback(
-    async (subject: Subject) => {
+  const handleSubjectClick =
+    (async (subject: Subject) => {
       // Go to fullscreen graph and search for the subject
       setDashboardLayoutMode("fullscreen")
       await handleSearch(subject.subject_text)
     },
-    [handleSearch]
-  )
+    [handleSearch])
 
   // Handle view pairs - show pairs for a subject
-  const handleViewPairs = useCallback(
-    async (subject: Subject) => {
+  const handleViewPairs =
+    (async (subject: Subject) => {
       // Go to fullscreen graph and search for the subject
       setDashboardLayoutMode("fullscreen")
       await handleSearch(subject.subject_text)
     },
-    [handleSearch]
-  )
+    [handleSearch])
 
   // Reset to top subjects view - instant since data is cached by React Query
-  const resetToTopSubjects = useCallback(() => {
-    // Clear search state to show cached top subjects data
-    setSearchState({
-      isSearching: false,
-      searchTerm: null,
-      memories: [],
-      pairDetails: {},
-      error: null,
-    })
-    setShowTopSubjectsModal(false)
-    setShowSearchQueryModal(false)
+  const resetToTopSubjects =
+    (() => {
+      // Clear search state to show cached top subjects data
+      setSearchState({
+        isSearching: false,
+        searchTerm: null,
+        memories: [],
+        pairDetails: {},
+        error: null,
+      })
+      setShowTopSubjectsModal(false)
+      setShowSearchQueryModal(false)
 
-    // Trigger fit after state update
-    setTimeout(() => {
-      fitGraphRef.current?.()
-    }, 100)
-  }, [])
+      // Trigger fit after state update
+      setTimeout(() => {
+        fitGraphRef.current?.()
+      }, 100)
+    },
+    [])
 
   // Handle neural subject click to run as query (from modal)
-  const handleNeuralSubjectClick = useCallback(
-    async (subjectText: string) => {
+  const handleNeuralSubjectClick =
+    (async (subjectText: string) => {
       // Close the modal first
       setShowTopSubjectsModal(false)
 
       // Call the search handler directly with the subject text
       await handleSearch(subjectText)
     },
-    [handleSearch]
-  )
+    [handleSearch])
 
   // Handle root node click to show appropriate modal
-  const handleRootNodeClick = useCallback(() => {
-    if (networkState.searchTerm === "Top Memory Subjects") {
-      // Show top subjects modal for initial view
-      setShowTopSubjectsModal(true)
-    } else {
-      // Show search query modal for search results
-      setShowSearchQueryModal(true)
-    }
-  }, [networkState.searchTerm])
+  const handleRootNodeClick =
+    (() => {
+      if (networkState.searchTerm === "Top Memory Subjects") {
+        // Show top subjects modal for initial view
+        setShowTopSubjectsModal(true)
+      } else {
+        // Show search query modal for search results
+        setShowSearchQueryModal(true)
+      }
+    },
+    [networkState.searchTerm])
 
   // Format count for display
   const formatCount = (count: number): string => {
@@ -298,7 +299,7 @@ export default function MemoriesDashboardContent({
   }
 
   // Memoize rootNodeConfig to prevent unnecessary re-renders
-  const rootNodeConfig = useMemo(
+  const rootNodeConfig = createMemo(
     () => ({
       id:
         networkState.searchTerm === "Top Memory Subjects"

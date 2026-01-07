@@ -1,5 +1,5 @@
-import { AlertCircle, Pause, Play, Volume2 } from "lucide-react"
-import React, { useEffect, useRef, useState } from "react"
+import { AlertCircle, Pause, Play, Volume2 } from "lucide-solid"
+import React, { createEffect, createSignal, useRef } from "solid-js"
 import { ReadTarget } from "@/api/readAloud"
 import { Button } from "@/components/ui/button"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -21,7 +21,7 @@ const formatTime = (seconds: number): string => {
   return `${mins}:${secs.toString().padStart(2, "0")}`
 }
 
-const ReadAloudPlayer: React.FC<ReadAloudPlayerProps> = ({
+const ReadAloudPlayer: Component<ReadAloudPlayerProps> = ({
   pairID,
   target = "response",
   onPlay,
@@ -41,9 +41,9 @@ const ReadAloudPlayer: React.FC<ReadAloudPlayerProps> = ({
   } = useReadAloud()
 
   const audioRef = useRef<HTMLAudioElement | null>(null)
-  const [currentTime, setCurrentTime] = useState(0)
-  const [duration, setDuration] = useState(0)
-  const [isDragging, setIsDragging] = useState(false)
+  const [currentTime, setCurrentTime] = createSignal(0)
+  const [duration, setDuration] = createSignal(0)
+  const [isDragging, setIsDragging] = createSignal(false)
 
   // Check if this player represents the currently playing audio
   const isThisAudioPlaying =
@@ -51,7 +51,7 @@ const ReadAloudPlayer: React.FC<ReadAloudPlayerProps> = ({
   const isThisAudioLoaded = currentPairId === pairID && currentTarget === target
 
   // Attach event listeners to the audio element when this audio is loaded
-  useEffect(() => {
+  createEffect(() => {
     const findAndAttachListeners = () => {
       // Try to find the audio element created by useReadAloud
       let audio = audioRef.current

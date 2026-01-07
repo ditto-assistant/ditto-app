@@ -1,5 +1,15 @@
-import { Brain, CheckCircle, Sparkles, Zap } from "lucide-react"
-import React from "react"
+import { Brain, CheckCircle, Sparkles, Zap } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { cn } from "@/lib/utils"
 
 interface SyncIndicatorProps {
@@ -8,7 +18,7 @@ interface SyncIndicatorProps {
   onComplete?: () => void
 }
 
-const SyncIndicator: React.FC<SyncIndicatorProps> = ({
+const SyncIndicator: Component<SyncIndicatorProps> = ({
   isVisible,
   currentStage,
 }) => {

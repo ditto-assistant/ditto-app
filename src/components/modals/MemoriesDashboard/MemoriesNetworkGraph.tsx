@@ -14,9 +14,9 @@ import {
   Search,
   Target,
   X,
-} from "lucide-react"
+} from "lucide-solid"
 import { debounce } from "perfect-debounce"
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import React, { createEffect, createMemo, createSignal, useRef } from "solid-js"
 import { toast } from "sonner"
 import { DataSet } from "vis-data"
 import {
@@ -34,7 +34,7 @@ import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { createMemoryNetwork } from "@/hooks/createMemoryNetwork"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
@@ -118,7 +118,7 @@ const getMemoryDepth = (memory: Memory): number => {
   return 1 + Math.max(...memory.children.map(getMemoryDepth))
 }
 
-const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
+const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   memories,
   rootNodeConfig,
   pairDetails: externalPairDetails,
@@ -147,35 +147,35 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   const subjectMapRef = useRef<Map<string, PairSubject>>(new Map())
   const initializationRef = useRef<boolean>(false)
 
-  // Removed useMemoryNodeViewer - now using inline chat message view
-  const { pairDetails: contextPairDetails } = useMemoryNetwork()
-  const [isReady, setIsReady] = useState(false)
+  // Removed createMemoryNodeViewer - now using inline chat message view
+  const { pairDetails: contextPairDetails } = createMemoryNetwork()
+  const [isReady, setIsReady] = createSignal(false)
   // Removed isOpeningNode - no longer needed with inline chat view
   // Auto-collapse legend and neural activity in widescreen context
-  const [showLegend, setShowLegend] = useState(
+  const [showLegend, setShowLegend] = createSignal(
     defaultShowLegend !== undefined
       ? defaultShowLegend
       : context !== "widescreen" && context !== "minimap"
   )
-  const [showNeuralActivity, setShowNeuralActivity] = useState(
+  const [showNeuralActivity, setShowNeuralActivity] = createSignal(
     defaultShowNeuralActivity !== undefined
       ? defaultShowNeuralActivity
       : context !== "widescreen" && context !== "minimap"
   )
-  const [selectedNodeForModal, setSelectedNodeForModal] = useState<{
+  const [selectedNodeForModal, setSelectedNodeForModal] = createSignal<{
     memory: Memory | null
     position: { x: number; y: number }
   } | null>(null)
-  const [selectedKeySubject, setSelectedKeySubject] = useState<{
+  const [selectedKeySubject, setSelectedKeySubject] = createSignal<{
     subject: PairSubject
     position: { x: number; y: number }
   } | null>(null)
-  const [showChatMessage, setShowChatMessage] = useState<{
+  const [showChatMessage, setShowChatMessage] = createSignal<{
     memory: Memory
     position: { x: number; y: number }
   } | null>(null)
-  const [isAnimatingBack, setIsAnimatingBack] = useState(false)
-  const [previousNodeStats, setPreviousNodeStats] = useState<{
+  const [isAnimatingBack, setIsAnimatingBack] = createSignal(false)
+  const [previousNodeStats, setPreviousNodeStats] = createSignal<{
     memory: Memory | null
     position: { x: number; y: number }
   } | null>(null)
@@ -183,19 +183,19 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     memory: Memory | null
     position: { x: number; y: number }
   } | null>(null)
-  const [internalViewMode, setInternalViewMode] = useState<"graph" | "cards">(
-    "graph"
-  )
+  const [internalViewMode, setInternalViewMode] = createSignal<
+    "graph" | "cards"
+  >("graph")
 
   // Use external viewMode if provided, otherwise use internal state
   const viewMode = externalViewMode ?? internalViewMode
   const setViewMode = onViewModeChange ?? setInternalViewMode
-  const [currentCardIndex, setCurrentCardIndex] = useState(0)
+  const [currentCardIndex, setCurrentCardIndex] = createSignal(0)
   const { isMobile } = getPlatformInfo()
   const { theme } = useTheme()
 
   // Calculate effective theme for rendering (after theme hook)
-  const effectiveTheme = useMemo(() => {
+  const effectiveTheme = createMemo(() => {
     if (theme === "system") {
       return window.matchMedia("(prefers-color-scheme: dark)").matches
         ? "dark"
@@ -209,21 +209,23 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
 
   // Header state and functionality
   const searchInputRef = useRef<HTMLInputElement>(null)
-  const [searchExpanded, setSearchExpanded] = useState(false)
+  const [searchExpanded, setSearchExpanded] = createSignal(false)
 
   // Handle search functionality
-  const handleSearch = useCallback(async () => {
-    const searchTerm = searchInputRef.current?.value?.trim()
-    if (!searchTerm) {
-      toast.error("Please enter a search term")
-      return
-    }
+  const handleSearch =
+    (async () => {
+      const searchTerm = searchInputRef.current?.value?.trim()
+      if (!searchTerm) {
+        toast.error("Please enter a search term")
+        return
+      }
 
-    if (onSearch) {
-      await onSearch(searchTerm)
-      setSearchExpanded(false) // Collapse search after search
-    }
-  }, [onSearch])
+      if (onSearch) {
+        await onSearch(searchTerm)
+        setSearchExpanded(false) // Collapse search after search
+      }
+    },
+    [onSearch])
 
   // Handle Enter key in search
   const handleKeyPress = (e: React.KeyboardEvent) => {
@@ -233,15 +235,17 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   }
 
   // Handle reset functionality
-  const handleReset = useCallback(() => {
-    if (searchInputRef.current) {
-      searchInputRef.current.value = ""
-    }
-    setSearchExpanded(false) // Collapse search on reset
-    if (onReset) {
-      onReset()
-    }
-  }, [onReset])
+  const handleReset =
+    (() => {
+      if (searchInputRef.current) {
+        searchInputRef.current.value = ""
+      }
+      setSearchExpanded(false) // Collapse search on reset
+      if (onReset) {
+        onReset()
+      }
+    },
+    [onReset])
 
   // Get query indicator text based on context
   const getQueryIndicatorText = () => {
@@ -275,7 +279,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   const shouldRebuildNetwork = lastBuiltHashRef.current !== currentDataHash
 
   // Memoize network statistics for rendering
-  const networkStats = useMemo(() => {
+  const networkStats = createMemo(() => {
     const totalMemories = memories.length + 1
     const totalSubjects = Object.values(pairDetails).reduce(
       (sum, pd) => sum + pd.subjects.length,
@@ -320,7 +324,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   }
 
   // Memoize ranked memories for card view
-  const rankedMemories = useMemo(() => {
+  const rankedMemories = createMemo(() => {
     const allMemories: Array<{
       memory: Memory
       depth: number
@@ -364,7 +368,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   }, [memories])
 
   // Minimize overlays on mobile (widescreen is handled by initial state)
-  useEffect(() => {
+  createEffect(() => {
     const isSmall = window.matchMedia("(max-width: 768px)").matches
     if (isSmall) {
       setShowLegend(false)
@@ -372,37 +376,39 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     }
   }, [])
 
-  const fitAllNodes = useCallback(() => {
-    if (isFittingRef.current) return
-    if (fitTimeoutRef.current) {
-      clearTimeout(fitTimeoutRef.current)
-      fitTimeoutRef.current = null
-    }
-    if (
-      networkRef.current &&
-      nodesDatasetRef.current &&
-      nodesDatasetRef.current.length > 0
-    ) {
-      try {
-        isFittingRef.current = true
-        const fitOptions: FitOptions = {
-          nodes: nodesDatasetRef.current.getIds(),
-          animation: { duration: 800, easingFunction: "easeOutCubic" },
-        }
-        networkRef.current.fit(fitOptions)
-        fitTimeoutRef.current = setTimeout(() => {
-          isFittingRef.current = false
-          fitTimeoutRef.current = null
-        }, 850)
-      } catch (e) {
-        console.error("Error fitting nodes:", e)
-        isFittingRef.current = false
+  const fitAllNodes =
+    (() => {
+      if (isFittingRef.current) return
+      if (fitTimeoutRef.current) {
+        clearTimeout(fitTimeoutRef.current)
+        fitTimeoutRef.current = null
       }
-    }
-  }, [])
+      if (
+        networkRef.current &&
+        nodesDatasetRef.current &&
+        nodesDatasetRef.current.length > 0
+      ) {
+        try {
+          isFittingRef.current = true
+          const fitOptions: FitOptions = {
+            nodes: nodesDatasetRef.current.getIds(),
+            animation: { duration: 800, easingFunction: "easeOutCubic" },
+          }
+          networkRef.current.fit(fitOptions)
+          fitTimeoutRef.current = setTimeout(() => {
+            isFittingRef.current = false
+            fitTimeoutRef.current = null
+          }, 850)
+        } catch (e) {
+          console.error("Error fitting nodes:", e)
+          isFittingRef.current = false
+        }
+      }
+    },
+    [])
 
   // Handle window resize
-  useEffect(() => {
+  createEffect(() => {
     const handleResize = () => {
       if (networkRef.current) {
         networkRef.current.redraw()
@@ -418,14 +424,14 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   }, [fitAllNodes])
 
   // Cleanup animation state when modals are closed
-  useEffect(() => {
+  createEffect(() => {
     if (!showChatMessage && !selectedNodeForModal && !selectedKeySubject) {
       setIsAnimatingBack(false)
     }
   }, [showChatMessage, selectedNodeForModal, selectedKeySubject])
 
   // Cleanup all modals when view mode changes
-  useEffect(() => {
+  createEffect(() => {
     if (viewMode === "cards") {
       // Clear all modals when switching to card view to prevent z-index conflicts
       setShowChatMessage(null)
@@ -436,8 +442,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   }, [viewMode])
 
   // Cleanup all modals when memories change to prevent stale modal states
-  // biome-ignore lint/correctness/useExhaustiveDependencies: memories triggers cleanup intentionally
-  useEffect(() => {
+  createEffect(() => {
     // Clear modals when memories change (not just on unmount)
     setShowChatMessage(null)
     setSelectedNodeForModal(null)
@@ -448,8 +453,8 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   const isFittingRef = useRef<boolean>(false)
   const fitTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-  const handleNodeClick = useCallback(
-    (nodeId: string) => {
+  const handleNodeClick =
+    ((nodeId: string) => {
       const processNodeClick = (nodeId: string) => {
         // Handle root node click
         if (nodeId === rootNodeConfig.id && onRootNodeClick) {
@@ -547,13 +552,12 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
         processNodeClick(nodeId)
       }
     },
-    [isMobile, rootNodeConfig.id, onRootNodeClick]
-  )
+    [isMobile, rootNodeConfig.id, onRootNodeClick])
 
   // Network building effect - simplified and stable
   // Data is read from buildDataRef to avoid depending on values that change when the network renders.
   // shouldRebuildNetwork already detects when data actually changes via hashing.
-  useEffect(() => {
+  createEffect(() => {
     if (
       !shouldRebuildNetwork ||
       !containerRef.current ||
@@ -1238,7 +1242,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
     isReady,
   ])
 
-  useEffect(() => {
+  createEffect(() => {
     if (
       isReady &&
       (memories.length > 0 ||
@@ -1251,7 +1255,7 @@ const MemoriesNetworkGraph: React.FC<MemoriesNetworkGraphProps> = ({
   }, [isReady, memories.length, fitAllNodes])
 
   // Expose fit function to parent component
-  useEffect(() => {
+  createEffect(() => {
     if (onFitReady && fitAllNodes) {
       onFitReady(fitAllNodes)
     }

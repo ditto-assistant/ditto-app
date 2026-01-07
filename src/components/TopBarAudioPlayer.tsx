@@ -1,5 +1,15 @@
-import { ChevronUp, Pause, Play, RotateCcw, RotateCw } from "lucide-react"
-import React from "react"
+import { ChevronUp, Pause, Play, RotateCcw, RotateCw } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { cn } from "@/lib/utils"
@@ -13,7 +23,7 @@ const formatTime = (seconds: number): string => {
   return `${mins}:${secs.toString().padStart(2, "0")}`
 }
 
-const TopBarAudioPlayer: React.FC = () => {
+const TopBarAudioPlayer: Component = () => {
   const {
     isSupported,
     isLoading,

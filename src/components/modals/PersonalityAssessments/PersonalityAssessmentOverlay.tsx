@@ -19,16 +19,16 @@ import {
   User,
   Users,
   Zap,
-} from "lucide-react"
-import { useCallback, useEffect, useMemo, useState } from "react"
+} from "lucide-solid"
+import { createEffect, createMemo, createSignal } from "solid-js"
 import { toast } from "sonner"
 import Modal from "@/components/modals/Modal"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { routes } from "@/firebaseConfig"
+import { createMemoryCount } from "@/hooks/createMemoryCount"
 import { useAuth } from "@/hooks/useAuth"
-import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   usePersonalityLastSync,
   usePersonalitySyncStatus,
@@ -58,7 +58,8 @@ interface LastSyncStatus {
 
 export default function PersonalityAssessmentOverlay() {
   const { user } = useAuth()
-  const { count: messageCount, loading: memoryCountLoading } = useMemoryCount()
+  const { count: messageCount, loading: memoryCountLoading } =
+    createMemoryCount()
   const { assessments, loading, error, refetch } = usePersonalityAssessments(
     user?.uid
   )
@@ -67,8 +68,8 @@ export default function PersonalityAssessmentOverlay() {
     usePersonalityLastSync(user?.uid)
   const updateSyncStatus = useUpdatePersonalitySyncStatus()
   const [selectedAssessment, setSelectedAssessment] =
-    useState<PersonalityAssessment | null>(null)
-  const [showInfoModal, setShowInfoModal] = useState(false)
+    createSignal<PersonalityAssessment | null>(null)
+  const [showInfoModal, setShowInfoModal] = createSignal(false)
 
   // Derive sync state from API data
   const isSyncing =
@@ -77,7 +78,7 @@ export default function PersonalityAssessmentOverlay() {
   const syncStatus = syncStatusData?.message || null
 
   // Use rate limit data from Python service, fallback to Firestore status if not available
-  const lastSyncStatus: LastSyncStatus | null = useMemo(() => {
+  const lastSyncStatus: LastSyncStatus | null = createMemo(() => {
     if (lastSyncStatusData) {
       return {
         can_sync: lastSyncStatusData.can_sync,
@@ -115,7 +116,7 @@ export default function PersonalityAssessmentOverlay() {
   const hasEnoughMessages = messageCount >= 30
 
   // Handle sync completion
-  useEffect(() => {
+  createEffect(() => {
     if (syncStatusData?.status === "completed") {
       refetch()
     } else if (syncStatusData?.status === "error") {
@@ -132,100 +133,104 @@ export default function PersonalityAssessmentOverlay() {
     refetch,
   ])
 
-  const handleRefresh = useCallback(() => {
-    refetch()
-    toast.success("Refreshed Ditto's personality understanding")
-  }, [refetch])
+  const handleRefresh =
+    (() => {
+      refetch()
+      toast.success("Refreshed Ditto's personality understanding")
+    },
+    [refetch])
 
-  const handleStartAssessment = useCallback(async () => {
-    if (!user?.uid) {
-      toast.error("Please log in to update Ditto's understanding")
-      return
-    }
-
-    if (!hasEnoughMessages) {
-      toast.error(
-        `Ditto needs more conversations to understand your personality. You have ${messageCount} memories - share 30 to unlock insights!`
-      )
-      return
-    }
-
-    // Check rate limiting
-    if (lastSyncStatus && !lastSyncStatus.can_sync) {
-      toast.error(
-        `Ditto can update their understanding again in ${lastSyncStatus.hours_until_next_sync.toFixed(1)} hours`
-      )
-      return
-    }
-
-    // Prevent starting if already in progress
-    if (isSyncing) {
-      toast.info("Ditto is already getting to know you better")
-      return
-    }
-
-    try {
-      // STEP 1: Update sync status via API
-      await updateSyncStatus.mutateAsync({
-        status: "processing",
-        message:
-          "Ditto is getting to know you better. You can close the app and check back later!",
-      })
-
-      // STEP 2: Call the backend API to start the sync job
-      const token = await user.getIdToken()
-
-      const response = await fetch(routes.personalityAssessmentStart, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          user_id: user.uid,
-        }),
-      })
-
-      if (!response.ok) {
-        const errorData = await response.json()
-        console.error("Failed to start personality sync:", errorData)
-
-        // Update sync status with error
-        await updateSyncStatus.mutateAsync({
-          status: "error",
-          message: `Backend error: ${errorData.error || "Failed to start sync"}`,
-          error: errorData.error || "Failed to start sync",
-        })
-
-        throw new Error(errorData.error || "Failed to start sync")
+  const handleStartAssessment =
+    (async () => {
+      if (!user?.uid) {
+        toast.error("Please log in to update Ditto's understanding")
+        return
       }
-    } catch (error) {
-      console.error("Failed to start personality assessment:", error)
 
-      // Try to update sync status with error
+      if (!hasEnoughMessages) {
+        toast.error(
+          `Ditto needs more conversations to understand your personality. You have ${messageCount} memories - share 30 to unlock insights!`
+        )
+        return
+      }
+
+      // Check rate limiting
+      if (lastSyncStatus && !lastSyncStatus.can_sync) {
+        toast.error(
+          `Ditto can update their understanding again in ${lastSyncStatus.hours_until_next_sync.toFixed(1)} hours`
+        )
+        return
+      }
+
+      // Prevent starting if already in progress
+      if (isSyncing) {
+        toast.info("Ditto is already getting to know you better")
+        return
+      }
+
       try {
+        // STEP 1: Update sync status via API
         await updateSyncStatus.mutateAsync({
-          status: "error",
-          message: `Error: ${error instanceof Error ? error.message : "Failed to start sync"}`,
-          error:
-            error instanceof Error ? error.message : "Failed to start sync",
+          status: "processing",
+          message:
+            "Ditto is getting to know you better. You can close the app and check back later!",
         })
-      } catch (cleanupError) {
-        console.error("Failed to update sync status:", cleanupError)
-      }
 
-      toast.error(
-        error instanceof Error ? error.message : "Failed to start sync"
-      )
-    }
-  }, [
-    user,
-    hasEnoughMessages,
-    messageCount,
-    isSyncing,
-    lastSyncStatus,
-    updateSyncStatus,
-  ])
+        // STEP 2: Call the backend API to start the sync job
+        const token = await user.getIdToken()
+
+        const response = await fetch(routes.personalityAssessmentStart, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            user_id: user.uid,
+          }),
+        })
+
+        if (!response.ok) {
+          const errorData = await response.json()
+          console.error("Failed to start personality sync:", errorData)
+
+          // Update sync status with error
+          await updateSyncStatus.mutateAsync({
+            status: "error",
+            message: `Backend error: ${errorData.error || "Failed to start sync"}`,
+            error: errorData.error || "Failed to start sync",
+          })
+
+          throw new Error(errorData.error || "Failed to start sync")
+        }
+      } catch (error) {
+        console.error("Failed to start personality assessment:", error)
+
+        // Try to update sync status with error
+        try {
+          await updateSyncStatus.mutateAsync({
+            status: "error",
+            message: `Error: ${error instanceof Error ? error.message : "Failed to start sync"}`,
+            error:
+              error instanceof Error ? error.message : "Failed to start sync",
+          })
+        } catch (cleanupError) {
+          console.error("Failed to update sync status:", cleanupError)
+        }
+
+        toast.error(
+          error instanceof Error ? error.message : "Failed to start sync"
+        )
+      }
+    },
+    [
+      user,
+      hasEnoughMessages,
+      messageCount,
+      isSyncing,
+      lastSyncStatus,
+      updateSyncStatus,
+    ])
 
   const formatDate = (dateString: string | null) => {
     if (!dateString) return "Unknown"

@@ -1,4 +1,14 @@
-import React from "react"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { cn } from "@/lib/utils"
 
 interface HeyDittoLogoProps {
@@ -6,7 +16,7 @@ interface HeyDittoLogoProps {
   alt?: string
 }
 
-const HeyDittoLogo: React.FC<HeyDittoLogoProps> = ({
+const HeyDittoLogo: Component<HeyDittoLogoProps> = ({
   className,
   alt = "Hey Ditto",
 }) => {

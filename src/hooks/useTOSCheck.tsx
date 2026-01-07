@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { createSignal } from "solid-js"
 import { useAuth } from "./useAuth"
 import { useTermsOfService } from "./useTermsOfService"
 
@@ -16,7 +16,7 @@ interface UseTOSCheckResult {
  */
 export function useTOSCheck(): UseTOSCheckResult {
   const { user } = useAuth()
-  const [showTOS, setShowTOS] = useState(false)
+  const [showTOS, setShowTOS] = createSignal(false)
 
   const { tos, status, tosLoading, statusLoading } = useTermsOfService(
     user?.uid

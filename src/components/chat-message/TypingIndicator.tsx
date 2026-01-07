@@ -1,6 +1,16 @@
-import React from "react"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 
-const TypingIndicator: React.FC = () => (
+const TypingIndicator: Component = () => (
   <div className="flex items-center gap-1">
     <div className="bg-card rounded-full px-4 py-2.5 flex items-center gap-1">
       <div className="flex space-x-1">

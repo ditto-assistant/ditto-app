@@ -1,4 +1,9 @@
-import React, { Component, createContext, useContext, useState } from "react"
+import React, {
+  Component,
+  createContext,
+  createSignal,
+  useContext,
+} from "solid-js"
 import { handleLazyLoadError } from "@/lib/updateService"
 
 // Error boundary context
@@ -20,7 +25,7 @@ export const useErrorBoundaryContext = () => useContext(ErrorBoundaryContext)
 // Error boundary for catching lazy loading errors
 class LazyLoadErrorBoundary extends Component<
   {
-    children: React.ReactNode
+    children: JSX.Element
     onError: (error: Error, isOutdated: boolean) => void
   },
   { hasError: boolean; isOutdated: boolean }
@@ -76,8 +81,8 @@ class LazyLoadErrorBoundary extends Component<
 
 // Hook for component errors
 export const useLazyLoadErrorHandler = () => {
-  const [error, setError] = useState<Error | null>(null)
-  const [isOutdated, setIsOutdated] = useState(false)
+  const [error, setError] = createSignal<Error | null>(null)
+  const [isOutdated, setIsOutdated] = createSignal(false)
 
   const handleError = (err: Error, outdated: boolean) => {
     console.error("Lazy loading error:", err)
@@ -90,11 +95,7 @@ export const useLazyLoadErrorHandler = () => {
     setIsOutdated(false)
   }
 
-  const ErrorBoundaryWrapper = ({
-    children,
-  }: {
-    children: React.ReactNode
-  }) => (
+  const ErrorBoundaryWrapper = ({ children }: { children: JSX.Element }) => (
     <LazyLoadErrorBoundary onError={handleError}>
       {children}
     </LazyLoadErrorBoundary>

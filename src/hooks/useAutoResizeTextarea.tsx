@@ -1,5 +1,5 @@
 import { debounce } from "perfect-debounce"
-import { RefObject, useEffect } from "react"
+import { createEffect, RefObject } from "solid-js"
 
 interface UseAutoResizeTextareaOptions {
   value: string
@@ -21,7 +21,7 @@ export function useAutoResizeTextarea(
   // value is intentionally in deps to trigger resize when content changes,
   // even though it's not directly read in the effect body
   // biome-ignore lint/correctness/useExhaustiveDependencies: value triggers resize on content change
-  useEffect(() => {
+  createEffect(() => {
     const autoResizeTextarea = () => {
       if (!textAreaRef.current) return
 

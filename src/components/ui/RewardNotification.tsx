@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react"
-import { createPortal } from "react-dom"
+import React, { createEffect, createSignal } from "solid-js"
+import { Portal } from "solid-js/web"
 import { cn } from "@/lib/utils"
 
 interface RewardNotificationProps {
@@ -8,16 +8,16 @@ interface RewardNotificationProps {
   duration?: number
 }
 
-const RewardNotification: React.FC<RewardNotificationProps> = ({
+const RewardNotification: Component<RewardNotificationProps> = ({
   message,
   onComplete,
   duration = 2000,
 }) => {
-  const [animationPhase, setAnimationPhase] = useState<
+  const [animationPhase, setAnimationPhase] = createSignal<
     "initial" | "display" | "sucked"
   >("initial")
 
-  useEffect(() => {
+  createEffect(() => {
     // Phase 1: Start from bottom of top bar
     setTimeout(() => setAnimationPhase("display"), 50)
 
@@ -59,7 +59,7 @@ const RewardNotification: React.FC<RewardNotificationProps> = ({
     }
   }
 
-  return createPortal(
+  return Portal(
     <div
       className="fixed z-50 pointer-events-none left-1/2 top-20"
       style={{

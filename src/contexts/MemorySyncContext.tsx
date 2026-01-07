@@ -1,6 +1,6 @@
-import React, { createContext, ReactNode, useContext } from "react"
+import React, { createContext, JSX, useContext } from "solid-js"
 import { useComposeContext } from "@/contexts/ComposeContext"
-import { useMemorySync } from "@/hooks/useMemorySync"
+import { createMemorySync } from "@/hooks/createMemorySync"
 
 interface SyncState {
   stage: number
@@ -17,25 +17,25 @@ const MemorySyncContext = createContext<MemorySyncContextType | undefined>(
   undefined
 )
 
-export const useMemorySyncContext = () => {
+export const createMemorySyncContext = () => {
   const context = useContext(MemorySyncContext)
   if (context === undefined) {
     throw new Error(
-      "useMemorySyncContext must be used within a MemorySyncProvider"
+      "createMemorySyncContext must be used within a MemorySyncProvider"
     )
   }
   return context
 }
 
 interface MemorySyncProviderProps {
-  children: ReactNode
+  children: JSX.Element
 }
 
-export const MemorySyncProvider: React.FC<MemorySyncProviderProps> = ({
+export const MemorySyncProvider: Component<MemorySyncProviderProps> = ({
   children,
 }) => {
   const { isWaitingForResponse } = useComposeContext()
-  const syncState = useMemorySync(isWaitingForResponse)
+  const syncState = createMemorySync(isWaitingForResponse)
   const value = {
     ...syncState,
     isSyncing: syncState.syncsInProgress.size > 0,

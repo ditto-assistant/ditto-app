@@ -1,4 +1,14 @@
-import React from "react"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Memory } from "@/api/getMemories"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import { Pair } from "@/types/common"
@@ -21,7 +31,7 @@ function pairToMemory(pair: Pair): Memory {
   }
 }
 
-const MemoriesListView: React.FC<MemoriesListViewProps> = ({
+const MemoriesListView: Component<MemoriesListViewProps> = ({
   memories,
   onShowMemories,
 }) => {

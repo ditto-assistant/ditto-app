@@ -1,5 +1,15 @@
-import { Coins } from "lucide-react"
-import React from "react"
+import { Coins } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import "./TokenIcon.css"
 
 interface TokenIconProps {
@@ -8,7 +18,7 @@ interface TokenIconProps {
   color?: string
 }
 
-const TokenIcon: React.FC<TokenIconProps> = ({
+const TokenIcon: Component<TokenIconProps> = ({
   className = "",
   size = 16,
   color,

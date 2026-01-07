@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { createEffect, createSignal } from "solid-js"
 import { getUpdateState } from "@/lib/updateService"
 import { useAuth } from "./useAuth"
 import { useModal } from "./useModal"
@@ -25,27 +25,29 @@ const STORAGE_KEY = "whats-new-dismissed-versions"
 export default function useWhatsNew(): UseWhatsNewReturn {
   const { createOpenHandler } = useModal()
   const openWhatsNewModal = createOpenHandler("whatsNew")
-  const [currentVersion, setCurrentVersion] = useState<string | null>(null)
+  const [currentVersion, setCurrentVersion] = createSignal<string | null>(null)
   const { user } = useAuth()
   const uid = user?.uid
   const { data: dismissedVersions = [] } = useWhatsNewDismissedVersions(uid)
   const saveDismissedVersions = useSaveWhatsNewDismissedVersions()
 
   // Get dismissed versions from API or localStorage fallback
-  const getDismissedVersions = useCallback(async () => {
-    // Use API data if available
-    if (dismissedVersions.length > 0) {
-      return dismissedVersions
-    }
+  const getDismissedVersions =
+    (async () => {
+      // Use API data if available
+      if (dismissedVersions.length > 0) {
+        return dismissedVersions
+      }
 
-    // Fall back to localStorage
-    const savedVersions = localStorage.getItem(STORAGE_KEY)
-    return savedVersions ? JSON.parse(savedVersions) : []
-  }, [dismissedVersions])
+      // Fall back to localStorage
+      const savedVersions = localStorage.getItem(STORAGE_KEY)
+      return savedVersions ? JSON.parse(savedVersions) : []
+    },
+    [dismissedVersions])
 
   // Save dismissed version to API and localStorage
-  const saveDismissedVersion = useCallback(
-    async (version: string) => {
+  const saveDismissedVersion =
+    (async (version: string) => {
       try {
         const currentVersions = await getDismissedVersions()
         if (currentVersions.includes(version)) return
@@ -68,21 +70,19 @@ export default function useWhatsNew(): UseWhatsNewReturn {
         console.error("Error saving dismissed version:", error)
       }
     },
-    [getDismissedVersions, uid, saveDismissedVersions]
-  )
+    [getDismissedVersions, uid, saveDismissedVersions])
 
   // Check if we should show the modal for a specific version
-  const shouldShowForVersion = useCallback(
-    async (version: string) => {
+  const shouldShowForVersion =
+    (async (version: string) => {
       const currentVersions = await getDismissedVersions()
       return !currentVersions.includes(version)
     },
-    [getDismissedVersions]
-  )
+    [getDismissedVersions])
 
   // Open What's New modal
-  const openWhatsNew = useCallback(
-    async (version?: string, force: boolean = false) => {
+  const openWhatsNew =
+    (async (version?: string, force: boolean = false) => {
       const versionToShow = version || getUpdateState().currentVersion
 
       // Always open if force=true, otherwise check if it has been dismissed
@@ -96,11 +96,10 @@ export default function useWhatsNew(): UseWhatsNewReturn {
         }
       }
     },
-    [openWhatsNewModal, shouldShowForVersion, saveDismissedVersion]
-  )
+    [openWhatsNewModal, shouldShowForVersion, saveDismissedVersion])
 
   // Check on mount if we should show What's New
-  useEffect(() => {
+  createEffect(() => {
     const checkForUpdate = async () => {
       const updateState = getUpdateState()
 

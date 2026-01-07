@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { createEffect, createSignal } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { getPlatformInfo } from "@/lib/platform"
 import {
@@ -11,13 +11,13 @@ import { cn } from "@/lib/utils"
 import { UpdateServiceState } from "@/types/common"
 
 const UpdateNotification = () => {
-  const [updateState, setUpdateState] = useState<UpdateServiceState>(
+  const [updateState, setUpdateState] = createSignal<UpdateServiceState>(
     getUpdateState()
   )
-  const [visible, setVisible] = useState<boolean>(false)
+  const [visible, setVisible] = createSignal<boolean>(false)
   const { isPWA, safeAreaBottom } = getPlatformInfo()
 
-  useEffect(() => {
+  createEffect(() => {
     // Listen for update events
     const handleUpdateReady = (event: CustomEvent<UpdateServiceState>) => {
       setUpdateState(event.detail)

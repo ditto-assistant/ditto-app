@@ -4,8 +4,18 @@ import {
   SiOpenai,
   SiX,
 } from "@icons-pack/react-simple-icons"
-import { Bolt, Brain, Microchip, Play, Zap } from "lucide-react"
-import React from "react"
+import { Bolt, Brain, Microchip, Play, Zap } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
@@ -55,7 +65,7 @@ interface ModelCardProps {
   onShowDetails: (e: React.MouseEvent) => void
 }
 
-export const ModelCard: React.FC<ModelCardProps> = ({
+export const ModelCard: Component<ModelCardProps> = ({
   model,
   isSelected,
   isAccessible,

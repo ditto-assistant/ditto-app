@@ -1,5 +1,15 @@
-import { Loader2, Volume, Volume2 } from "lucide-react"
-import React from "react"
+import { Loader2, Volume, Volume2 } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { ReadTarget } from "@/api/readAloud"
 import { Button } from "@/components/ui/button"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -13,7 +23,7 @@ interface ReadAloudButtonProps {
   className?: string
 }
 
-const ReadAloudButton: React.FC<ReadAloudButtonProps> = ({
+const ReadAloudButton: Component<ReadAloudButtonProps> = ({
   pairID,
   target = "response",
   size = "sm",

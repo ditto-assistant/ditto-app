@@ -45,14 +45,14 @@ mock.module("./useAuth", () => ({
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook, waitFor } from "@testing-library/react"
-import { ReactNode } from "react"
+import { JSX.Element } from "solid-js"
 
 import {
-  useMemoriesSearch,
+  createMemoriesSearch,
   usePairDetails,
   useSearchMemoriesWithDetails,
   useTopSubjectsMemories,
-} from "./useMemoriesSearch"
+} from "./createMemoriesSearch"
 
 // ============================================================================
 // Test Utilities
@@ -68,7 +68,7 @@ function createWrapper() {
     },
   })
 
-  const TestWrapper = ({ children }: { children: ReactNode }) => (
+  const TestWrapper = ({ children }: { children: JSX.Element }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
   return TestWrapper
@@ -78,7 +78,7 @@ function createWrapper() {
 // Tests
 // ============================================================================
 
-describe("useMemoriesSearch", () => {
+describe("createMemoriesSearch", () => {
   beforeEach(() => {
     mockSearchMemories.mockClear()
     mockGetComprehensivePairDetails.mockClear()
@@ -101,7 +101,7 @@ describe("useMemoriesSearch", () => {
 
       mockSearchMemories.mockResolvedValueOnce({ ok: mockMemories })
 
-      const { result } = renderHook(() => useMemoriesSearch(["react"]), {
+      const { result } = renderHook(() => createMemoriesSearch(["react"]), {
         wrapper: createWrapper(),
       })
 
@@ -118,7 +118,7 @@ describe("useMemoriesSearch", () => {
     })
 
     it("handles empty query array", async () => {
-      const { result } = renderHook(() => useMemoriesSearch([]), {
+      const { result } = renderHook(() => createMemoriesSearch([]), {
         wrapper: createWrapper(),
       })
 
@@ -131,7 +131,7 @@ describe("useMemoriesSearch", () => {
     it("does not search when user is not authenticated", async () => {
       mockUseAuth.mockReturnValueOnce({ user: null as null })
 
-      const { result } = renderHook(() => useMemoriesSearch(["test"]), {
+      const { result } = renderHook(() => createMemoriesSearch(["test"]), {
         wrapper: createWrapper(),
       })
 
@@ -147,7 +147,7 @@ describe("useMemoriesSearch", () => {
       mockSearchMemories.mockResolvedValueOnce({ ok: [] })
 
       const { result } = renderHook(
-        () => useMemoriesSearch(["test"], { stripImages: true }),
+        () => createMemoriesSearch(["test"], { stripImages: true }),
         { wrapper: createWrapper() }
       )
 
@@ -165,7 +165,7 @@ describe("useMemoriesSearch", () => {
 
       const { result } = renderHook(
         () =>
-          useMemoriesSearch(["test"], {
+          createMemoriesSearch(["test"], {
             alreadyFoundPairIDs: ["pair-1", "pair-2"],
           }),
         { wrapper: createWrapper() }
@@ -182,7 +182,7 @@ describe("useMemoriesSearch", () => {
 
     it("respects enabled option", async () => {
       const { result } = renderHook(
-        () => useMemoriesSearch(["test"], { enabled: false }),
+        () => createMemoriesSearch(["test"], { enabled: false }),
         { wrapper: createWrapper() }
       )
 
@@ -198,7 +198,7 @@ describe("useMemoriesSearch", () => {
         err: "Network error occurred",
       } as { err: string })
 
-      const { result } = renderHook(() => useMemoriesSearch(["test"]), {
+      const { result } = renderHook(() => createMemoriesSearch(["test"]), {
         wrapper: createWrapper(),
       })
 
@@ -213,7 +213,7 @@ describe("useMemoriesSearch", () => {
     it("refetches when refetch is called", async () => {
       mockSearchMemories.mockResolvedValue({ ok: [] })
 
-      const { result } = renderHook(() => useMemoriesSearch(["test"]), {
+      const { result } = renderHook(() => createMemoriesSearch(["test"]), {
         wrapper: createWrapper(),
       })
 

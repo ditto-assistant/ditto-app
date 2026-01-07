@@ -1,4 +1,14 @@
-import React from "react"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import useWhatsNew from "@/hooks/useWhatsNew"
 
 /**
@@ -6,7 +16,7 @@ import useWhatsNew from "@/hooks/useWhatsNew"
  * You can import this and render it anywhere in the app to test
  * Different versions of the WhatsNew dialog
  */
-const TestWhatsNew: React.FC = () => {
+const TestWhatsNew: Component = () => {
   const { openWhatsNew } = useWhatsNew()
 
   return (

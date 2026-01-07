@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronUp } from "lucide-react"
-import React, { useState } from "react"
+import { ChevronDown, ChevronUp } from "lucide-solid"
+import React, { createSignal } from "solid-js"
 import { ReadTarget } from "@/api/readAloud"
 import { Button } from "@/components/ui/button"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -12,13 +12,13 @@ interface ReadAloudPlayerSectionProps {
   className?: string
 }
 
-const ReadAloudPlayerSection: React.FC<ReadAloudPlayerSectionProps> = ({
+const ReadAloudPlayerSection: Component<ReadAloudPlayerSectionProps> = ({
   pairID,
   target = "response",
   className,
 }) => {
   const { isSupported, isMessagePlaying } = useReadAloud()
-  const [isExpanded, setIsExpanded] = useState(false)
+  const [isExpanded, setIsExpanded] = createSignal(false)
 
   // Check if this player represents the currently playing audio
   const isThisAudioActive = isMessagePlaying(pairID, target)

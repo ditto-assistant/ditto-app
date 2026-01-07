@@ -1,16 +1,16 @@
-import { useEffect } from "react"
-import { useFormStatus } from "react-dom"
+import { createEffect } from "solid-js"
+import { useFormStatus } from "solid-js/web"
 import { getPlatformInfo } from "@/lib/platform"
 import { ModalButton } from "./ModalButton"
 
 interface SubmitButtonProps
-  extends Omit<React.ComponentProps<typeof ModalButton>, "children"> {
+  extends Omit<ComponentProps<typeof ModalButton>, "children"> {
   submittingText?: string
   submitText?: string
   enableKeyboardShortcut?: boolean
 }
 
-export const SubmitButton: React.FC<SubmitButtonProps> = ({
+export const SubmitButton: Component<SubmitButtonProps> = ({
   submittingText = "Submitting...",
   submitText = "Submit",
   variant = "default",
@@ -21,7 +21,7 @@ export const SubmitButton: React.FC<SubmitButtonProps> = ({
   const { pending } = useFormStatus()
   const { isMobile } = getPlatformInfo()
 
-  useEffect(() => {
+  createEffect(() => {
     if (isMobile || !enableKeyboardShortcut) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {

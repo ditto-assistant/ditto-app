@@ -1,5 +1,15 @@
-import { FileText } from "lucide-react"
-import React from "react"
+import { FileText } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Popover,
@@ -12,7 +22,7 @@ interface TranscriptPopoverProps {
   transcript: string
 }
 
-const TranscriptPopover: React.FC<TranscriptPopoverProps> = ({
+const TranscriptPopover: Component<TranscriptPopoverProps> = ({
   transcript,
 }) => {
   return (

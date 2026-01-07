@@ -1,5 +1,5 @@
-import { X, Zap } from "lucide-react"
-import React, { useCallback, useState } from "react"
+import { X, Zap } from "lucide-solid"
+import React, { createSignal } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { MemorySlider } from "@/components/ui/sliders/MemorySlider"
 import { MEMORY_CONFIG } from "@/constants"
@@ -19,7 +19,7 @@ type MemoryControlsModalProps = {
   minimumTier?: number
 }
 
-const MemoryControlsModal: React.FC<MemoryControlsModalProps> = ({
+const MemoryControlsModal: Component<MemoryControlsModalProps> = ({
   minimumTier = 1,
 }) => {
   const { preferences, updatePreferences } = useModelPreferences()
@@ -27,8 +27,8 @@ const MemoryControlsModal: React.FC<MemoryControlsModalProps> = ({
 
   const isLocked = (user?.planTier || 0) < minimumTier
 
-  const handleShortTermChange = useCallback(
-    (newValues: number[]) => {
+  const handleShortTermChange =
+    ((newValues: number[]) => {
       if (!preferences) return
       updatePreferences({
         memory: {
@@ -37,11 +37,10 @@ const MemoryControlsModal: React.FC<MemoryControlsModalProps> = ({
         },
       })
     },
-    [preferences, updatePreferences]
-  )
+    [preferences, updatePreferences])
 
-  const handleLongTermChange = useCallback(
-    (newValues: number[]) => {
+  const handleLongTermChange =
+    ((newValues: number[]) => {
       if (!preferences) return
       // Always keep exactly 2 levels
       const finalValues = newValues.slice(0, 2)
@@ -55,11 +54,10 @@ const MemoryControlsModal: React.FC<MemoryControlsModalProps> = ({
         },
       })
     },
-    [preferences, updatePreferences]
-  )
+    [preferences, updatePreferences])
 
-  const [showShortTermInfo, setShowShortTermInfo] = useState(false)
-  const [showLongTermInfo, setShowLongTermInfo] = useState(false)
+  const [showShortTermInfo, setShowShortTermInfo] = createSignal(false)
+  const [showLongTermInfo, setShowLongTermInfo] = createSignal(false)
 
   if (!preferences) return null
 

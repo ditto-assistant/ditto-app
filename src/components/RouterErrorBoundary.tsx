@@ -1,6 +1,16 @@
-import { AlertTriangle, Bug, ExternalLink, Home } from "lucide-react"
-import React from "react"
+import { AlertTriangle, Bug, ExternalLink, Home } from "lucide-solid"
 import { isRouteErrorResponse, useRouteError } from "react-router"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
@@ -100,7 +110,9 @@ The routing failed with the error shown above.`
 
   console.error("Router error caught:", error)
 
-  const [errorId] = React.useState(() => Date.now().toString(36).toUpperCase())
+  const [errorId] = React.createSignal(() =>
+    Date.now().toString(36).toUpperCase()
+  )
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-background">

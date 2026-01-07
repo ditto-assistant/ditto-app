@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
+import { createEffect, createSignal, Suspense, useRef } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
 import CameraModal from "@/components/modals/CameraModal"
 import SendMessage from "@/components/SendMessage"
@@ -26,7 +26,7 @@ export default function HomeScreen() {
   const queryClient = useQueryClient()
 
   // Camera modal state
-  const [isCameraOpen, setIsCameraOpen] = useState(false)
+  const [isCameraOpen, setIsCameraOpen] = createSignal(false)
   const imageCaptureHandlerRef = useRef<
     ((imageDataURL: string) => void) | null
   >(null)
@@ -36,7 +36,7 @@ export default function HomeScreen() {
   usePersonalityPreload(user?.uid)
 
   // Handle URL parameters for opening modals
-  useEffect(() => {
+  createEffect(() => {
     const openModal = searchParams.get("openModal") as ModalId
     const openTab = searchParams.get("openTab")
     const tokenSuccess = searchParams.get("tokenSuccess")
@@ -73,7 +73,7 @@ export default function HomeScreen() {
   }, [searchParams, modal, setSearchParams, queryClient, user?.uid])
 
   // Handle showing What's New modal when app is reloaded after update
-  useEffect(() => {
+  createEffect(() => {
     const forceReloadLazy = localStorage.getItem("force-reload-lazy") === "true"
     if (forceReloadLazy) {
       console.log("App mounted after update - clearing force-reload-lazy flag")
@@ -119,12 +119,14 @@ export default function HomeScreen() {
     setIsCameraOpen(false)
   }
 
-  const handleCaptureImage = useCallback((imageDataURL: string) => {
-    // Forward the capture to SendMessage's handler
-    if (imageCaptureHandlerRef.current) {
-      imageCaptureHandlerRef.current(imageDataURL)
-    }
-  }, [])
+  const handleCaptureImage =
+    ((imageDataURL: string) => {
+      // Forward the capture to SendMessage's handler
+      if (imageCaptureHandlerRef.current) {
+        imageCaptureHandlerRef.current(imageDataURL)
+      }
+    },
+    [])
 
   // Removed Live Mode handlers
 

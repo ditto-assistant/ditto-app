@@ -1,5 +1,5 @@
-import { AlertCircle, FlipVertical, X } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { AlertCircle, FlipVertical, X } from "lucide-solid"
+import { createEffect, createMemo, createSignal, useRef } from "solid-js"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 
@@ -14,11 +14,11 @@ export default function CameraModal({
   onClose,
   onCapture,
 }: CameraModalProps) {
-  const [currentDeviceIndex, setCurrentDeviceIndex] = useState(0)
-  const [detectedFacingMode, setDetectedFacingMode] = useState<string | null>(
-    null
-  )
-  const [error, setError] = useState<string | null>(null)
+  const [currentDeviceIndex, setCurrentDeviceIndex] = createSignal(0)
+  const [detectedFacingMode, setDetectedFacingMode] = createSignal<
+    string | null
+  >(null)
+  const [error, setError] = createSignal<string | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -30,8 +30,8 @@ export default function CameraModal({
     refresh: refreshDevices,
   } = useCameraAvailability()
 
-  const startCamera = useCallback(
-    (deviceId?: string) => {
+  const startCamera =
+    ((deviceId?: string) => {
       // Stop existing stream first
       if (streamRef.current) {
         const tracks = streamRef.current.getTracks()
@@ -101,22 +101,23 @@ export default function CameraModal({
           }
         })
     },
-    [refreshDevices]
-  )
+    [refreshDevices])
 
-  const stopCameraFeed = useCallback(() => {
-    if (streamRef.current) {
-      const tracks = streamRef.current.getTracks()
-      tracks.forEach((track) => track.stop())
-      streamRef.current = null
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null
-    }
-  }, [])
+  const stopCameraFeed =
+    (() => {
+      if (streamRef.current) {
+        const tracks = streamRef.current.getTracks()
+        tracks.forEach((track) => track.stop())
+        streamRef.current = null
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null
+      }
+    },
+    [])
 
   // Track component mount status to prevent memory leaks
-  useEffect(() => {
+  createEffect(() => {
     isMountedRef.current = true
     return () => {
       isMountedRef.current = false
@@ -124,7 +125,7 @@ export default function CameraModal({
   }, [])
 
   // Handle camera lifecycle based on modal open state
-  useEffect(() => {
+  createEffect(() => {
     if (isOpen) {
       // Only start camera if device enumeration is complete
       // Prevents double initialization race condition
@@ -188,7 +189,7 @@ export default function CameraModal({
   }
 
   // Determine if current camera is front-facing (for mirroring preview)
-  const isFrontCamera = useMemo(() => {
+  const isFrontCamera = createMemo(() => {
     // First priority: Use actual detected facing mode from stream settings
     if (detectedFacingMode) {
       return detectedFacingMode === "user"

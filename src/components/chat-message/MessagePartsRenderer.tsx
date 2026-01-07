@@ -8,8 +8,8 @@ import {
   Play,
   Volume2,
   Wrench,
-} from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+} from "lucide-solid"
+import { createEffect, createSignal, useRef } from "solid-js"
 import { z } from "zod"
 import { ContentV2, CreateImageResultSchema } from "@/api/getMemories"
 import { Button } from "@/components/ui/button"
@@ -28,12 +28,12 @@ interface MessagePartsRendererProps {
   keyPrefix: string
 }
 
-const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
+const MessagePartsRenderer: Component<MessagePartsRendererProps> = ({
   parts,
   keyPrefix,
 }) => {
   const { handleImageClick } = useImageViewerHandler()
-  const [collapsedStates, setCollapsedStates] = useState<
+  const [collapsedStates, setCollapsedStates] = createSignal<
     Record<string, boolean>
   >({})
 
@@ -51,12 +51,12 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
     url: string
     filename: string
   }) => {
-    const [isPlaying, setIsPlaying] = useState(false)
-    const [currentTime, setCurrentTime] = useState(0)
-    const [duration, setDuration] = useState(0)
+    const [isPlaying, setIsPlaying] = createSignal(false)
+    const [currentTime, setCurrentTime] = createSignal(0)
+    const [duration, setDuration] = createSignal(0)
     const audioRef = useRef<HTMLAudioElement>(null)
 
-    useEffect(() => {
+    createEffect(() => {
       const audio = audioRef.current
       if (!audio) return
 

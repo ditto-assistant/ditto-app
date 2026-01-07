@@ -1,4 +1,14 @@
-import React from "react"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import Modal from "@/components/modals/Modal"
 import MemoriesDashboardContent from "./MemoriesDashboardContent"
 import "@/components/modals/MemoryNetwork.css"

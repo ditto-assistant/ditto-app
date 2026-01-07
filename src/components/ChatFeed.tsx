@@ -1,14 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from "react"
+import React, { createEffect, createSignal, useRef } from "solid-js"
 import "./ChatFeed.css"
-import { ChevronDown } from "lucide-react"
+import { ChevronDown } from "lucide-solid"
 import { toast } from "sonner"
 import { useComposeContext } from "@/contexts/ComposeContext"
-import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
+import { createMemorySyncContext } from "@/contexts/MemorySyncContext"
+import { createMemoryNetwork } from "@/hooks/createMemoryNetwork"
 import {
   OptimisticMemory,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useReducedMotion } from "@/hooks/useReducedMotion"
 import { getPlatformInfo } from "@/lib/platform"
 import {
@@ -29,16 +29,20 @@ import TypingIndicator from "./chat-message/TypingIndicator"
 function useTimeoutCleanup() {
   const timeoutsRef = useRef<Set<NodeJS.Timeout>>(new Set())
 
-  const addTimeout = useCallback((timeout: NodeJS.Timeout) => {
-    timeoutsRef.current.add(timeout)
-  }, [])
+  const addTimeout =
+    ((timeout: NodeJS.Timeout) => {
+      timeoutsRef.current.add(timeout)
+    },
+    [])
 
-  const clearAllTimeouts = useCallback(() => {
-    timeoutsRef.current.forEach((timeout) => clearTimeout(timeout))
-    timeoutsRef.current.clear()
-  }, [])
+  const clearAllTimeouts =
+    (() => {
+      timeoutsRef.current.forEach((timeout) => clearTimeout(timeout))
+      timeoutsRef.current.clear()
+    },
+    [])
 
-  useEffect(() => {
+  createEffect(() => {
     return () => {
       clearAllTimeouts()
     }
@@ -49,8 +53,8 @@ function useTimeoutCleanup() {
 
 // Custom hook for scroll state management
 function useScrollState() {
-  const [showScrollToBottom, setShowScrollToBottom] = useState(false)
-  const [isScrolledToBottom, setIsScrolledToBottom] = useState(true)
+  const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
+  const [isScrolledToBottom, setIsScrolledToBottom] = createSignal(true)
 
   // Consolidated scroll flags
   const userScrollingImageRef = useRef(false)
@@ -87,7 +91,7 @@ function useScrollState() {
   }
 }
 
-const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
+const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
   children,
   onScroll,
   onScrollComplete,
@@ -125,33 +129,37 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
   } = useScrollState()
 
   // Define clearAllScrollFlags inside this component to access onManualScrollStateChange
-  const clearAllScrollFlags = useCallback(() => {
-    userScrollingManualRef.current = false
-    userScrollingImageRef.current = false
-    userScrollingKeyboardRef.current = false
-    persistentManualScrollDuringStreamRef.current = false
-    isDetachedFromBottomRef.current = false
-    // Notify parent that manual scrolling has stopped
-    onManualScrollStateChange?.(false)
-  }, [
-    onManualScrollStateChange,
-    userScrollingManualRef,
-    userScrollingImageRef,
-    userScrollingKeyboardRef,
-    persistentManualScrollDuringStreamRef,
-    isDetachedFromBottomRef,
-  ])
+  const clearAllScrollFlags =
+    (() => {
+      userScrollingManualRef.current = false
+      userScrollingImageRef.current = false
+      userScrollingKeyboardRef.current = false
+      persistentManualScrollDuringStreamRef.current = false
+      isDetachedFromBottomRef.current = false
+      // Notify parent that manual scrolling has stopped
+      onManualScrollStateChange?.(false)
+    },
+    [
+      onManualScrollStateChange,
+      userScrollingManualRef,
+      userScrollingImageRef,
+      userScrollingKeyboardRef,
+      persistentManualScrollDuringStreamRef,
+      isDetachedFromBottomRef,
+    ])
 
   const rafIdRef = useRef<number | null>(null)
-  const cancelRaf = useCallback(() => {
-    if (rafIdRef.current !== null) {
-      cancelAnimationFrame(rafIdRef.current)
-      rafIdRef.current = null
-    }
-  }, [])
+  const cancelRaf =
+    (() => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current)
+        rafIdRef.current = null
+      }
+    },
+    [])
 
-  const scrollToBottom = useCallback(
-    (behavior: ScrollBehavior = "smooth") => {
+  const scrollToBottom =
+    ((behavior: ScrollBehavior = "smooth") => {
       if (!scrollContainerRef.current) return
 
       const scrollContainer = scrollContainerRef.current
@@ -174,53 +182,53 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
 
       addTimeout(timeout)
     },
-    [prefersReducedMotion, addTimeout]
-  )
+    [prefersReducedMotion, addTimeout])
 
   // Expose force scroll function to parent
-  const forceScrollToBottom: ForceScrollFunction = useCallback(() => {
-    // Gate on detach state: don't force scroll if user is detached from bottom
-    if (isDetachedFromBottomRef.current) {
-      return
-    }
+  const forceScrollToBottom: ForceScrollFunction =
+    (() => {
+      // Gate on detach state: don't force scroll if user is detached from bottom
+      if (isDetachedFromBottomRef.current) {
+        return
+      }
 
-    // Only clear manual scrolling flags if user hasn't intentionally scrolled up
-    // This allows users to interrupt auto-scroll during streaming
-    if (!userScrollingManualRef.current) {
-      clearAllScrollFlags()
-    } else {
-      return
-    }
+      // Only clear manual scrolling flags if user hasn't intentionally scrolled up
+      // This allows users to interrupt auto-scroll during streaming
+      if (!userScrollingManualRef.current) {
+        clearAllScrollFlags()
+      } else {
+        return
+      }
 
-    // Force scroll to bottom immediately, but only if user hasn't manually scrolled up
-    if (scrollContainerRef.current && !userScrollingManualRef.current) {
-      const timeout1 = setTimeout(
-        () => scrollToBottom("auto"),
-        SCROLL_CONSTANTS.STANDARD_SCROLL_DELAY
-      )
-      const timeout2 = setTimeout(
-        () => scrollToBottom("auto"),
-        SCROLL_CONSTANTS.INITIAL_SCROLL_DELAY + 50
-      )
-      const timeout3 = setTimeout(
-        () => scrollToBottom("auto"),
-        SCROLL_CONSTANTS.INITIAL_SCROLL_DELAY * 3
-      )
+      // Force scroll to bottom immediately, but only if user hasn't manually scrolled up
+      if (scrollContainerRef.current && !userScrollingManualRef.current) {
+        const timeout1 = setTimeout(
+          () => scrollToBottom("auto"),
+          SCROLL_CONSTANTS.STANDARD_SCROLL_DELAY
+        )
+        const timeout2 = setTimeout(
+          () => scrollToBottom("auto"),
+          SCROLL_CONSTANTS.INITIAL_SCROLL_DELAY + 50
+        )
+        const timeout3 = setTimeout(
+          () => scrollToBottom("auto"),
+          SCROLL_CONSTANTS.INITIAL_SCROLL_DELAY * 3
+        )
 
-      addTimeout(timeout1)
-      addTimeout(timeout2)
-      addTimeout(timeout3)
-    }
-  }, [
-    scrollToBottom,
-    clearAllScrollFlags,
-    addTimeout,
-    userScrollingManualRef,
-    isDetachedFromBottomRef,
-  ])
+        addTimeout(timeout1)
+        addTimeout(timeout2)
+        addTimeout(timeout3)
+      }
+    },
+    [
+      scrollToBottom,
+      clearAllScrollFlags,
+      addTimeout,
+      userScrollingManualRef,
+      isDetachedFromBottomRef,
+    ])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refs are intentionally omitted - ref.current values don't trigger re-renders
-  useEffect(() => {
+  createEffect(() => {
     if (onScrollToTopRef) {
       onScrollToTopRef.current = detectScrollToTop
     }
@@ -317,7 +325,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
     // Refs are intentionally omitted - ref.current values don't trigger re-renders
   ])
 
-  useEffect(() => {
+  createEffect(() => {
     const initialHeight = window.innerHeight
     let isKeyboardVisible = false
     let previousDiff = 0
@@ -407,8 +415,8 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
   // RAF debounced scroll handler ref to prevent conflicts with streaming updates
   const scrollRafRef = useRef<number | null>(null)
 
-  const handleScroll = useCallback(
-    (e: React.UIEvent<HTMLDivElement>) => {
+  const handleScroll =
+    ((e: React.UIEvent<HTMLDivElement>) => {
       if (!scrollContainerRef.current) return
 
       // Cancel any pending RAF callback
@@ -541,11 +549,9 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
       persistentManualScrollDuringStreamRef,
       isDetachedFromBottomRef,
       lastManualScrollAtRef,
-    ]
-  )
+    ])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refs are intentionally omitted - ref.current values don't trigger re-renders
-  useEffect(() => {
+  createEffect(() => {
     // Only enter streaming mode if there are optimistic messages
     if (!hasOptimisticMessages) {
       // Clear any existing streaming timeout and RAF when no generation is happening
@@ -741,7 +747,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
   ])
 
   // Cleanup on unmount
-  useEffect(() => {
+  createEffect(() => {
     return () => {
       cancelRaf()
       clearAllTimeouts()
@@ -814,7 +820,7 @@ const CustomScrollToBottom: React.FC<CustomScrollToBottomProps> = ({
   )
 }
 
-const ChatFeed: React.FC = () => {
+const ChatFeed: Component = () => {
   const {
     messages,
     optimisticMessage,
@@ -823,13 +829,14 @@ const ChatFeed: React.FC = () => {
     hasNextPage,
     fetchNextPage,
   } = useConversationHistory()
-  const { showMemoryNetwork } = useMemoryNetwork()
+  const { showMemoryNetwork } = createMemoryNetwork()
   const { isMobile, isIOS } = getPlatformInfo()
-  const { syncsInProgress, checkStatuses, isStreaming } = useMemorySyncContext()
+  const { syncsInProgress, checkStatuses, isStreaming } =
+    createMemorySyncContext()
   const { isWaitingForResponse } = useComposeContext()
 
   // Initialize last assistant message ID on mount or when messages first load
-  useEffect(() => {
+  createEffect(() => {
     if (messages.length > 0 && lastAssistantMessageIdRef.current === null) {
       // Find the last assistant message (messages are in reverse chronological order)
       const lastAssistantMessage = messages.find(
@@ -842,7 +849,7 @@ const ChatFeed: React.FC = () => {
   }, [messages])
 
   // Detect stream completion and trigger scroll when appropriate
-  useEffect(() => {
+  createEffect(() => {
     const isCurrentlyStreaming = isWaitingForResponse || !!optimisticMessage
 
     // Detect transition from streaming to not streaming
@@ -888,7 +895,7 @@ const ChatFeed: React.FC = () => {
   }, [isWaitingForResponse, optimisticMessage, messages])
 
   // Listen for scroll trigger event after stream completes (fallback for app reopen scenario)
-  useEffect(() => {
+  createEffect(() => {
     const handleScrollToBottom = () => {
       // Only scroll if user hasn't manually scrolled away
       if (!manualScrollStateRef.current && forceScrollToBottomRef.current) {
@@ -908,8 +915,8 @@ const ChatFeed: React.FC = () => {
     }
   }, [])
 
-  const [messagesVisible, setMessagesVisible] = useState(false)
-  const [shouldFetchNext, setShouldFetchNext] = useState(false)
+  const [messagesVisible, setMessagesVisible] = createSignal(false)
+  const [shouldFetchNext, setShouldFetchNext] = createSignal(false)
   const initialRenderRef = useRef(true)
   const fetchingRef = useRef(false)
   const detectScrollToTopRef = useRef<ScrollDetectionFunction | null>(null)
@@ -925,7 +932,7 @@ const ChatFeed: React.FC = () => {
   // Check if there's an optimistic message
   const hasOptimisticMessages = !!optimisticMessage
 
-  useEffect(() => {
+  createEffect(() => {
     if (
       messagesVisible &&
       forceScrollToBottomRef.current &&
@@ -951,7 +958,7 @@ const ChatFeed: React.FC = () => {
   }, [messagesVisible, hasOptimisticMessages])
 
   // Force scroll to bottom when a new optimistic message is added (user sending new message)
-  useEffect(() => {
+  createEffect(() => {
     if (optimisticMessage && forceScrollToBottomRef.current) {
       // Force scroll to bottom for new optimistic message
       forceScrollToBottomRef.current()
@@ -968,7 +975,7 @@ const ChatFeed: React.FC = () => {
   // Force scroll to bottom when sync indicators appear (if user is at bottom)
   // This handles the case where sync indicators appear 1 second after messages complete
   // and can cause message bubbles to grow slightly, pushing the user's view up if they're at the bottom
-  useEffect(() => {
+  createEffect(() => {
     const currentSyncCount = syncsInProgress.size
     const previousSyncCount = previousSyncCountRef.current
 
@@ -1030,14 +1037,14 @@ const ChatFeed: React.FC = () => {
     previousSyncCountRef.current = currentSyncCount
   }, [syncsInProgress, addTimeout])
 
-  useEffect(() => {
+  createEffect(() => {
     // Don't check sync status while streaming - it causes excessive requests
     if (!isLoading && !isStreaming && messages.length > 0) {
       checkStatuses(messages.map((msg) => msg.id))
     }
   }, [isLoading, isStreaming, messages, checkStatuses])
 
-  useEffect(() => {
+  createEffect(() => {
     let isMounted = true
 
     if (!isLoading && (messages.length > 0 || optimisticMessage)) {
@@ -1063,19 +1070,21 @@ const ChatFeed: React.FC = () => {
     }
   }, [isLoading, messages, isMobile, isIOS, addTimeout, optimisticMessage])
 
-  const handleScrollToTop = useCallback(() => {
-    if (
-      hasNextPage &&
-      !isLoading &&
-      !isFetchingNextPage &&
-      !fetchingRef.current
-    ) {
-      fetchingRef.current = true
-      setShouldFetchNext(true)
-    }
-  }, [hasNextPage, isLoading, isFetchingNextPage])
+  const handleScrollToTop =
+    (() => {
+      if (
+        hasNextPage &&
+        !isLoading &&
+        !isFetchingNextPage &&
+        !fetchingRef.current
+      ) {
+        fetchingRef.current = true
+        setShouldFetchNext(true)
+      }
+    },
+    [hasNextPage, isLoading, isFetchingNextPage])
 
-  useEffect(() => {
+  createEffect(() => {
     const fetchOlderMessages = async () => {
       if (!shouldFetchNext) return
 
@@ -1120,8 +1129,8 @@ const ChatFeed: React.FC = () => {
     }
   }, [shouldFetchNext, fetchNextPage, addTimeout])
 
-  const handleShowMemories = useCallback(
-    async (message: OptimisticMemory) => {
+  const handleShowMemories =
+    (async (message: OptimisticMemory) => {
       try {
         await showMemoryNetwork(message)
       } catch (error) {
@@ -1129,11 +1138,10 @@ const ChatFeed: React.FC = () => {
         toast.error("Failed to show memory network")
       }
     },
-    [showMemoryNetwork]
-  )
+    [showMemoryNetwork])
 
   // Cleanup on unmount
-  useEffect(() => {
+  createEffect(() => {
     return () => {
       clearAllTimeouts()
     }

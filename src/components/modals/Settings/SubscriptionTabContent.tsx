@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { Check, CreditCard, Edit3, LogOut, X } from "lucide-react"
-import { useMemo, useState } from "react"
-import { useFormStatus } from "react-dom"
+import { Check, CreditCard, Edit3, LogOut, X } from "lucide-solid"
+import { createMemo, createSignal } from "solid-js"
+import { useFormStatus } from "solid-js/web"
 import { toast } from "sonner"
 import { User } from "@/api/getUser"
 import { updateUserName } from "@/api/updateUserName"
@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils"
 import packageJson from "../../../../package.json"
 
 // Name edit form component that uses React 19 form actions
-const NameEditForm: React.FC<{
+const NameEditForm: Component<{
   user: User & {
     uid: string
     displayName: string | null
@@ -92,7 +92,7 @@ const NameEditForm: React.FC<{
 }
 
 // Separate component for submit button to use useFormStatus
-const NameFormSubmitButton: React.FC = () => {
+const NameFormSubmitButton: Component = () => {
   const { pending } = useFormStatus()
 
   return (
@@ -114,10 +114,10 @@ const NameFormSubmitButton: React.FC = () => {
 
 const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
 
-const SubscriptionTabContent: React.FC = () => {
+const SubscriptionTabContent: Component = () => {
   const { data: user, isLoading: isUserLoading } = useUser()
-  const [isYearly, setIsYearly] = useState(false)
-  const [isEditingName, setIsEditingName] = useState(false)
+  const [isYearly, setIsYearly] = createSignal(false)
+  const [isEditingName, setIsEditingName] = createSignal(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
   const token = useAuthToken()
@@ -129,7 +129,7 @@ const SubscriptionTabContent: React.FC = () => {
   const { fontSize, setFontSize } = useFontSize()
   const { openWhatsNew } = useWhatsNew()
 
-  const selectedPlan = useMemo(() => {
+  const selectedPlan = createMemo(() => {
     if (!subscriptionData?.tiers) return ""
     const defaultTier = subscriptionData.tiers[0]
     const defaultPrice = defaultTier?.prices.find(
@@ -268,7 +268,7 @@ const SubscriptionTabContent: React.FC = () => {
             </div>
             {isSubscribed && (
               <form
-                action={routes.createPortalSession}
+                action={routes.PortalSession}
                 method="POST"
                 className="inline-block"
               >

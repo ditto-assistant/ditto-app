@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronRight, Eye } from "lucide-react"
-import { useMemo, useState } from "react"
+import { ChevronDown, ChevronRight, Eye } from "lucide-solid"
+import { createMemo, createSignal } from "solid-js"
 import { toast } from "sonner"
 import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
@@ -8,9 +8,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import { createMemoryDeletion } from "@/hooks/createMemoryDeletion"
+import { createMemoryNodeViewer } from "@/hooks/createMemoryNodeViewer"
 import { useAuth } from "@/hooks/useAuth"
-import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
-import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 
 interface SeedMemoriesDisplayProps {
   memories: Array<{
@@ -22,15 +22,15 @@ interface SeedMemoriesDisplayProps {
 }
 
 export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
-  const { showMemoryNode } = useMemoryNodeViewer()
+  const { showMemoryNode } = createMemoryNodeViewer()
   const { user } = useAuth()
-  const { confirmMemoryDeletion } = useMemoryDeletion()
-  const [isExpanded, setIsExpanded] = useState(false) // Default to collapsed
-  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set())
-  const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set())
+  const { confirmMemoryDeletion } = createMemoryDeletion()
+  const [isExpanded, setIsExpanded] = createSignal(false) // Default to collapsed
+  const [expandedNodes, setExpandedNodes] = createSignal<Set<string>>(new Set())
+  const [loadingIds, setLoadingIds] = createSignal<Set<string>>(new Set())
 
   // Build parent/child tree structure
-  const memoryTree = useMemo(() => {
+  const memoryTree = createMemo(() => {
     const memoryMap = new Map<
       string,
       {
@@ -118,10 +118,7 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
     })
   }
 
-  const renderMemoryNode = (
-    pairID: string,
-    depth: number = 0
-  ): React.ReactNode => {
+  const renderMemoryNode = (pairID: string, depth: number = 0): JSX.Element => {
     const node = memoryTree.memoryMap.get(pairID)
     if (!node) return null
 

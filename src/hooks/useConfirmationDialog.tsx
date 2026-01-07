@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useContext, useState } from "react"
+import { createContext, createSignal, JSX, useContext } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -11,7 +11,7 @@ import {
 
 interface ConfirmationDialogConfig {
   title: string
-  content: ReactNode
+  content: JSX.Element
   confirmLabel?: string
   cancelLabel?: string
   onConfirm?: () => void
@@ -32,10 +32,12 @@ const ConfirmationDialogContext = createContext<
 export function ConfirmationDialogProvider({
   children,
 }: {
-  children: ReactNode
+  children: JSX.Element
 }) {
-  const [config, setConfig] = useState<ConfirmationDialogConfig | null>(null)
-  const [open, setOpen] = useState(false)
+  const [config, setConfig] = createSignal<ConfirmationDialogConfig | null>(
+    null
+  )
+  const [open, setOpen] = createSignal(false)
 
   const showConfirmationDialog = (newConfig: ConfirmationDialogConfig) => {
     setConfig(newConfig)

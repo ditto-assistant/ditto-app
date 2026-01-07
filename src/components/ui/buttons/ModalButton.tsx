@@ -1,17 +1,27 @@
-import { Loader } from "lucide-react"
-import React from "react"
+import { Loader } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-interface ModalButtonProps extends React.ComponentProps<typeof Button> {
-  icon?: React.ReactNode
+interface ModalButtonProps extends ComponentProps<typeof Button> {
+  icon?: JSX.Element
   isLoading?: boolean
   fullWidth?: boolean
   fixedWidth?: boolean
-  children?: React.ReactNode
+  children?: JSX.Element
 }
 
-export const ModalButton: React.FC<ModalButtonProps> = ({
+export const ModalButton: Component<ModalButtonProps> = ({
   children,
   variant = "default",
   icon,

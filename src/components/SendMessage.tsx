@@ -9,8 +9,8 @@ import {
   SendHorizonal,
   Square,
   X,
-} from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+} from "lucide-solid"
+import { createEffect, createMemo, createSignal, useRef } from "solid-js"
 import { toast } from "sonner"
 import {
   cancelPrompt,
@@ -42,13 +42,16 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
-import { useMemorySyncContext } from "@/contexts/MemorySyncContext"
+import { createMemorySyncContext } from "@/contexts/MemorySyncContext"
+import {
+  createMemoryStats,
+  stringifyTopSubjects,
+} from "@/hooks/createMemoryStats"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
-import { stringifyTopSubjects, useMemoryStats } from "@/hooks/useMemoryStats"
 import { useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
@@ -69,10 +72,10 @@ export default function SendMessage({
   onImageCapture,
   onStop,
 }: SendMessageProps) {
-  const [images, setImages] = useState<Array<string | File>>([])
-  const [documents, setDocuments] = useState<File[]>([])
-  const [audios, setAudios] = useState<File[]>([])
-  const [isUploading, setIsUploading] = useState(false)
+  const [images, setImages] = createSignal<Array<string | File>>([])
+  const [documents, setDocuments] = createSignal<File[]>([])
+  const [audios, setAudios] = createSignal<File[]>([])
+  const [isUploading, setIsUploading] = createSignal(false)
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
   const blobUrlsRef = useRef<Map<File, string>>(new Map())
   const preferences = useModelPreferences()
@@ -103,20 +106,20 @@ export default function SendMessage({
     registerSubmitCallback,
     appendToMessage,
   } = useComposeContext()
-  const { triggerSync } = useMemorySyncContext()
+  const { triggerSync } = createMemorySyncContext()
   const modal = useModal()
   const openSubscriptionsTab = modal.createOpenHandler("settings", "general")
   const { user: authUser } = useAuth()
   const user = useUser()
-  const memoryStats = useMemoryStats()
-  const [paymentError, setPaymentError] = useState(false)
-  const [autoScroll, setAutoScroll] = useState(false)
+  const memoryStats = createMemoryStats()
+  const [paymentError, setPaymentError] = createSignal(false)
+  const [autoScroll, setAutoScroll] = createSignal(false)
   const { hasCamera } = useCameraAvailability()
   const showSalesPitch =
     paymentError || (user.data?.balance ?? 1_000_000_000) <= 0
 
   // Check stream status on mount and poll while streaming
-  useEffect(() => {
+  createEffect(() => {
     if (!authUser?.uid) return
 
     let pollingInterval: ReturnType<typeof setInterval> | null = null
@@ -205,18 +208,20 @@ export default function SendMessage({
     }
   }, [authUser?.uid, isWaitingForResponse, setIsWaitingForResponse, refetch])
 
-  const handleStopGeneration = useCallback(() => {
-    if (isWaitingForResponse) {
-      console.log("🛑 [SendMessage] Stopping response generation")
-      cancelPrompt()
-      toast.info("Response generation stopped")
-      setIsWaitingForResponse(false)
-      onStop()
-    }
-  }, [isWaitingForResponse, onStop, setIsWaitingForResponse])
+  const handleStopGeneration =
+    (() => {
+      if (isWaitingForResponse) {
+        console.log("🛑 [SendMessage] Stopping response generation")
+        cancelPrompt()
+        toast.info("Response generation stopped")
+        setIsWaitingForResponse(false)
+        onStop()
+      }
+    },
+    [isWaitingForResponse, onStop, setIsWaitingForResponse])
 
-  const uploadFiles = useCallback(
-    async (
+  const uploadFiles =
+    (async (
       userID: string,
       fileArrays: {
         images: Array<string | File>
@@ -342,11 +347,10 @@ export default function SendMessage({
 
       return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
     },
-    []
-  )
+    [])
 
-  const handleSubmit = useCallback(
-    async (event?: React.FormEvent) => {
+  const handleSubmit =
+    (async (event?: React.FormEvent) => {
       if (event) event.preventDefault()
       if (isWaitingForResponse) return
 
@@ -631,11 +635,10 @@ export default function SendMessage({
       setReasoningComplete,
       addSeedMemories,
       onStop,
-    ]
-  )
+    ])
 
   // Cleanup blob URLs when images are removed or component unmounts
-  useEffect(() => {
+  createEffect(() => {
     const blobUrls = blobUrlsRef.current
     return () => {
       // Revoke all blob URLs on unmount
@@ -647,7 +650,7 @@ export default function SendMessage({
   }, [])
 
   // Manage blob URLs for File objects
-  const imageUrls = useMemo(() => {
+  const imageUrls = createMemo(() => {
     // Revoke URLs for files that are no longer in the images array
     const currentFiles = new Set(
       images.filter((img): img is File => img instanceof File)
@@ -683,7 +686,7 @@ export default function SendMessage({
   }, [images])
 
   // Register image capture handler with parent
-  useEffect(() => {
+  createEffect(() => {
     const handleImageCapture = (imageDataURL: string) => {
       setImages((prev) => {
         // Check if this image is already in the array to prevent duplicates
@@ -705,12 +708,12 @@ export default function SendMessage({
     }
   }, [onImageCapture])
 
-  useEffect(() => {
+  createEffect(() => {
     registerSubmitCallback(() => handleSubmit())
   }, [registerSubmitCallback, handleSubmit])
 
-  const handleImageUpload = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload =
+    ((event: React.ChangeEvent<HTMLInputElement>) => {
       const files = event.target.files
       if (!files || files.length === 0) return
 
@@ -720,11 +723,10 @@ export default function SendMessage({
         setImages((prev) => [...prev, ...validFiles])
       }
     },
-    []
-  )
+    [])
 
-  const handlePDFUpload = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePDFUpload =
+    ((event: React.ChangeEvent<HTMLInputElement>) => {
       const files = event.target.files
       if (!files || files.length === 0) return
 
@@ -734,11 +736,10 @@ export default function SendMessage({
         setDocuments((prev) => [...prev, ...validFiles])
       }
     },
-    []
-  )
+    [])
 
-  const handleAudioUpload = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAudioUpload =
+    ((event: React.ChangeEvent<HTMLInputElement>) => {
       const files = event.target.files
       if (!files || files.length === 0) return
 
@@ -748,25 +749,26 @@ export default function SendMessage({
         setAudios((prev) => [...prev, ...validFiles])
       }
     },
-    []
-  )
+    [])
 
-  const handleClearImage = useCallback((idx: number) => {
-    setImages((prev) => {
-      const removed = prev[idx]
-      // Revoke blob URL if it's a File object
-      if (removed instanceof File && blobUrlsRef.current.has(removed)) {
-        const url = blobUrlsRef.current.get(removed)!
-        URL.revokeObjectURL(url)
-        blobUrlsRef.current.delete(removed)
-      }
-      return prev.filter((_, i) => i !== idx)
-    })
-  }, [])
+  const handleClearImage =
+    ((idx: number) => {
+      setImages((prev) => {
+        const removed = prev[idx]
+        // Revoke blob URL if it's a File object
+        if (removed instanceof File && blobUrlsRef.current.has(removed)) {
+          const url = blobUrlsRef.current.get(removed)!
+          URL.revokeObjectURL(url)
+          blobUrlsRef.current.delete(removed)
+        }
+        return prev.filter((_, i) => i !== idx)
+      })
+    },
+    [])
 
   // Memoized handler functions to prevent unnecessary re-renders
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown =
+    ((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (isMobile) {
         if (e.key === "Enter") {
           e.preventDefault()
@@ -786,72 +788,77 @@ export default function SendMessage({
         }
       }
     },
-    [isMobile, appendToMessage, handleSubmit]
-  )
+    [isMobile, appendToMessage, handleSubmit])
 
-  const handleTextareaChange = useCallback(
-    (e: React.ChangeEvent<HTMLTextAreaElement>) => setMessage(e.target.value),
-    [setMessage]
-  )
+  const handleTextareaChange =
+    ((e: React.ChangeEvent<HTMLTextAreaElement>) => setMessage(e.target.value),
+    [setMessage])
 
-  const handlePaste = useCallback((event: React.ClipboardEvent) => {
-    const items = event.clipboardData.items
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].type.indexOf("image") !== -1) {
-        const blob = items[i].getAsFile()
-        if (blob) {
-          // Create a File object with a default name for validation
-          const file = new File([blob], "pasted-image.png", { type: blob.type })
-          if (validateFileSizeCallback(file)) {
-            setImages((prev) => [...prev, file])
-            event.preventDefault()
-            break
+  const handlePaste =
+    ((event: React.ClipboardEvent) => {
+      const items = event.clipboardData.items
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf("image") !== -1) {
+          const blob = items[i].getAsFile()
+          if (blob) {
+            // Create a File object with a default name for validation
+            const file = new File([blob], "pasted-image.png", {
+              type: blob.type,
+            })
+            if (validateFileSizeCallback(file)) {
+              setImages((prev) => [...prev, file])
+              event.preventDefault()
+              break
+            }
           }
         }
       }
-    }
-  }, [])
+    },
+    [])
 
-  const handleGalleryClick = useCallback(() => {
-    document.getElementById("image-upload")?.click()
-  }, [])
+  const handleGalleryClick =
+    (() => {
+      document.getElementById("image-upload")?.click()
+    },
+    [])
 
-  const handlePDFClick = useCallback(() => {
-    document.getElementById("pdf-upload")?.click()
-  }, [])
+  const handlePDFClick =
+    (() => {
+      document.getElementById("pdf-upload")?.click()
+    },
+    [])
 
-  const handleAudioClick = useCallback(() => {
-    document.getElementById("audio-upload")?.click()
-  }, [])
+  const handleAudioClick =
+    (() => {
+      document.getElementById("audio-upload")?.click()
+    },
+    [])
 
-  const handleExpandClick = useCallback(
-    (e: React.MouseEvent) => {
+  const handleExpandClick =
+    ((e: React.MouseEvent) => {
       e.stopPropagation()
       triggerHaptic(HapticPattern.Light)
       openComposeModal()
     },
-    [openComposeModal]
-  )
+    [openComposeModal])
 
-  const handleImagePreviewClick = useCallback(
-    (imageUrl: string) => {
+  const handleImagePreviewClick =
+    ((imageUrl: string) => {
       setMediaUrl(imageUrl)
       modal.createOpenHandler("imageViewer")()
     },
-    [setMediaUrl, modal]
-  )
+    [setMediaUrl, modal])
 
-  const createImageClearHandler = useCallback(
-    (idx: number) => (e: React.MouseEvent) => {
+  const createImageClearHandler =
+    ((idx: number) => (e: React.MouseEvent) => {
       e.preventDefault()
       e.stopPropagation()
       handleClearImage(idx)
     },
-    [handleClearImage]
-  )
+    [handleClearImage])
 
   // Memoize expensive className computation
-  const textareaClassName = useMemo(
+  const textareaClassName = createMemo(
     () =>
       cn(
         "resize-none w-full px-3 py-2.5 pr-12 rounded-lg transition-all", // Added pr-12 for button space

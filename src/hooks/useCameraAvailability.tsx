@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { createEffect, createSignal } from "solid-js"
 
 interface CameraInfo {
   hasCamera: boolean
@@ -10,7 +10,7 @@ interface CameraInfo {
 }
 
 export function useCameraAvailability(): CameraInfo {
-  const [info, setInfo] = useState<Omit<CameraInfo, "refresh">>({
+  const [info, setInfo] = createSignal<Omit<CameraInfo, "refresh">>({
     hasCamera: false,
     cameraCount: 0,
     hasMultipleCameras: false,
@@ -18,10 +18,39 @@ export function useCameraAvailability(): CameraInfo {
     isLoading: true,
   })
 
-  const checkCameraAvailability = useCallback(async () => {
-    if (!navigator.mediaDevices?.enumerateDevices) {
-      // Wrap in promise to avoid synchronous state update in useEffect
-      setTimeout(() => {
+  const checkCameraAvailability =
+    (async () => {
+      if (!navigator.mediaDevices?.enumerateDevices) {
+        // Wrap in promise to avoid synchronous state update in createEffect
+        setTimeout(() => {
+          setInfo((prev) => ({
+            ...prev,
+            hasCamera: false,
+            cameraCount: 0,
+            hasMultipleCameras: false,
+            devices: [],
+            isLoading: false,
+          }))
+        }, 0)
+        return
+      }
+
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const videoDevices = devices.filter(
+          (device) => device.kind === "videoinput"
+        )
+        const count = videoDevices.length
+
+        setInfo({
+          hasCamera: count > 0,
+          cameraCount: count,
+          hasMultipleCameras: count > 1,
+          devices: videoDevices,
+          isLoading: false,
+        })
+      } catch (error) {
+        console.error("Error checking camera availability:", error)
         setInfo((prev) => ({
           ...prev,
           hasCamera: false,
@@ -30,38 +59,11 @@ export function useCameraAvailability(): CameraInfo {
           devices: [],
           isLoading: false,
         }))
-      }, 0)
-      return
-    }
+      }
+    },
+    [])
 
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices()
-      const videoDevices = devices.filter(
-        (device) => device.kind === "videoinput"
-      )
-      const count = videoDevices.length
-
-      setInfo({
-        hasCamera: count > 0,
-        cameraCount: count,
-        hasMultipleCameras: count > 1,
-        devices: videoDevices,
-        isLoading: false,
-      })
-    } catch (error) {
-      console.error("Error checking camera availability:", error)
-      setInfo((prev) => ({
-        ...prev,
-        hasCamera: false,
-        cameraCount: 0,
-        hasMultipleCameras: false,
-        devices: [],
-        isLoading: false,
-      }))
-    }
-  }, [])
-
-  useEffect(() => {
+  createEffect(() => {
     // Check availability after mount to avoid synchronous state updates
     const timer = setTimeout(() => {
       checkCameraAvailability()

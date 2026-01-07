@@ -1,11 +1,11 @@
 import {
   createContext,
-  ReactNode,
-  useCallback,
+  JSX.Element,
+  ,
   useContext,
-  useRef,
-  useState,
-} from "react"
+  createSignal,
+  createSignal,
+} from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { useModal } from "./useModal"
 
@@ -23,10 +23,10 @@ const MemoryNodeViewerContext = createContext<
 export function MemoryNodeViewerProvider({
   children,
 }: {
-  children: ReactNode
+  children: JSX.Element
 }) {
-  const [nodeData, setNodeData] = useState<Memory | null>(null)
-  const [onDelete, setOnDelete] = useState<
+  const [nodeData, setNodeData] = createSignal<Memory | null>(null)
+  const [onDelete, setOnDelete] = createSignal<
     ((node: Memory) => void) | undefined
   >(undefined)
 
@@ -44,12 +44,12 @@ export function MemoryNodeViewerProvider({
   )
 }
 
-export function useMemoryNodeViewer() {
+export function createMemoryNodeViewer() {
   const context = useContext(MemoryNodeViewerContext)
 
   if (context === undefined) {
     throw new Error(
-      "useMemoryNodeViewer must be used within a MemoryNodeViewerProvider"
+      "createMemoryNodeViewer must be used within a MemoryNodeViewerProvider"
     )
   }
 
@@ -58,9 +58,9 @@ export function useMemoryNodeViewer() {
   const closeModal = createCloseHandler("memoryNodeViewer")
 
   // Add a ref to track if a modal is already open to prevent duplicate operations
-  const isModalOpenRef = useRef(false)
+  const isModalOpenRef = createSignal(false)
 
-  const showMemoryNode = useCallback(
+  const showMemoryNode = (
     (node: Memory, deleteCallback?: (node: Memory) => void) => {
       const modalState = getModalState("memoryNodeViewer")
       const isModalActuallyOpen = !!modalState
@@ -97,7 +97,7 @@ export function useMemoryNodeViewer() {
     [context, openModal, getModalState]
   )
 
-  const hideMemoryNode = useCallback(() => {
+  const hideMemoryNode = (() => {
     // First close the modal
     closeModal()
     isModalOpenRef.current = false

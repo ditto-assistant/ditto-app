@@ -1,5 +1,5 @@
-import { PlaneTakeoff } from "lucide-react"
-import React, { useCallback, useEffect, useRef } from "react"
+import { PlaneTakeoff } from "lucide-solid"
+import React, { createEffect, useRef } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -14,7 +14,7 @@ import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
 // Modal component for fullscreen compose using ShadCN Dialog
-const ComposeModal: React.FC = () => {
+const ComposeModal: Component = () => {
   const {
     message,
     setMessage,
@@ -27,25 +27,23 @@ const ComposeModal: React.FC = () => {
   const { isMobile, isMac } = getPlatformInfo()
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
 
-  const handleChange = useCallback(
-    (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+  const handleChange =
+    ((e: React.ChangeEvent<HTMLTextAreaElement>) => {
       setMessage(e.target.value)
     },
-    [setMessage]
-  )
+    [setMessage])
 
-  const handleFormSubmit = useCallback(
-    (e: React.FormEvent<HTMLFormElement>) => {
+  const handleFormSubmit =
+    ((e: React.FormEvent<HTMLFormElement>) => {
       e.preventDefault()
       if (message.trim()) {
         handleSubmit()
       }
       closeComposeModal()
     },
-    [message, handleSubmit, closeComposeModal]
-  )
+    [message, handleSubmit, closeComposeModal])
 
-  useEffect(() => {
+  createEffect(() => {
     // Handle keyboard shortcuts (Cmd/Ctrl+Enter)
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isMobile && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -62,7 +60,7 @@ const ComposeModal: React.FC = () => {
   }, [message, handleSubmit, isMobile, closeComposeModal])
 
   // Focus the textarea when the modal opens
-  useEffect(() => {
+  createEffect(() => {
     if (isOpen && textAreaRef.current) {
       // Small delay to ensure modal is fully rendered
       setTimeout(() => {

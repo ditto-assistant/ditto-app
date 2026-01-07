@@ -4,8 +4,8 @@ import {
   SiOpenai,
   SiX,
 } from "@icons-pack/react-simple-icons"
-import { Bolt, Brain, Coins, Zap } from "lucide-react"
-import { useMemo } from "react"
+import { Bolt, Brain, Coins, Zap } from "lucide-solid"
+import { createMemo } from "solid-js"
 import { useModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { cn } from "@/lib/utils"
@@ -33,7 +33,7 @@ const getVendorIcon = (vendor: Vendor, className?: string) => {
 export function SelectedModel() {
   const { preferences } = useModelPreferences()
 
-  const selectedModelId = useMemo(() => {
+  const selectedModelId = createMemo(() => {
     if (!preferences) return undefined
     return preferences.mainModel as Model
   }, [preferences])

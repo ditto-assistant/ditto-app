@@ -1,5 +1,15 @@
-import { Edit2 } from "lucide-react"
-import React from "react"
+import { Edit2 } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import type { Subject } from "@/types/common"
 
 interface SelectedSubjectBarProps {

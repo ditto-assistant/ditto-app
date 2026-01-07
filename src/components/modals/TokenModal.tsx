@@ -1,5 +1,5 @@
-import { CheckCircle, Coins } from "lucide-react"
-import { useEffect, useState } from "react"
+import { CheckCircle, Coins } from "lucide-solid"
+import { createEffect, createSignal } from "solid-js"
 import { CheckoutForm } from "@/components/CheckoutForm"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
@@ -21,12 +21,12 @@ export default function TokenModal() {
   const { createCloseHandler } = useModal()
   const closeModal = createCloseHandler("tokenCheckout")
   const user = useUser()
-  const [amount, setAmount] = useState(10)
-  const [showSuccess] = useState(() => {
+  const [amount, setAmount] = createSignal(10)
+  const [showSuccess] = createSignal(() => {
     return window.sessionStorage.getItem("token_success") === "true"
   })
 
-  useEffect(() => {
+  createEffect(() => {
     // Check if we should show the success screen
     if (showSuccess) {
       // Play success haptic feedback

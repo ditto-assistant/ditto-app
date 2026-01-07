@@ -7,8 +7,8 @@ import {
   Loader2,
   Search,
   X,
-} from "lucide-react"
-import React, { useCallback, useEffect, useRef, useState } from "react"
+} from "lucide-solid"
+import React, { createEffect, createSignal, useRef } from "solid-js"
 import { toast } from "sonner"
 import {
   getTopSubjects,
@@ -19,8 +19,8 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { createMemoryCount } from "@/hooks/createMemoryCount"
 import { useAuth } from "@/hooks/useAuth"
-import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { getPlatformInfo } from "@/lib/platform"
 import { Subject } from "@/types/common"
 import "@/components/modals/MemoryNetwork.css"
@@ -31,91 +31,97 @@ interface SubjectsManagementViewProps {
   onViewPairs: (subject: Subject) => void
 }
 
-const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
+const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
   onSubjectClick,
   onOpenGraph,
   onViewPairs,
 }) => {
   const { user } = useAuth()
-  const [subjects, setSubjects] = useState<Subject[]>([])
-  const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState("")
-  const [isSearching, setIsSearching] = useState(false)
-  const [offset, setOffset] = useState(0)
-  const [hasMore, setHasMore] = useState(true)
-  const [editingSubjectId, setEditingSubjectId] = useState<string | null>(null)
-  const [editingText, setEditingText] = useState("")
-  const [editingDescriptionId, setEditingDescriptionId] = useState<
+  const [subjects, setSubjects] = createSignal<Subject[]>([])
+  const [loading, setLoading] = createSignal(true)
+  const [searchQuery, setSearchQuery] = createSignal("")
+  const [isSearching, setIsSearching] = createSignal(false)
+  const [offset, setOffset] = createSignal(0)
+  const [hasMore, setHasMore] = createSignal(true)
+  const [editingSubjectId, setEditingSubjectId] = createSignal<string | null>(
+    null
+  )
+  const [editingText, setEditingText] = createSignal("")
+  const [editingDescriptionId, setEditingDescriptionId] = createSignal<
     string | null
   >(null)
-  const [editingDescriptionText, setEditingDescriptionText] = useState("")
-  const [saving, setSaving] = useState(false)
-  const [savingDescription, setSavingDescription] = useState(false)
+  const [editingDescriptionText, setEditingDescriptionText] = createSignal("")
+  const [saving, setSaving] = createSignal(false)
+  const [savingDescription, setSavingDescription] = createSignal(false)
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const limit = 20
-  const { count: totalMemoryCount } = useMemoryCount()
+  const { count: totalMemoryCount } = createMemoryCount()
 
-  const loadSubjects = useCallback(async () => {
-    if (!user?.uid) return
+  const loadSubjects =
+    (async () => {
+      if (!user?.uid) return
 
-    setLoading(true)
-    try {
-      const result = await getTopSubjects({
-        userID: user.uid,
-        limit,
-        offset: 0,
-      })
+      setLoading(true)
+      try {
+        const result = await getTopSubjects({
+          userID: user.uid,
+          limit,
+          offset: 0,
+        })
 
-      if (result.err) {
-        toast.error(`Failed to load subjects: ${result.err}`)
-        return
+        if (result.err) {
+          toast.error(`Failed to load subjects: ${result.err}`)
+          return
+        }
+
+        if (result.ok) {
+          setSubjects(result.ok.results)
+          setHasMore(result.ok.results.length === limit)
+          setOffset(0)
+        }
+      } catch (error) {
+        console.error("Error loading subjects:", error)
+        toast.error("Failed to load subjects")
+      } finally {
+        setLoading(false)
+        setIsSearching(false)
       }
+    },
+    [user?.uid])
 
-      if (result.ok) {
-        setSubjects(result.ok.results)
-        setHasMore(result.ok.results.length === limit)
-        setOffset(0)
+  const loadMoreSubjects =
+    (async () => {
+      if (!user?.uid || loading || isSearching || !hasMore) return
+
+      setLoading(true)
+      try {
+        const result = await getTopSubjects({
+          userID: user.uid,
+          limit,
+          offset: offset + limit,
+        })
+
+        if (result.err) {
+          toast.error(`Failed to load more subjects: ${result.err}`)
+          return
+        }
+
+        if (result.ok) {
+          setSubjects((prev) => [...prev, ...result.ok!.results])
+          setHasMore(result.ok!.results.length === limit)
+          setOffset((prev) => prev + limit)
+        }
+      } catch (error) {
+        console.error("Error loading more subjects:", error)
+        toast.error("Failed to load more subjects")
+      } finally {
+        setLoading(false)
       }
-    } catch (error) {
-      console.error("Error loading subjects:", error)
-      toast.error("Failed to load subjects")
-    } finally {
-      setLoading(false)
-      setIsSearching(false)
-    }
-  }, [user?.uid])
+    },
+    [user?.uid, offset, loading, isSearching, hasMore])
 
-  const loadMoreSubjects = useCallback(async () => {
-    if (!user?.uid || loading || isSearching || !hasMore) return
-
-    setLoading(true)
-    try {
-      const result = await getTopSubjects({
-        userID: user.uid,
-        limit,
-        offset: offset + limit,
-      })
-
-      if (result.err) {
-        toast.error(`Failed to load more subjects: ${result.err}`)
-        return
-      }
-
-      if (result.ok) {
-        setSubjects((prev) => [...prev, ...result.ok!.results])
-        setHasMore(result.ok!.results.length === limit)
-        setOffset((prev) => prev + limit)
-      }
-    } catch (error) {
-      console.error("Error loading more subjects:", error)
-      toast.error("Failed to load more subjects")
-    } finally {
-      setLoading(false)
-    }
-  }, [user?.uid, offset, loading, isSearching, hasMore])
-
-  const performSearch = useCallback(
-    async (query: string) => {
+  const performSearch =
+    (async (query: string) => {
       if (!user?.uid || !query.trim()) return
 
       setIsSearching(true)
@@ -144,16 +150,15 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
         setIsSearching(false)
       }
     },
-    [user?.uid]
-  )
+    [user?.uid])
 
   // Load initial subjects
-  useEffect(() => {
+  createEffect(() => {
     loadSubjects()
   }, [loadSubjects])
 
   // Debounced search
-  useEffect(() => {
+  createEffect(() => {
     if (searchTimeoutRef.current) {
       clearTimeout(searchTimeoutRef.current)
     }
@@ -181,46 +186,50 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
     setEditingText(subject.subject_text)
   }
 
-  const cancelEditing = useCallback(() => {
-    setEditingSubjectId(null)
-    setEditingText("")
-  }, [])
+  const cancelEditing =
+    (() => {
+      setEditingSubjectId(null)
+      setEditingText("")
+    },
+    [])
 
-  const saveEdit = useCallback(async () => {
-    if (!editingSubjectId || !editingText.trim() || !user?.uid) return
+  const saveEdit =
+    (async () => {
+      if (!editingSubjectId || !editingText.trim() || !user?.uid) return
 
-    setSaving(true)
-    try {
-      const result = await renameSubject({
-        userID: user.uid,
-        subjectId: editingSubjectId,
-        newSubjectText: editingText.trim(),
-      })
+      setSaving(true)
+      try {
+        const result = await renameSubject({
+          userID: user.uid,
+          subjectId: editingSubjectId,
+          newSubjectText: editingText.trim(),
+        })
 
-      if (result.err) {
-        toast.error(`Failed to rename subject: ${result.err}`)
-        return
-      }
+        if (result.err) {
+          toast.error(`Failed to rename subject: ${result.err}`)
+          return
+        }
 
-      if (result.ok) {
-        toast.success("Subject renamed successfully!")
-        // Update the subject in the list
-        setSubjects((prev) =>
-          prev.map((s) =>
-            s.id === editingSubjectId
-              ? { ...s, subject_text: result.ok!.subject.subject_text }
-              : s
+        if (result.ok) {
+          toast.success("Subject renamed successfully!")
+          // Update the subject in the list
+          setSubjects((prev) =>
+            prev.map((s) =>
+              s.id === editingSubjectId
+                ? { ...s, subject_text: result.ok!.subject.subject_text }
+                : s
+            )
           )
-        )
-        cancelEditing()
+          cancelEditing()
+        }
+      } catch (error) {
+        console.error("Error renaming subject:", error)
+        toast.error("Failed to rename subject")
+      } finally {
+        setSaving(false)
       }
-    } catch (error) {
-      console.error("Error renaming subject:", error)
-      toast.error("Failed to rename subject")
-    } finally {
-      setSaving(false)
-    }
-  }, [editingSubjectId, editingText, user?.uid, cancelEditing])
+    },
+    [editingSubjectId, editingText, user?.uid, cancelEditing])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -235,51 +244,55 @@ const SubjectsManagementView: React.FC<SubjectsManagementViewProps> = ({
     setEditingDescriptionText(subject.description || "")
   }
 
-  const cancelEditingDescription = useCallback(() => {
-    setEditingDescriptionId(null)
-    setEditingDescriptionText("")
-  }, [])
+  const cancelEditingDescription =
+    (() => {
+      setEditingDescriptionId(null)
+      setEditingDescriptionText("")
+    },
+    [])
 
-  const saveDescriptionEdit = useCallback(async () => {
-    if (!editingDescriptionId || !user?.uid) return
+  const saveDescriptionEdit =
+    (async () => {
+      if (!editingDescriptionId || !user?.uid) return
 
-    setSavingDescription(true)
-    try {
-      const result = await updateSubjectDescription({
-        userID: user.uid,
-        subjectId: editingDescriptionId,
-        newDescription: editingDescriptionText.trim(),
-      })
+      setSavingDescription(true)
+      try {
+        const result = await updateSubjectDescription({
+          userID: user.uid,
+          subjectId: editingDescriptionId,
+          newDescription: editingDescriptionText.trim(),
+        })
 
-      if (result.err) {
-        toast.error(`Failed to update description: ${result.err}`)
-        return
-      }
+        if (result.err) {
+          toast.error(`Failed to update description: ${result.err}`)
+          return
+        }
 
-      if (result.ok) {
-        toast.success("Description updated successfully!")
-        // Update the subject in the list
-        setSubjects((prev) =>
-          prev.map((s) =>
-            s.id === editingDescriptionId
-              ? { ...s, description: result.ok!.subject.description }
-              : s
+        if (result.ok) {
+          toast.success("Description updated successfully!")
+          // Update the subject in the list
+          setSubjects((prev) =>
+            prev.map((s) =>
+              s.id === editingDescriptionId
+                ? { ...s, description: result.ok!.subject.description }
+                : s
+            )
           )
-        )
-        cancelEditingDescription()
+          cancelEditingDescription()
+        }
+      } catch (error) {
+        console.error("Error updating description:", error)
+        toast.error("Failed to update description")
+      } finally {
+        setSavingDescription(false)
       }
-    } catch (error) {
-      console.error("Error updating description:", error)
-      toast.error("Failed to update description")
-    } finally {
-      setSavingDescription(false)
-    }
-  }, [
-    editingDescriptionId,
-    editingDescriptionText,
-    user?.uid,
-    cancelEditingDescription,
-  ])
+    },
+    [
+      editingDescriptionId,
+      editingDescriptionText,
+      user?.uid,
+      cancelEditingDescription,
+    ])
 
   const handleDescriptionKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {

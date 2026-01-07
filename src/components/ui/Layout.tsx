@@ -1,13 +1,13 @@
-import React, { ReactNode } from "react"
 import { Outlet } from "react-router"
+import { JSX } from "solid-js"
 import "../../styles/layouts/layout.css"
 
 interface LayoutProps {
-  children?: ReactNode
+  children?: JSX.Element
   className: string
 }
 
-const Layout: React.FC<LayoutProps> = ({ children, className }) => {
+const Layout: Component<LayoutProps> = ({ children, className }) => {
   return <div className={className}>{children || <Outlet />}</div>
 }
 

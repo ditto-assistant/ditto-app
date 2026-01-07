@@ -8,9 +8,9 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
 } from "firebase/auth"
-import { AlertCircle, Eye, EyeOff } from "lucide-react"
-import { useEffect, useState } from "react"
+import { AlertCircle, Eye, EyeOff } from "lucide-solid"
 import { useNavigate, useSearchParams } from "react-router"
+import { createEffect, createSignal } from "solid-js"
 import { toast } from "sonner"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
@@ -72,23 +72,23 @@ const PasswordInput = ({
 const Login = () => {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
-  const [retypePassword, setRetypePassword] = useState("")
-  const [firstName, setFirstName] = useState("")
-  const [lastName, setLastName] = useState("")
-  const [isCreatingAccount, setIsCreatingAccount] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
-  const [verificationMessage, setVerificationMessage] = useState("")
-  const [showTOS, setShowTOS] = useState(false)
-  const [isViewingTOS, setIsViewingTOS] = useState(false)
-  const [isPasswordReset, setIsPasswordReset] = useState(false)
-  const [resetEmailSent, setResetEmailSent] = useState(false)
-  const [resendingVerification, setResendingVerification] = useState(false)
+  const [email, setEmail] = createSignal("")
+  const [password, setPassword] = createSignal("")
+  const [retypePassword, setRetypePassword] = createSignal("")
+  const [firstName, setFirstName] = createSignal("")
+  const [lastName, setLastName] = createSignal("")
+  const [isCreatingAccount, setIsCreatingAccount] = createSignal(false)
+  const [showPassword, setShowPassword] = createSignal(false)
+  const [verificationMessage, setVerificationMessage] = createSignal("")
+  const [showTOS, setShowTOS] = createSignal(false)
+  const [isViewingTOS, setIsViewingTOS] = createSignal(false)
+  const [isPasswordReset, setIsPasswordReset] = createSignal(false)
+  const [resetEmailSent, setResetEmailSent] = createSignal(false)
+  const [resendingVerification, setResendingVerification] = createSignal(false)
   const [searchParams] = useSearchParams()
   const redirectTo = searchParams.get("redirect") || "/"
 
-  useEffect(() => {
+  createEffect(() => {
     if (user && user.emailVerified) {
       navigate(redirectTo)
     }
@@ -111,7 +111,7 @@ const Login = () => {
 
       // Store user ID for session
       localStorage.setItem("userID", user.uid)
-      // The navigation will be handled by the useEffect hook
+      // The navigation will be handled by the createEffect hook
     } catch (error) {
       console.error("Error signing in:", error)
       toast.error("Invalid email or password. Please try again.")

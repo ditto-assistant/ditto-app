@@ -1,13 +1,13 @@
 import {
   createContext,
-  ReactNode,
-  useCallback,
+  JSX.Element,
+  ,
   useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+  createEffect,
+  createMemo,
+  createSignal,
+  createSignal,
+} from "solid-js"
 import { ReadTarget, requestReadAloud } from "@/api/readAloud"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -35,23 +35,23 @@ export interface UseReadAloud {
 
 const ReadAloudContext = createContext<UseReadAloud | null>(null)
 
-export function ReadAloudProvider({ children }: { children: ReactNode }) {
+export function ReadAloudProvider({ children }: { children: JSX.Element }) {
   const { user } = useAuth()
-  const audioRef = useRef<HTMLAudioElement | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [audioUrl, setAudioUrl] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [currentPairId, setCurrentPairId] = useState<string | null>(null)
-  const [currentTarget, setCurrentTarget] = useState<ReadTarget | null>(null)
-  const [transcript, setTranscript] = useState<string | null>(null)
-  const [currentTime, setCurrentTime] = useState(0)
-  const [duration, setDuration] = useState(0)
-  const abortRef = useRef<AbortController | null>(null)
+  const audioRef = createSignal<HTMLAudioElement | null>(null)
+  const [isLoading, setIsLoading] = createSignal(false)
+  const [isPlaying, setIsPlaying] = createSignal(false)
+  const [audioUrl, setAudioUrl] = createSignal<string | null>(null)
+  const [error, setError] = createSignal<string | null>(null)
+  const [currentPairId, setCurrentPairId] = createSignal<string | null>(null)
+  const [currentTarget, setCurrentTarget] = createSignal<ReadTarget | null>(null)
+  const [transcript, setTranscript] = createSignal<string | null>(null)
+  const [currentTime, setCurrentTime] = createSignal(0)
+  const [duration, setDuration] = createSignal(0)
+  const abortRef = createSignal<AbortController | null>(null)
 
-  const isSupported = useMemo(() => typeof Audio !== "undefined", [])
+  const isSupported = createMemo(() => typeof Audio !== "undefined", [])
 
-  useEffect(() => {
+  createEffect(() => {
     if (!audioRef.current && isSupported) {
       audioRef.current = new Audio()
       audioRef.current.addEventListener("playing", () => setIsPlaying(true))
@@ -90,17 +90,17 @@ export function ReadAloudProvider({ children }: { children: ReactNode }) {
     }
   }, [isSupported])
 
-  const pause = useCallback(() => {
+  const pause = (() => {
     audioRef.current?.pause()
   }, [])
 
-  const resume = useCallback(() => {
+  const resume = (() => {
     if (audioRef.current && audioRef.current.src) {
       void audioRef.current.play()
     }
   }, [])
 
-  const stop = useCallback(() => {
+  const stop = (() => {
     if (audioRef.current) {
       audioRef.current.pause()
       audioRef.current.currentTime = 0
@@ -113,7 +113,7 @@ export function ReadAloudProvider({ children }: { children: ReactNode }) {
     setDuration(0)
   }, [])
 
-  const seek = useCallback(
+  const seek = (
     (time: number) => {
       if (audioRef.current) {
         audioRef.current.currentTime = Math.max(0, Math.min(time, duration))
@@ -122,7 +122,7 @@ export function ReadAloudProvider({ children }: { children: ReactNode }) {
     [duration]
   )
 
-  const rewind = useCallback((seconds: number) => {
+  const rewind = ((seconds: number) => {
     if (audioRef.current) {
       audioRef.current.currentTime = Math.max(
         0,
@@ -131,7 +131,7 @@ export function ReadAloudProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const forward = useCallback(
+  const forward = (
     (seconds: number) => {
       if (audioRef.current) {
         audioRef.current.currentTime = Math.min(
@@ -143,14 +143,14 @@ export function ReadAloudProvider({ children }: { children: ReactNode }) {
     [duration]
   )
 
-  const isMessagePlaying = useCallback(
+  const isMessagePlaying = (
     (pairID: string, target: ReadTarget) => {
       return currentPairId === pairID && currentTarget === target
     },
     [currentPairId, currentTarget]
   )
 
-  const play = useCallback(
+  const play = (
     async (pairID: string, target: ReadTarget = "response") => {
       if (!user?.uid) {
         setError("Not authenticated")

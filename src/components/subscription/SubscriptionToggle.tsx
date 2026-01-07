@@ -1,5 +1,15 @@
 import { Label } from "@radix-ui/react-label"
-import React from "react"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 
@@ -9,7 +19,7 @@ interface SubscriptionToggleProps {
   className?: string
 }
 
-const SubscriptionToggle: React.FC<SubscriptionToggleProps> = ({
+const SubscriptionToggle: Component<SubscriptionToggleProps> = ({
   isYearly,
   onChange,
   className,

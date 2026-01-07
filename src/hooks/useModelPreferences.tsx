@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createContext, useContext } from "react"
+import { createContext, useContext } from "solid-js"
 import { toast } from "sonner"
 import { User } from "@/api/getUser"
 import {
@@ -28,7 +28,7 @@ export function useModelPreferences() {
 export function ModelPreferencesProvider({
   children,
 }: {
-  children: React.ReactNode
+  children: JSX.Element
 }) {
   const value = useModels()
   return (

@@ -1,21 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { createEffect, createSignal } from "solid-js"
 import { getSyncStatus, SyncStatus, startSync } from "@/api/sync"
 import { useAuth } from "@/hooks/useAuth"
 
-export const useMemorySync = (isStreaming: boolean = false) => {
-  const [syncsInProgress, setSyncsInProgress] = useState<
+export const createMemorySync = (isStreaming: boolean = false) => {
+  const [syncsInProgress, setSyncsInProgress] = createSignal<
     Map<string, SyncStatus>
   >(new Map())
   const { user } = useAuth()
-  const syncsRef = useRef<Map<string, SyncStatus>>(new Map())
+  const syncsRef = createSignal<Map<string, SyncStatus>>(new Map())
 
   // Keep ref in sync with state
-  useEffect(() => {
+  createEffect(() => {
     syncsRef.current = syncsInProgress
   }, [syncsInProgress])
 
-  const triggerSync = useCallback(
-    async (messageId: string) => {
+  const triggerSync =
+    (async (messageId: string) => {
       if (!user?.uid) return
 
       if (syncsInProgress.has(messageId)) {
@@ -33,11 +33,10 @@ export const useMemorySync = (isStreaming: boolean = false) => {
         )
       }, 1000) // 1 second delay to ensure streaming is done
     },
-    [user, syncsInProgress]
-  )
+    [user, syncsInProgress])
 
-  const checkStatuses = useCallback(
-    async (messageIDs: string[]) => {
+  const checkStatuses =
+    (async (messageIDs: string[]) => {
       if (messageIDs.length === 0 || !user?.uid) return
       const result = await getSyncStatus(user.uid, messageIDs)
 
@@ -56,10 +55,9 @@ export const useMemorySync = (isStreaming: boolean = false) => {
         }
       }
     },
-    [user]
-  )
+    [user])
 
-  useEffect(() => {
+  createEffect(() => {
     let isCancelled = false
     let timeoutId: ReturnType<typeof setTimeout> | null = null
 

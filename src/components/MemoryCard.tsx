@@ -1,5 +1,5 @@
-import { ChevronDown, MessageCircle, X } from "lucide-react"
-import React, { useState } from "react"
+import { ChevronDown, MessageCircle, X } from "lucide-solid"
+import React, { createSignal } from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
 
@@ -16,7 +16,7 @@ interface MemoryCardProps {
   variant?: "modal" | "card"
 }
 
-const MemoryCard: React.FC<MemoryCardProps> = ({
+const MemoryCard: Component<MemoryCardProps> = ({
   memory,
   details,
   memoryType,
@@ -28,7 +28,7 @@ const MemoryCard: React.FC<MemoryCardProps> = ({
   className = "",
   variant = "modal",
 }) => {
-  const [subjectsCollapsed, setSubjectsCollapsed] = useState(true)
+  const [subjectsCollapsed, setSubjectsCollapsed] = createSignal(true)
 
   // Clean prompt text by replacing markdown image syntax with emoji
   const cleanPrompt = memory.prompt?.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""

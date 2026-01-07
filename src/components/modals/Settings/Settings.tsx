@@ -5,8 +5,8 @@ import {
   MemoryStick,
   Settings as SettingsIcon,
   Skull,
-} from "lucide-react"
-import { useMemo } from "react"
+} from "lucide-solid"
+import { createMemo } from "solid-js"
 import { toast } from "sonner"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
@@ -30,9 +30,9 @@ export default function Settings() {
   const closeModal = createCloseHandler("settings")
 
   // Memoize the modal components
-  const modelPreferences = useMemo(() => <ModelPreferencesModal />, [])
-  const memoryControls = useMemo(() => <MemoryControlsModal />, [])
-  const subscriptionContent = useMemo(() => <SubscriptionTabContent />, [])
+  const modelPreferences = createMemo(() => <ModelPreferencesModal />, [])
+  const memoryControls = createMemo(() => <MemoryControlsModal />, [])
+  const subscriptionContent = createMemo(() => <SubscriptionTabContent />, [])
 
   const handleLogout = () => {
     console.log("logging out")

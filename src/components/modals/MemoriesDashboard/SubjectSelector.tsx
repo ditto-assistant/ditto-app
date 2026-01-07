@@ -1,5 +1,15 @@
-import { Check, Edit2, X } from "lucide-react"
-import React from "react"
+import { Check, Edit2, X } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { toast } from "sonner"
 import { renameSubject } from "@/api/kg"
 import type { Subject } from "@/types/common"
@@ -20,7 +30,7 @@ interface SubjectSelectorProps {
   searchQuery?: string // Add this to show what the subjects are related to
 }
 
-const SubjectSelector: React.FC<SubjectSelectorProps> = ({
+const SubjectSelector: Component<SubjectSelectorProps> = ({
   subjects,
   loading,
   error,
@@ -35,12 +45,12 @@ const SubjectSelector: React.FC<SubjectSelectorProps> = ({
   onSubjectUpdated,
   searchQuery,
 }) => {
-  const [editingSubjectId, setEditingSubjectId] = React.useState<string | null>(
-    null
-  )
-  const [editingText, setEditingText] = React.useState("")
-  const [saving, setSaving] = React.useState(false)
-  const [touchTimer, setTouchTimer] = React.useState<number | null>(null)
+  const [editingSubjectId, setEditingSubjectId] = React.createSignal<
+    string | null
+  >(null)
+  const [editingText, setEditingText] = React.createSignal("")
+  const [saving, setSaving] = React.createSignal(false)
+  const [touchTimer, setTouchTimer] = React.createSignal<number | null>(null)
 
   const startEditing = (subject: Subject) => {
     setEditingSubjectId(subject.id)

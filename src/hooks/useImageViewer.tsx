@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useContext, useState } from "react"
+import { createContext, createSignal, JSX, useContext } from "solid-js"
 
 interface MediaViewerContextType {
   mediaUrl: string
@@ -7,8 +7,8 @@ interface MediaViewerContextType {
 
 const MediaViewerContext = createContext<MediaViewerContextType | null>(null)
 
-export function MediaViewerProvider({ children }: { children: ReactNode }) {
-  const [mediaUrl, setMediaUrl] = useState("")
+export function MediaViewerProvider({ children }: { children: JSX.Element }) {
+  const [mediaUrl, setMediaUrl] = createSignal("")
   return (
     <MediaViewerContext.Provider value={{ mediaUrl, setMediaUrl }}>
       {children}

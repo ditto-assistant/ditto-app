@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import React, { createContext, useContext, useEffect } from "react"
+import React, { createContext, createEffect, useContext } from "solid-js"
 import {
   ConversationCountResponse,
   getConversationCount,
@@ -20,16 +20,18 @@ const MemoryCountContext = createContext<MemoryCountContextValue | undefined>(
   undefined
 )
 
-export function useMemoryCount(): MemoryCountContextValue {
+export function createMemoryCount(): MemoryCountContextValue {
   const context = useContext(MemoryCountContext)
   if (context === undefined) {
-    throw new Error("useMemoryCount must be used within a MemoryCountProvider")
+    throw new Error(
+      "createMemoryCount must be used within a MemoryCountProvider"
+    )
   }
   return context
 }
 
 interface MemoryCountProviderProps {
-  children: React.ReactNode
+  children: JSX.Element
 }
 
 export function MemoryCountProvider({ children }: MemoryCountProviderProps) {
@@ -58,7 +60,7 @@ export function MemoryCountProvider({ children }: MemoryCountProviderProps) {
 
   // Handle real-time updates by invalidating the query
   // Set up event listeners for real-time updates
-  useEffect(() => {
+  createEffect(() => {
     const handleMemoryUpdate = () => {
       queryClient.invalidateQueries({ queryKey: ["memory-count", user?.uid] })
     }

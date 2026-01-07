@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { createMemo, createSignal } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { useServices } from "./useServices"
 import { useUser } from "./useUser"
@@ -92,7 +92,7 @@ export function useAllServices(): AllServicesData {
   const { promptModels, imageModels } = useServices()
 
   // Filter states
-  const [promptFilters, setPromptFilters] = useState<FilterValues>({
+  const [promptFilters, setPromptFilters] = createSignal<FilterValues>({
     speed: null,
     pricing: null,
     imageSupport: false,
@@ -100,7 +100,7 @@ export function useAllServices(): AllServicesData {
     modelFamily: null,
   })
 
-  const [imageFilters, setImageFilters] = useState<FilterValues>({
+  const [imageFilters, setImageFilters] = createSignal<FilterValues>({
     provider: null,
     dimensions: null,
     quality: null,
@@ -121,32 +121,32 @@ export function useAllServices(): AllServicesData {
     imageModels.isLoading || imageModels.isFetchingNextPage || !imageModels.data
 
   // Get all prompt models by flattening the pages
-  const allPromptModels = useMemo(() => {
+  const allPromptModels = createMemo(() => {
     if (!promptModels.data) return []
     return promptModels.data.pages.flatMap((page) => page?.items ?? [])
   }, [promptModels.data])
 
   // Get all image models by flattening the pages
-  const allImageModels = useMemo(() => {
+  const allImageModels = createMemo(() => {
     if (!imageModels.data) return []
     return imageModels.data.pages.flatMap((page) => page?.items ?? [])
   }, [imageModels.data])
 
   // Automatically fetch all pages when more are available
-  useMemo(() => {
+  createMemo(() => {
     if (promptModels.hasNextPage && !promptModels.isFetchingNextPage) {
       promptModels.fetchNextPage()
     }
   }, [promptModels])
 
-  useMemo(() => {
+  createMemo(() => {
     if (imageModels.hasNextPage && !imageModels.isFetchingNextPage) {
       imageModels.fetchNextPage()
     }
   }, [imageModels])
 
   // Group prompt models by model family
-  const groupedPromptModels = useMemo(() => {
+  const groupedPromptModels = createMemo(() => {
     if (allPromptModels.length === 0) return {}
 
     return allPromptModels.reduce<Record<string, LLMModel[]>>((acc, model) => {
@@ -163,7 +163,7 @@ export function useAllServices(): AllServicesData {
   }, [allPromptModels])
 
   // Group image models by family and orientation
-  const groupedImageModels = useMemo(() => {
+  const groupedImageModels = createMemo(() => {
     if (allImageModels.length === 0) return {}
 
     return allImageModels.reduce<
@@ -202,7 +202,7 @@ export function useAllServices(): AllServicesData {
   }, [allImageModels])
 
   // Filter prompt models based on active filters
-  const filteredPromptModels = useMemo(() => {
+  const filteredPromptModels = createMemo(() => {
     if (allPromptModels.length === 0) return []
 
     let filtered = [...allPromptModels]
@@ -273,7 +273,7 @@ export function useAllServices(): AllServicesData {
   }, [allPromptModels, promptFilters])
 
   // Filter image models based on active image filters
-  const filteredImageModels = useMemo(() => {
+  const filteredImageModels = createMemo(() => {
     if (allImageModels.length === 0) return []
 
     let filtered = [...allImageModels]

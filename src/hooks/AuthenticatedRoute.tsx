@@ -1,9 +1,9 @@
-import { useEffect } from "react"
 import { useNavigate } from "react-router"
+import { createEffect } from "solid-js"
 import { useAuth } from "./useAuth"
 
 type AuthenticatedRouteProps = {
-  children: React.ReactNode
+  children: JSX.Element
 }
 
 export default function AuthenticatedRoute({
@@ -12,7 +12,7 @@ export default function AuthenticatedRoute({
   const { user, isLoading } = useAuth()
   const navigate = useNavigate()
 
-  useEffect(() => {
+  createEffect(() => {
     if (!isLoading && (!user || !user.emailVerified)) {
       navigate("/login")
     }

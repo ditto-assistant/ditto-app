@@ -1,5 +1,15 @@
-import { Info } from "lucide-react"
-import React from "react"
+import { Info } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { Button } from "@/components/ui/button"
 import type { Pair, Subject } from "@/types/common"

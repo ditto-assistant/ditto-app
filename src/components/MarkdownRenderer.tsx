@@ -1,6 +1,4 @@
-import { Copy, Link as LinkIcon } from "lucide-react"
-import React from "react"
-import ReactMarkdown from "react-markdown"
+import { Copy, Link as LinkIcon } from "lucide-solid"
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter"
 import {
   oneLight,
@@ -9,14 +7,26 @@ import {
 import addClasses from "rehype-class-names"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
+import ReactMarkdown from "solid-markdown"
 import { toast } from "sonner"
 import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import { useTheme } from "@/components/theme-provider"
+import { createMemoryDeletion } from "@/hooks/createMemoryDeletion"
+import { createMemoryNodeViewer } from "@/hooks/createMemoryNodeViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
-import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
-import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 import { getPlatformInfo } from "@/lib/platform"
 import "./MarkdownRenderer.css"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -80,11 +90,11 @@ const sanitizeSchema = {
 }
 
 // Error boundary for catching rendering errors
-class MarkdownErrorBoundary extends React.Component<
-  { children: React.ReactNode },
+class MarkdownErrorBoundary extends Component<
+  { children: JSX.Element },
   { hasError: boolean; error?: Error }
 > {
-  constructor(props: { children: React.ReactNode }) {
+  constructor(props: { children: JSX.Element }) {
     super(props)
     this.state = { hasError: false }
   }
@@ -116,7 +126,7 @@ class MarkdownErrorBoundary extends React.Component<
 // TypeScript interfaces for safe code block handling
 interface ReactMarkdownCodeProps {
   className?: string
-  children?: React.ReactNode[] | React.ReactNode
+  children?: JSX.Element[] | JSX.Element
   node?: any // Contains AST node information including parent
 }
 
@@ -337,9 +347,9 @@ const MarkdownRendererCore = ({
   const { handleImageClick } = useImageViewerHandler()
   const { isIOS } = getPlatformInfo()
   const { theme } = useTheme()
-  const { showMemoryNode } = useMemoryNodeViewer()
+  const { showMemoryNode } = createMemoryNodeViewer()
   const { user } = useAuth()
-  const { confirmMemoryDeletion } = useMemoryDeletion()
+  const { confirmMemoryDeletion } = createMemoryDeletion()
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   if (!children || typeof children !== "string") return null
@@ -415,7 +425,7 @@ const MarkdownRendererCore = ({
 
   return (
     <div className={`markdown-content ${className}`}>
-      <ReactMarkdown
+      <SolidMarkdown
         rehypePlugins={[
           rehypeRaw,
           [addClasses, classNamesConfig],
@@ -604,7 +614,7 @@ const MarkdownRendererCore = ({
         }}
       >
         {processedContent}
-      </ReactMarkdown>
+      </SolidMarkdown>
     </div>
   )
 }

@@ -1,13 +1,13 @@
 import { debounce } from "perfect-debounce"
-import React, {
+import {
   createContext,
-  ReactNode,
-  useCallback,
+  JSX.Element,
+  ,
   useContext,
-  useMemo,
+  createMemo,
   useRef,
-  useState,
-} from "react"
+  createSignal,
+} from "solid-js"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 
 interface ComposeContextType {
@@ -26,18 +26,18 @@ interface ComposeContextType {
 
 const ComposeContext = createContext<ComposeContextType | undefined>(undefined)
 
-export const ComposeProvider: React.FC<{ children: ReactNode }> = ({
+export const ComposeProvider: Component<{ children: JSX.Element }> = ({
   children,
 }) => {
   const { promptData, savePrompt } = usePromptStorage()
-  const [isOpen, setIsOpen] = useState(false)
+  const [isOpen, setIsOpen] = createSignal(false)
 
   // Use local state for better typing performance
-  const [localMessage, setLocalMessage] = useState("")
-  const [isInitialized, setIsInitialized] = useState(false)
+  const [localMessage, setLocalMessage] = createSignal("")
+  const [isInitialized, setIsInitialized] = createSignal(false)
 
   // Initialize with saved prompt data only once when promptData first loads
-  // We do this during render to avoid useEffect synchronization issues
+  // We do this during render to avoid createEffect synchronization issues
   if (!isInitialized && promptData) {
     if (promptData.prompt && localMessage === "") {
       setLocalMessage(promptData.prompt)
@@ -46,13 +46,13 @@ export const ComposeProvider: React.FC<{ children: ReactNode }> = ({
   }
 
   // Debounced save function
-  const debouncedSave = useMemo(
+  const debouncedSave = createMemo(
     () => debounce((text: string) => savePrompt(text), 1500),
     [savePrompt]
   )
 
   // Custom setter that updates local state immediately and debounces storage
-  const setMessage = useCallback(
+  const setMessage = (
     (msg: string) => {
       setLocalMessage(msg)
       debouncedSave(msg)
@@ -61,7 +61,7 @@ export const ComposeProvider: React.FC<{ children: ReactNode }> = ({
   )
 
   // Function to append text to existing message
-  const appendToMessage = useCallback(
+  const appendToMessage = (
     (textToAppend: string) => {
       const newMessage = localMessage + textToAppend
       setLocalMessage(newMessage)
@@ -75,16 +75,16 @@ export const ComposeProvider: React.FC<{ children: ReactNode }> = ({
     submitCallback.current = callback
   }
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = (() => {
     if (submitCallback.current) {
       submitCallback.current()
     }
   }, [])
 
-  const openComposeModal = useCallback(() => setIsOpen(true), [])
-  const closeComposeModal = useCallback(() => setIsOpen(false), [])
+  const openComposeModal = (() => setIsOpen(true), [])
+  const closeComposeModal = (() => setIsOpen(false), [])
 
-  const [isWaitingForResponse, setIsWaitingForResponse] = React.useState(false)
+  const [isWaitingForResponse, setIsWaitingForResponse] = React.createSignal(false)
 
   return (
     <ComposeContext.Provider

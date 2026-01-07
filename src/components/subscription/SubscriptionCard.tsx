@@ -1,5 +1,15 @@
-import { Check } from "lucide-react"
-import React from "react"
+import { Check } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { SubscriptionTier } from "@/api/subscriptions"
 import { Button } from "@/components/ui/button"
 import {
@@ -23,7 +33,7 @@ interface SubscriptionCardProps {
   className?: string
 }
 
-const SubscriptionCard: React.FC<SubscriptionCardProps> = ({
+const SubscriptionCard: Component<SubscriptionCardProps> = ({
   tier,
   isYearly,
   isSelected,

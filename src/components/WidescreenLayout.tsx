@@ -4,31 +4,25 @@ import {
   ChevronRight,
   GripVertical,
   MessageSquare,
-} from "lucide-react"
-import React, {
-  ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react"
+} from "lucide-solid"
+import { createEffect, createSignal, JSX } from "solid-js"
 import { Memory } from "@/api/memories"
 import MemoriesDashboardContent from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+import { createMemoryNetwork } from "@/hooks/createMemoryNetwork"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useModal } from "@/hooks/useModal"
 import { cn } from "@/lib/utils"
 import "./WidescreenLayout.css"
 import "@/components/modals/MemoryNetwork.css"
 
 interface WidescreenLayoutProps {
-  topBar: ReactNode
-  chatFeed: ReactNode
-  sendMessage: ReactNode
+  topBar: JSX.Element
+  chatFeed: JSX.Element
+  sendMessage: JSX.Element
 }
 
 export default function WidescreenLayout({
@@ -44,7 +38,7 @@ export default function WidescreenLayout({
     fetchMemories,
     setLoading,
     setCurrentRootMemory,
-  } = useMemoryNetwork()
+  } = createMemoryNetwork()
   const { messages } = useConversationHistory()
   const { theme } = useTheme()
   const modal = useModal()
@@ -52,14 +46,14 @@ export default function WidescreenLayout({
   const userSelectedMemoryRef = useRef<Memory | null>(null)
 
   // Sidebar state
-  const [sidebarWidth, setSidebarWidth] = useState(600)
-  const [isCollapsed, setIsCollapsed] = useState(false)
-  const [isResizing, setIsResizing] = useState(false)
+  const [sidebarWidth, setSidebarWidth] = createSignal(600)
+  const [isCollapsed, setIsCollapsed] = createSignal(false)
+  const [isResizing, setIsResizing] = createSignal(false)
   const sidebarRef = useRef<HTMLDivElement>(null)
   const resizeHandleRef = useRef<HTMLDivElement>(null)
 
   // Track whether to show dashboard or individual message network
-  const [showDashboard, setShowDashboard] = useState(true)
+  const [showDashboard, setShowDashboard] = createSignal(true)
 
   // Calculate effective theme
   const effectiveTheme =
@@ -70,15 +64,17 @@ export default function WidescreenLayout({
       : theme
 
   // Find the latest message with output (most recent assistant message)
-  const getLatestMessage = useCallback((): Memory | null => {
-    if (messages.length === 0) return null
-    // Messages are in reverse chronological order, so find the first one with output
-    return messages.find((msg) => msg.output && msg.output.length > 0) || null
-  }, [messages])
+  const getLatestMessage =
+    ((): Memory | null => {
+      if (messages.length === 0) return null
+      // Messages are in reverse chronological order, so find the first one with output
+      return messages.find((msg) => msg.output && msg.output.length > 0) || null
+    },
+    [messages])
 
   // Get user prompt text from input parts or prompt field
-  const getUserPromptText = useCallback(
-    (
+  const getUserPromptText =
+    ((
       memory:
         | Memory
         | {
@@ -103,8 +99,7 @@ export default function WidescreenLayout({
 
       return ""
     },
-    []
-  )
+    [])
 
   // Track if user manually selected a memory (via clicking on a message)
   // This is handled by checking if currentRootMemory differs from latest message
@@ -113,7 +108,7 @@ export default function WidescreenLayout({
   // Don't render memory network for optimistic messages - wait for complete response
 
   // Listen for memories modal opening in widescreen mode
-  useEffect(() => {
+  createEffect(() => {
     if (!isWidescreen) return
 
     const checkModalState = () => {
@@ -139,7 +134,7 @@ export default function WidescreenLayout({
   // Auto-load latest message's memory network in widescreen mode
   // Only load when we have a complete message with output (assistant response)
   // Skip auto-loading if dashboard is showing
-  useEffect(() => {
+  createEffect(() => {
     if (!isWidescreen || showDashboard) return
 
     const latestMessage = getLatestMessage()
@@ -222,7 +217,7 @@ export default function WidescreenLayout({
 
   // Switch to message view when a memory network is opened from a message while in dashboard view
   const previousRootMemoryRef = useRef<Memory | null>(null)
-  useEffect(() => {
+  createEffect(() => {
     if (!isWidescreen) return
 
     // Only switch if:
@@ -249,13 +244,15 @@ export default function WidescreenLayout({
   }, [currentRootMemory, isWidescreen, showDashboard])
 
   // Resize handle handlers
-  const handleResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault()
-    setIsResizing(true)
-  }, [])
+  const handleResizeStart =
+    ((e: React.MouseEvent) => {
+      e.preventDefault()
+      setIsResizing(true)
+    },
+    [])
 
-  const handleResize = useCallback(
-    (e: MouseEvent) => {
+  const handleResize =
+    ((e: MouseEvent) => {
       if (!isResizing || !sidebarRef.current) return
 
       const container = sidebarRef.current.closest(".widescreen-chat-container")
@@ -276,14 +273,15 @@ export default function WidescreenLayout({
         setIsResizing(false)
       }
     },
-    [isResizing]
-  )
+    [isResizing])
 
-  const handleResizeEnd = useCallback(() => {
-    setIsResizing(false)
-  }, [])
+  const handleResizeEnd =
+    (() => {
+      setIsResizing(false)
+    },
+    [])
 
-  useEffect(() => {
+  createEffect(() => {
     if (isResizing) {
       document.addEventListener("mousemove", handleResize)
       document.addEventListener("mouseup", handleResizeEnd)
@@ -300,9 +298,11 @@ export default function WidescreenLayout({
   }, [isResizing, handleResize, handleResizeEnd])
 
   // Toggle collapse
-  const toggleCollapse = useCallback(() => {
-    setIsCollapsed((prev) => !prev)
-  }, [])
+  const toggleCollapse =
+    (() => {
+      setIsCollapsed((prev) => !prev)
+    },
+    [])
 
   // Prepare root node config for memory network
   const rootNodeConfig = currentRootMemory

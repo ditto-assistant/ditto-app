@@ -5,12 +5,12 @@ import {
 } from "@tanstack/react-query"
 import {
   createContext,
-  ReactNode,
-  useCallback,
+  JSX.Element,
+  ,
   useContext,
-  useEffect,
-  useState,
-} from "react"
+  createEffect,
+  createSignal,
+} from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { cancelPrompt, type PromptV2Content } from "@/api/LLM"
 import { BASE_URL } from "@/firebaseConfig"
@@ -76,12 +76,12 @@ interface ConversationContextType {
 
 const ConversationContext = createContext<ConversationContextType | null>(null)
 
-export function ConversationProvider({ children }: { children: ReactNode }) {
+export function ConversationProvider({ children }: { children: JSX.Element }) {
   const { user } = useAuth()
   const tok = useAuthToken()
   const queryClient = useQueryClient()
   const [optimisticMessage, setOptimisticMessage] =
-    useState<OptimisticMemory | null>(null)
+    createSignal<OptimisticMemory | null>(null)
 
   const {
     data,
@@ -123,7 +123,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
   const messages = data?.pages.flatMap((page) => page.items) || []
 
   // Listen for memory updates (deletions) and invalidate conversation query
-  useEffect(() => {
+  createEffect(() => {
     const handleMemoryUpdate = (
       event: CustomEvent<MemoryUpdatedEventDetail>
     ) => {
@@ -423,7 +423,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     })
   }
 
-  const addToolCallProgress = useCallback(
+  const addToolCallProgress = (
     (toolCallData: ToolCallProgressData) => {
       if (!toolCallData) return
 
@@ -624,7 +624,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
     })
   }
 
-  const addSeedMemories = useCallback(
+  const addSeedMemories = (
     (seedMemories: {
       memories: Array<{
         pairID: string
