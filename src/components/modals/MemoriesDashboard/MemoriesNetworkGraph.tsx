@@ -34,7 +34,7 @@ import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
-import { createMemoryNetwork } from "@/hooks/createMemoryNetwork"
+import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 

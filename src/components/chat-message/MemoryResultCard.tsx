@@ -4,9 +4,9 @@ import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { createMemoryDeletion } from "@/hooks/createMemoryDeletion"
-import { createMemoryNodeViewer } from "@/hooks/createMemoryNodeViewer"
 import { useAuth } from "@/hooks/useAuth"
+import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { createMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 
 interface MemoryResultCardProps {
   result: {

@@ -1,27 +1,27 @@
 "use client"
 
-import * as TooltipPrimitive from "@radix-ui/react-tooltip"
-import { Component, JSX } from "solid-js"
+import { Tooltip as TooltipPrimitive } from "@kobalte/core/tooltip"
+import { ComponentProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
 function TooltipProvider({
-  delayDuration = 0,
+  openDelay = 0,
   ...props
-}: ComponentProps<typeof TooltipPrimitive.Provider>) {
+}: ComponentProps<typeof TooltipPrimitive>) {
   return (
-    <TooltipPrimitive.Provider
+    <TooltipPrimitive
       data-slot="tooltip-provider"
-      delayDuration={delayDuration}
+      openDelay={openDelay}
       {...props}
     />
   )
 }
 
-function Tooltip({ ...props }: ComponentProps<typeof TooltipPrimitive.Root>) {
+function Tooltip({ ...props }: ComponentProps<typeof TooltipPrimitive>) {
   return (
     <TooltipProvider>
-      <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+      <TooltipPrimitive data-slot="tooltip" {...props} />
     </TooltipProvider>
   )
 }
@@ -33,18 +33,18 @@ function TooltipTrigger({
 }
 
 function TooltipContent({
-  className,
-  sideOffset = 0,
+  class: className,
+  gapSize = 0,
   children,
   ...props
-}: ComponentProps<typeof TooltipPrimitive.Content>) {
+}: ComponentProps<typeof TooltipPrimitive.Content> & { gapSize?: number }) {
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
         data-slot="tooltip-content"
-        sideOffset={sideOffset}
-        className={cn(
-          "bg-white dark:bg-gray-800 text-gray-900 dark:text-white animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-fit origin-(--radix-tooltip-content-transform-origin) rounded-md px-3 py-1.5 text-xs text-balance border border-blue-500 shadow-lg shadow-blue-500/20",
+        gapSize={gapSize}
+        class={cn(
+          "bg-white dark:bg-gray-800 text-gray-900 dark:text-white animate-in fade-in-0 zoom-in-95 data-[closed]:animate-out data-[closed]:fade-out-0 data-[closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-fit origin-(--kb-tooltip-content-transform-origin) rounded-md px-3 py-1.5 text-xs text-balance border border-blue-500 shadow-lg shadow-blue-500/20",
           className
         )}
         {...props}

@@ -27,8 +27,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { routes } from "@/firebaseConfig"
-import { createMemoryCount } from "@/hooks/createMemoryCount"
 import { useAuth } from "@/hooks/useAuth"
+import { createMemoryCount } from "@/hooks/useMemoryCount"
 import {
   usePersonalityLastSync,
   usePersonalitySyncStatus,

@@ -43,15 +43,12 @@ import {
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { createMemorySyncContext } from "@/contexts/MemorySyncContext"
-import {
-  createMemoryStats,
-  stringifyTopSubjects,
-} from "@/hooks/createMemoryStats"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
+import { createMemoryStats, stringifyTopSubjects } from "@/hooks/useMemoryStats"
 import { useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"

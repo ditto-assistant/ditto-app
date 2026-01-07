@@ -7,55 +7,45 @@ export const createMemorySync = (isStreaming: boolean = false) => {
     Map<string, SyncStatus>
   >(new Map())
   const { user } = useAuth()
-  const syncsRef = createSignal<Map<string, SyncStatus>>(new Map())
 
-  // Keep ref in sync with state
-  createEffect(() => {
-    syncsRef.current = syncsInProgress
-  }, [syncsInProgress])
+  const triggerSync = async (messageId: string) => {
+    if (!user()?.uid) return
 
-  const triggerSync =
-    (async (messageId: string) => {
-      if (!user?.uid) return
+    if (syncsInProgress().has(messageId)) {
+      return
+    }
 
-      if (syncsInProgress.has(messageId)) {
-        return
-      }
+    // Start the sync job on the backend
+    await startSync(user().uid, messageId)
 
-      // Start the sync job on the backend
-      await startSync(user.uid, messageId)
+    // Add to local state to start polling, but with a slight delay to ensure
+    // the message streaming is complete and the backend sync job is initiated
+    setTimeout(() => {
+      setSyncsInProgress((prev) =>
+        new Map(prev).set(messageId, { stage: 1, status: "" })
+      )
+    }, 1000) // 1 second delay to ensure streaming is done
+  }
 
-      // Add to local state to start polling, but with a slight delay to ensure
-      // the message streaming is complete and the backend sync job is initiated
-      setTimeout(() => {
-        setSyncsInProgress((prev) =>
-          new Map(prev).set(messageId, { stage: 1, status: "" })
-        )
-      }, 1000) // 1 second delay to ensure streaming is done
-    },
-    [user, syncsInProgress])
+  const checkStatuses = async (messageIDs: string[]) => {
+    if (messageIDs.length === 0 || !user()?.uid) return
+    const result = await getSyncStatus(user().uid, messageIDs)
 
-  const checkStatuses =
-    (async (messageIDs: string[]) => {
-      if (messageIDs.length === 0 || !user?.uid) return
-      const result = await getSyncStatus(user.uid, messageIDs)
-
-      if (result.ok) {
-        const statuses = result.ok
-        if (statuses.size > 0) {
-          setSyncsInProgress((prev) => {
-            const next = new Map(prev)
-            statuses.forEach((status, id) => {
-              if (!next.has(id)) {
-                next.set(id, status)
-              }
-            })
-            return next
+    if (result.ok) {
+      const statuses = result.ok
+      if (statuses.size > 0) {
+        setSyncsInProgress((prev) => {
+          const next = new Map(prev)
+          statuses.forEach((status, id) => {
+            if (!next.has(id)) {
+              next.set(id, status)
+            }
           })
-        }
+          return next
+        })
       }
-    },
-    [user])
+    }
+  }
 
   createEffect(() => {
     let isCancelled = false
@@ -71,8 +61,8 @@ export const createMemorySync = (isStreaming: boolean = false) => {
         return
       }
 
-      // Use ref to get current syncs without causing re-renders
-      const currentSyncs = syncsRef.current
+      // Get current syncs
+      const currentSyncs = syncsInProgress()
 
       // Only poll if there are syncs in progress
       if (currentSyncs.size === 0) {
@@ -82,11 +72,11 @@ export const createMemorySync = (isStreaming: boolean = false) => {
       }
 
       const messageIDs = Array.from(currentSyncs.keys())
-      if (!user?.uid) {
+      if (!user()?.uid) {
         console.error("User ID is required to get sync status")
         return
       }
-      const result = await getSyncStatus(user.uid, messageIDs)
+      const result = await getSyncStatus(user().uid, messageIDs)
 
       if (isCancelled) return
 
@@ -132,7 +122,7 @@ export const createMemorySync = (isStreaming: boolean = false) => {
         clearTimeout(timeoutId)
       }
     }
-  }, [isStreaming, user?.uid]) // Include isStreaming and user to restart polling when streaming state changes
+  })
 
   return {
     syncsInProgress,

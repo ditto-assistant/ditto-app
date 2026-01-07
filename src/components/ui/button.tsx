@@ -1,6 +1,6 @@
-import { Slot } from "@radix-ui/react-slot"
+import { Polymorphic } from "@kobalte/core"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Component, JSX } from "solid-js"
+import { ComponentProps, ValidComponent } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
@@ -35,19 +35,17 @@ const buttonVariants = cva(
   }
 )
 
-function Button({
+function Button<T extends ValidComponent = "button">({
   className,
   variant,
   size,
-  asChild = false,
+  as,
   ...props
-}: ComponentProps<"button"> &
+}: ComponentProps<T> &
   VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
+    as?: T
   }) {
-  const Comp = asChild ? Slot : "button"
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const handlePointerDown = (e: PointerEvent) => {
     // Vibrate on press for tactile feedback (10ms is subtle, 20ms for destructive)
     navigator.vibrate?.(variant === "destructive" ? 20 : 10)
 
@@ -56,11 +54,12 @@ function Button({
   }
 
   return (
-    <Comp
+    <Polymorphic
+      as={as || ("button" as T)}
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      class={cn(buttonVariants({ variant, size, className }))}
       {...props}
-      onPointerDown={asChild ? props.onPointerDown : handlePointerDown}
+      onPointerDown={as ? props.onPointerDown : handlePointerDown}
     />
   )
 }

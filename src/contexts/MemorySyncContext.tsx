@@ -1,6 +1,6 @@
-import React, { createContext, JSX, useContext } from "solid-js"
+import { Component, createContext, JSX, useContext } from "solid-js"
 import { useComposeContext } from "@/contexts/ComposeContext"
-import { createMemorySync } from "@/hooks/createMemorySync"
+import { createMemorySync } from "@/hooks/useMemorySync"
 
 interface SyncState {
   stage: number
@@ -38,7 +38,7 @@ export const MemorySyncProvider: Component<MemorySyncProviderProps> = ({
   const syncState = createMemorySync(isWaitingForResponse)
   const value = {
     ...syncState,
-    isSyncing: syncState.syncsInProgress.size > 0,
+    isSyncing: syncState.syncsInProgress().size > 0,
     isStreaming: isWaitingForResponse,
   }
 

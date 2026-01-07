@@ -1,35 +1,47 @@
 import { Copy, Link as LinkIcon } from "lucide-solid"
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter"
-import {
-  oneLight,
-  vscDarkPlus,
-} from "react-syntax-highlighter/dist/esm/styles/prism"
 import addClasses from "rehype-class-names"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
 import {
-  Component,
   createEffect,
   createMemo,
   createSignal,
+  ErrorBoundary,
   For,
   JSX,
   onCleanup,
   onMount,
   Show,
 } from "solid-js"
-import ReactMarkdown from "solid-markdown"
+import SolidMarkdown from "solid-markdown"
 import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import { useTheme } from "@/components/theme-provider"
-import { createMemoryDeletion } from "@/hooks/createMemoryDeletion"
-import { createMemoryNodeViewer } from "@/hooks/createMemoryNodeViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { createMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 import { getPlatformInfo } from "@/lib/platform"
 import "./MarkdownRenderer.css"
+// Import Prism and themes for syntax highlighting
+import Prism from "prismjs"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import "prismjs/themes/prism.css"
+import "prismjs/themes/prism-tomorrow.css"
+// Import common languages
+import "prismjs/components/prism-javascript"
+import "prismjs/components/prism-typescript"
+import "prismjs/components/prism-jsx"
+import "prismjs/components/prism-tsx"
+import "prismjs/components/prism-python"
+import "prismjs/components/prism-bash"
+import "prismjs/components/prism-json"
+import "prismjs/components/prism-css"
+import "prismjs/components/prism-markup"
+import "prismjs/components/prism-sql"
+import "prismjs/components/prism-yaml"
+import "prismjs/components/prism-markdown"
 
 interface MarkdownRendererProps {
   className?: string
@@ -89,55 +101,34 @@ const sanitizeSchema = {
   },
 }
 
-// Error boundary for catching rendering errors
-class MarkdownErrorBoundary extends Component<
-  { children: JSX.Element },
-  { hasError: boolean; error?: Error }
-> {
-  constructor(props: { children: JSX.Element }) {
-    super(props)
-    this.state = { hasError: false }
-  }
-
-  static getDerivedStateFromError(error: Error) {
-    return { hasError: true, error }
-  }
-
-  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.error("MarkdownRenderer error:", error, errorInfo)
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div className="markdown-content markdown-error">
-          <p style={{ color: "var(--muted-foreground)" }}>
-            Error rendering markdown content. The content may contain
-            unsupported formatting.
-          </p>
-        </div>
-      )
-    }
-
-    return this.props.children
-  }
+// Error boundary fallback for catching rendering errors
+const MarkdownErrorFallback = (error: Error) => {
+  console.error("MarkdownRenderer error:", error)
+  return (
+    <div class="markdown-content markdown-error">
+      <p style={{ color: "var(--muted-foreground)" }}>
+        Error rendering markdown content. The content may contain unsupported
+        formatting.
+      </p>
+    </div>
+  )
 }
 
 // TypeScript interfaces for safe code block handling
-interface ReactMarkdownCodeProps {
+interface MarkdownCodeProps {
   className?: string
-  children?: JSX.Element[] | JSX.Element
+  children?: JSX.Element[] | JSX.Element | string
   node?: any // Contains AST node information including parent
 }
 
 interface CodeElement {
-  props: ReactMarkdownCodeProps
+  props: MarkdownCodeProps
 }
 
 const extractCodeContent = (codeElement: CodeElement): string => {
   const { children } = codeElement.props
 
-  // Helper function to recursively extract text from React elements
+  // Helper function to recursively extract text from JSX elements
   const extractText = (node: any): string => {
     if (typeof node === "string") {
       return node
@@ -376,10 +367,7 @@ const MarkdownRendererCore = ({
     })
   }
 
-  const handleMemoryLinkClick = async (
-    e: React.MouseEvent<HTMLButtonElement>,
-    pairID: string
-  ) => {
+  const handleMemoryLinkClick = async (e: MouseEvent, pairID: string) => {
     e.preventDefault()
     e.stopPropagation()
     if (!user?.uid) {
@@ -410,9 +398,6 @@ const MarkdownRendererCore = ({
     }
   }
 
-  // Choose the appropriate syntax highlighting theme based on the current theme
-  const syntaxTheme = theme === "dark" ? vscDarkPlus : oneLight
-
   // Pre-process content to handle tables and Unicode issues
   let processedContent: string
   try {
@@ -424,7 +409,7 @@ const MarkdownRendererCore = ({
   }
 
   return (
-    <div className={`markdown-content ${className}`}>
+    <div class={`markdown-content ${className}`}>
       <SolidMarkdown
         rehypePlugins={[
           rehypeRaw,
@@ -437,12 +422,13 @@ const MarkdownRendererCore = ({
             const linkText =
               typeof children === "string"
                 ? children
-                : React.isValidElement(children) &&
-                    "children" in (children.props as Record<string, unknown>)
-                  ? String(
-                      (children.props as { children?: unknown }).children ||
-                        children
-                    )
+                : typeof children === "object" &&
+                    children !== null &&
+                    "props" in children &&
+                    typeof children.props === "object" &&
+                    children.props !== null &&
+                    "children" in children.props
+                  ? String(children.props.children || children)
                   : String(children)
 
             // If href is empty, try to extract from markdown (sanitizer may have stripped it)
@@ -461,10 +447,10 @@ const MarkdownRendererCore = ({
                 <button
                   type="button"
                   onClick={(e) => handleMemoryLinkClick(e, pairID)}
-                  className="memory-link"
+                  class="memory-link"
                   title={`View memory ${pairID.slice(-8)}`}
                 >
-                  <LinkIcon className="memory-link-icon" size={14} />
+                  <LinkIcon class="memory-link-icon" size={14} />
                   {children}
                 </button>
               )
@@ -486,10 +472,10 @@ const MarkdownRendererCore = ({
               src={src}
               alt={alt || ""}
               {...props}
-              className="image-container"
+              class="image-container"
               style={{
-                minHeight: isIOS ? "180px" : "auto",
-                minWidth: "100px",
+                "min-height": isIOS ? "180px" : "auto",
+                "min-width": "100px",
                 background:
                   theme === "dark"
                     ? "rgba(0, 0, 0, 0.2)"
@@ -515,7 +501,7 @@ const MarkdownRendererCore = ({
             // The pre component will handle the rendering and copy button
             if (isInsidePre) {
               return (
-                <code className={className} {...props}>
+                <code class={className} {...props}>
                   {children}
                 </code>
               )
@@ -523,12 +509,12 @@ const MarkdownRendererCore = ({
 
             // For inline code, wrap it with a container to position the copy button
             return (
-              <span className="inline-code-container">
-                <code className={className} {...props}>
+              <span class="inline-code-container">
+                <code class={className} {...props}>
                   {children}
                 </code>
                 <button
-                  className="inline-copy-button"
+                  class="inline-copy-button"
                   onClick={(e) => {
                     e.stopPropagation()
                     handleCopy(value)
@@ -544,13 +530,15 @@ const MarkdownRendererCore = ({
           // Handle pre blocks specifically for code blocks
           pre: ({ children, ...props }) => {
             // Extract code element - children should be a code element for markdown code blocks
-            const codeChild = React.Children.toArray(children)[0]
+            const childArray = Array.isArray(children) ? children : [children]
+            const codeChild = childArray[0]
 
-            // Check if this is a React element with props
+            // Check if this is an element with props
             if (
               codeChild &&
-              React.isValidElement(codeChild) &&
-              codeChild.props
+              typeof codeChild === "object" &&
+              codeChild !== null &&
+              "props" in codeChild
             ) {
               const codeProps = codeChild.props as any
               const className = codeProps.className || ""
@@ -568,12 +556,27 @@ const MarkdownRendererCore = ({
               // Extract the code content using the helper function
               const code = extractCodeContent(codeElement)
 
+              // Use Prism to highlight the code
+              let highlightedCode: string
+              try {
+                const languageGrammar =
+                  Prism.languages[language] || Prism.languages.text
+                highlightedCode = Prism.highlight(
+                  code,
+                  languageGrammar,
+                  language
+                )
+              } catch (error) {
+                console.warn("Prism highlighting failed:", error)
+                highlightedCode = code
+              }
+
               return (
-                <div className="code-block-wrapper">
+                <div class="code-block-wrapper">
                   {/* Button container to keep it fixed */}
-                  <div className="copy-button-container">
+                  <div class="copy-button-container">
                     <button
-                      className="copy-button"
+                      class="copy-button"
                       onClick={(e) => {
                         e.stopPropagation()
                         handleCopy(code)
@@ -585,24 +588,23 @@ const MarkdownRendererCore = ({
                   </div>
 
                   {/* Scrollable code container */}
-                  <div className="code-container">
-                    <SyntaxHighlighter
-                      language={language}
-                      PreTag="pre"
-                      wrapLines={true}
-                      wrapLongLines={false}
-                      customStyle={{
+                  <div class="code-container">
+                    <pre
+                      class={`language-${language}`}
+                      style={{
                         margin: 0,
                         padding: "16px",
-                        borderRadius: "6px",
-                        minWidth: "min-content",
-                        backgroundColor: "var(--more-muted)",
+                        "border-radius": "6px",
+                        "min-width": "min-content",
+                        "background-color": "var(--more-muted)",
                         color: theme === "dark" ? "#f1f3f5" : "#2b2d31",
                       }}
-                      style={syntaxTheme}
                     >
-                      {code}
-                    </SyntaxHighlighter>
+                      <code
+                        class={`language-${language}`}
+                        innerHTML={highlightedCode}
+                      />
+                    </pre>
                   </div>
                 </div>
               )
@@ -622,9 +624,9 @@ const MarkdownRendererCore = ({
 // Wrap the core component with error boundary
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
   return (
-    <MarkdownErrorBoundary>
+    <ErrorBoundary fallback={MarkdownErrorFallback}>
       <MarkdownRendererCore {...props} />
-    </MarkdownErrorBoundary>
+    </ErrorBoundary>
   )
 }
 

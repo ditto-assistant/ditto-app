@@ -8,9 +8,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { createMemoryDeletion } from "@/hooks/createMemoryDeletion"
-import { createMemoryNodeViewer } from "@/hooks/createMemoryNodeViewer"
 import { useAuth } from "@/hooks/useAuth"
+import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { createMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 
 interface SeedMemoriesDisplayProps {
   memories: Array<{

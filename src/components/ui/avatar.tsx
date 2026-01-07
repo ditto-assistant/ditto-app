@@ -1,16 +1,16 @@
-import * as AvatarPrimitive from "@radix-ui/react-avatar"
-import { Component, JSX } from "solid-js"
+import { Image as ImagePrimitive } from "@kobalte/core/image"
+import { ComponentProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
 function Avatar({
-  className,
+  class: className,
   ...props
-}: ComponentProps<typeof AvatarPrimitive.Root>) {
+}: ComponentProps<typeof ImagePrimitive>) {
   return (
-    <AvatarPrimitive.Root
+    <ImagePrimitive
       data-slot="avatar"
-      className={cn(
+      class={cn(
         "relative flex size-8 shrink-0 overflow-hidden rounded-full",
         className
       )}
@@ -20,26 +20,26 @@ function Avatar({
 }
 
 function AvatarImage({
-  className,
+  class: className,
   ...props
-}: ComponentProps<typeof AvatarPrimitive.Image>) {
+}: ComponentProps<typeof ImagePrimitive.Img>) {
   return (
-    <AvatarPrimitive.Image
+    <ImagePrimitive.Img
       data-slot="avatar-image"
-      className={cn("aspect-square size-full", className)}
+      class={cn("aspect-square size-full", className)}
       {...props}
     />
   )
 }
 
 function AvatarFallback({
-  className,
+  class: className,
   ...props
-}: ComponentProps<typeof AvatarPrimitive.Fallback>) {
+}: ComponentProps<typeof ImagePrimitive.Fallback>) {
   return (
-    <AvatarPrimitive.Fallback
+    <ImagePrimitive.Fallback
       data-slot="avatar-fallback"
-      className={cn(
+      class={cn(
         "bg-muted flex size-full items-center justify-center rounded-full",
         className
       )}

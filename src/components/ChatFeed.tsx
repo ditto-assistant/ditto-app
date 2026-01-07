@@ -4,11 +4,11 @@ import { ChevronDown } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { createMemorySyncContext } from "@/contexts/MemorySyncContext"
-import { createMemoryNetwork } from "@/hooks/createMemoryNetwork"
 import {
   OptimisticMemory,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
+import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useReducedMotion } from "@/hooks/useReducedMotion"
 import { getPlatformInfo } from "@/lib/platform"
 import {

@@ -1,10 +1,10 @@
-import * as PopoverPrimitive from "@radix-ui/react-popover"
-import { Component, JSX } from "solid-js"
+import { Popover as PopoverPrimitive } from "@kobalte/core/popover"
+import { ComponentProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
-function Popover({ ...props }: ComponentProps<typeof PopoverPrimitive.Root>) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />
+function Popover({ ...props }: ComponentProps<typeof PopoverPrimitive>) {
+  return <PopoverPrimitive data-slot="popover" {...props} />
 }
 
 function PopoverTrigger({
@@ -14,19 +14,17 @@ function PopoverTrigger({
 }
 
 function PopoverContent({
-  className,
-  align = "center",
-  sideOffset = 4,
+  class: className,
+  gapSize = 4,
   ...props
-}: ComponentProps<typeof PopoverPrimitive.Content>) {
+}: ComponentProps<typeof PopoverPrimitive.Content> & { gapSize?: number }) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         data-slot="popover-content"
-        align={align}
-        sideOffset={sideOffset}
-        className={cn(
-          "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-md border p-4 shadow-md outline-hidden",
+        gapSize={gapSize}
+        class={cn(
+          "bg-popover text-popover-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-72 origin-(--kb-popover-content-transform-origin) rounded-md border p-4 shadow-md outline-hidden",
           className
         )}
         {...props}

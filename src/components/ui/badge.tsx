@@ -1,6 +1,6 @@
-import { Slot } from "@radix-ui/react-slot"
+import { Polymorphic } from "@kobalte/core"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Component, JSX } from "solid-js"
+import { Component, ComponentProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
@@ -28,18 +28,17 @@ const badgeVariants = cva(
 )
 
 function Badge({
-  className,
+  class: className,
   variant,
-  asChild = false,
+  as,
   ...props
 }: ComponentProps<"span"> &
-  VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : "span"
-
+  VariantProps<typeof badgeVariants> & { as?: Component<any> }) {
   return (
-    <Comp
+    <Polymorphic
+      as={as || "span"}
       data-slot="badge"
-      className={cn(badgeVariants({ variant }), className)}
+      class={cn(badgeVariants({ variant }), className)}
       {...props}
     />
   )
