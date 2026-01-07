@@ -19,7 +19,7 @@ const FontSizeContext = createContext<FontSizeContextType | undefined>(
 
 export const FontSizeProvider = (props: { children: JSX.Element }) => {
   const [fontSize, setFontSize] = createSignal<FontSize>(
-    () => (localStorage.getItem("fontSizePreference") as FontSize) || "medium"
+    (localStorage.getItem("fontSizePreference") as FontSize) || "medium"
   )
 
   createEffect(() => {

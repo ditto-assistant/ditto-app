@@ -1,3 +1,4 @@
+import { For } from "solid-js"
 import { ArrowLeft, TrendingUp } from "lucide-solid"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -21,11 +22,7 @@ interface BigFiveResultsProps {
   onBack: () => void
 }
 
-const BigFiveResults: React.FC<BigFiveResultsProps> = ({
-  results,
-  answers,
-  onBack,
-}) => {
+const BigFiveResults = (props: BigFiveResultsProps) => {
   const getDimensionColor = (level: string) => {
     switch (level.toLowerCase()) {
       case "low":
@@ -53,33 +50,31 @@ const BigFiveResults: React.FC<BigFiveResultsProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-full p-4 bg-background text-foreground">
-      <div className="flex items-center gap-4 mb-6">
+    <div class="flex flex-col h-full p-4 bg-background text-foreground">
+      <div class="flex items-center gap-4 mb-6">
         <Button
           variant="outline"
-          onClick={onBack}
-          className="flex items-center gap-2"
+          onClick={props.onBack}
+          class="flex items-center gap-2"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft class="h-4 w-4" />
           Back
         </Button>
-        <div className="flex items-center gap-2">
-          <TrendingUp className="h-5 w-5 text-blue-600" />
-          <h2 className="text-xl font-semibold">
-            Big Five Personality Results
-          </h2>
+        <div class="flex items-center gap-2">
+          <TrendingUp class="h-5 w-5 text-blue-600" />
+          <h2 class="text-xl font-semibold">Big Five Personality Results</h2>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto space-y-6">
+      <div class="flex-1 overflow-y-auto space-y-6">
         {/* Summary */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Personality Summary</CardTitle>
+            <CardTitle class="text-lg">Personality Summary</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-muted-foreground leading-relaxed">
-              {results.summary}
+            <p class="text-muted-foreground leading-relaxed">
+              {props.results.summary}
             </p>
           </CardContent>
         </Card>
@@ -87,53 +82,52 @@ const BigFiveResults: React.FC<BigFiveResultsProps> = ({
         {/* Dimension Scores */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Dimension Scores</CardTitle>
+            <CardTitle class="text-lg">Dimension Scores</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-6">
-            {Object.entries(results.dimension_scores).map(
-              ([dimensionId, dimension]) => (
-                <div key={dimensionId} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <h3 className="font-medium">{dimension.name}</h3>
+          <CardContent class="space-y-6">
+            <For each={Object.entries(props.results.dimension_scores)}>
+              {([dimensionId, dimension]) => (
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                      <h3 class="font-medium">{dimension.name}</h3>
                       <Badge
                         variant="outline"
-                        className={getDimensionColor(dimension.level)}
+                        class={getDimensionColor(dimension.level)}
                       >
                         {dimension.level}
                       </Badge>
                     </div>
-                    <span className="font-semibold text-lg">
+                    <span class="font-semibold text-lg">
                       {dimension.score}/5.0
                     </span>
                   </div>
-                  <div className="h-3 bg-muted rounded-full overflow-hidden">
+                  <div class="h-3 bg-muted rounded-full overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${getProgressColor(dimension.level)}`}
+                      class={`h-full rounded-full transition-all ${getProgressColor(dimension.level)}`}
                       style={{ width: `${(dimension.score / 5) * 100}%` }}
                     />
                   </div>
                 </div>
-              )
-            )}
+              )}
+            </For>
           </CardContent>
         </Card>
 
         {/* Detailed Descriptions */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Detailed Analysis</CardTitle>
+            <CardTitle class="text-lg">Detailed Analysis</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-3">
-              {results.descriptions.map((description, index) => (
-                <div
-                  key={index}
-                  className="p-3 bg-muted/50 rounded-lg border-l-4 border-l-blue-500"
-                >
-                  <p className="text-sm leading-relaxed">{description}</p>
-                </div>
-              ))}
+            <div class="space-y-3">
+              <For each={props.results.descriptions}>
+                {(description) => (
+                  <div class="p-3 bg-muted/50 rounded-lg border-l-4 border-l-blue-500">
+                    <p class="text-sm leading-relaxed">{description}</p>
+                  </div>
+                )}
+              </For>
             </div>
           </CardContent>
         </Card>
@@ -141,23 +135,23 @@ const BigFiveResults: React.FC<BigFiveResultsProps> = ({
         {/* AI Answers Summary */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Assessment Summary</CardTitle>
+            <CardTitle class="text-lg">Assessment Summary</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-2 gap-4 text-center">
-              <div className="p-4 bg-muted/30 rounded-lg">
-                <div className="text-2xl font-bold text-blue-600">
-                  {Object.keys(answers || {}).length}
+            <div class="grid grid-cols-2 gap-4 text-center">
+              <div class="p-4 bg-muted/30 rounded-lg">
+                <div class="text-2xl font-bold text-blue-600">
+                  {Object.keys(props.answers || {}).length}
                 </div>
-                <div className="text-sm text-muted-foreground">
+                <div class="text-sm text-muted-foreground">
                   Questions Answered
                 </div>
               </div>
-              <div className="p-4 bg-muted/30 rounded-lg">
-                <div className="text-2xl font-bold text-purple-600">
-                  {Object.keys(results.dimension_scores).length}
+              <div class="p-4 bg-muted/30 rounded-lg">
+                <div class="text-2xl font-bold text-purple-600">
+                  {Object.keys(props.results.dimension_scores).length}
                 </div>
-                <div className="text-sm text-muted-foreground">
+                <div class="text-sm text-muted-foreground">
                   Personality Dimensions
                 </div>
               </div>

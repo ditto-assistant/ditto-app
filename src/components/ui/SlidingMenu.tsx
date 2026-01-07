@@ -1,9 +1,10 @@
-import { Component, createEffect } from "solid-js"
+import { Component, createEffect, For, onCleanup, Show } from "solid-js"
 import "./SlidingMenu.css"
 import { Crown } from "lucide-solid"
 import { Portal } from "solid-js/web"
 import { useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
+import type { JSX } from "solid-js"
 
 interface MenuItem {
   icon: JSX.Element
@@ -20,20 +21,14 @@ interface SlidingMenuProps {
   menuTitle?: string
 }
 
-const SlidingMenu: Component<SlidingMenuProps> = ({
-  menuItems,
-  isOpen,
-  onClose,
-  triggerRef,
-  menuTitle,
-}) => {
+const SlidingMenu: Component<SlidingMenuProps> = (props) => {
   let menuRef!: HTMLDivElement
-  const { data: user } = useUser()
+  const userQuery = useUser()
   const { createOpenHandler } = useModal()
 
   const isItemLocked = (minimumTier?: number) => {
     if (!minimumTier) return false
-    const userTier = user?.planTier || 0
+    const userTier = userQuery.data?.planTier || 0
     return userTier < minimumTier
   }
 
@@ -48,7 +43,7 @@ const SlidingMenu: Component<SlidingMenuProps> = ({
       openSettingsWithGeneralTab()
     } else {
       item.onClick()
-      onClose()
+      props.onClose()
     }
   }
 
@@ -56,62 +51,66 @@ const SlidingMenu: Component<SlidingMenuProps> = ({
   createEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
-        isOpen &&
+        props.isOpen &&
         menuRef &&
         !menuRef.contains(event.target as Node) &&
-        (!triggerRef || !triggerRef.contains(event.target as Node))
+        (!props.triggerRef || !props.triggerRef.contains(event.target as Node))
       ) {
         // Always close when clicking outside, even if pinned
-        onClose()
+        props.onClose()
       }
     }
 
     document.addEventListener("mousedown", handleClickOutside)
-    return () => {
+    onCleanup(() => {
       document.removeEventListener("mousedown", handleClickOutside)
-    }
-  }, [isOpen, onClose, triggerRef])
+    })
+  })
 
   // Render menu in a portal so it's positioned relative to viewport
-  return Portal(
-    <div className={`sliding-menu-overlay ${isOpen ? "open" : ""}`}>
-      <div ref={menuRef} className={`sliding-menu ${isOpen ? "open" : ""}`}>
-        <div className="sliding-menu-header">
-          <img src="/assets/logo.png" alt="Ditto" />
-        </div>
-        {menuTitle && <div className="menu-title">{menuTitle}</div>}
-        {menuItems.map((item, index) => {
-          const locked = isItemLocked(item.minimumTier)
-          return (
-            <div
-              key={index}
-              className={`menu-item ${locked ? "premium" : ""}`}
-              onClick={(e) => handleItemClick(item, e)}
-              aria-label={item.text}
-            >
-              <div className="menu-item-content">
-                {item.icon}
-                <span>{item.text}</span>
-              </div>
-              {locked && (
-                <div className="premium-indicator">
-                  <div className="premium-badge">
-                    <Crown className="crown-icon" />
-                    <span>PRO</span>
+  return (
+    <Portal mount={document.body}>
+      <div class={`sliding-menu-overlay ${props.isOpen ? "open" : ""}`}>
+        <div ref={menuRef} class={`sliding-menu ${props.isOpen ? "open" : ""}`}>
+          <div class="sliding-menu-header">
+            <img src="/assets/logo.png" alt="Ditto" />
+          </div>
+          <Show when={props.menuTitle}>
+            <div class="menu-title">{props.menuTitle}</div>
+          </Show>
+          <For each={props.menuItems}>
+            {(item) => {
+              const locked = isItemLocked(item.minimumTier)
+              return (
+                <div
+                  class={`menu-item ${locked ? "premium" : ""}`}
+                  onClick={(e) => handleItemClick(item, e)}
+                  aria-label={item.text}
+                >
+                  <div class="menu-item-content">
+                    {item.icon}
+                    <span>{item.text}</span>
                   </div>
-                  <div className="upgrade-tooltip">
-                    <span>Upgrade to unlock</span>
-                    <Crown className="crown-icon" />
-                  </div>
+                  <Show when={locked}>
+                    <div class="premium-indicator">
+                      <div class="premium-badge">
+                        <Crown class="crown-icon" />
+                        <span>PRO</span>
+                      </div>
+                      <div class="upgrade-tooltip">
+                        <span>Upgrade to unlock</span>
+                        <Crown class="crown-icon" />
+                      </div>
+                    </div>
+                  </Show>
                 </div>
-              )}
-            </div>
-          )
-        })}
+              )
+            }}
+          </For>
+        </div>
+        <div class="sliding-menu-backdrop" onClick={props.onClose} />
       </div>
-      <div className="sliding-menu-backdrop" onClick={onClose} />
-    </div>,
-    document.body
+    </Portal>
   )
 }
 

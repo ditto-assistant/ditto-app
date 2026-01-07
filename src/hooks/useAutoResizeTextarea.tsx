@@ -1,5 +1,5 @@
 import { debounce } from "perfect-debounce"
-import { createEffect, RefObject } from "solid-js"
+import { Accessor, createEffect } from "solid-js"
 
 interface UseAutoResizeTextareaOptions {
   value: string
@@ -13,7 +13,7 @@ interface UseAutoResizeTextareaOptions {
  * Uses debouncing to prevent excessive DOM updates.
  */
 export function useAutoResizeTextarea(
-  textAreaRef: RefObject<HTMLTextAreaElement | null>,
+  textAreaRef: Accessor<HTMLTextAreaElement | null>,
   options: UseAutoResizeTextareaOptions
 ): void {
   const { value, maxHeight = 200, debounceMs = 100, onScrollChange } = options
@@ -21,9 +21,10 @@ export function useAutoResizeTextarea(
   createEffect(() => {
     // value is intentionally tracked to trigger resize when content changes
     const autoResizeTextarea = () => {
-      if (!textAreaRef.current) return
+      const element = textAreaRef()
+      if (!element) return
 
-      const ta = textAreaRef.current
+      const ta = element
       const currentHeight = ta.clientHeight
 
       // Reset height to auto to get accurate scrollHeight
@@ -46,5 +47,5 @@ export function useAutoResizeTextarea(
     }, debounceMs)
 
     debouncedResize()
-  }, [value, maxHeight, debounceMs, onScrollChange, textAreaRef])
+  })
 }

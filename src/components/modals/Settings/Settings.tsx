@@ -6,7 +6,6 @@ import {
   Settings as SettingsIcon,
   Skull,
 } from "lucide-solid"
-import { createMemo } from "solid-js"
 import { toast } from "sonner-solid"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
@@ -28,11 +27,6 @@ export default function Settings() {
   const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
   const closeModal = createCloseHandler("settings")
-
-  // Memoize the modal components
-  const modelPreferences = createMemo(() => <ModelPreferencesModal />, [])
-  const memoryControls = createMemo(() => <MemoryControlsModal />, [])
-  const subscriptionContent = createMemo(() => <SubscriptionTabContent />, [])
 
   const handleLogout = () => {
     console.log("logging out")
@@ -125,17 +119,21 @@ export default function Settings() {
   }
 
   // Create the combined general and subscription tab content
-  const generalTabContent = <div className="h-full">{subscriptionContent}</div>
+  const generalTabContent = (
+    <div class="h-full">
+      <SubscriptionTabContent />
+    </div>
+  )
 
   // Create the tab content for the danger zone
   const dangerTabContent = (
-    <div className="p-4 space-y-6">
-      <div className="bg-destructive/10 p-4 rounded-md text-sm text-destructive">
+    <div class="p-4 space-y-6">
+      <div class="bg-destructive/10 p-4 rounded-md text-sm text-destructive">
         <p>
           Warning: Actions in this section can result in irreversible data loss.
         </p>
       </div>
-      <div className="flex flex-col gap-4">
+      <div class="flex flex-col gap-4">
         <ModalButton
           variant="destructive"
           onClick={openDeleteDialog}
@@ -153,20 +151,20 @@ export default function Settings() {
       id: "general",
       label: "Account",
       content: generalTabContent,
-      icon: <Crown className="h-4 w-4" />,
+      icon: <Crown size={16} />,
     },
     {
       id: "models",
       label: "Models",
-      content: modelPreferences,
-      icon: <SettingsIcon className="h-4 w-4" />,
+      content: <ModelPreferencesModal />,
+      icon: <SettingsIcon size={16} />,
     },
     {
       id: "memory",
       label: "Memory",
-      content: memoryControls,
+      content: <MemoryControlsModal />,
       minimumTier: 1,
-      icon: <MemoryStick className="h-4 w-4" />,
+      icon: <MemoryStick size={16} />,
     },
 
     {
@@ -174,7 +172,7 @@ export default function Settings() {
       label: "Danger Zone",
       content: dangerTabContent,
       customClass: "danger",
-      icon: <Skull className="h-4 w-4" />,
+      icon: <Skull size={16} />,
     },
   ]
 

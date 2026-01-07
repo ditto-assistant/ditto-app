@@ -49,18 +49,19 @@ export function useUserAvatar(
   fallbackAvatar = DEFAULT_USER_AVATAR
 ): string | null {
   const { user } = useAuth()
-  const photoURL = user?.photoURL
-  // Use React Query to efficiently fetch and cache the image
-  const { data: avatarUrl, isError } = useQuery({
-    queryKey: ["avatar", photoURL],
+  const photoURL = () => user()?.photoURL
+  // Use Solid Query to efficiently fetch and cache the image
+  const { data: avatarUrl, isError } = useQuery(() => ({
+    queryKey: ["avatar", photoURL()],
     queryFn: async (): Promise<string | null> => {
+      const url = photoURL()
       // Return from cache if available
-      if (photoURL && avatarCache.has(photoURL)) {
-        return avatarCache.get(photoURL) ?? null
+      if (url && avatarCache.has(url)) {
+        return avatarCache.get(url) ?? null
       }
 
       // If no photo URL, return the fallback
-      if (!photoURL) {
+      if (!url) {
         return fallbackAvatar
       }
 
@@ -70,11 +71,11 @@ export function useUserAvatar(
           try {
             // Use the workbox cache if available
             const cache = await caches.open("images")
-            const cachedResponse = await cache.match(photoURL)
+            const cachedResponse = await cache.match(url)
 
             if (cachedResponse && cachedResponse.ok) {
-              avatarCache.set(photoURL, photoURL)
-              return photoURL
+              avatarCache.set(url, url)
+              return url
             }
           } catch (cacheError) {
             // Silently continue if service worker cache fails
@@ -94,24 +95,24 @@ export function useUserAvatar(
           // Set up handlers before setting src to avoid race conditions
           img.onload = () => {
             clearTimeout(timeout)
-            avatarCache.set(photoURL, photoURL)
+            avatarCache.set(url, url)
 
             // Store in service worker cache for future requests
             if (hasServiceWorker) {
               caches.open("images").then((cache) => {
                 // Create a response object to store in the cache
-                fetch(photoURL, {
+                fetch(url, {
                   method: "GET",
                   headers: {
                     "Cache-Control": "max-age=86400", // 24 hours
                   },
                 })
-                  .then((response) => cache.put(photoURL, response))
+                  .then((response) => cache.put(url, response))
                   .catch((err) => console.debug("Failed to cache avatar:", err))
               })
             }
 
-            resolve(photoURL)
+            resolve(url)
           }
 
           img.onerror = () => {
@@ -120,7 +121,7 @@ export function useUserAvatar(
           }
 
           // Start loading the image
-          img.src = photoURL
+          img.src = url
 
           // Immediately set crossOrigin to anonymous for CORS images
           img.crossOrigin = "anonymous"
@@ -135,7 +136,7 @@ export function useUserAvatar(
     retry: false, // Don't retry failed requests to avoid rate limits
     refetchOnWindowFocus: false, // Don't refetch when window focuses
     refetchOnMount: false, // Don't refetch when component mounts
-  })
+  }))
 
   // Always return a valid avatar URL
   return isError ? fallbackAvatar : (avatarUrl ?? fallbackAvatar)

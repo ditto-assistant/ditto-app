@@ -1,6 +1,6 @@
 import { Dialog as DialogPrimitive } from "@kobalte/core/dialog"
 import { XIcon } from "lucide-solid"
-import { ComponentProps, JSX } from "solid-js"
+import { ComponentProps, JSX, Show } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
@@ -42,51 +42,54 @@ function DialogOverlay({
   )
 }
 
-function DialogContent({
-  className,
-  children,
-  ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & {
-  children?: JSX.Element
-}) {
+function DialogContent(
+  props: ComponentProps<typeof DialogPrimitive.Content> & {
+    children?: JSX.Element
+    class?: string
+  }
+) {
+  // Use DialogPrimitive.Portal directly
   return (
-    <DialogPortal data-slot="dialog-portal">
-      <DialogOverlay />
+    <DialogPrimitive.Portal data-slot="dialog-portal">
+      <DialogPrimitive.Overlay
+        data-slot="dialog-overlay"
+        class="data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-black/50"
+      />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         class={cn(
           "bg-background data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
-          className
+          props.class
         )}
         {...props}
       >
-        {children}
+        {props.children}
         <DialogPrimitive.CloseButton class="ring-offset-background focus:ring-ring data-[expanded]:bg-accent data-[expanded]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 z-30">
           <XIcon />
           <span class="sr-only">Close</span>
         </DialogPrimitive.CloseButton>
       </DialogPrimitive.Content>
-    </DialogPortal>
+    </DialogPrimitive.Portal>
   )
 }
 
-function DialogHeader({ className, ...props }: ComponentProps<"div">) {
+function DialogHeader(props: ComponentProps<"div"> & { class?: string }) {
   return (
     <div
       data-slot="dialog-header"
-      class={cn("flex flex-col gap-2 text-center sm:text-left", className)}
+      class={cn("flex flex-col gap-2 text-center sm:text-left", props.class)}
       {...props}
     />
   )
 }
 
-function DialogFooter({ className, ...props }: ComponentProps<"div">) {
+function DialogFooter(props: ComponentProps<"div"> & { class?: string }) {
   return (
     <div
       data-slot="dialog-footer"
       class={cn(
         "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
-        className
+        props.class
       )}
       {...props}
     />

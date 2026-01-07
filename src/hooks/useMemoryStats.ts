@@ -14,21 +14,21 @@ export interface MemoryStats {
 export function useMemoryStats(limit: number = 15): MemoryStats {
   const { user } = useAuth()
 
-  const query = useQuery<{ topSubjects: Subject[] }, Error>({
-    queryKey: ["memory-stats", user?.uid, limit],
-    enabled: !!user?.uid,
+  const query = useQuery<{ topSubjects: Subject[] }, Error>(() => ({
+    queryKey: ["memory-stats", user()?.uid, limit],
+    enabled: !!user()?.uid,
     staleTime: ONE_HOUR_MS, // 1 hour cache (persisted to IndexedDB)
     gcTime: ONE_HOUR_MS,
     refetchOnMount: false, // Don't refetch if data is cached
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     queryFn: async () => {
-      if (!user?.uid) {
+      if (!user()?.uid) {
         return { topSubjects: [] }
       }
 
       const topSubjectsResult = await getTopSubjects({
-        userID: user.uid,
+        userID: user()!.uid,
         limit,
       })
 
@@ -44,7 +44,7 @@ export function useMemoryStats(limit: number = 15): MemoryStats {
         topSubjects,
       }
     },
-  })
+  }))
 
   return {
     topSubjects: query.data?.topSubjects ?? [],

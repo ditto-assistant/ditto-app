@@ -33,7 +33,7 @@ export function useTermsOfService(
     data: tosData,
     isLoading: tosLoading,
     error: tosError,
-  } = useQuery({
+  } = useQuery(() => ({
     queryKey: ["termsOfService", version],
     queryFn: async () => {
       const result = await fetchTermsOfService(version)
@@ -42,14 +42,14 @@ export function useTermsOfService(
       }
       return result
     },
-  })
+  }))
 
   // Query to check TOS acceptance status
   const {
     data: statusData,
     isLoading: statusLoading,
     error: statusError,
-  } = useQuery({
+  } = useQuery(() => ({
     queryKey: ["tosStatus", userId],
     queryFn: async () => {
       if (!userId) throw new Error("User ID is required to check status")
@@ -61,10 +61,10 @@ export function useTermsOfService(
       return result
     },
     enabled: !!userId,
-  })
+  }))
 
   // Mutation to accept the Terms of Service
-  const acceptMutation = useMutation({
+  const acceptMutation = useMutation(() => ({
     mutationFn: async ({ uid, tosId }: { uid: string; tosId: number }) => {
       const result = await acceptTermsOfService(uid, tosId)
       if (result instanceof Error) {
@@ -85,7 +85,7 @@ export function useTermsOfService(
         })
       )
     },
-  })
+  }))
 
   // Helper function to accept TOS
   const handleAcceptTOS = async (tosId: number): Promise<boolean> => {

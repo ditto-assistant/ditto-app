@@ -1,15 +1,5 @@
 import { FileText } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { Component } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Popover,
@@ -22,29 +12,27 @@ interface TranscriptPopoverProps {
   transcript: string
 }
 
-const TranscriptPopover: Component<TranscriptPopoverProps> = ({
-  transcript,
-}) => {
+const TranscriptPopover: Component<TranscriptPopoverProps> = (props) => {
   return (
     <Popover>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8 p-0"
+          class="h-8 w-8 p-0"
           aria-label="Show transcript"
           title="Show transcript"
         >
-          <FileText className="h-4 w-4" />
+          <FileText class="h-4 w-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-96 p-0" align="end">
-        <div className="p-4 border-b">
-          <h3 className="font-semibold text-sm">Transcript</h3>
+      <PopoverContent class="w-96 p-0" align="end">
+        <div class="p-4 border-b">
+          <h3 class="font-semibold text-sm">Transcript</h3>
         </div>
-        <ScrollArea className="h-96 p-4">
-          <div className="text-sm text-foreground/90 whitespace-pre-wrap">
-            {transcript}
+        <ScrollArea class="h-96 p-4">
+          <div class="text-sm text-foreground/90 whitespace-pre-wrap">
+            {props.transcript}
           </div>
         </ScrollArea>
       </PopoverContent>

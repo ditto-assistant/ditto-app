@@ -1,14 +1,4 @@
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { Component } from "solid-js"
 import useWhatsNew from "@/hooks/useWhatsNew"
 
 /**
@@ -21,9 +11,9 @@ const TestWhatsNew: Component = () => {
 
   return (
     <div style={{ padding: "20px" }}>
-      <h2>Test What&apos;s New Dialog</h2>
+      <h2>Test What's New Dialog</h2>
       <p>
-        Click the buttons below to test different versions of the What&apos;s
+        Click the buttons below to test different versions of the What's
         New dialog
       </p>
 
@@ -31,15 +21,15 @@ const TestWhatsNew: Component = () => {
         style={{
           display: "flex",
           gap: "10px",
-          marginTop: "20px",
-          flexWrap: "wrap",
+          "margin-top": "20px",
+          "flex-wrap": "wrap",
         }}
       >
         <button
           onClick={() => openWhatsNew("0.11.54", true)}
           style={{
             padding: "8px 16px",
-            borderRadius: "4px",
+            "border-radius": "4px",
             cursor: "pointer",
           }}
         >
@@ -50,7 +40,7 @@ const TestWhatsNew: Component = () => {
           onClick={() => openWhatsNew("0.11.55", true)}
           style={{
             padding: "8px 16px",
-            borderRadius: "4px",
+            "border-radius": "4px",
             cursor: "pointer",
           }}
         >
@@ -61,7 +51,7 @@ const TestWhatsNew: Component = () => {
           onClick={() => openWhatsNew("0.11.56", true)}
           style={{
             padding: "8px 16px",
-            borderRadius: "4px",
+            "border-radius": "4px",
             cursor: "pointer",
           }}
         >
@@ -72,7 +62,7 @@ const TestWhatsNew: Component = () => {
           onClick={() => openWhatsNew("0.11.57", true)}
           style={{
             padding: "8px 16px",
-            borderRadius: "4px",
+            "border-radius": "4px",
             cursor: "pointer",
           }}
         >
@@ -83,11 +73,11 @@ const TestWhatsNew: Component = () => {
           onClick={() => openWhatsNew("0.13.0", true)}
           style={{
             padding: "8px 16px",
-            borderRadius: "4px",
+            "border-radius": "4px",
             cursor: "pointer",
-            backgroundColor: "#4CAF50",
+            "background-color": "#4CAF50",
             color: "white",
-            fontWeight: "bold",
+            "font-weight": "bold",
           }}
         >
           Show v0.13.0 (New)

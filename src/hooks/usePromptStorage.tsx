@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { debounce } from "perfect-debounce"
-import { createContext, useContext } from "solid-js"
+import { createContext, JSX, useContext } from "solid-js"
 import { getPromptDraft, savePromptDraft } from "@/api/userDrafts"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -29,11 +29,11 @@ export function usePromptStorage() {
   return context
 }
 
-export function PromptStorageProvider({ children }: { children: JSX.Element }) {
+export function PromptStorageProvider(props: { children: JSX.Element }) {
   const value = usePromptStorageData()
   return (
     <PromptStorageContext.Provider value={value}>
-      {children}
+      {props.children}
     </PromptStorageContext.Provider>
   )
 }
@@ -49,11 +49,11 @@ function usePromptStorageData(): PromptStorageContextType {
   }, 300)
 
   // Query to fetch saved prompt
-  const query = useQuery({
-    queryKey: ["promptStorage", user?.uid],
+  const query = useQuery(() => ({
+    queryKey: ["promptStorage", user()?.uid],
     queryFn: async () => {
-      if (!user?.uid) throw new Error("No user")
-      const result = await getPromptDraft(user.uid)
+      if (!user()?.uid) throw new Error("No user")
+      const result = await getPromptDraft(user()!.uid)
       if (result instanceof Error) {
         // V3 API returns empty string instead of 404, so this shouldn't happen
         // But handle gracefully just in case
@@ -61,23 +61,23 @@ function usePromptStorageData(): PromptStorageContextType {
       }
       return result
     },
-    enabled: !!user,
+    enabled: !!user(),
     staleTime: 60 * 1000, // 60 seconds - prevent refetch while user is typing
     refetchOnMount: false, // Only fetch on initial load, not on remount
     refetchOnReconnect: false, // Don't refetch on reconnect
-  })
+  }))
 
   // Mutation to save prompt
-  const saveMutation = useMutation({
+  const saveMutation = useMutation(() => ({
     mutationFn: async ({ prompt }: { prompt: string }) => {
-      if (!user?.uid) throw new Error("No user")
-      await debounceSave(user.uid, prompt)
+      if (!user()?.uid) throw new Error("No user")
+      await debounceSave(user()!.uid, prompt)
       return { prompt }
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(["promptStorage", user?.uid], data)
+      queryClient.setQueryData(["promptStorage", user()?.uid], data)
     },
-  })
+  }))
 
   return {
     promptData: query.data ?? null,

@@ -31,15 +31,16 @@ export default function HomeScreen() {
 
   // Removed Live Mode modal state
 
-  usePersonalityPreload(user?.uid)
+  usePersonalityPreload(() => user()?.uid)
 
   // Handle URL parameters for opening modals
   createEffect(() => {
-    const openModal = searchParams.get("openModal") as ModalId
-    const openTab = searchParams.get("openTab")
-    const tokenSuccess = searchParams.get("tokenSuccess")
-    const subStatus = searchParams.get("sub_status")
-    const portalReturn = searchParams.get("portalReturn")
+    // SolidJS router: searchParams is a reactive object, access properties directly
+    const openModal = searchParams.openModal as ModalId
+    const openTab = searchParams.openTab
+    const tokenSuccess = searchParams.tokenSuccess
+    const subStatus = searchParams.sub_status
+    const portalReturn = searchParams.portalReturn
 
     // Clean up URL parameters immediately to prevent reopening on refresh
     // Using setSearchParams instead of window.history.replaceState to avoid conflicts
@@ -49,7 +50,7 @@ export default function HomeScreen() {
 
     // Invalidate user cache after subscription checkout to show updated subscription status
     if (subStatus) {
-      queryClient.invalidateQueries({ queryKey: ["user", user?.uid] })
+      queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
     }
 
     if (tokenSuccess === "true") {
@@ -60,15 +61,17 @@ export default function HomeScreen() {
       window.sessionStorage.setItem("token_success", "true")
     } else if (openModal) {
       // Use the enhanced createOpenHandler with the tab ID
-      if (openModal === "settings" && openTab) {
-        const openSettingsWithTab = modal.createOpenHandler("settings", openTab)
+      // SolidJS router params can be string | string[] - use first value if array
+      const tabId = Array.isArray(openTab) ? openTab[0] : openTab
+      if (openModal === "settings" && tabId) {
+        const openSettingsWithTab = modal.createOpenHandler("settings", tabId)
         openSettingsWithTab()
       } else {
         const openModalHandler = modal.createOpenHandler(openModal)
         openModalHandler()
       }
     }
-  }, [searchParams, modal, setSearchParams, queryClient, user?.uid])
+  })
 
   // Handle showing What's New modal when app is reloaded after update
   createEffect(() => {
@@ -107,7 +110,7 @@ export default function HomeScreen() {
         }
       }
     }
-  }, [openWhatsNew])
+  })
 
   const handleCameraOpen = () => {
     setIsCameraOpen(true)
@@ -117,14 +120,12 @@ export default function HomeScreen() {
     setIsCameraOpen(false)
   }
 
-  const handleCaptureImage =
-    ((imageDataURL: string) => {
-      // Forward the capture to SendMessage's handler
-      if (imageCaptureHandlerRef) {
-        imageCaptureHandlerRef(imageDataURL)
-      }
-    },
-    [])
+  const handleCaptureImage = (imageDataURL: string) => {
+    // Forward the capture to SendMessage's handler
+    if (imageCaptureHandlerRef) {
+      imageCaptureHandlerRef(imageDataURL)
+    }
+  }
 
   // Removed Live Mode handlers
 
@@ -136,7 +137,7 @@ export default function HomeScreen() {
           chatFeed={<ChatFeed />}
           sendMessage={
             /* Keep SendMessage mounted when camera is open to preserve attachment state */
-            <div style={{ display: isCameraOpen ? "none" : "block" }}>
+            <div style={{ display: isCameraOpen() ? "none" : "block" }}>
               <SendMessage
                 onCameraOpen={handleCameraOpen}
                 onImageCapture={(handler) => {
@@ -152,7 +153,7 @@ export default function HomeScreen() {
       </Suspense>
 
       <CameraModal
-        isOpen={isCameraOpen}
+        isOpen={isCameraOpen()}
         onClose={handleCameraClose}
         onCapture={handleCaptureImage}
       />

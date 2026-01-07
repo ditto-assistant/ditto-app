@@ -39,7 +39,7 @@ export function ThemeProvider(props: ThemeProviderProps) {
 
   // Local theme state - only used when user manually changes theme before preferences load
   const [localTheme, setLocalTheme] = createSignal<Theme>(
-    () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
+    (localStorage.getItem(storageKey) as Theme) || defaultTheme
   )
 
   // Derive effective theme: user preferences take priority over local state

@@ -1,4 +1,4 @@
-import React, { createEffect, createSignal } from "solid-js"
+import { createEffect, createSignal, type Component } from "solid-js"
 import "./ChatFeed.css"
 import { ChevronDown } from "lucide-solid"
 import { toast } from "sonner-solid"
@@ -29,43 +29,25 @@ import TypingIndicator from "./chat-message/TypingIndicator"
 function useTimeoutCleanup() {
   let timeoutsRef: Set<NodeJS.Timeout> = new Set()
 
-  const addTimeout =
-    ((timeout: NodeJS.Timeout) => {
-      timeoutsRef.add(timeout)
-    },
-    [])
+  const addTimeout = (timeout: NodeJS.Timeout) => {
+    timeoutsRef.add(timeout)
+  }
 
-  const clearAllTimeouts =
-    (() => {
-      timeoutsRef.forEach((timeout) => clearTimeout(timeout))
-      timeoutsRef.clear()
-    },
-    [])
+  const clearAllTimeouts = () => {
+    timeoutsRef.forEach((timeout) => clearTimeout(timeout))
+    timeoutsRef.clear()
+  }
 
   createEffect(() => {
     return () => {
       clearAllTimeouts()
     }
-  }, [clearAllTimeouts])
+  })
 
   return { addTimeout, clearAllTimeouts }
 }
 
-const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
-  children,
-  onScroll,
-  onScrollComplete,
-  className: containerClassName,
-  style: containerStyle,
-  scrollViewClassName,
-  initialScrollBehavior = "auto",
-  detectScrollToTop = () => {},
-  onScrollToTopRef,
-  forceScrollToBottomRef,
-  scrollContainerRefExternal,
-  hasOptimisticMessages,
-  onManualScrollStateChange, // Add callback to expose manual scroll state
-}) => {
+const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let scrollContainerRef!: HTMLDivElement
   let scrollButtonRef!: HTMLButtonElement
   const prefersReducedMotion = useReducedMotion()
@@ -93,104 +75,98 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
   let scrollHeightRef = 0
 
   // Define clearAllScrollFlags inside this component to access onManualScrollStateChange
-  const clearAllScrollFlags =
-    (() => {
-      userScrollingManualRef = false
-      userScrollingImageRef = false
-      userScrollingKeyboardRef = false
-      persistentManualScrollDuringStreamRef = false
-      isDetachedFromBottomRef = false
-      // Notify parent that manual scrolling has stopped
-      onManualScrollStateChange?.(false)
-    },
-    [onManualScrollStateChange])
+  const clearAllScrollFlags = () => {
+    userScrollingManualRef = false
+    userScrollingImageRef = false
+    userScrollingKeyboardRef = false
+    persistentManualScrollDuringStreamRef = false
+    isDetachedFromBottomRef = false
+    // Notify parent that manual scrolling has stopped
+    props.onManualScrollStateChange?.(false)
+  }
 
   let rafIdRef: number | null = null
-  const cancelRaf =
-    (() => {
-      if (rafIdRef !== null) {
-        cancelAnimationFrame(rafIdRef)
-        rafIdRef = null
-      }
-    },
-    [])
+  const cancelRaf = () => {
+    if (rafIdRef !== null) {
+      cancelAnimationFrame(rafIdRef)
+      rafIdRef = null
+    }
+  }
 
-  const scrollToBottom =
-    ((behavior: ScrollBehavior = "smooth") => {
-      if (!scrollContainerRef) return
+  const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
+    if (!scrollContainerRef) return
 
-      const scrollContainer = scrollContainerRef
+    const scrollContainer = scrollContainerRef
 
-      // Respect reduced motion preference
-      const effectiveBehavior = prefersReducedMotion ? "auto" : behavior
+    // Respect reduced motion preference
+    const effectiveBehavior = prefersReducedMotion() ? "auto" : behavior
 
-      // For immediate scrolling during streaming, reduce timeout
-      const delay =
-        effectiveBehavior === "auto"
-          ? SCROLL_CONSTANTS.IMMEDIATE_SCROLL_DELAY
-          : SCROLL_CONSTANTS.STANDARD_SCROLL_DELAY
+    // For immediate scrolling during streaming, reduce timeout
+    const delay =
+      effectiveBehavior === "auto"
+        ? SCROLL_CONSTANTS.IMMEDIATE_SCROLL_DELAY
+        : SCROLL_CONSTANTS.STANDARD_SCROLL_DELAY
 
-      const timeout = setTimeout(() => {
-        scrollContainer.scrollTo({
-          top: scrollContainer.scrollHeight,
-          behavior: effectiveBehavior,
-        })
-      }, delay)
+    const timeout = setTimeout(() => {
+      scrollContainer.scrollTo({
+        top: scrollContainer.scrollHeight,
+        behavior: effectiveBehavior,
+      })
+    }, delay)
 
-      addTimeout(timeout)
-    },
-    [prefersReducedMotion, addTimeout])
+    addTimeout(timeout)
+  }
 
   // Expose force scroll function to parent
-  const forceScrollToBottom: ForceScrollFunction =
-    (() => {
-      // Gate on detach state: don't force scroll if user is detached from bottom
-      if (isDetachedFromBottomRef) {
-        return
-      }
-
-      // Only clear manual scrolling flags if user hasn't intentionally scrolled up
-      // This allows users to interrupt auto-scroll during streaming
-      if (!userScrollingManualRef) {
-        clearAllScrollFlags()
-      } else {
-        return
-      }
-
-      // Force scroll to bottom immediately, but only if user hasn't manually scrolled up
-      if (scrollContainerRef && !userScrollingManualRef) {
-        const timeout1 = setTimeout(
-          () => scrollToBottom("auto"),
-          SCROLL_CONSTANTS.STANDARD_SCROLL_DELAY
-        )
-        const timeout2 = setTimeout(
-          () => scrollToBottom("auto"),
-          SCROLL_CONSTANTS.INITIAL_SCROLL_DELAY + 50
-        )
-        const timeout3 = setTimeout(
-          () => scrollToBottom("auto"),
-          SCROLL_CONSTANTS.INITIAL_SCROLL_DELAY * 3
-        )
-
-        addTimeout(timeout1)
-        addTimeout(timeout2)
-        addTimeout(timeout3)
-      }
-    },
-    [scrollToBottom, clearAllScrollFlags, addTimeout])
-
-  createEffect(() => {
-    if (onScrollToTopRef) {
-      onScrollToTopRef.current = detectScrollToTop
+  const forceScrollToBottom: ForceScrollFunction = () => {
+    // Gate on detach state: don't force scroll if user is detached from bottom
+    if (isDetachedFromBottomRef) {
+      return
     }
 
-    if (forceScrollToBottomRef) {
-      forceScrollToBottomRef.current = forceScrollToBottom
+    // Only clear manual scrolling flags if user hasn't intentionally scrolled up
+    // This allows users to interrupt auto-scroll during streaming
+    if (!userScrollingManualRef) {
+      clearAllScrollFlags()
+    } else {
+      return
+    }
+
+    // Force scroll to bottom immediately, but only if user hasn't manually scrolled up
+    if (scrollContainerRef && !userScrollingManualRef) {
+      const timeout1 = setTimeout(
+        () => scrollToBottom("auto"),
+        SCROLL_CONSTANTS.STANDARD_SCROLL_DELAY
+      )
+      const timeout2 = setTimeout(
+        () => scrollToBottom("auto"),
+        SCROLL_CONSTANTS.INITIAL_SCROLL_DELAY + 50
+      )
+      const timeout3 = setTimeout(
+        () => scrollToBottom("auto"),
+        SCROLL_CONSTANTS.INITIAL_SCROLL_DELAY * 3
+      )
+
+      addTimeout(timeout1)
+      addTimeout(timeout2)
+      addTimeout(timeout3)
+    }
+  }
+
+  createEffect(() => {
+    const detectScrollToTop = props.detectScrollToTop || (() => {})
+
+    if (props.onScrollToTopRef) {
+      props.onScrollToTopRef.current = detectScrollToTop
+    }
+
+    if (props.forceScrollToBottomRef) {
+      props.forceScrollToBottomRef.current = forceScrollToBottom
     }
 
     // expose internal scroll container to parent
-    if (scrollContainerRefExternal) {
-      scrollContainerRefExternal.current = scrollContainerRef
+    if (props.scrollContainerRefExternal) {
+      props.scrollContainerRefExternal.current = scrollContainerRef
     }
 
     if (scrollContainerRef) {
@@ -226,7 +202,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
       }
 
       const handleImageLoad = () => {
-        if (isScrolledToBottom && !userScrollingImageRef) {
+        if (isScrolledToBottom() && !userScrollingImageRef) {
           const timeout = setTimeout(
             () => scrollToBottom("auto"),
             SCROLL_CONSTANTS.STANDARD_SCROLL_DELAY
@@ -264,17 +240,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
         clearTimeout(streamingTimeoutRef)
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    detectScrollToTop,
-    isScrolledToBottom,
-    onScrollToTopRef,
-    forceScrollToBottom,
-    scrollToBottom,
-    addTimeout,
-    scrollContainerRefExternal,
-    // Refs are intentionally omitted - ref.current values don't trigger re-renders
-  ])
+  })
 
   createEffect(() => {
     const initialHeight = window.innerHeight
@@ -323,7 +289,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
             button.style.transition = UI_CONSTANTS.BUTTON_TRANSITION_UP
           }
 
-          if (isScrolledToBottom) {
+          if (isScrolledToBottom()) {
             const timeout = setTimeout(
               () => scrollToBottom("auto"),
               SCROLL_CONSTANTS.KEYBOARD_SCROLL_DELAY
@@ -353,145 +319,132 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
       }
       if (scrollTimeout) clearTimeout(scrollTimeout)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isScrolledToBottom, scrollToBottom, addTimeout])
-  // Refs are intentionally omitted to prevent infinite re-renders
+  })
 
   // RAF debounced scroll handler ref to prevent conflicts with streaming updates
   let scrollRafRef: number | null = null
 
-  const handleScroll =
-    ((e: React.UIEvent<HTMLDivElement>) => {
+  const handleScroll = (e: Event) => {
+    if (!scrollContainerRef) return
+
+    // Cancel any pending RAF callback
+    if (scrollRafRef !== null) {
+      cancelAnimationFrame(scrollRafRef)
+    }
+
+    const detectScrollToTop = props.detectScrollToTop || (() => {})
+
+    // Defer heavy scroll logic to RAF to avoid conflicts with streaming updates
+    scrollRafRef = requestAnimationFrame(() => {
+      scrollRafRef = null
+
       if (!scrollContainerRef) return
 
-      // Cancel any pending RAF callback
-      if (scrollRafRef !== null) {
-        cancelAnimationFrame(scrollRafRef)
+      const scrollContainer = scrollContainerRef
+      const scrollTop = scrollContainer.scrollTop
+      const scrollHeight = scrollContainer.scrollHeight
+      const clientHeight = scrollContainer.clientHeight
+
+      const distanceFromBottom = scrollHeight - scrollTop - clientHeight
+      const isBottom =
+        distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+
+      // Detect scroll direction
+      const isStreamingMode = streamingTimeoutRef !== null
+
+      // Explicit detach tracking: check if user is detached from bottom
+      // Detach when user scrolls away beyond DETACH_THRESHOLD, regardless of content changes
+      const isDetached = distanceFromBottom > SCROLL_CONSTANTS.DETACH_THRESHOLD
+      const isReattached =
+        distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
+
+      // Update detach state
+      if (isDetached && !isDetachedFromBottomRef) {
+        // User just detached - mark it and record timestamp
+        isDetachedFromBottomRef = true
+        lastManualScrollAtRef = Date.now()
+        userScrollingManualRef = true
+        persistentManualScrollDuringStreamRef = true
+        props.onManualScrollStateChange?.(true)
+      } else if (isReattached && isDetachedFromBottomRef) {
+        // User returned to bottom - clear detach state
+        const timeSinceLastScroll = Date.now() - lastManualScrollAtRef
+        // Only reattach if enough time has passed (cooldown) or user is truly at bottom
+        if (
+          timeSinceLastScroll > SCROLL_CONSTANTS.MANUAL_SCROLL_COOLDOWN_MS ||
+          distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
+        ) {
+          isDetachedFromBottomRef = false
+          clearAllScrollFlags()
+        }
       }
 
-      // Defer heavy scroll logic to RAF to avoid conflicts with streaming updates
-      scrollRafRef = requestAnimationFrame(() => {
-        scrollRafRef = null
+      // Legacy manual scroll detection for backward compatibility
+      if (!isBottom && isScrolledToBottom()) {
+        const contentUnchanged = scrollHeight === scrollHeightRef
 
-        if (!scrollContainerRef) return
+        if (isStreamingMode) {
+          const significantScrollUp =
+            scrollTop <
+            prevScrollTopRef - SCROLL_CONSTANTS.SIGNIFICANT_SCROLL_UP
+          const awayFromBottom =
+            distanceFromBottom > SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
 
-        const scrollContainer = scrollContainerRef
-        const scrollTop = scrollContainer.scrollTop
-        const scrollHeight = scrollContainer.scrollHeight
-        const clientHeight = scrollContainer.clientHeight
+          if (significantScrollUp && awayFromBottom) {
+            userScrollingManualRef = true
+            persistentManualScrollDuringStreamRef = true
+            props.onManualScrollStateChange?.(true)
+          }
+        } else {
+          const scrolledUp =
+            scrollTop <
+            prevScrollTopRef - SCROLL_CONSTANTS.SIGNIFICANT_SCROLL_UP
+          if (scrolledUp && contentUnchanged) {
+            userScrollingManualRef = true
+            props.onManualScrollStateChange?.(true)
+            const timeout = setTimeout(() => {
+              userScrollingManualRef = false
+              props.onManualScrollStateChange?.(false)
+            }, SCROLL_CONSTANTS.MANUAL_SCROLL_CLEAR_TIMEOUT_NORMAL)
+            addTimeout(timeout)
+          }
+        }
+      }
 
-        const distanceFromBottom = scrollHeight - scrollTop - clientHeight
-        const isBottom =
-          distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
-
-        // Detect scroll direction
-        const isStreamingMode = streamingTimeoutRef !== null
-
-        // Explicit detach tracking: check if user is detached from bottom
-        // Detach when user scrolls away beyond DETACH_THRESHOLD, regardless of content changes
-        const isDetached =
-          distanceFromBottom > SCROLL_CONSTANTS.DETACH_THRESHOLD
-        const isReattached =
+      // If user scrolled back to bottom, clear all flags
+      if (isReattached) {
+        const isActuallyAtBottom =
           distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
-
-        // Update detach state
-        if (isDetached && !isDetachedFromBottomRef) {
-          // User just detached - mark it and record timestamp
-          isDetachedFromBottomRef = true
-          lastManualScrollAtRef = Date.now()
-          userScrollingManualRef = true
-          persistentManualScrollDuringStreamRef = true
-          onManualScrollStateChange?.(true)
-        } else if (isReattached && isDetachedFromBottomRef) {
-          // User returned to bottom - clear detach state
-          const timeSinceLastScroll = Date.now() - lastManualScrollAtRef
-          // Only reattach if enough time has passed (cooldown) or user is truly at bottom
-          if (
-            timeSinceLastScroll > SCROLL_CONSTANTS.MANUAL_SCROLL_COOLDOWN_MS ||
-            distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
-          ) {
-            isDetachedFromBottomRef = false
-            clearAllScrollFlags()
-          }
+        if (isActuallyAtBottom) {
+          clearAllScrollFlags()
         }
+      }
 
-        // Legacy manual scroll detection for backward compatibility
-        if (!isBottom && isScrolledToBottom) {
-          const contentUnchanged = scrollHeight === scrollHeightRef
+      setIsScrolledToBottom(isBottom)
+      setShowScrollToBottom(!isBottom)
 
-          if (isStreamingMode) {
-            const significantScrollUp =
-              scrollTop <
-              prevScrollTopRef - SCROLL_CONSTANTS.SIGNIFICANT_SCROLL_UP
-            const awayFromBottom =
-              distanceFromBottom >
-              SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+      const isNearTop = scrollTop < SCROLL_CONSTANTS.SCROLL_TO_TOP_THRESHOLD
 
-            if (significantScrollUp && awayFromBottom) {
-              userScrollingManualRef = true
-              persistentManualScrollDuringStreamRef = true
-              onManualScrollStateChange?.(true)
-            }
-          } else {
-            const scrolledUp =
-              scrollTop <
-              prevScrollTopRef - SCROLL_CONSTANTS.SIGNIFICANT_SCROLL_UP
-            if (scrolledUp && contentUnchanged) {
-              userScrollingManualRef = true
-              onManualScrollStateChange?.(true)
-              const timeout = setTimeout(() => {
-                userScrollingManualRef = false
-                onManualScrollStateChange?.(false)
-              }, SCROLL_CONSTANTS.MANUAL_SCROLL_CLEAR_TIMEOUT_NORMAL)
-              addTimeout(timeout)
-            }
-          }
-        }
+      if (
+        isNearTop &&
+        scrollTop < prevScrollTopRef &&
+        scrollHeightRef === scrollHeight
+      ) {
+        detectScrollToTop()
+      }
 
-        // If user scrolled back to bottom, clear all flags
-        if (isReattached) {
-          const isActuallyAtBottom =
-            distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
-          if (isActuallyAtBottom) {
-            clearAllScrollFlags()
-          }
-        }
+      prevScrollTopRef = scrollTop
+      scrollHeightRef = scrollHeight
 
-        setIsScrolledToBottom(isBottom)
-        setShowScrollToBottom(!isBottom)
-
-        const isNearTop = scrollTop < SCROLL_CONSTANTS.SCROLL_TO_TOP_THRESHOLD
-
-        if (
-          isNearTop &&
-          scrollTop < prevScrollTopRef &&
-          scrollHeightRef === scrollHeight
-        ) {
-          detectScrollToTop()
-        }
-
-        prevScrollTopRef = scrollTop
-        scrollHeightRef = scrollHeight
-
-        if (onScroll) {
-          onScroll(e.nativeEvent)
-        }
-      })
-    },
-    [
-      isScrolledToBottom,
-      detectScrollToTop,
-      onScroll,
-      clearAllScrollFlags,
-      addTimeout,
-      onManualScrollStateChange,
-      setIsScrolledToBottom,
-      setShowScrollToBottom,
-    ])
+      if (props.onScroll) {
+        props.onScroll(e)
+      }
+    })
+  }
 
   createEffect(() => {
     // Only enter streaming mode if there are optimistic messages
-    if (!hasOptimisticMessages) {
+    if (!props.hasOptimisticMessages) {
       // Clear any existing streaming timeout and RAF when no generation is happening
       if (streamingTimeoutRef) {
         clearTimeout(streamingTimeoutRef)
@@ -666,18 +619,10 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
       rafIdRef = requestAnimationFrame(tick)
     }
 
-    if (onScrollComplete) {
-      onScrollComplete()
+    if (props.onScrollComplete) {
+      props.onScrollComplete()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    hasOptimisticMessages,
-    onScrollComplete,
-    scrollToBottom,
-    addTimeout,
-    cancelRaf,
-    // Refs are intentionally omitted - ref.current values don't trigger re-renders
-  ])
+  })
 
   // Cleanup on unmount
   createEffect(() => {
@@ -690,27 +635,27 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
         scrollRafRef = null
       }
     }
-  }, [clearAllTimeouts, cancelRaf])
+  })
 
   return (
-    <div className={containerClassName} style={containerStyle}>
+    <div class={props.className} style={props.style}>
       <div
         ref={scrollContainerRef}
-        className={scrollViewClassName || "custom-scroll-view"}
+        class={props.scrollViewClassName || "custom-scroll-view"}
         onScroll={handleScroll}
         style={{
-          overflowY: "auto",
+          "overflow-y": "auto",
           height: "100%",
           position: "relative",
         }}
       >
-        {children}
+        {props.children}
       </div>
 
-      {showScrollToBottom && (
+      {showScrollToBottom() && (
         <button
           ref={scrollButtonRef}
-          className={`follow-button ${
+          class={`follow-button ${
             streamingTimeoutRef && !userScrollingManualRef
               ? "streaming-interrupted"
               : ""
@@ -732,17 +677,17 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = ({
           style={{
             visibility: "visible",
             display: "flex",
-            pointerEvents: "auto",
-            boxShadow: "0 2px 10px rgba(0, 0, 0, 0.3)",
-            touchAction: "none",
-            fontSize: "var(--font-size-default)",
+            "pointer-events": "auto",
+            "box-shadow": "0 2px 10px rgba(0, 0, 0, 0.3)",
+            "touch-action": "none",
+            "font-size": "var(--font-size-default)",
           }}
           onTouchStart={(e) => {
             e.stopPropagation()
           }}
         >
           <ChevronDown size={18} />
-          <span id="scroll-to-bottom-description" className="sr-only">
+          <span id="scroll-to-bottom-description" class="sr-only">
             {streamingTimeoutRef && !userScrollingManualRef
               ? "Auto-scroll was interrupted while new messages were being generated. Click to resume automatically following new messages."
               : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION}
@@ -779,11 +724,11 @@ const ChatFeed: Component = () => {
         lastAssistantMessageIdRef = lastAssistantMessage.id
       }
     }
-  }, [messages])
+  })
 
   // Detect stream completion and trigger scroll when appropriate
   createEffect(() => {
-    const isCurrentlyStreaming = isWaitingForResponse || !!optimisticMessage
+    const isCurrentlyStreaming = isWaitingForResponse() || !!optimisticMessage
 
     // Detect transition from streaming to not streaming
     if (wasStreamingRef && !isCurrentlyStreaming) {
@@ -802,12 +747,16 @@ const ChatFeed: Component = () => {
         // Only scroll if:
         // 1. User was anchored (not manually scrolled away)
         // 2. A new message arrived (or this is the first message we're tracking)
-        if (hasNewMessage && !manualScrollStateRef && forceScrollToBottomRef) {
+        if (
+          hasNewMessage &&
+          !manualScrollStateRef &&
+          forceScrollToBottomRef.current
+        ) {
           // Schedule scroll after DOM has rendered new content
           requestAnimationFrame(() => {
             setTimeout(() => {
-              if (forceScrollToBottomRef) {
-                forceScrollToBottomRef()
+              if (forceScrollToBottomRef.current) {
+                forceScrollToBottomRef.current()
               }
             }, 200) // Delay to ensure DOM has fully rendered
           })
@@ -821,14 +770,14 @@ const ChatFeed: Component = () => {
 
     // Update streaming state
     wasStreamingRef = isCurrentlyStreaming
-  }, [isWaitingForResponse, optimisticMessage, messages])
+  })
 
   // Listen for scroll trigger event after stream completes (fallback for app reopen scenario)
   createEffect(() => {
     const handleScrollToBottom = () => {
       // Only scroll if user hasn't manually scrolled away
-      if (!manualScrollStateRef && forceScrollToBottomRef) {
-        forceScrollToBottomRef()
+      if (!manualScrollStateRef && forceScrollToBottomRef.current) {
+        forceScrollToBottomRef.current()
       }
     }
 
@@ -842,16 +791,18 @@ const ChatFeed: Component = () => {
         handleScrollToBottom
       )
     }
-  }, [])
+  })
 
   const [messagesVisible, setMessagesVisible] = createSignal(false)
   const [shouldFetchNext, setShouldFetchNext] = createSignal(false)
   let initialRenderRef = true
   let fetchingRef = false
-  let detectScrollToTopRef: ScrollDetectionFunction | null = null
-  let forceScrollToBottomRef: ForceScrollFunction | null = null
+  const detectScrollToTopRef = {
+    current: null as ScrollDetectionFunction | null,
+  }
+  const forceScrollToBottomRef = { current: null as ForceScrollFunction | null }
+  const messagesScrollViewRef = { current: null as HTMLDivElement | null }
   let previousSyncCountRef = 0
-  let messagesScrollViewRef!: HTMLDivElement
   let manualScrollStateRef = false // Track manual scroll state from child component
   let lastAssistantMessageIdRef: string | null = null // Track last assistant message ID for completion detection
   let wasStreamingRef = false // Track previous streaming state
@@ -862,9 +813,13 @@ const ChatFeed: Component = () => {
   const hasOptimisticMessages = !!optimisticMessage
 
   createEffect(() => {
-    if (messagesVisible && forceScrollToBottomRef && hasOptimisticMessages) {
+    if (
+      messagesVisible() &&
+      forceScrollToBottomRef.current &&
+      hasOptimisticMessages
+    ) {
       // Check if user has manually scrolled up before forcing scroll
-      const scrollContainer = messagesScrollViewRef
+      const scrollContainer = messagesScrollViewRef.current
       if (scrollContainer) {
         const currentDistanceFromBottom =
           scrollContainer.scrollHeight -
@@ -876,38 +831,41 @@ const ChatFeed: Component = () => {
           currentDistanceFromBottom < SCROLL_CONSTANTS.NEAR_BOTTOM_THRESHOLD ||
           !manualScrollStateRef
         ) {
-          forceScrollToBottomRef()
+          forceScrollToBottomRef.current()
         }
       }
     }
-  }, [messagesVisible, hasOptimisticMessages])
+  })
 
   // Force scroll to bottom when a new optimistic message is added (user sending new message)
   createEffect(() => {
-    if (optimisticMessage && forceScrollToBottomRef) {
+    if (optimisticMessage() && forceScrollToBottomRef.current) {
       // Force scroll to bottom for new optimistic message
-      forceScrollToBottomRef()
+      forceScrollToBottomRef.current()
       // Extra persistence for new messages
       const timeout = setTimeout(() => {
-        if (forceScrollToBottomRef) {
-          forceScrollToBottomRef()
+        if (forceScrollToBottomRef.current) {
+          forceScrollToBottomRef.current()
         }
       }, SCROLL_CONSTANTS.NEW_MESSAGE_SCROLL_DELAY)
       addTimeout(timeout)
     }
-  }, [optimisticMessage, addTimeout])
+  })
 
   // Force scroll to bottom when sync indicators appear (if user is at bottom)
   // This handles the case where sync indicators appear 1 second after messages complete
   // and can cause message bubbles to grow slightly, pushing the user's view up if they're at the bottom
   createEffect(() => {
-    const currentSyncCount = syncsInProgress.size
+    const currentSyncCount = syncsInProgress().size
     const previousSyncCount = previousSyncCountRef
 
     // Check if a new sync started (sync count increased)
-    if (currentSyncCount > previousSyncCount && forceScrollToBottomRef) {
+    if (
+      currentSyncCount > previousSyncCount &&
+      forceScrollToBottomRef.current
+    ) {
       // Check if user is currently at or near bottom using ref instead of DOM query
-      const scrollContainer = messagesScrollViewRef
+      const scrollContainer = messagesScrollViewRef.current
       if (scrollContainer) {
         const currentDistanceFromBottom =
           scrollContainer.scrollHeight -
@@ -922,8 +880,8 @@ const ChatFeed: Component = () => {
           SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
         ) {
           const scrollAbsoluteBottom = () => {
-            if (!messagesScrollViewRef) return
-            const el = messagesScrollViewRef
+            if (!messagesScrollViewRef.current) return
+            const el = messagesScrollViewRef.current
             // Snap to absolute bottom immediately (ignore manual flags)
             el.scrollTop = el.scrollHeight
           }
@@ -938,8 +896,8 @@ const ChatFeed: Component = () => {
             // Try direct snap first
             scrollAbsoluteBottom()
             // Also trigger the internal force scroll as a secondary nudge
-            if (forceScrollToBottomRef) {
-              forceScrollToBottomRef()
+            if (forceScrollToBottomRef.current) {
+              forceScrollToBottomRef.current()
             }
           }, SCROLL_CONSTANTS.SYNC_SCROLL_DELAY)
           addTimeout(timeout)
@@ -957,19 +915,19 @@ const ChatFeed: Component = () => {
 
     // Update the previous sync count
     previousSyncCountRef = currentSyncCount
-  }, [syncsInProgress, addTimeout])
+  })
 
   createEffect(() => {
     // Don't check sync status while streaming - it causes excessive requests
     if (!isLoading && !isStreaming && messages.length > 0) {
       checkStatuses(messages.map((msg) => msg.id))
     }
-  }, [isLoading, isStreaming, messages, checkStatuses])
+  })
 
   createEffect(() => {
     let isMounted = true
 
-    if (!isLoading && (messages.length > 0 || optimisticMessage)) {
+    if (!isLoading && (messages.length > 0 || optimisticMessage())) {
       requestAnimationFrame(() => {
         if (!isMounted) return
         if (isMobile && isIOS) {
@@ -990,24 +948,22 @@ const ChatFeed: Component = () => {
     return () => {
       isMounted = false
     }
-  }, [isLoading, messages, isMobile, isIOS, addTimeout, optimisticMessage])
+  })
 
-  const handleScrollToTop =
-    (() => {
-      if (hasNextPage && !isLoading && !isFetchingNextPage && !fetchingRef) {
-        fetchingRef = true
-        setShouldFetchNext(true)
-      }
-    },
-    [hasNextPage, isLoading, isFetchingNextPage])
+  const handleScrollToTop = () => {
+    if (hasNextPage && !isLoading && !isFetchingNextPage && !fetchingRef) {
+      fetchingRef = true
+      setShouldFetchNext(true)
+    }
+  }
 
   createEffect(() => {
     const fetchOlderMessages = async () => {
-      if (!shouldFetchNext) return
+      if (!shouldFetchNext()) return
 
       try {
         // Get initial scroll position using ref instead of DOM query
-        const scrollContainer = messagesScrollViewRef
+        const scrollContainer = messagesScrollViewRef.current
         let prevHeight = 0
 
         if (scrollContainer) {
@@ -1041,44 +997,42 @@ const ChatFeed: Component = () => {
       }
     }
 
-    if (shouldFetchNext) {
+    if (shouldFetchNext()) {
       fetchOlderMessages()
     }
-  }, [shouldFetchNext, fetchNextPage, addTimeout])
+  })
 
-  const handleShowMemories =
-    (async (message: OptimisticMemory) => {
-      try {
-        await showMemoryNetwork(message)
-      } catch (error) {
-        console.error("Error showing memory network:", error)
-        toast.error("Failed to show memory network")
-      }
-    },
-    [showMemoryNetwork])
+  const handleShowMemories = async (message: OptimisticMemory) => {
+    try {
+      await showMemoryNetwork(message)
+    } catch (error) {
+      console.error("Error showing memory network:", error)
+      toast.error("Failed to show memory network")
+    }
+  }
 
   // Cleanup on unmount
   createEffect(() => {
     return () => {
       clearAllTimeouts()
     }
-  }, [clearAllTimeouts])
+  })
 
   return (
-    <div className="chat-feed-container">
+    <div class="chat-feed-container">
       {isFetchingNextPage && (
         <div
-          className="loading-indicator"
-          style={{ position: "sticky", top: 0, zIndex: 10 }}
+          class="loading-indicator"
+          style={{ position: "sticky", top: 0, "z-index": 10 }}
         >
-          <div className="loading-spinner"></div>
+          <div class="loading-spinner"></div>
           <div>Loading more messages...</div>
         </div>
       )}
 
       {isLoading ? (
-        <div className="empty-chat-message">
-          <div className="loading-spinner"></div>
+        <div class="empty-chat-message">
+          <div class="loading-spinner"></div>
           <p>Loading conversation...</p>
         </div>
       ) : messages.length > 0 || optimisticMessage ? (
@@ -1092,23 +1046,22 @@ const ChatFeed: Component = () => {
           scrollContainerRefExternal={messagesScrollViewRef}
           hasOptimisticMessages={hasOptimisticMessages}
           onManualScrollStateChange={(isManualScrolling) => {
-            // eslint-disable-next-line react-hooks/immutability
             manualScrollStateRef = isManualScrolling
           }}
           style={{
-            opacity: messagesVisible ? 1 : 0,
+            opacity: messagesVisible() ? 1 : 0,
             transition: UI_CONSTANTS.OPACITY_TRANSITION,
           }}
         >
           {/* Render server messages */}
           {messages
             .map((message, index) => {
-              const syncState = syncsInProgress.get(message.id)
+              const syncState = syncsInProgress().get(message.id)
               const showSync = !!syncState
               const syncStage = syncState?.stage || 1
 
               return (
-                <div key={message.id || index} className="message-pair">
+                <div class="message-pair">
                   {message.input && message.input.length > 0 && (
                     <ChatMessage
                       inputParts={message.input}
@@ -1155,19 +1108,19 @@ const ChatFeed: Component = () => {
             })
             .reverse()}
 
-          {optimisticMessage && (
-            <div key={optimisticMessage.id} className="message-pair">
-              {optimisticMessage.input &&
-                optimisticMessage.input.length > 0 && (
+          {optimisticMessage() && (
+            <div class="message-pair">
+              {optimisticMessage()!.input &&
+                (optimisticMessage()!.input?.length ?? 0) > 0 && (
                   <ChatMessage
-                    inputParts={optimisticMessage.input}
-                    timestamp={optimisticMessage.timestamp}
+                    inputParts={optimisticMessage()!.input}
+                    timestamp={optimisticMessage()!.timestamp}
                     isUser={true}
                     isOptimistic={true}
                     menuProps={{
-                      id: optimisticMessage.id,
+                      id: optimisticMessage()!.id,
                       onShowMemories: () =>
-                        handleShowMemories(optimisticMessage),
+                        handleShowMemories(optimisticMessage()!),
                     }}
                     showSyncIndicator={false}
                     syncStage={1}
@@ -1176,14 +1129,14 @@ const ChatFeed: Component = () => {
 
               {/* Assistant message (output) - render immediately for streaming */}
               <ChatMessage
-                outputParts={optimisticMessage.output}
-                timestamp={optimisticMessage.timestamp}
+                outputParts={optimisticMessage()!.output}
+                timestamp={optimisticMessage()!.timestamp}
                 isUser={false}
                 isOptimistic={true}
-                imagePartial={optimisticMessage.generatedImagePartial}
+                imagePartial={optimisticMessage()!.generatedImagePartial}
                 menuProps={{
-                  id: optimisticMessage.id,
-                  onShowMemories: () => handleShowMemories(optimisticMessage),
+                  id: optimisticMessage()!.id,
+                  onShowMemories: () => handleShowMemories(optimisticMessage()!),
                 }}
                 showSyncIndicator={false}
                 syncStage={1}
@@ -1192,16 +1145,16 @@ const ChatFeed: Component = () => {
           )}
 
           {/* Show typing indicator when streaming is detected but no optimistic message exists (app reopen scenario) */}
-          {!optimisticMessage && isWaitingForResponse && (
-            <div className="message-pair">
-              <div className="flex items-start gap-2 px-3 py-2">
+          {!optimisticMessage() && isWaitingForResponse() && (
+            <div class="message-pair">
+              <div class="flex items-start gap-2 px-3 py-2">
                 <TypingIndicator />
               </div>
             </div>
           )}
         </CustomScrollToBottom>
       ) : (
-        <div className="empty-chat-message">
+        <div class="empty-chat-message">
           <p>No messages yet. Start a conversation!</p>
         </div>
       )}
@@ -1209,5 +1162,4 @@ const ChatFeed: Component = () => {
   )
 }
 
-ChatFeed.displayName = "ChatFeed"
 export default ChatFeed

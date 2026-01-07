@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import React, { createContext, createEffect, useContext } from "solid-js"
+import { createContext, createEffect, useContext } from "solid-js"
 import {
   ConversationCountResponse,
   getConversationCount,
@@ -31,17 +31,17 @@ export function createMemoryCount(): MemoryCountContextValue {
 }
 
 interface MemoryCountProviderProps {
-  children: JSX.Element
+  children: import("solid-js").JSX.Element
 }
 
-export function MemoryCountProvider({ children }: MemoryCountProviderProps) {
+export function MemoryCountProvider(props: MemoryCountProviderProps) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  const query = useQuery<ConversationCountResponse, Error>({
-    queryKey: ["memory-count", user?.uid],
+  const query = useQuery<ConversationCountResponse, Error>(() => ({
+    queryKey: ["memory-count", user()?.uid],
     queryFn: async (): Promise<ConversationCountResponse> => {
-      if (!user?.uid) {
+      if (!user()?.uid) {
         throw new Error("User not authenticated")
       }
 
@@ -51,36 +51,38 @@ export function MemoryCountProvider({ children }: MemoryCountProviderProps) {
       }
       return result
     },
-    enabled: !!user?.uid,
+    enabled: !!user()?.uid,
     staleTime: ONE_HOUR_MS, // 1 hour cache (persisted to IndexedDB)
     gcTime: ONE_HOUR_MS,
     refetchOnWindowFocus: false, // Don't refetch if data is cached
     refetchOnMount: false,
-  })
+  }))
 
   // Handle real-time updates by invalidating the query
   // Set up event listeners for real-time updates
   createEffect(() => {
     const handleMemoryUpdate = () => {
-      queryClient.invalidateQueries({ queryKey: ["memory-count", user?.uid] })
+      queryClient.invalidateQueries({ queryKey: ["memory-count", user()?.uid] })
     }
 
-    if (user?.uid) {
+    if (user()?.uid) {
       return onMemoryUpdated(handleMemoryUpdate)
     }
-  }, [queryClient, user])
+  })
 
   const contextValue: MemoryCountContextValue = {
     count: query.data?.count ?? 0,
     loading: query.isLoading,
     error: query.error?.message ?? null,
     refetch: () =>
-      queryClient.invalidateQueries({ queryKey: ["memory-count", user?.uid] }),
+      queryClient.invalidateQueries({
+        queryKey: ["memory-count", user()?.uid],
+      }),
   }
 
   return (
     <MemoryCountContext.Provider value={contextValue}>
-      {children}
+      {props.children}
     </MemoryCountContext.Provider>
   )
 }

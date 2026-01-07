@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from "solid-js"
+import { Accessor, createMemo, createSignal } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { useServices } from "./useServices"
 import { useUser } from "./useUser"
@@ -21,32 +21,34 @@ export interface FilterValues {
  * Interface for the return type of useAllServices
  */
 export interface AllServicesData {
-  // Original data
-  promptModels: LLMModel[]
-  imageModels: ImageModel[]
+  // Original data (Accessors from createMemo)
+  promptModels: Accessor<LLMModel[]>
+  imageModels: Accessor<ImageModel[]>
 
-  // Grouped data by family
-  groupedPromptModels: Record<string, LLMModel[]>
-  groupedImageModels: Record<
-    string,
-    {
-      square: ImageModel[]
-      landscape: ImageModel[]
-      portrait: ImageModel[]
-    }
+  // Grouped data by family (Accessors from createMemo)
+  groupedPromptModels: Accessor<Record<string, LLMModel[]>>
+  groupedImageModels: Accessor<
+    Record<
+      string,
+      {
+        square: ImageModel[]
+        landscape: ImageModel[]
+        portrait: ImageModel[]
+      }
+    >
   >
 
-  // Filtered data (based on active filters)
-  filteredPromptModels: LLMModel[]
-  filteredImageModels: ImageModel[]
+  // Filtered data (Accessors from createMemo)
+  filteredPromptModels: Accessor<LLMModel[]>
+  filteredImageModels: Accessor<ImageModel[]>
 
   // Loading states
   isLoadingPromptModels: boolean
   isLoadingImageModels: boolean
 
-  // Filter handling
-  promptFilters: FilterValues
-  imageFilters: FilterValues
+  // Filter handling (Signal accessors and setters)
+  promptFilters: Accessor<FilterValues>
+  imageFilters: Accessor<FilterValues>
   setPromptFilters: (filters: FilterValues) => void
   setImageFilters: (filters: FilterValues) => void
 }
@@ -124,32 +126,33 @@ export function useAllServices(): AllServicesData {
   const allPromptModels = createMemo(() => {
     if (!promptModels.data) return []
     return promptModels.data.pages.flatMap((page) => page?.items ?? [])
-  }, [promptModels.data])
+  })
 
   // Get all image models by flattening the pages
   const allImageModels = createMemo(() => {
     if (!imageModels.data) return []
     return imageModels.data.pages.flatMap((page) => page?.items ?? [])
-  }, [imageModels.data])
+  })
 
   // Automatically fetch all pages when more are available
   createMemo(() => {
     if (promptModels.hasNextPage && !promptModels.isFetchingNextPage) {
       promptModels.fetchNextPage()
     }
-  }, [promptModels])
+  })
 
   createMemo(() => {
     if (imageModels.hasNextPage && !imageModels.isFetchingNextPage) {
       imageModels.fetchNextPage()
     }
-  }, [imageModels])
+  })
 
   // Group prompt models by model family
   const groupedPromptModels = createMemo(() => {
-    if (allPromptModels.length === 0) return {}
+    const models = allPromptModels()
+    if (models.length === 0) return {}
 
-    return allPromptModels.reduce<Record<string, LLMModel[]>>((acc, model) => {
+    return models.reduce<Record<string, LLMModel[]>>((acc, model) => {
       // If model has no family, use provider as family
       const family = model.modelFamilyDisplayName || model.provider
 
@@ -160,13 +163,14 @@ export function useAllServices(): AllServicesData {
       acc[family].push(model)
       return acc
     }, {})
-  }, [allPromptModels])
+  })
 
   // Group image models by family and orientation
   const groupedImageModels = createMemo(() => {
-    if (allImageModels.length === 0) return {}
+    const models = allImageModels()
+    if (models.length === 0) return {}
 
-    return allImageModels.reduce<
+    return models.reduce<
       Record<
         string,
         {
@@ -199,16 +203,18 @@ export function useAllServices(): AllServicesData {
 
       return acc
     }, {})
-  }, [allImageModels])
+  })
 
   // Filter prompt models based on active filters
   const filteredPromptModels = createMemo(() => {
-    if (allPromptModels.length === 0) return []
+    const models = allPromptModels()
+    const filters = promptFilters()
+    if (models.length === 0) return []
 
-    let filtered = [...allPromptModels]
+    let filtered = [...models]
 
     // Filter by price/tier (free/premium)
-    if (promptFilters.pricing === "free") {
+    if (filters.pricing === "free") {
       filtered = filtered.filter((model) => {
         // Models are free if they have no cost OR if their name contains llama-4
         return (
@@ -217,7 +223,7 @@ export function useAllServices(): AllServicesData {
           model.name.toLowerCase().includes("llama-4")
         )
       })
-    } else if (promptFilters.pricing === "premium") {
+    } else if (filters.pricing === "premium") {
       filtered = filtered.filter((model) => {
         // Models are premium if they have cost AND don't contain llama-4
         return (
@@ -229,28 +235,28 @@ export function useAllServices(): AllServicesData {
     }
 
     // Filter by image support
-    if (promptFilters.imageSupport) {
+    if (filters.imageSupport) {
       filtered = filtered.filter((model) => model.attachableImageCount > 0)
     }
 
     // Filter by vendor
-    if (promptFilters.vendor) {
+    if (filters.vendor) {
       filtered = filtered.filter(
-        (model) => model.provider.toLowerCase() === promptFilters.vendor
+        (model) => model.provider.toLowerCase() === filters.vendor
       )
     }
 
     // Filter by model family
-    if (promptFilters.modelFamily) {
+    if (filters.modelFamily) {
       filtered = filtered.filter(
         (model) =>
           (model.modelFamilyDisplayName || model.provider) ===
-          promptFilters.modelFamily
+          filters.modelFamily
       )
     }
 
     // Filter by speed
-    if (promptFilters.speed) {
+    if (filters.speed) {
       const speedMap: Record<string, number[]> = {
         slow: [1, 2],
         medium: [3],
@@ -259,10 +265,8 @@ export function useAllServices(): AllServicesData {
       }
 
       filtered = filtered.filter((model) => {
-        if (!promptFilters.speed) return true
-        return (
-          speedMap[promptFilters.speed]?.includes(model.speedLevel) || false
-        )
+        if (!filters.speed) return true
+        return speedMap[filters.speed]?.includes(model.speedLevel) || false
       })
     }
 
@@ -270,30 +274,32 @@ export function useAllServices(): AllServicesData {
     filtered.sort(compareModelsByFamily)
 
     return filtered
-  }, [allPromptModels, promptFilters])
+  })
 
   // Filter image models based on active image filters
   const filteredImageModels = createMemo(() => {
-    if (allImageModels.length === 0) return []
+    const models = allImageModels()
+    const filters = imageFilters()
+    if (models.length === 0) return []
 
-    let filtered = [...allImageModels]
+    let filtered = [...models]
 
     // Apply image filters
-    if (imageFilters.provider) {
+    if (filters.provider) {
       filtered = filtered.filter(
-        (model) => model.provider.toLowerCase() === imageFilters.provider
+        (model) => model.provider.toLowerCase() === filters.provider
       )
     }
 
-    if (imageFilters.dimensions) {
+    if (filters.dimensions) {
       filtered = filtered.filter(
         (model) =>
-          model.imageOrientation.toLowerCase() === imageFilters.dimensions
+          model.imageOrientation.toLowerCase() === filters.dimensions
       )
     }
 
-    if (imageFilters.quality) {
-      if (imageFilters.quality === "hd") {
+    if (filters.quality) {
+      if (filters.quality === "hd") {
         filtered = filtered.filter((model) =>
           model.modelFlavor.toLowerCase().includes("hd")
         )
@@ -304,11 +310,11 @@ export function useAllServices(): AllServicesData {
       }
     }
 
-    if (imageFilters.modelFamily) {
+    if (filters.modelFamily) {
       filtered = filtered.filter(
         (model) =>
           (model.modelFamilyDisplayName || model.provider) ===
-          imageFilters.modelFamily
+          filters.modelFamily
       )
     }
 
@@ -316,7 +322,7 @@ export function useAllServices(): AllServicesData {
     filtered.sort(compareModelsByFamily)
 
     return filtered
-  }, [allImageModels, imageFilters])
+  })
 
   return {
     // Original data

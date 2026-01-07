@@ -1,16 +1,13 @@
-import { Component, createContext, JSX, useContext } from "solid-js"
+import { Accessor, Component, createContext, JSX, useContext } from "solid-js"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { createMemorySync } from "@/hooks/useMemorySync"
-
-interface SyncState {
-  stage: number
-}
+import { SyncStatus } from "@/api/sync"
 
 interface MemorySyncContextType {
-  syncsInProgress: Map<string, SyncState>
+  syncsInProgress: Accessor<Map<string, SyncStatus>>
   triggerSync: (messageId: string) => Promise<void>
   checkStatuses: (messageIDs: string[]) => Promise<void>
-  isStreaming: boolean
+  isStreaming: Accessor<boolean>
 }
 
 const MemorySyncContext = createContext<MemorySyncContextType | undefined>(
@@ -31,20 +28,22 @@ interface MemorySyncProviderProps {
   children: JSX.Element
 }
 
-export const MemorySyncProvider: Component<MemorySyncProviderProps> = ({
-  children,
-}) => {
+export const MemorySyncProvider: Component<MemorySyncProviderProps> = (
+  props
+) => {
   const { isWaitingForResponse } = useComposeContext()
-  const syncState = createMemorySync(isWaitingForResponse)
-  const value = {
-    ...syncState,
-    isSyncing: syncState.syncsInProgress().size > 0,
-    isStreaming: isWaitingForResponse,
+  const isStreamingValue = () => isWaitingForResponse()
+  const syncState = createMemorySync(isStreamingValue())
+  const value: MemorySyncContextType = {
+    syncsInProgress: syncState.syncsInProgress,
+    triggerSync: syncState.triggerSync,
+    checkStatuses: syncState.checkStatuses,
+    isStreaming: isStreamingValue,
   }
 
   return (
     <MemorySyncContext.Provider value={value}>
-      {children}
+      {props.children}
     </MemorySyncContext.Provider>
   )
 }

@@ -105,7 +105,7 @@ describe("createMemoriesSearch", () => {
         wrapper: createWrapper(),
       })
 
-      await waitFor(() => expect(result().isLoading).toBe(false))
+      await waitFor(() => expect(result.isLoading).toBe(false))
 
       expect(mockSearchMemories).toHaveBeenCalledTimes(1)
       expect(mockSearchMemories).toHaveBeenCalledWith(
@@ -113,8 +113,8 @@ describe("createMemoriesSearch", () => {
         ["react"],
         { stripImages: false, alreadyFoundPairIDs: [] }
       )
-      expect(result().memories).toEqual(mockMemories)
-      expect(result().isError).toBe(false)
+      expect(result.memories).toEqual(mockMemories)
+      expect(result.isError).toBe(false)
     })
 
     it("handles empty query array", async () => {
@@ -122,10 +122,10 @@ describe("createMemoriesSearch", () => {
         wrapper: createWrapper(),
       })
 
-      await waitFor(() => expect(result().isLoading).toBe(false))
+      await waitFor(() => expect(result.isLoading).toBe(false))
 
       expect(mockSearchMemories).not.toHaveBeenCalled()
-      expect(result().memories).toEqual([])
+      expect(result.memories).toEqual([])
     })
 
     it("does not search when user is not authenticated", async () => {
@@ -135,10 +135,10 @@ describe("createMemoriesSearch", () => {
         wrapper: createWrapper(),
       })
 
-      await waitFor(() => expect(result().isLoading).toBe(false))
+      await waitFor(() => expect(result.isLoading).toBe(false))
 
       expect(mockSearchMemories).not.toHaveBeenCalled()
-      expect(result().memories).toEqual([])
+      expect(result.memories).toEqual([])
     })
   })
 
@@ -151,7 +151,7 @@ describe("createMemoriesSearch", () => {
         { wrapper: createWrapper() }
       )
 
-      await waitFor(() => expect(result().isLoading).toBe(false))
+      await waitFor(() => expect(result.isLoading).toBe(false))
 
       expect(mockSearchMemories).toHaveBeenCalledWith(
         "test-user-123",
@@ -171,7 +171,7 @@ describe("createMemoriesSearch", () => {
         { wrapper: createWrapper() }
       )
 
-      await waitFor(() => expect(result().isLoading).toBe(false))
+      await waitFor(() => expect(result.isLoading).toBe(false))
 
       expect(mockSearchMemories).toHaveBeenCalledWith(
         "test-user-123",
@@ -186,7 +186,7 @@ describe("createMemoriesSearch", () => {
         { wrapper: createWrapper() }
       )
 
-      await waitFor(() => expect(result().isLoading).toBe(false))
+      await waitFor(() => expect(result.isLoading).toBe(false))
 
       expect(mockSearchMemories).not.toHaveBeenCalled()
     })
@@ -202,10 +202,10 @@ describe("createMemoriesSearch", () => {
         wrapper: createWrapper(),
       })
 
-      await waitFor(() => expect(result().isError).toBe(true))
+      await waitFor(() => expect(result.isError).toBe(true))
 
-      expect(result().error).toBe("Network error occurred")
-      expect(result().memories).toEqual([])
+      expect(result.error).toBe("Network error occurred")
+      expect(result.memories).toEqual([])
     })
   })
 
@@ -217,10 +217,10 @@ describe("createMemoriesSearch", () => {
         wrapper: createWrapper(),
       })
 
-      await waitFor(() => expect(result().isLoading).toBe(false))
+      await waitFor(() => expect(result.isLoading).toBe(false))
       expect(mockSearchMemories).toHaveBeenCalledTimes(1)
 
-      result().refetch()
+      result.refetch()
 
       await waitFor(() => expect(mockSearchMemories).toHaveBeenCalledTimes(2))
     })
@@ -250,12 +250,12 @@ describe("usePairDetails", () => {
       wrapper: createWrapper(),
     })
 
-    await waitFor(() => expect(result().isLoading).toBe(false))
+    await waitFor(() => expect(result.isLoading).toBe(false))
 
     expect(mockGetComprehensivePairDetails).toHaveBeenCalledWith({
       pairIDs: ["pair-1", "pair-2"],
     })
-    expect(result().pairDetails).toEqual(mockDetails)
+    expect(result.pairDetails).toEqual(mockDetails)
   })
 
   it("returns empty object for empty pairIDs", async () => {
@@ -263,10 +263,10 @@ describe("usePairDetails", () => {
       wrapper: createWrapper(),
     })
 
-    await waitFor(() => expect(result().isLoading).toBe(false))
+    await waitFor(() => expect(result.isLoading).toBe(false))
 
     expect(mockGetComprehensivePairDetails).not.toHaveBeenCalled()
-    expect(result().pairDetails).toEqual({})
+    expect(result.pairDetails).toEqual({})
   })
 })
 
@@ -308,9 +308,9 @@ describe("useSearchMemoriesWithDetails", () => {
       { wrapper: createWrapper() }
     )
 
-    await waitFor(() => expect(result().isLoading).toBe(false))
+    await waitFor(() => expect(result.isLoading).toBe(false))
 
-    expect(result().data).toEqual({
+    expect(result.data).toEqual({
       memories: mockMemories,
       pairDetails: mockDetails,
     })
@@ -327,11 +327,11 @@ describe("useSearchMemoriesWithDetails", () => {
       wrapper: createWrapper(),
     })
 
-    expect(result().searchTerm).toBe("")
+    expect(result.searchTerm).toBe("")
 
-    result().search("new query")
+    result.search("new query")
 
-    await waitFor(() => expect(result().searchTerm).toBe("new query"))
+    await waitFor(() => expect(result.searchTerm).toBe("new query"))
     expect(mockSearchMemories).toHaveBeenCalledWith(
       "test-user-123",
       ["new query"],
@@ -373,7 +373,7 @@ describe("useSearchMemoriesWithDetails", () => {
       { wrapper: createWrapper() }
     )
 
-    await waitFor(() => expect(result().isLoading).toBe(false))
+    await waitFor(() => expect(result.isLoading).toBe(false))
 
     // Should collect both parent and child IDs
     expect(mockGetComprehensivePairDetails).toHaveBeenCalledWith({
@@ -411,7 +411,7 @@ describe("useTopSubjectsMemories", () => {
       { wrapper: createWrapper() }
     )
 
-    await waitFor(() => expect(result().isLoading).toBe(false))
+    await waitFor(() => expect(result.isLoading).toBe(false))
 
     expect(mockSearchMemories).toHaveBeenCalledWith(
       "test-user-123",
@@ -462,7 +462,7 @@ describe("useTopSubjectsMemories", () => {
       { wrapper: createWrapper() }
     )
 
-    await waitFor(() => expect(result().isLoading).toBe(false))
+    await waitFor(() => expect(result.isLoading).toBe(false))
 
     // Should call search twice: initial + fallback
     expect(mockSearchMemories).toHaveBeenCalledTimes(2)
@@ -477,6 +477,6 @@ describe("useTopSubjectsMemories", () => {
     )
 
     // Should include both initial and fallback memories
-    expect(result().data?.memories).toHaveLength(2)
+    expect(result.data?.memories).toHaveLength(2)
   })
 })

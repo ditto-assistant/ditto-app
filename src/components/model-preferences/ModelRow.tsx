@@ -1,10 +1,6 @@
-import {
-  SiAnthropic,
-  SiGoogle,
-  SiOpenai,
-  SiX,
-} from "@icons-pack/react-simple-icons"
+import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { Bolt, Info, Microchip, ZapIcon } from "lucide-solid"
+import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -55,113 +51,110 @@ interface ModelRowProps {
   redirectToSubscription?: () => void
 }
 
-export const ModelRow = ({
-  model,
-  isSelected,
-  userTier,
-  onSelect,
-  onShowDetails,
-  allModels,
-  redirectToSubscription,
-}: ModelRowProps) => {
-  const isAccessible = model.minimumTier <= userTier
-  const isLLMModel = "costPerMillionInputTokens" in model
+export const ModelRow: Component<ModelRowProps> = (props) => {
+  const isAccessible = () => props.model.minimumTier <= props.userTier
+  const isLLMModel = () => "costPerMillionInputTokens" in props.model
 
-  const handleRowClick = (e: React.MouseEvent) => {
+  const handleRowClick = (e: MouseEvent) => {
     e.stopPropagation()
     triggerHaptic(HapticPattern.Light)
-    if (isAccessible) {
-      onSelect()
-    } else if (redirectToSubscription) {
+    if (isAccessible()) {
+      props.onSelect()
+    } else if (props.redirectToSubscription) {
       triggerHaptic(HapticPattern.Warning)
-      redirectToSubscription()
+      props.redirectToSubscription()
     }
   }
 
   return (
     <div
-      className={cn(
+      class={cn(
         "grid grid-cols-[1fr_90px_80px] md:grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-3 items-center min-h-14 border-b cursor-pointer transition-all",
         "hover:bg-muted/50",
-        isSelected &&
+        props.isSelected &&
           "bg-primary/15 border-l-4 border-l-primary pl-[calc(1rem-4px)]",
-        isSelected && "dark:bg-primary/25",
-        !isAccessible && "opacity-70"
+        props.isSelected && "dark:bg-primary/25",
+        !isAccessible() && "opacity-70"
       )}
       onClick={handleRowClick}
     >
       {/* Model Name Column - NOW FIRST */}
-      <div className="col-name">
-        <div className="model-name-row">
+      <div class="col-name">
+        <div class="model-name-row">
           <div
-            className="provider-icon"
+            class="provider-icon"
             style={{
-              backgroundColor:
-                VENDOR_COLORS[model.provider.toLowerCase() as Vendor] || "#999",
+              "background-color":
+                VENDOR_COLORS[props.model.provider.toLowerCase() as Vendor] ||
+                "#999",
             }}
           >
-            {getVendorIcon(model.provider.toLowerCase() as Vendor)}
+            {getVendorIcon(props.model.provider.toLowerCase() as Vendor)}
           </div>
-          <div className="model-text">
-            <div className="model-title">{model.displayName}</div>
+          <div class="model-text">
+            <div class="model-title">{props.model.displayName}</div>
           </div>
         </div>
       </div>
 
       {/* Speed Column - Hidden on mobile */}
-      <div className="col-speed hidden md:block">
-        {getSpeedMeter(model.speedLevel)}
+      <div class="col-speed hidden md:block">
+        {getSpeedMeter(props.model.speedLevel)}
       </div>
 
       {/* Intelligence Column - Visible on all screens */}
-      <div className="col-intelligence">
-        {getIntelligenceMeter(model.intelligenceLevel)}
+      <div class="col-intelligence">
+        {getIntelligenceMeter(props.model.intelligenceLevel)}
       </div>
 
       {/* Cost Column - Hidden on mobile */}
-      <div className="col-cost hidden md:block">
-        {isLLMModel &&
-          getCostMeter(
-            (model as LLMModel).costPerMillionInputTokens,
-            (model as LLMModel).costPerMillionOutputTokens,
-            allModels
+      <div class="col-cost hidden md:block">
+        <Show when={isLLMModel()}>
+          {getCostMeter(
+            (props.model as LLMModel).costPerMillionInputTokens,
+            (props.model as LLMModel).costPerMillionOutputTokens,
+            props.allModels
           )}
+        </Show>
       </div>
 
       {/* Actions Column */}
-      <div className="col-actions">
-        {!isAccessible ? (
-          <Button
-            variant="default"
-            size="sm"
-            className="upgrade-btn"
-            onClick={(e) => {
-              e.stopPropagation()
-              triggerHaptic(HapticPattern.Warning)
-              redirectToSubscription?.()
-            }}
-          >
-            <ZapIcon className="h-3.5 w-3.5 mr-1.5" />
-            {model.minimumTier >= 3
-              ? "Hero"
-              : model.minimumTier >= 2
-                ? "Strong"
-                : "Spark"}
-          </Button>
-        ) : (
+      <div class="col-actions">
+        <Show
+          when={isAccessible()}
+          fallback={
+            <Button
+              variant="default"
+              size="sm"
+              class="upgrade-btn"
+              onClick={(e: MouseEvent) => {
+                e.stopPropagation()
+                triggerHaptic(HapticPattern.Warning)
+                props.redirectToSubscription?.()
+              }}
+            >
+              <ZapIcon class="h-3.5 w-3.5 mr-1.5" />
+              {props.model.minimumTier >= 3
+                ? "Hero"
+                : props.model.minimumTier >= 2
+                  ? "Strong"
+                  : "Spark"}
+            </Button>
+          }
+        >
           <Button
             variant="ghost"
             size="sm"
-            className="info-btn"
-            onClick={(e) => {
+            class="info-btn"
+            onClick={(e: MouseEvent) => {
               e.stopPropagation()
               triggerHaptic(HapticPattern.Light)
-              onShowDetails()
+              props.onShowDetails()
             }}
           >
-            <Info className="h-4 w-4" />
+            <Info class="h-4 w-4" />
           </Button>
-        )}
+        </Show>
       </div>
     </div>
   )

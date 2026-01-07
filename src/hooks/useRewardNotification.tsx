@@ -1,10 +1,9 @@
-import React, { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import RewardNotification from "@/components/ui/RewardNotification"
 
 interface RewardNotificationState {
   isVisible: boolean
   message: string
-  key: number
 }
 
 export const useRewardNotification = () => {
@@ -12,43 +11,34 @@ export const useRewardNotification = () => {
     {
       isVisible: false,
       message: "",
-      key: 0,
     }
   )
 
-  const showReward =
-    ((message: string) => {
-      setNotification((prev) => ({
-        isVisible: true,
-        message,
-        key: prev.key + 1, // Force re-render for new animations
-      }))
-    },
-    [])
+  const showReward = (message: string) => {
+    setNotification({
+      isVisible: true,
+      message,
+    })
+  }
 
-  const hideReward =
-    (() => {
-      setNotification((prev) => ({
-        ...prev,
-        isVisible: false,
-      }))
-    },
-    [])
+  const hideReward = () => {
+    setNotification((prev) => ({
+      ...prev,
+      isVisible: false,
+    }))
+  }
 
-  const RewardNotificationComponent =
-    (() => {
-      if (!notification.isVisible) return null
-
-      return (
+  const RewardNotificationComponent = () => {
+    return (
+      <Show when={notification().isVisible}>
         <RewardNotification
-          key={notification.key}
-          message={notification.message}
+          message={notification().message}
           onComplete={hideReward}
           duration={2000}
         />
-      )
-    },
-    [notification, hideReward])
+      </Show>
+    )
+  }
 
   return {
     showReward,

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { Check, CreditCard, Edit3, LogOut, X } from "lucide-solid"
-import { Component, createMemo, createSignal } from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { User } from "@/api/getUser"
 import { updateUserName } from "@/api/updateUserName"
@@ -73,39 +73,40 @@ const NameEditForm: Component<{
     user?.lastName || user?.displayName?.split(" ")[1] || ""
 
   return (
-    <form onSubmit={updateNameAction} className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
+    <form onSubmit={updateNameAction} class="space-y-3">
+      <div class="grid grid-cols-2 gap-3">
         <Input
           name="firstName"
           placeholder="First Name"
           value={currentFirstName}
           required
-          className="h-9"
+          class="h-9"
         />
         <Input
           name="lastName"
           placeholder="Last Name"
           value={currentLastName}
           required
-          className="h-9"
+          class="h-9"
         />
       </div>
-      <div className="flex gap-2">
+      <div class="flex gap-2">
         <Button type="submit" size="sm" disabled={pending()}>
-          {pending() ? (
-            <>
-              <Skeleton className="h-3 w-3 rounded-full mr-1" />
-              Saving...
-            </>
-          ) : (
-            <>
-              <Check className="h-4 w-4 mr-1" />
-              Save
-            </>
-          )}
+          <Show
+            when={pending()}
+            fallback={
+              <>
+                <Check class="h-4 w-4 mr-1" />
+                Save
+              </>
+            }
+          >
+            <Skeleton class="h-3 w-3 rounded-full mr-1" />
+            Saving...
+          </Show>
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
-          <X className="h-4 w-4 mr-1" />
+          <X class="h-4 w-4 mr-1" />
           Cancel
         </Button>
       </div>
@@ -134,45 +135,10 @@ const SubscriptionTabContent: Component = () => {
     if (!subscriptionData?.tiers) return ""
     const defaultTier = subscriptionData.tiers[0]
     const defaultPrice = defaultTier?.prices.find(
-      (p) => p.interval === (isYearly ? "year" : "month")
+      (p) => p.interval === (isYearly() ? "year" : "month")
     )
     return defaultPrice?.lookupKey ?? ""
-  }, [subscriptionData, isYearly])
-
-  if (
-    auth.isLoading ||
-    token.isLoading ||
-    isLoadingSubscriptions ||
-    isUserLoading
-  ) {
-    return (
-      <div className="p-4 space-y-6">
-        <Card>
-          <CardHeader>
-            <Skeleton className="h-6 w-32" />
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
-
-  if (!auth.user) {
-    return (
-      <div data-subscription-section className="p-4">
-        Please log in to manage your subscription.
-      </div>
-    )
-  }
-
-  const { uid, email, displayName } = auth.user
-  const isSubscribed =
-    user &&
-    user.subscriptionStatus !== "free" &&
-    user.subscriptionStatus !== "canceled"
+  })
 
   const handleIntervalChange = (yearly: boolean) => {
     setIsYearly(yearly)
@@ -183,222 +149,288 @@ const SubscriptionTabContent: Component = () => {
     closeSettingsModal()
   }
 
+  // Compute derived values as functions for reactivity
+  const userData = () => user
+  const isSubscribed = () => {
+    const u = user
+    return (
+      u &&
+      u.subscriptionStatus !== "free" &&
+      u.subscriptionStatus !== "canceled"
+    )
+  }
+
   return (
-    <div className="p-4 space-y-6 h-full flex flex-col">
-      {/* Profile Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Profile</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <img
-                src={userAvatar || undefined}
-                alt="User Avatar"
-                className="h-10 w-10 rounded-full"
-              />
-              <div className="flex flex-col">
-                {isEditingName && user ? (
-                  <NameEditForm
-                    user={{ ...user, uid, displayName }}
-                    onCancel={() => setIsEditingName(false)}
-                    onSuccess={() => setIsEditingName(false)}
-                  />
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium">
-                      {user?.firstName && user?.lastName
-                        ? `${user.firstName} ${user.lastName}`
-                        : displayName || "No Name"}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setIsEditingName(true)}
-                      className="h-6 w-6 p-0"
-                      title="Edit Name"
-                    >
-                      <Edit3 className="h-3 w-3" />
+    <Show
+      when={
+        !auth.isLoading() &&
+        !token.loading &&
+        !isLoadingSubscriptions &&
+        !isUserLoading
+      }
+      fallback={
+        <div class="p-4 space-y-6">
+          <Card>
+            <CardHeader>
+              <Skeleton class="h-6 w-32" />
+            </CardHeader>
+            <CardContent class="space-y-4">
+              <Skeleton class="h-12 w-full" />
+              <Skeleton class="h-12 w-full" />
+            </CardContent>
+          </Card>
+        </div>
+      }
+    >
+      <Show
+        when={auth.user()}
+        fallback={
+          <div data-subscription-section class="p-4">
+            Please log in to manage your subscription.
+          </div>
+        }
+      >
+        {(authUser) => {
+          const uid = authUser().uid
+          const email = authUser().email
+          const displayName = authUser().displayName
+
+          return (
+            <div class="p-4 space-y-6 h-full flex flex-col">
+              {/* Profile Section */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Profile</CardTitle>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                      <img
+                        src={userAvatar || undefined}
+                        alt="User Avatar"
+                        class="h-10 w-10 rounded-full"
+                      />
+                      <div class="flex flex-col">
+                        <Show
+                          when={isEditingName() && userData()}
+                          fallback={
+                            <div class="flex items-center gap-2">
+                              <span class="font-medium">
+                                {userData()?.firstName && userData()?.lastName
+                                  ? `${userData()!.firstName} ${userData()!.lastName}`
+                                  : displayName || "No Name"}
+                              </span>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setIsEditingName(true)}
+                                class="h-6 w-6 p-0"
+                                title="Edit Name"
+                              >
+                                <Edit3 class="h-3 w-3" />
+                              </Button>
+                            </div>
+                          }
+                        >
+                          <NameEditForm
+                            user={{ ...userData()!, uid, displayName }}
+                            onCancel={() => setIsEditingName(false)}
+                            onSuccess={() => setIsEditingName(false)}
+                          />
+                        </Show>
+                        <Show when={!isEditingName()}>
+                          <span class="text-sm text-muted-foreground">
+                            {email}
+                          </span>
+                        </Show>
+                      </div>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={handleLogout}>
+                      <LogOut class="h-4 w-4 mr-2" />
+                      Log Out
                     </Button>
                   </div>
-                )}
-                {!isEditingName && (
-                  <span className="text-sm text-muted-foreground">{email}</span>
-                )}
-              </div>
-            </div>
-            <Button variant="outline" size="sm" onClick={handleLogout}>
-              <LogOut className="h-4 w-4 mr-2" />
-              Log Out
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+                </CardContent>
+              </Card>
 
-      {/* Subscription Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Subscription</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="font-medium">Plan:</span>
-                <Badge
-                  className={cn(
-                    "rounded px-2",
-                    user && user.subscriptionStatus !== "free"
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-secondary text-secondary-foreground"
-                  )}
-                >
-                  {subscriptionData?.tiers.find(
-                    (tier) => tier.planTier === (user?.planTier || 0)
-                  )?.name || "Free"}
-                </Badge>
-              </div>
-              {user?.cancelAtPeriodEnd &&
-                user.currentPeriodEnd &&
-                user.currentPeriodEnd > new Date() && (
-                  <div className="text-xs text-amber-500">
-                    Ends on {user.currentPeriodEnd.toLocaleDateString()}
+              {/* Subscription Section */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Subscription</CardTitle>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                  <div class="flex items-center justify-between">
+                    <div>
+                      <div class="flex items-center gap-2 mb-1">
+                        <span class="font-medium">Plan:</span>
+                        <Badge
+                          class={cn(
+                            "rounded px-2",
+                            userData() &&
+                              userData()!.subscriptionStatus !== "free"
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-secondary text-secondary-foreground"
+                          )}
+                        >
+                          {subscriptionData?.tiers.find(
+                            (tier) =>
+                              tier.planTier === (userData()?.planTier || 0)
+                          )?.name || "Free"}
+                        </Badge>
+                      </div>
+                      <Show
+                        when={
+                          userData()?.cancelAtPeriodEnd &&
+                          userData()?.currentPeriodEnd &&
+                          userData()!.currentPeriodEnd! > new Date()
+                        }
+                      >
+                        <div class="text-xs text-amber-500">
+                          Ends on{" "}
+                          {userData()!.currentPeriodEnd!.toLocaleDateString()}
+                        </div>
+                      </Show>
+                    </div>
+                    <Show when={isSubscribed()}>
+                      <form
+                        action={routes.createPortalSession}
+                        method="post"
+                        class="inline-block"
+                      >
+                        <input
+                          type="hidden"
+                          name="stripe_customer_id"
+                          value={userData()?.stripeCustomerID || ""}
+                        />
+                        <input
+                          type="hidden"
+                          name="base_url"
+                          value={window.location.origin}
+                        />
+                        <input type="hidden" name="user_id" value={uid} />
+                        <input
+                          type="hidden"
+                          name="authorization"
+                          value={`Bearer ${token()}`}
+                        />
+                        <Button type="submit" variant="outline" size="sm">
+                          Manage Subscription
+                        </Button>
+                      </form>
+                    </Show>
                   </div>
-                )}
+
+                  {/* Pricing Grid if NOT subscribed (or canceled) */}
+                  <Show when={!isSubscribed()}>
+                    <div class="mt-6 border-t pt-6">
+                      <SubscriptionToggle
+                        isYearly={isYearly()}
+                        onChange={handleIntervalChange}
+                        class="mb-6"
+                      />
+                      <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                        <For each={subscriptionData?.tiers}>
+                          {(tier) => (
+                            <SubscriptionCard
+                              tier={tier}
+                              isYearly={isYearly()}
+                              isSelected={tier.prices.some(
+                                (p) => p.lookupKey === selectedPlan()
+                              )}
+                              authToken={token() || ""}
+                              userID={uid}
+                              email={email}
+                              checkoutURL={routes.checkoutSession}
+                            />
+                          )}
+                        </For>
+                      </div>
+                    </div>
+                  </Show>
+                </CardContent>
+              </Card>
+
+              {/* Billing & Payments Section */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Billing & Payments</CardTitle>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                      <CreditCard class="h-5 w-5 text-muted-foreground" />
+                      <span class="font-medium">Balance:</span>
+                      <span>
+                        {formatLargeNumber(userData()?.balance ?? 0)} tokens
+                      </span>
+                    </div>
+                    <Button
+                      variant="default"
+                      size="sm"
+                      onClick={() => {
+                        closeSettingsModal()
+                        openTokenModal()
+                      }}
+                    >
+                      Buy Tokens
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Display Section */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Display</CardTitle>
+                </CardHeader>
+                <CardContent class="space-y-6">
+                  <div class="flex items-center justify-between">
+                    <span class="font-medium">Theme</span>
+                    <ModeToggle />
+                  </div>
+                  <div class="flex flex-col gap-2">
+                    <span class="font-medium">Font Size</span>
+                    <div class="flex gap-2">
+                      <For each={FONT_SIZE_OPTIONS}>
+                        {(size) => (
+                          <button
+                            onClick={() =>
+                              setFontSize(size as "small" | "medium" | "large")
+                            }
+                            aria-pressed={fontSize() === size}
+                            class={`px-3 py-1.5 rounded-md text-sm transition-colors ${
+                              fontSize() === size
+                                ? "bg-(--font-size-selector-selected) text-(--font-size-selector-selected-text) hover:opacity-90"
+                                : "bg-(--font-size-selector-unselected) text-(--font-size-selector-unselected-text) hover:bg-(--font-size-selector-unselected-hover)"
+                            }`}
+                          >
+                            {size.charAt(0).toUpperCase() + size.slice(1)}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <div class="border-t my-2"></div>
+
+              <footer class="mt-auto pt-4">
+                <div class="text-center">
+                  <button
+                    onClick={() => openWhatsNew(packageJson.version, true)}
+                    class="text-muted-foreground text-sm hover:text-foreground transition-colors duration-200 cursor-pointer hover:underline focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-1 rounded px-2 py-1"
+                    title="Click to see what's new in this version"
+                  >
+                    Version: {packageJson.version}
+                  </button>
+                </div>
+              </footer>
             </div>
-            {isSubscribed && (
-              <form
-                action={routes.PortalSession}
-                method="POST"
-                className="inline-block"
-              >
-                <input
-                  type="hidden"
-                  name="stripe_customer_id"
-                  value={user?.stripeCustomerID || ""}
-                />
-                <input
-                  type="hidden"
-                  name="base_url"
-                  value={window.location.origin}
-                />
-                <input type="hidden" name="user_id" value={uid} />
-                <input
-                  type="hidden"
-                  name="authorization"
-                  value={`Bearer ${token.data}`}
-                />
-                <Button type="submit" variant="outline" size="sm">
-                  Manage Subscription
-                </Button>
-              </form>
-            )}
-          </div>
-
-          {/* Pricing Grid if NOT subscribed (or canceled) */}
-          {!isSubscribed && (
-            <div className="mt-6 border-t pt-6">
-              <SubscriptionToggle
-                isYearly={isYearly}
-                onChange={handleIntervalChange}
-                className="mb-6"
-              />
-              <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {subscriptionData?.tiers.map((tier) => (
-                  <SubscriptionCard
-                    key={tier.name}
-                    tier={tier}
-                    isYearly={isYearly}
-                    isSelected={tier.prices.some(
-                      (p) => p.lookupKey === selectedPlan
-                    )}
-                    authToken={token.data || ""}
-                    userID={uid}
-                    email={email}
-                    checkoutURL={routes.checkoutSession}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Billing & Payments Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Billing & Payments</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CreditCard className="h-5 w-5 text-muted-foreground" />
-              <span className="font-medium">Balance:</span>
-              <span>{formatLargeNumber(user?.balance ?? 0)} tokens</span>
-            </div>
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => {
-                closeSettingsModal()
-                openTokenModal()
-              }}
-            >
-              Buy Tokens
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Display Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Display</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex items-center justify-between">
-            <span className="font-medium">Theme</span>
-            <ModeToggle />
-          </div>
-          <div className="flex flex-col gap-2">
-            <span className="font-medium">Font Size</span>
-            <div className="flex gap-2">
-              {FONT_SIZE_OPTIONS.map((size) => (
-                <button
-                  key={size}
-                  onClick={() =>
-                    setFontSize(size as "small" | "medium" | "large")
-                  }
-                  aria-pressed={fontSize === size}
-                  className={`px-3 py-1.5 rounded-md text-sm transition-colors ${
-                    fontSize === size
-                      ? "bg-(--font-size-selector-selected) text-(--font-size-selector-selected-text) hover:opacity-90"
-                      : "bg-(--font-size-selector-unselected) text-(--font-size-selector-unselected-text) hover:bg-(--font-size-selector-unselected-hover)"
-                  }`}
-                >
-                  {size.charAt(0).toUpperCase() + size.slice(1)}
-                </button>
-              ))}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <div className="border-t my-2"></div>
-
-      <footer className="mt-auto pt-4">
-        <div className="text-center">
-          <button
-            onClick={() => openWhatsNew(packageJson.version, true)}
-            className="text-muted-foreground text-sm hover:text-foreground transition-colors duration-200 cursor-pointer hover:underline focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-1 rounded px-2 py-1"
-            title="Click to see what's new in this version"
-          >
-            Version: {packageJson.version}
-          </button>
-        </div>
-      </footer>
-    </div>
+          )
+        }}
+      </Show>
+    </Show>
   )
 }
 

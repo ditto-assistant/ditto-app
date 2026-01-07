@@ -14,8 +14,8 @@ import { useAuth } from "./useAuth"
 export function useUser() {
   const { user: authUser } = useAuth()
 
-  return useQuery<User, Error>({
-    queryKey: ["user", authUser?.uid],
+  return useQuery<User, Error>(() => ({
+    queryKey: ["user", authUser()?.uid],
     queryFn: async () => {
       const result = await getUser()
       if (result.err) {
@@ -26,7 +26,8 @@ export function useUser() {
       }
       return result.ok
     },
-  })
+    enabled: !!authUser()?.uid,
+  }))
 }
 
 /**
@@ -37,11 +38,11 @@ export function useUserPreferences() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  return useMutation<User, Error, UserPreferencesUpdate>({
+  return useMutation<User, Error, UserPreferencesUpdate>(() => ({
     mutationFn: async (preferences: UserPreferencesUpdate) => {
-      if (!user?.uid) throw new Error("User not authenticated")
+      if (!user()?.uid) throw new Error("User not authenticated")
 
-      const result = await updateUserPreferences(user.uid, preferences)
+      const result = await updateUserPreferences(user()!.uid, preferences)
 
       // Check if result is an Error and throw it to trigger onError
       if (result instanceof Error) {
@@ -53,7 +54,7 @@ export function useUserPreferences() {
     onSuccess: (updatedUser) => {
       toast.success("Preferences updated successfully")
       // Directly update user data in cache instead of invalidating
-      queryClient.setQueryData(["user", user?.uid], updatedUser)
+      queryClient.setQueryData(["user", user()?.uid], updatedUser)
     },
     onError: (error) => {
       // Special handling for payment errors
@@ -65,5 +66,5 @@ export function useUserPreferences() {
       // Generic error handling
       toast.error(error.message || "An unknown error occurred")
     },
-  })
+  }))
 }

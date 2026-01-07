@@ -1,3 +1,4 @@
+import { Component, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -23,7 +24,7 @@ const formatDescription = (text: string): string => {
 }
 
 // SPEED_COLORS for matching the original implementation
-const SPEED_COLORS = {
+const SPEED_COLORS: Record<number, string> = {
   1: "#ED4245",
   2: "#FAA61A",
   3: "#43B581",
@@ -44,6 +45,7 @@ const VENDOR_COLORS: Record<Vendor, string> = {
   mistral: "#7A88FF",
   meta: "#0668E1",
   cerebras: "#FF4B4B",
+  xai: "#000000",
 }
 
 // Function to get model stats
@@ -52,9 +54,7 @@ const getModelStats = (model: LLMModel | ImageModel) => {
     {
       name: "Speed",
       value: model.speedLevel,
-      color:
-        SPEED_COLORS[model.speedLevel as keyof typeof SPEED_COLORS] ||
-        "#4285F4",
+      color: SPEED_COLORS[model.speedLevel] || "#4285F4",
     },
     {
       name: "Intelligence",
@@ -66,130 +66,147 @@ const getModelStats = (model: LLMModel | ImageModel) => {
   ]
 }
 
-export const ModelDetails = ({ model, isOpen, onClose }: ModelDetailsProps) => {
-  if (!model) return null
-
-  const modelStats = getModelStats(model)
-  const isLLMModel = "costPerMillionInputTokens" in model
+export const ModelDetails: Component<ModelDetailsProps> = (props) => {
+  const modelStats = () => (props.model ? getModelStats(props.model) : [])
+  const isLLMModel = () =>
+    props.model && "costPerMillionInputTokens" in props.model
 
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) {
-          triggerHaptic(HapticPattern.Medium)
-          onClose()
-        }
-      }}
-    >
-      <DialogContent className="sm:max-w-[600px] max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center justify-between">
-            <span className="text-xl">{model.displayName}</span>
-            <Badge
-              className="ml-2"
-              style={{
-                backgroundColor:
-                  VENDOR_COLORS[model.provider.toLowerCase() as Vendor] ||
-                  "#999",
-                color: "white",
-              }}
-            >
-              {model.provider}
-            </Badge>
-          </DialogTitle>
-          <DialogDescription>
-            {formatDescription(model.description)}
-          </DialogDescription>
-        </DialogHeader>
+    <Show when={props.model}>
+      {(model) => (
+        <Dialog
+          open={props.isOpen}
+          onOpenChange={(open) => {
+            if (!open) {
+              triggerHaptic(HapticPattern.Medium)
+              props.onClose()
+            }
+          }}
+        >
+          <DialogContent class="sm:max-w-[600px] max-h-[85vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle class="flex items-center justify-between">
+                <span class="text-xl">{model().displayName}</span>
+                <Badge
+                  class="ml-2"
+                  style={{
+                    "background-color":
+                      VENDOR_COLORS[model().provider.toLowerCase() as Vendor] ||
+                      "#999",
+                    color: "white",
+                  }}
+                >
+                  {model().provider}
+                </Badge>
+              </DialogTitle>
+              <DialogDescription>
+                {formatDescription(model().description)}
+              </DialogDescription>
+            </DialogHeader>
 
-        <div className="py-4">
-          <h3 className="text-sm font-medium mb-4">Stats</h3>
-          <div className="space-y-4">
-            {modelStats.map((stat) => (
-              <div key={stat.name} className="space-y-1">
-                <div className="flex justify-between text-sm">
-                  <span>{stat.name}</span>
-                  <span>{stat.value}/10</span>
-                </div>
-                <div className="h-2 bg-secondary rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${stat.value * 10}%`,
-                      background: stat.color,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-6 space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <h4 className="text-sm font-medium">Class</h4>
-                <p className="text-sm">{model.characterClass}</p>
-              </div>
-              <div>
-                <h4 className="text-sm font-medium">Personality</h4>
-                <p className="text-sm">{model.personality}</p>
-              </div>
-              <div>
-                <h4 className="text-sm font-medium">Special Ability</h4>
-                <p className="text-sm">{model.specialAbility}</p>
-              </div>
-              <div>
-                <h4 className="text-sm font-medium">Version</h4>
-                <p className="text-sm">{model.version}</p>
-              </div>
-              <div>
-                <h4 className="text-sm font-medium">Strengths</h4>
-                <p className="text-sm">{model.strengths}</p>
-              </div>
-              <div>
-                <h4 className="text-sm font-medium">Weaknesses</h4>
-                <p className="text-sm">{model.weaknesses}</p>
-              </div>
-            </div>
-
-            {/* LLM-specific info */}
-            {isLLMModel &&
-              "costPerMillionInputTokens" in model &&
-              model.costPerMillionInputTokens > 0 && (
-                <div className="mt-4 p-4 bg-secondary/20 rounded-lg">
-                  <h4 className="text-sm font-medium mb-2">Pricing Details</h4>
-                  <div className="grid grid-cols-2 gap-2 text-sm">
-                    <div>Input Cost:</div>
-                    <div>
-                      ${model.costPerMillionInputTokens.toFixed(3)}/M tokens
+            <div class="py-4">
+              <h3 class="text-sm font-medium mb-4">Stats</h3>
+              <div class="space-y-4">
+                <For each={modelStats()}>
+                  {(stat) => (
+                    <div class="space-y-1">
+                      <div class="flex justify-between text-sm">
+                        <span>{stat.name}</span>
+                        <span>{stat.value}/10</span>
+                      </div>
+                      <div class="h-2 bg-secondary rounded-full overflow-hidden">
+                        <div
+                          class="h-full rounded-full"
+                          style={{
+                            width: `${stat.value * 10}%`,
+                            background: stat.color,
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div>Output Cost:</div>
-                    <div>
-                      ${model.costPerMillionOutputTokens.toFixed(3)}/M tokens
-                    </div>
+                  )}
+                </For>
+              </div>
+
+              <div class="mt-6 space-y-4">
+                <div class="grid grid-cols-2 gap-4">
+                  <div>
+                    <h4 class="text-sm font-medium">Class</h4>
+                    <p class="text-sm">{model().characterClass}</p>
+                  </div>
+                  <div>
+                    <h4 class="text-sm font-medium">Personality</h4>
+                    <p class="text-sm">{model().personality}</p>
+                  </div>
+                  <div>
+                    <h4 class="text-sm font-medium">Special Ability</h4>
+                    <p class="text-sm">{model().specialAbility}</p>
+                  </div>
+                  <div>
+                    <h4 class="text-sm font-medium">Version</h4>
+                    <p class="text-sm">{model().version}</p>
+                  </div>
+                  <div>
+                    <h4 class="text-sm font-medium">Strengths</h4>
+                    <p class="text-sm">{model().strengths}</p>
+                  </div>
+                  <div>
+                    <h4 class="text-sm font-medium">Weaknesses</h4>
+                    <p class="text-sm">{model().weaknesses}</p>
                   </div>
                 </div>
-              )}
 
-            {/* Image model info */}
-            {!isLLMModel && (
-              <div className="mt-4 p-4 bg-secondary/20 rounded-lg">
-                <h4 className="text-sm font-medium mb-2">Image Details</h4>
-                <div className="grid grid-cols-2 gap-2 text-sm">
-                  <div>Size:</div>
-                  <div>{(model as ImageModel).imageSize}</div>
-                  <div>Orientation:</div>
-                  <div>{(model as ImageModel).imageOrientation}</div>
-                  <div>Cost per Image:</div>
-                  <div>${(model as ImageModel).cost.toFixed(3)}</div>
-                </div>
+                {/* LLM-specific info */}
+                <Show
+                  when={
+                    isLLMModel() &&
+                    "costPerMillionInputTokens" in model() &&
+                    (model() as LLMModel).costPerMillionInputTokens > 0
+                  }
+                >
+                  <div class="mt-4 p-4 bg-secondary/20 rounded-lg">
+                    <h4 class="text-sm font-medium mb-2">Pricing Details</h4>
+                    <div class="grid grid-cols-2 gap-2 text-sm">
+                      <div>Input Cost:</div>
+                      <div>
+                        $
+                        {(
+                          model() as LLMModel
+                        ).costPerMillionInputTokens.toFixed(3)}
+                        /M tokens
+                      </div>
+                      <div>Output Cost:</div>
+                      <div>
+                        $
+                        {(
+                          model() as LLMModel
+                        ).costPerMillionOutputTokens.toFixed(3)}
+                        /M tokens
+                      </div>
+                    </div>
+                  </div>
+                </Show>
+
+                {/* Image model info */}
+                <Show when={!isLLMModel()}>
+                  <div class="mt-4 p-4 bg-secondary/20 rounded-lg">
+                    <h4 class="text-sm font-medium mb-2">Image Details</h4>
+                    <div class="grid grid-cols-2 gap-2 text-sm">
+                      <div>Size:</div>
+                      <div>{(model() as ImageModel).imageSize}</div>
+                      <div>Orientation:</div>
+                      <div>{(model() as ImageModel).imageOrientation}</div>
+                      <div>Cost per Image:</div>
+                      <div>${(model() as ImageModel).cost.toFixed(3)}</div>
+                    </div>
+                  </div>
+                </Show>
               </div>
-            )}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+    </Show>
   )
 }
 

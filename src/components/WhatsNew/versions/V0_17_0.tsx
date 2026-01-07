@@ -56,9 +56,9 @@ const sections: Section[] = [
 
 const V0_17_0 = () => (
   <div>
-    {sections.map((section, index) => (
-      <VersionSection key={index} {...section} />
-    ))}
+    <For each={sections}>
+      {(section) => <VersionSection {...section} />}
+    </For>
   </div>
 )
 

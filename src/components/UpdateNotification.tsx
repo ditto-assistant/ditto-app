@@ -1,4 +1,4 @@
-import { createEffect, createSignal } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { getPlatformInfo } from "@/lib/platform"
 import {
@@ -42,7 +42,7 @@ const UpdateNotification = () => {
     window.addEventListener(UPDATE_ERROR, handleUpdateError as EventListener)
 
     // Clean up event listeners
-    return () => {
+    onCleanup(() => {
       window.removeEventListener(
         UPDATE_READY,
         handleUpdateReady as EventListener
@@ -51,19 +51,15 @@ const UpdateNotification = () => {
         UPDATE_ERROR,
         handleUpdateError as EventListener
       )
-    }
-  }, [])
-
-  // No need to show if no update is needed
-  if (!visible || !updateState.needsRefresh) {
-    return null
-  }
+    })
+  })
 
   // Handle update action
   const handleUpdate = () => {
     // Store current version to show What's New after update completes
-    if (updateState.currentVersion) {
-      localStorage.setItem("show-whats-new-version", updateState.currentVersion)
+    const currentState = updateState()
+    if (currentState.currentVersion) {
+      localStorage.setItem("show-whats-new-version", currentState.currentVersion)
     }
     applyUpdate()
   }
@@ -75,7 +71,7 @@ const UpdateNotification = () => {
 
   // Different messages based on status
   const getMessage = () => {
-    switch (updateState.status) {
+    switch (updateState().status) {
       case "update-ready":
         return "A new version is available. Update now for the latest features."
       case "outdated":
@@ -84,8 +80,6 @@ const UpdateNotification = () => {
         return "Please update the app to continue."
     }
   }
-
-  const isForced = updateState.status === "outdated"
 
   // Calculate bottom position to sit above SendMessage component
   // SendMessage has variable height, estimate ~80-100px for buttons + padding
@@ -96,30 +90,32 @@ const UpdateNotification = () => {
     : sendMessageHeight
 
   return (
-    <div
-      className={cn(
-        "fixed z-150 rounded-lg shadow-lg transition-all",
-        isForced
-          ? "inset-x-0 bg-background/95 backdrop-blur-md"
-          : "bottom-4 right-4 bg-background"
-      )}
-      style={{
-        bottom: isForced ? `${bottomOffset}px` : undefined,
-      }}
-    >
-      <div className="flex items-center justify-between px-4 py-3 space-x-4">
-        <div className="text-xl">{isForced ? "⚠️" : "🔄"}</div>
-        <div className="flex-1 text-sm">{getMessage()}</div>
-        <div className="flex items-center space-x-2">
-          <Button onClick={handleUpdate}>Update Now</Button>
-          {!isForced && (
-            <Button variant="outline" onClick={handleDismiss}>
-              Later
-            </Button>
-          )}
+    <Show when={visible() && updateState().needsRefresh}>
+      <div
+        class={cn(
+          "fixed z-150 rounded-lg shadow-lg transition-all",
+          updateState().status === "outdated"
+            ? "inset-x-0 bg-background/95 backdrop-blur-md"
+            : "bottom-4 right-4 bg-background"
+        )}
+        style={{
+          bottom: updateState().status === "outdated" ? `${bottomOffset}px` : undefined,
+        }}
+      >
+        <div class="flex items-center justify-between px-4 py-3 space-x-4">
+          <div class="text-xl">{updateState().status === "outdated" ? "⚠️" : "🔄"}</div>
+          <div class="flex-1 text-sm">{getMessage()}</div>
+          <div class="flex items-center space-x-2">
+            <Button onClick={handleUpdate}>Update Now</Button>
+            <Show when={updateState().status !== "outdated"}>
+              <Button variant="outline" onClick={handleDismiss}>
+                Later
+              </Button>
+            </Show>
+          </div>
         </div>
       </div>
-    </div>
+    </Show>
   )
 }
 

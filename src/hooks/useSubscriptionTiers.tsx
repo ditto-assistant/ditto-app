@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/solid-query"
 import { getSubscriptionTiers, SubscriptionResponse } from "@/api/subscriptions"
 
 export function useSubscriptionTiers() {
-  return useQuery<SubscriptionResponse, Error>({
+  return useQuery<SubscriptionResponse, Error>(() => ({
     queryKey: ["subscriptionTiers"],
     queryFn: async () => {
       const result = await getSubscriptionTiers()
@@ -14,5 +14,5 @@ export function useSubscriptionTiers() {
       }
       return result.ok
     },
-  })
+  }))
 }

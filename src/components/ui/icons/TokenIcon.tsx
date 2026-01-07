@@ -25,10 +25,10 @@ const TokenIcon: Component<TokenIconProps> = ({
 }) => {
   return (
     <div
-      className={`token-icon-container ${className}`}
-      style={{ fontSize: size }}
+      class={`token-icon-container ${className}`}
+      style={{ "font-size": `${size}px` }}
     >
-      <Coins className="token-icon" style={color ? { color } : undefined} />
+      <Coins class="token-icon" style={color ? { color } : undefined} />
     </div>
   )
 }

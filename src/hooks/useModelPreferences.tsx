@@ -25,15 +25,13 @@ export function useModelPreferences() {
   return context
 }
 
-export function ModelPreferencesProvider({
-  children,
-}: {
-  children: JSX.Element
+export function ModelPreferencesProvider(props: {
+  children: import("solid-js").JSX.Element
 }) {
   const value = useModels()
   return (
     <ModelPreferencesContext.Provider value={value}>
-      {children}
+      {props.children}
     </ModelPreferencesContext.Provider>
   )
 }
@@ -46,11 +44,11 @@ function useModels() {
   const { data: userProfile, isLoading: isUserLoading } = useUser()
 
   // Build model preferences from user profile data
-  const preferences = useQuery({
-    queryKey: ["modelPreferences", user?.uid, userProfile],
+  const preferences = useQuery(() => ({
+    queryKey: ["modelPreferences", user()?.uid, userProfile],
     queryFn: () => {
       // Return default preferences if no user
-      if (!user?.uid) return DEFAULT_PREFERENCES
+      if (!user()?.uid) return DEFAULT_PREFERENCES
 
       // Start with defaults
       let modelPreferences = { ...DEFAULT_PREFERENCES }
@@ -91,14 +89,14 @@ function useModels() {
       console.log("Built preferences from user profile:", modelPreferences)
       return modelPreferences
     },
-    enabled: !!user,
+    enabled: !!user(),
     placeholderData: (prev) => prev as ModelPreferences | undefined,
-  })
+  }))
 
   // Update preferences mutation
-  const mutation = useMutation({
+  const mutation = useMutation(() => ({
     mutationFn: async (newPreferences: Partial<ModelPreferences>) => {
-      if (!user?.uid) throw new Error("No user")
+      if (!user()?.uid) throw new Error("No user")
 
       // For debugging
       console.log("Updating preferences:", newPreferences)
@@ -140,7 +138,7 @@ function useModels() {
       let updatedUser: User | null = null
       if (Object.keys(userPreferencesUpdate).length > 0) {
         const result = await updateUserPreferences(
-          user.uid,
+          user()!.uid,
           userPreferencesUpdate
         )
         if (result instanceof Error) {
@@ -156,7 +154,7 @@ function useModels() {
       // Update user data directly if we got it from the API
       if (data.updatedUser) {
         console.log("Updating user cache with:", data.updatedUser)
-        queryClient.setQueryData(["user", user?.uid], data.updatedUser)
+        queryClient.setQueryData(["user", user()?.uid], data.updatedUser)
       }
     },
     onError: (error) => {
@@ -167,7 +165,7 @@ function useModels() {
         toast.error("Failed to update preferences")
       }
     },
-  })
+  }))
 
   return {
     preferences: preferences.data,

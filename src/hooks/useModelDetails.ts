@@ -9,8 +9,8 @@ import { Model } from "@/types/llm"
 export function useLLMModelDetails(modelId: Model | undefined) {
   const { user } = useAuth()
 
-  return useQuery({
-    queryKey: ["llmModel", modelId, user?.uid],
+  return useQuery(() => ({
+    queryKey: ["llmModel", modelId, user()?.uid],
     queryFn: async () => {
       if (!modelId) {
         throw new Error("Model ID is required")
@@ -21,8 +21,8 @@ export function useLLMModelDetails(modelId: Model | undefined) {
       }
       return result.ok
     },
-    enabled: !!modelId && !!user,
-  })
+    enabled: !!modelId && !!user(),
+  }))
 }
 
 /**
@@ -31,8 +31,8 @@ export function useLLMModelDetails(modelId: Model | undefined) {
 export function useImageModelDetails(modelId: Model | undefined) {
   const { user } = useAuth()
 
-  return useQuery({
-    queryKey: ["imageModel", modelId, user?.uid],
+  return useQuery(() => ({
+    queryKey: ["imageModel", modelId, user()?.uid],
     queryFn: async () => {
       if (!modelId) {
         throw new Error("Model ID is required")
@@ -43,8 +43,8 @@ export function useImageModelDetails(modelId: Model | undefined) {
       }
       return result.ok
     },
-    enabled: !!modelId && !!user,
-  })
+    enabled: !!modelId && !!user(),
+  }))
 }
 
 /**

@@ -9,14 +9,15 @@ export const createMemorySync = (isStreaming: boolean = false) => {
   const { user } = useAuth()
 
   const triggerSync = async (messageId: string) => {
-    if (!user()?.uid) return
+    const currentUser = user()
+    if (!currentUser?.uid) return
 
     if (syncsInProgress().has(messageId)) {
       return
     }
 
     // Start the sync job on the backend
-    await startSync(user().uid, messageId)
+    await startSync(currentUser.uid, messageId)
 
     // Add to local state to start polling, but with a slight delay to ensure
     // the message streaming is complete and the backend sync job is initiated
@@ -28,8 +29,9 @@ export const createMemorySync = (isStreaming: boolean = false) => {
   }
 
   const checkStatuses = async (messageIDs: string[]) => {
-    if (messageIDs.length === 0 || !user()?.uid) return
-    const result = await getSyncStatus(user().uid, messageIDs)
+    const currentUser = user()
+    if (messageIDs.length === 0 || !currentUser?.uid) return
+    const result = await getSyncStatus(currentUser.uid, messageIDs)
 
     if (result.ok) {
       const statuses = result.ok
@@ -72,11 +74,12 @@ export const createMemorySync = (isStreaming: boolean = false) => {
       }
 
       const messageIDs = Array.from(currentSyncs.keys())
-      if (!user()?.uid) {
+      const currentUser = user()
+      if (!currentUser?.uid) {
         console.error("User ID is required to get sync status")
         return
       }
-      const result = await getSyncStatus(user().uid, messageIDs)
+      const result = await getSyncStatus(currentUser.uid, messageIDs)
 
       if (isCancelled) return
 

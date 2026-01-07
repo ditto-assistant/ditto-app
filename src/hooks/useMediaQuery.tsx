@@ -1,12 +1,14 @@
 import { createEffect, createSignal, onCleanup } from "solid-js"
 
 export function useMediaQuery(query: string): () => boolean {
-  const [matches, setMatches] = createSignal(() => {
+  const getInitialValue = () => {
     if (typeof window !== "undefined") {
       return window.matchMedia(query).matches
     }
     return false
-  })
+  }
+
+  const [matches, setMatches] = createSignal(getInitialValue())
 
   createEffect(() => {
     const media = window.matchMedia(query)

@@ -2,17 +2,7 @@ import { Copy, Link as LinkIcon } from "lucide-solid"
 import addClasses from "rehype-class-names"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  ErrorBoundary,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { ErrorBoundary, JSX } from "solid-js"
 import { SolidMarkdown } from "solid-markdown"
 import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
@@ -44,6 +34,7 @@ import "prismjs/components/prism-yaml"
 import "prismjs/components/prism-markdown"
 
 interface MarkdownRendererProps {
+  class?: string
   className?: string
   children?: string
 }
@@ -331,10 +322,10 @@ const parseTable = (
   }
 }
 
-const MarkdownRendererCore = ({
-  children,
-  className = "",
-}: MarkdownRendererProps) => {
+const MarkdownRendererCore = (props: MarkdownRendererProps) => {
+  const { children } = props
+  // Support both class and className for SolidJS compatibility
+  const cssClass = props.class || props.className || ""
   const { handleImageClick } = useImageViewerHandler()
   const { isIOS } = getPlatformInfo()
   const { theme } = useTheme()
@@ -370,14 +361,15 @@ const MarkdownRendererCore = ({
   const handleMemoryLinkClick = async (e: MouseEvent, pairID: string) => {
     e.preventDefault()
     e.stopPropagation()
-    if (!user?.uid) {
+    const currentUser = user()
+    if (!currentUser?.uid) {
       toast.error("You must be logged in to view memories")
       return
     }
 
     triggerLightHaptic()
     try {
-      const memoryResult = await fetchSingleMemory(user.uid, pairID)
+      const memoryResult = await fetchSingleMemory(currentUser.uid, pairID)
 
       if (memoryResult.err) {
         toast.error("Failed to load memory")
@@ -409,11 +401,11 @@ const MarkdownRendererCore = ({
   }
 
   return (
-    <div class={`markdown-content ${className}`}>
+    <div class={`markdown-content ${cssClass}`}>
       <SolidMarkdown
         rehypePlugins={[
           rehypeRaw,
-          [addClasses, classNamesConfig],
+          [addClasses, classNamesConfig] as any,
           [rehypeSanitize, sanitizeSchema],
         ]}
         components={{
@@ -477,7 +469,7 @@ const MarkdownRendererCore = ({
                 "min-height": isIOS ? "180px" : "auto",
                 "min-width": "100px",
                 background:
-                  theme === "dark"
+                  theme() === "dark"
                     ? "rgba(0, 0, 0, 0.2)"
                     : "rgba(0, 0, 0, 0.05)",
                 position: "relative",
@@ -490,7 +482,8 @@ const MarkdownRendererCore = ({
           ),
           // Handle inline code with copy button - this component only handles inline code
           // since code blocks are handled by the pre component below
-          code: ({ className, children, node, ...props }) => {
+          code: (codeProps: any) => {
+            const { class: codeClass, children, node, ...restProps } = codeProps
             const value = String(children).trim()
 
             // Check if this code element is inside a pre tag by checking the parent node
@@ -501,7 +494,7 @@ const MarkdownRendererCore = ({
             // The pre component will handle the rendering and copy button
             if (isInsidePre) {
               return (
-                <code class={className} {...props}>
+                <code class={codeClass} {...restProps}>
                   {children}
                 </code>
               )
@@ -510,12 +503,12 @@ const MarkdownRendererCore = ({
             // For inline code, wrap it with a container to position the copy button
             return (
               <span class="inline-code-container">
-                <code class={className} {...props}>
+                <code class={codeClass} {...restProps}>
                   {children}
                 </code>
                 <button
                   class="inline-copy-button"
-                  onClick={(e) => {
+                  onClick={(e: MouseEvent) => {
                     e.stopPropagation()
                     handleCopy(value)
                   }}
@@ -540,7 +533,7 @@ const MarkdownRendererCore = ({
               codeChild !== null &&
               "props" in codeChild
             ) {
-              const codeProps = codeChild.props as any
+              const codeProps = (codeChild as { props: any }).props as any
               const className = codeProps.className || ""
               const match = /language-(\w+)/.exec(className)
               const language = match ? match[1] : "text"
@@ -597,7 +590,7 @@ const MarkdownRendererCore = ({
                         "border-radius": "6px",
                         "min-width": "min-content",
                         "background-color": "var(--more-muted)",
-                        color: theme === "dark" ? "#f1f3f5" : "#2b2d31",
+                        color: theme() === "dark" ? "#f1f3f5" : "#2b2d31",
                       }}
                     >
                       <code

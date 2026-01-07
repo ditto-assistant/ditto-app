@@ -1,14 +1,4 @@
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { For } from "solid-js"
 import { Section, VersionSection } from "./VersionTemplate"
 
 const sections: Section[] = [
@@ -73,16 +63,16 @@ const sections: Section[] = [
 
 const V0_13_0 = () => (
   <div>
-    {sections.map((section, index) => (
-      <VersionSection key={index} {...section} />
-    ))}
-    <div className="mt-6 text-center">
-      <p className="mb-2">We&apos;d love to hear from you!</p>
+    <For each={sections}>
+      {(section) => <VersionSection {...section} />}
+    </For>
+    <div class="mt-6 text-center">
+      <p class="mb-2">We'd love to hear from you!</p>
       <a
         href="https://docs.google.com/forms/d/e/1FAIpQLSeG3aEOYCgcLHTNQUN1DT9c0_-cghIvG-PWfw7AIFweELMubQ/viewform"
         target="_blank"
         rel="noopener noreferrer"
-        className="text-primary hover:underline font-medium"
+        class="text-primary hover:underline font-medium"
       >
         Share your thoughts and help us improve Ditto
       </a>

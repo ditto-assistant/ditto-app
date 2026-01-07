@@ -8,7 +8,7 @@ import {
   Search,
   X,
 } from "lucide-solid"
-import { Component, createEffect, createSignal } from "solid-js"
+import { Component, createEffect, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   getTopSubjects,
@@ -31,11 +31,9 @@ interface SubjectsManagementViewProps {
   onViewPairs: (subject: Subject) => void
 }
 
-const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
-  onSubjectClick,
-  onOpenGraph,
-  onViewPairs,
-}) => {
+const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
+  props
+) => {
   const { user } = useAuth()
   const [subjects, setSubjects] = createSignal<Subject[]>([])
   const [loading, setLoading] = createSignal(true)
@@ -53,109 +51,103 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
   const [editingDescriptionText, setEditingDescriptionText] = createSignal("")
   const [saving, setSaving] = createSignal(false)
   const [savingDescription, setSavingDescription] = createSignal(false)
-  let searchTimeoutRef: NodeJS.Timeout | null = null
+  let searchTimeoutRef: ReturnType<typeof setTimeout> | null = null
   const limit = 20
   const { count: totalMemoryCount } = createMemoryCount()
 
-  const loadSubjects =
-    (async () => {
-      if (!user?.uid) return
+  const loadSubjects = async () => {
+    if (!user()?.uid) return
 
-      setLoading(true)
-      try {
-        const result = await getTopSubjects({
-          userID: user.uid,
-          limit,
-          offset: 0,
-        })
+    setLoading(true)
+    try {
+      const result = await getTopSubjects({
+        userID: user()!.uid,
+        limit,
+        offset: 0,
+      })
 
-        if (result.err) {
-          toast.error(`Failed to load subjects: ${result.err}`)
-          return
-        }
-
-        if (result.ok) {
-          setSubjects(result.ok.results)
-          setHasMore(result.ok.results.length === limit)
-          setOffset(0)
-        }
-      } catch (error) {
-        console.error("Error loading subjects:", error)
-        toast.error("Failed to load subjects")
-      } finally {
-        setLoading(false)
-        setIsSearching(false)
+      if (result.err) {
+        toast.error(`Failed to load subjects: ${result.err}`)
+        return
       }
-    },
-    [user?.uid])
 
-  const loadMoreSubjects =
-    (async () => {
-      if (!user?.uid || loading || isSearching || !hasMore) return
-
-      setLoading(true)
-      try {
-        const result = await getTopSubjects({
-          userID: user.uid,
-          limit,
-          offset: offset + limit,
-        })
-
-        if (result.err) {
-          toast.error(`Failed to load more subjects: ${result.err}`)
-          return
-        }
-
-        if (result.ok) {
-          setSubjects((prev) => [...prev, ...result.ok!.results])
-          setHasMore(result.ok!.results.length === limit)
-          setOffset((prev) => prev + limit)
-        }
-      } catch (error) {
-        console.error("Error loading more subjects:", error)
-        toast.error("Failed to load more subjects")
-      } finally {
-        setLoading(false)
+      if (result.ok) {
+        setSubjects(result.ok.results)
+        setHasMore(result.ok.results.length === limit)
+        setOffset(0)
       }
-    },
-    [user?.uid, offset, loading, isSearching, hasMore])
+    } catch (error) {
+      console.error("Error loading subjects:", error)
+      toast.error("Failed to load subjects")
+    } finally {
+      setLoading(false)
+      setIsSearching(false)
+    }
+  }
 
-  const performSearch =
-    (async (query: string) => {
-      if (!user?.uid || !query.trim()) return
+  const loadMoreSubjects = async () => {
+    if (!user()?.uid || loading() || isSearching() || !hasMore()) return
 
-      setIsSearching(true)
-      try {
-        const result = await searchSubjects({
-          userID: user.uid,
-          query: query.trim(),
-          topK: 50,
-          minSimilarity: 0.1,
-        })
+    setLoading(true)
+    try {
+      const result = await getTopSubjects({
+        userID: user()!.uid,
+        limit,
+        offset: offset() + limit,
+      })
 
-        if (result.err) {
-          toast.error(`Search failed: ${result.err}`)
-          return
-        }
-
-        if (result.ok) {
-          setSubjects(result.ok.results)
-          setHasMore(false) // Search results don't paginate
-          setOffset(0)
-        }
-      } catch (error) {
-        console.error("Error searching subjects:", error)
-        toast.error("Search failed")
-      } finally {
-        setIsSearching(false)
+      if (result.err) {
+        toast.error(`Failed to load more subjects: ${result.err}`)
+        return
       }
-    },
-    [user?.uid])
+
+      if (result.ok) {
+        setSubjects((prev) => [...prev, ...result.ok!.results])
+        setHasMore(result.ok!.results.length === limit)
+        setOffset((prev) => prev + limit)
+      }
+    } catch (error) {
+      console.error("Error loading more subjects:", error)
+      toast.error("Failed to load more subjects")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const performSearch = async (query: string) => {
+    if (!user()?.uid || !query.trim()) return
+
+    setIsSearching(true)
+    try {
+      const result = await searchSubjects({
+        userID: user()!.uid,
+        query: query.trim(),
+        topK: 50,
+        minSimilarity: 0.1,
+      })
+
+      if (result.err) {
+        toast.error(`Search failed: ${result.err}`)
+        return
+      }
+
+      if (result.ok) {
+        setSubjects(result.ok.results)
+        setHasMore(false) // Search results don't paginate
+        setOffset(0)
+      }
+    } catch (error) {
+      console.error("Error searching subjects:", error)
+      toast.error("Search failed")
+    } finally {
+      setIsSearching(false)
+    }
+  }
 
   // Load initial subjects
   createEffect(() => {
     loadSubjects()
-  }, [loadSubjects])
+  })
 
   // Debounced search
   createEffect(() => {
@@ -163,10 +155,11 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
       clearTimeout(searchTimeoutRef)
     }
 
-    if (searchQuery.trim()) {
+    const query = searchQuery()
+    if (query.trim()) {
       setIsSearching(true)
       searchTimeoutRef = setTimeout(() => {
-        performSearch(searchQuery)
+        performSearch(query)
       }, 300)
     } else {
       // Reset to top subjects when search is cleared
@@ -179,57 +172,55 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
         clearTimeout(searchTimeoutRef)
       }
     }
-  }, [searchQuery, loadSubjects, performSearch])
+  })
 
   const startEditing = (subject: Subject) => {
     setEditingSubjectId(subject.id)
     setEditingText(subject.subject_text)
   }
 
-  const cancelEditing =
-    (() => {
-      setEditingSubjectId(null)
-      setEditingText("")
-    },
-    [])
+  const cancelEditing = () => {
+    setEditingSubjectId(null)
+    setEditingText("")
+  }
 
-  const saveEdit =
-    (async () => {
-      if (!editingSubjectId || !editingText.trim() || !user?.uid) return
+  const saveEdit = async () => {
+    const currentEditingId = editingSubjectId()
+    const currentEditingText = editingText()
+    if (!currentEditingId || !currentEditingText.trim() || !user()?.uid) return
 
-      setSaving(true)
-      try {
-        const result = await renameSubject({
-          userID: user.uid,
-          subjectId: editingSubjectId,
-          newSubjectText: editingText.trim(),
-        })
+    setSaving(true)
+    try {
+      const result = await renameSubject({
+        userID: user()!.uid,
+        subjectId: currentEditingId,
+        newSubjectText: currentEditingText.trim(),
+      })
 
-        if (result.err) {
-          toast.error(`Failed to rename subject: ${result.err}`)
-          return
-        }
-
-        if (result.ok) {
-          toast.success("Subject renamed successfully!")
-          // Update the subject in the list
-          setSubjects((prev) =>
-            prev.map((s) =>
-              s.id === editingSubjectId
-                ? { ...s, subject_text: result.ok!.subject.subject_text }
-                : s
-            )
-          )
-          cancelEditing()
-        }
-      } catch (error) {
-        console.error("Error renaming subject:", error)
-        toast.error("Failed to rename subject")
-      } finally {
-        setSaving(false)
+      if (result.err) {
+        toast.error(`Failed to rename subject: ${result.err}`)
+        return
       }
-    },
-    [editingSubjectId, editingText, user?.uid, cancelEditing])
+
+      if (result.ok) {
+        toast.success("Subject renamed successfully!")
+        // Update the subject in the list
+        setSubjects((prev) =>
+          prev.map((s) =>
+            s.id === currentEditingId
+              ? { ...s, subject_text: result.ok!.subject.subject_text }
+              : s
+          )
+        )
+        cancelEditing()
+      }
+    } catch (error) {
+      console.error("Error renaming subject:", error)
+      toast.error("Failed to rename subject")
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -244,55 +235,48 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
     setEditingDescriptionText(subject.description || "")
   }
 
-  const cancelEditingDescription =
-    (() => {
-      setEditingDescriptionId(null)
-      setEditingDescriptionText("")
-    },
-    [])
+  const cancelEditingDescription = () => {
+    setEditingDescriptionId(null)
+    setEditingDescriptionText("")
+  }
 
-  const saveDescriptionEdit =
-    (async () => {
-      if (!editingDescriptionId || !user?.uid) return
+  const saveDescriptionEdit = async () => {
+    const currentDescId = editingDescriptionId()
+    const currentDescText = editingDescriptionText()
+    if (!currentDescId || !user()?.uid) return
 
-      setSavingDescription(true)
-      try {
-        const result = await updateSubjectDescription({
-          userID: user.uid,
-          subjectId: editingDescriptionId,
-          newDescription: editingDescriptionText.trim(),
-        })
+    setSavingDescription(true)
+    try {
+      const result = await updateSubjectDescription({
+        userID: user()!.uid,
+        subjectId: currentDescId,
+        newDescription: currentDescText.trim(),
+      })
 
-        if (result.err) {
-          toast.error(`Failed to update description: ${result.err}`)
-          return
-        }
-
-        if (result.ok) {
-          toast.success("Description updated successfully!")
-          // Update the subject in the list
-          setSubjects((prev) =>
-            prev.map((s) =>
-              s.id === editingDescriptionId
-                ? { ...s, description: result.ok!.subject.description }
-                : s
-            )
-          )
-          cancelEditingDescription()
-        }
-      } catch (error) {
-        console.error("Error updating description:", error)
-        toast.error("Failed to update description")
-      } finally {
-        setSavingDescription(false)
+      if (result.err) {
+        toast.error(`Failed to update description: ${result.err}`)
+        return
       }
-    },
-    [
-      editingDescriptionId,
-      editingDescriptionText,
-      user?.uid,
-      cancelEditingDescription,
-    ])
+
+      if (result.ok) {
+        toast.success("Description updated successfully!")
+        // Update the subject in the list
+        setSubjects((prev) =>
+          prev.map((s) =>
+            s.id === currentDescId
+              ? { ...s, description: result.ok!.subject.description }
+              : s
+          )
+        )
+        cancelEditingDescription()
+      }
+    } catch (error) {
+      console.error("Error updating description:", error)
+      toast.error("Failed to update description")
+    } finally {
+      setSavingDescription(false)
+    }
+  }
 
   const handleDescriptionKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -303,277 +287,308 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
   }
 
   return (
-    <div className="subjects-management-view flex flex-col h-full bg-background">
+    <div class="subjects-management-view flex flex-col h-full bg-background">
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-border">
-        <div className="flex items-center gap-2">
-          <Brain className="h-5 w-5 text-primary" />
-          <h2 className="text-lg font-semibold">Memory Subjects</h2>
-          {!searchQuery && (
-            <span className="text-sm text-muted-foreground">
-              Top {subjects.length}{" "}
-              {subjects.length === 1 ? "subject" : "subjects"}
+      <div class="flex items-center justify-between p-4 border-b border-border">
+        <div class="flex items-center gap-2">
+          <Brain class="h-5 w-5 text-primary" />
+          <h2 class="text-lg font-semibold">Memory Subjects</h2>
+          <Show when={!searchQuery()}>
+            <span class="text-sm text-muted-foreground">
+              Top {subjects().length}{" "}
+              {subjects().length === 1 ? "subject" : "subjects"}
             </span>
-          )}
+          </Show>
         </div>
       </div>
 
       {/* Search Bar */}
-      <div className="p-4 border-b border-border">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+      <div class="p-4 border-b border-border">
+        <div class="relative">
+          <Search class="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             type="text"
             placeholder="Search subjects..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-10"
+            value={searchQuery()}
+            onInput={(e: InputEvent & { currentTarget: HTMLInputElement }) =>
+              setSearchQuery(e.currentTarget.value)
+            }
+            class="pl-10"
           />
-          {isSearching && (
-            <Loader2 className="absolute right-3 top-1/2 transform -translate-y-1/2 h-4 w-4 animate-spin text-muted-foreground" />
-          )}
+          <Show when={isSearching()}>
+            <Loader2 class="absolute right-3 top-1/2 transform -translate-y-1/2 h-4 w-4 animate-spin text-muted-foreground" />
+          </Show>
         </div>
       </div>
 
       {/* Stats Bar */}
-      {!searchQuery && subjects.length > 0 && (
-        <div className="px-4 py-2 bg-muted/30 border-b border-border">
-          <div className="flex items-center gap-4 text-sm text-muted-foreground">
+      <Show when={!searchQuery() && subjects().length > 0}>
+        <div class="px-4 py-2 bg-muted/30 border-b border-border">
+          <div class="flex items-center gap-4 text-sm text-muted-foreground">
             <span>
-              <Hash className="h-3 w-3 inline mr-1" />
+              <Hash class="h-3 w-3 inline mr-1" />
               {totalMemoryCount.toLocaleString()} total memories
             </span>
           </div>
         </div>
-      )}
+      </Show>
 
       {/* Subjects List */}
-      <div className="flex-1 overflow-y-auto">
-        {loading && subjects.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full p-8">
-            <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
-            <p className="text-muted-foreground">Loading subjects...</p>
+      <div class="flex-1 overflow-y-auto">
+        <Show when={loading() && subjects().length === 0}>
+          <div class="flex flex-col items-center justify-center h-full p-8">
+            <Loader2 class="h-8 w-8 animate-spin text-primary mb-4" />
+            <p class="text-muted-foreground">Loading subjects...</p>
           </div>
-        ) : subjects.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full p-8 text-center">
-            <Brain className="h-12 w-12 text-muted-foreground mb-4 opacity-50" />
-            <p className="text-muted-foreground">
-              {searchQuery
-                ? `No subjects found for "${searchQuery}"`
+        </Show>
+        <Show when={!loading() && subjects().length === 0}>
+          <div class="flex flex-col items-center justify-center h-full p-8 text-center">
+            <Brain class="h-12 w-12 text-muted-foreground mb-4 opacity-50" />
+            <p class="text-muted-foreground">
+              {searchQuery()
+                ? `No subjects found for "${searchQuery()}"`
                 : "No subjects found"}
             </p>
-            {searchQuery && (
+            <Show when={searchQuery()}>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setSearchQuery("")}
-                className="mt-4"
+                class="mt-4"
               >
                 Clear Search
               </Button>
-            )}
+            </Show>
           </div>
-        ) : (
-          <div className="p-4 space-y-2">
-            {subjects.map((subject) => (
-              <div
-                key={subject.id}
-                className="subject-card group bg-card border border-border rounded-lg p-4 hover:border-primary/30 transition-all cursor-pointer"
-                onClick={() => {
-                  // Don't trigger subject click if we're editing this subject
-                  if (
-                    editingSubjectId === subject.id ||
-                    editingDescriptionId === subject.id
-                  ) {
-                    return
-                  }
-                  onSubjectClick(subject)
-                }}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1 min-w-0">
-                    {editingSubjectId === subject.id ? (
-                      <div
-                        className="flex items-center gap-2 mb-2"
-                        onClick={(e) => e.stopPropagation()}
+        </Show>
+        <Show when={subjects().length > 0}>
+          <div class="p-4 space-y-2">
+            <For each={subjects()}>
+              {(subject) => (
+                <div
+                  class="subject-card group bg-card border border-border rounded-lg p-4 hover:border-primary/30 transition-all cursor-pointer"
+                  onClick={() => {
+                    // Don't trigger subject click if we're editing this subject
+                    if (
+                      editingSubjectId() === subject.id ||
+                      editingDescriptionId() === subject.id
+                    ) {
+                      return
+                    }
+                    props.onSubjectClick(subject)
+                  }}
+                >
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="flex-1 min-w-0">
+                      <Show
+                        when={editingSubjectId() === subject.id}
+                        fallback={
+                          <div class="flex items-center gap-2 mb-1">
+                            <h3 class="font-semibold text-foreground truncate flex-1">
+                              {subject.subject_text}
+                            </h3>
+                            <button
+                              onClick={(e: MouseEvent) => {
+                                e.stopPropagation()
+                                startEditing(subject)
+                              }}
+                              onMouseDown={(e: MouseEvent) =>
+                                e.stopPropagation()
+                              }
+                              class="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1 hover:bg-muted rounded"
+                            >
+                              <Edit2 class="h-3.5 w-3.5 text-muted-foreground" />
+                            </button>
+                          </div>
+                        }
                       >
-                        <Input
-                          value={editingText}
-                          onChange={(e) => setEditingText(e.target.value)}
-                          onKeyDown={handleKeyDown}
-                          onClick={(e) => e.stopPropagation()}
-                          className="flex-1"
-                          autoFocus
-                          disabled={saving}
-                        />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            saveEdit()
-                          }}
-                          disabled={saving}
-                          className="h-8 w-8 p-0"
+                        <div
+                          class="flex items-center gap-2 mb-2"
+                          onClick={(e: MouseEvent) => e.stopPropagation()}
                         >
-                          <Check className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            cancelEditing()
-                          }}
-                          disabled={saving}
-                          className="h-8 w-8 p-0"
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2 mb-1">
-                        <h3 className="font-semibold text-foreground truncate flex-1">
-                          {subject.subject_text}
-                        </h3>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            startEditing(subject)
-                          }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1 hover:bg-muted rounded"
-                        >
-                          <Edit2 className="h-3.5 w-3.5 text-muted-foreground" />
-                        </button>
-                      </div>
-                    )}
-                    {editingDescriptionId === subject.id ? (
-                      <div
-                        className="mb-2"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Textarea
-                          value={editingDescriptionText}
-                          onChange={(e) =>
-                            setEditingDescriptionText(e.target.value)
-                          }
-                          onKeyDown={handleDescriptionKeyDown}
-                          onClick={(e) => e.stopPropagation()}
-                          className="text-sm min-h-[60px] resize-none"
-                          placeholder="Add a description..."
-                          autoFocus
-                          disabled={savingDescription}
-                        />
-                        <div className="flex items-center gap-2 mt-2">
+                          <Input
+                            value={editingText()}
+                            onInput={(
+                              e: InputEvent & {
+                                currentTarget: HTMLInputElement
+                              }
+                            ) => setEditingText(e.currentTarget.value)}
+                            onKeyDown={handleKeyDown}
+                            onClick={(e: MouseEvent) => e.stopPropagation()}
+                            class="flex-1"
+                            autofocus
+                            disabled={saving()}
+                          />
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={(e) => {
+                            onClick={(e: MouseEvent) => {
                               e.stopPropagation()
-                              saveDescriptionEdit()
+                              saveEdit()
                             }}
-                            disabled={savingDescription}
-                            className="h-7 px-2 text-xs"
+                            disabled={saving()}
+                            class="h-8 w-8 p-0"
                           >
-                            <Check className="h-3 w-3 mr-1" />
-                            Save
+                            <Check class="h-4 w-4" />
                           </Button>
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={(e) => {
+                            onClick={(e: MouseEvent) => {
                               e.stopPropagation()
-                              cancelEditingDescription()
+                              cancelEditing()
                             }}
-                            disabled={savingDescription}
-                            className="h-7 px-2 text-xs"
+                            disabled={saving()}
+                            class="h-8 w-8 p-0"
                           >
-                            <X className="h-3 w-3 mr-1" />
-                            Cancel
+                            <X class="h-4 w-4" />
                           </Button>
-                          <span className="text-xs text-muted-foreground ml-auto">
-                            {getPlatformInfo().isMac ? "⌘" : "Ctrl"}+Enter to
-                            save, Esc to cancel
-                          </span>
                         </div>
-                      </div>
-                    ) : (
-                      <div className="flex items-start gap-2 mb-2 group/desc">
-                        {subject.description ? (
-                          <p className="text-sm text-muted-foreground line-clamp-2 flex-1">
-                            {subject.description}
-                          </p>
-                        ) : (
-                          <p className="text-sm text-muted-foreground/50 italic flex-1">
-                            No description
-                          </p>
-                        )}
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            startEditingDescription(subject)
-                          }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          className="opacity-100 md:opacity-0 md:group-hover/desc:opacity-100 transition-opacity p-1 hover:bg-muted rounded flex-shrink-0"
-                          title="Edit description"
+                      </Show>
+                      <Show
+                        when={editingDescriptionId() === subject.id}
+                        fallback={
+                          <div class="flex items-start gap-2 mb-2 group/desc">
+                            <Show
+                              when={subject.description}
+                              fallback={
+                                <p class="text-sm text-muted-foreground/50 italic flex-1">
+                                  No description
+                                </p>
+                              }
+                            >
+                              <p class="text-sm text-muted-foreground line-clamp-2 flex-1">
+                                {subject.description}
+                              </p>
+                            </Show>
+                            <button
+                              onClick={(e: MouseEvent) => {
+                                e.stopPropagation()
+                                startEditingDescription(subject)
+                              }}
+                              onMouseDown={(e: MouseEvent) =>
+                                e.stopPropagation()
+                              }
+                              class="opacity-100 md:opacity-0 md:group-hover/desc:opacity-100 transition-opacity p-1 hover:bg-muted rounded flex-shrink-0"
+                              title="Edit description"
+                            >
+                              <Edit2 class="h-3 w-3 text-muted-foreground" />
+                            </button>
+                          </div>
+                        }
+                      >
+                        <div
+                          class="mb-2"
+                          onClick={(e: MouseEvent) => e.stopPropagation()}
                         >
-                          <Edit2 className="h-3 w-3 text-muted-foreground" />
-                        </button>
-                      </div>
-                    )}
-                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                      <span>
-                        {subject.pair_count || 0}{" "}
-                        {(subject.pair_count || 0) === 1
-                          ? "memory"
-                          : "memories"}
-                      </span>
-                      {subject.similarity !== undefined && searchQuery && (
-                        <span className="text-primary">
-                          {(subject.similarity * 100).toFixed(0)}% match
+                          <Textarea
+                            value={editingDescriptionText()}
+                            onInput={(
+                              e: InputEvent & {
+                                currentTarget: HTMLTextAreaElement
+                              }
+                            ) =>
+                              setEditingDescriptionText(e.currentTarget.value)
+                            }
+                            onKeyDown={handleDescriptionKeyDown}
+                            onClick={(e: MouseEvent) => e.stopPropagation()}
+                            class="text-sm min-h-[60px] resize-none"
+                            placeholder="Add a description..."
+                            autofocus
+                            disabled={savingDescription()}
+                          />
+                          <div class="flex items-center gap-2 mt-2">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={(e: MouseEvent) => {
+                                e.stopPropagation()
+                                saveDescriptionEdit()
+                              }}
+                              disabled={savingDescription()}
+                              class="h-7 px-2 text-xs"
+                            >
+                              <Check class="h-3 w-3 mr-1" />
+                              Save
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={(e: MouseEvent) => {
+                                e.stopPropagation()
+                                cancelEditingDescription()
+                              }}
+                              disabled={savingDescription()}
+                              class="h-7 px-2 text-xs"
+                            >
+                              <X class="h-3 w-3 mr-1" />
+                              Cancel
+                            </Button>
+                            <span class="text-xs text-muted-foreground ml-auto">
+                              {getPlatformInfo().isMac ? "⌘" : "Ctrl"}+Enter to
+                              save, Esc to cancel
+                            </span>
+                          </div>
+                        </div>
+                      </Show>
+                      <div class="flex items-center gap-4 text-xs text-muted-foreground">
+                        <span>
+                          {subject.pair_count || 0}{" "}
+                          {(subject.pair_count || 0) === 1
+                            ? "memory"
+                            : "memories"}
                         </span>
-                      )}
+                        <Show
+                          when={
+                            subject.similarity !== undefined && searchQuery()
+                          }
+                        >
+                          <span class="text-primary">
+                            {((subject.similarity ?? 0) * 100).toFixed(0)}%
+                            match
+                          </span>
+                        </Show>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={(e: MouseEvent) => {
+                          e.stopPropagation()
+                          props.onViewPairs(subject)
+                        }}
+                        class="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity h-8"
+                      >
+                        View
+                      </Button>
+                      <ChevronRight class="h-4 w-4 text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity" />
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onViewPairs(subject)
-                      }}
-                      className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity h-8"
-                    >
-                      View
-                    </Button>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity" />
-                  </div>
                 </div>
-              </div>
-            ))}
+              )}
+            </For>
           </div>
-        )}
+        </Show>
 
         {/* Load More Button */}
-        {!searchQuery && hasMore && !loading && (
-          <div className="p-4 border-t border-border">
+        <Show when={!searchQuery() && hasMore() && !loading()}>
+          <div class="p-4 border-t border-border">
             <Button
               variant="outline"
               onClick={loadMoreSubjects}
-              className="w-full"
+              class="w-full"
             >
               Load More Subjects
             </Button>
           </div>
-        )}
+        </Show>
 
-        {loading && subjects.length > 0 && (
-          <div className="p-4 text-center">
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground mx-auto" />
+        <Show when={loading() && subjects().length > 0}>
+          <div class="p-4 text-center">
+            <Loader2 class="h-5 w-5 animate-spin text-muted-foreground mx-auto" />
           </div>
-        )}
+        </Show>
       </div>
     </div>
   )

@@ -3,33 +3,35 @@ import {
   ChevronRightIcon,
   MoreHorizontalIcon,
 } from "lucide-solid"
-import { Component, JSX } from "solid-js"
+import { ComponentProps, splitProps } from "solid-js"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-function Pagination({ className, ...props }: ComponentProps<"nav">) {
+function Pagination(props: ComponentProps<"nav">) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <nav
       role="navigation"
       aria-label="pagination"
       data-slot="pagination"
-      className={cn("mx-auto flex w-full justify-center", className)}
-      {...props}
+      class={cn("mx-auto flex w-full justify-center", local.class)}
+      {...rest}
     />
   )
 }
 
-function PaginationContent({ className, ...props }: ComponentProps<"ul">) {
+function PaginationContent(props: ComponentProps<"ul">) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <ul
       data-slot="pagination-content"
-      className={cn("flex flex-row items-center gap-1", className)}
-      {...props}
+      class={cn("flex flex-row items-center gap-1", local.class)}
+      {...rest}
     />
   )
 }
 
-function PaginationItem({ ...props }: ComponentProps<"li">) {
+function PaginationItem(props: ComponentProps<"li">) {
   return <li data-slot="pagination-item" {...props} />
 }
 
@@ -38,73 +40,67 @@ type PaginationLinkProps = {
 } & Pick<ComponentProps<typeof Button>, "size"> &
   ComponentProps<"a">
 
-function PaginationLink({
-  className,
-  isActive,
-  size = "icon",
-  ...props
-}: PaginationLinkProps) {
+function PaginationLink(props: PaginationLinkProps) {
+  const [local, rest] = splitProps(props, ["class", "isActive", "size"])
+  const size = () => local.size ?? "icon"
   return (
     <a
-      aria-current={isActive ? "page" : undefined}
+      aria-current={local.isActive ? "page" : undefined}
       data-slot="pagination-link"
-      data-active={isActive}
-      className={cn(
+      data-active={local.isActive}
+      class={cn(
         buttonVariants({
-          variant: isActive ? "outline" : "ghost",
-          size,
+          variant: local.isActive ? "outline" : "ghost",
+          size: size(),
         }),
-        className
+        local.class
       )}
-      {...props}
+      {...rest}
     />
   )
 }
 
-function PaginationPrevious({
-  className,
-  ...props
-}: ComponentProps<typeof PaginationLink>) {
+function PaginationPrevious(props: Omit<ComponentProps<typeof PaginationLink>, "size">) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <PaginationLink
       aria-label="Go to previous page"
       size="default"
-      className={cn("gap-1 px-2.5 sm:pl-2.5", className)}
-      {...props}
+      class={cn("gap-1 px-2.5 sm:pl-2.5", local.class)}
+      {...rest}
     >
       <ChevronLeftIcon />
-      <span className="hidden sm:block">Previous</span>
+      <span class="hidden sm:block">Previous</span>
     </PaginationLink>
   )
 }
 
-function PaginationNext({
-  className,
-  ...props
-}: ComponentProps<typeof PaginationLink>) {
+function PaginationNext(props: Omit<ComponentProps<typeof PaginationLink>, "size">) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <PaginationLink
       aria-label="Go to next page"
       size="default"
-      className={cn("gap-1 px-2.5 sm:pr-2.5", className)}
-      {...props}
+      class={cn("gap-1 px-2.5 sm:pr-2.5", local.class)}
+      {...rest}
     >
-      <span className="hidden sm:block">Next</span>
+      <span class="hidden sm:block">Next</span>
       <ChevronRightIcon />
     </PaginationLink>
   )
 }
 
-function PaginationEllipsis({ className, ...props }: ComponentProps<"span">) {
+function PaginationEllipsis(props: ComponentProps<"span">) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <span
       aria-hidden
       data-slot="pagination-ellipsis"
-      className={cn("flex size-9 items-center justify-center", className)}
-      {...props}
+      class={cn("flex size-9 items-center justify-center", local.class)}
+      {...rest}
     >
-      <MoreHorizontalIcon className="size-4" />
-      <span className="sr-only">More pages</span>
+      <MoreHorizontalIcon class="size-4" />
+      <span class="sr-only">More pages</span>
     </span>
   )
 }

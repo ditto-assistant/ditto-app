@@ -1,4 +1,4 @@
-import { createContext, createSignal, JSX, useContext } from "solid-js"
+import { Accessor, createContext, createSignal, JSX, useContext } from "solid-js"
 import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
@@ -22,22 +22,22 @@ const filterMemoryById = (memories: Memory[], idToRemove: string): Memory[] => {
 }
 
 interface MemoryNetworkContextType {
-  memories: Memory[]
-  setMemories: (memories: Memory[]) => void
-  currentRootMemory: Memory | null
+  memories: Accessor<Memory[]>
+  setMemories: (memories: Memory[] | ((prev: Memory[]) => Memory[])) => void
+  currentRootMemory: Accessor<Memory | null>
   setCurrentRootMemory: (memory: Memory | null) => void
-  loading: boolean
+  loading: Accessor<boolean>
   setLoading: (loading: boolean) => void
   fetchMemories: (memory: Memory) => Promise<void>
   deleteMemory: (memoryId: string) => void
-  pairDetails: Record<string, ComprehensivePairDetails>
+  pairDetails: Accessor<Record<string, ComprehensivePairDetails>>
 }
 
 const MemoryNetworkContext = createContext<
   MemoryNetworkContextType | undefined
 >(undefined)
 
-export function MemoryNetworkProvider({ children }: { children: JSX.Element }) {
+export function MemoryNetworkProvider(props: { children: JSX.Element }) {
   const [memories, setMemories] = createSignal<Memory[]>([])
   const [loading, setLoading] = createSignal(false)
   const [currentRootMemory, setCurrentRootMemory] = createSignal<Memory | null>(
@@ -72,7 +72,7 @@ export function MemoryNetworkProvider({ children }: { children: JSX.Element }) {
           setMemories((prevMemories) =>
             filterMemoryById(prevMemories, memoryId)
           )
-          if (currentRootMemory?.id === memoryId) {
+          if (currentRootMemory()?.id === memoryId) {
             setCurrentRootMemory(null)
             setMemories([])
             setPairDetails({})
@@ -118,7 +118,7 @@ export function MemoryNetworkProvider({ children }: { children: JSX.Element }) {
         },
       }}
     >
-      {children}
+      {props.children}
     </MemoryNetworkContext.Provider>
   )
 }

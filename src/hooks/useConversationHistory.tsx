@@ -4,6 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/solid-query"
 import {
+  Accessor,
   createContext,
   createEffect,
   createSignal,
@@ -45,7 +46,7 @@ interface ToolCallProgressData {
 
 interface ConversationContextType {
   messages: Memory[]
-  optimisticMessage: OptimisticMemory | null
+  optimisticMessage: Accessor<OptimisticMemory | null>
   isLoading: InfiniteQueryResult["isLoading"]
   isFetchingNextPage: InfiniteQueryResult["isFetchingNextPage"]
   hasNextPage: InfiniteQueryResult["hasNextPage"]
@@ -75,7 +76,7 @@ interface ConversationContextType {
 
 const ConversationContext = createContext<ConversationContextType | null>(null)
 
-export function ConversationProvider({ children }: { children: JSX.Element }) {
+export function ConversationProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const tok = useAuthToken()
   const queryClient = useQueryClient()
@@ -89,23 +90,26 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
     hasNextPage,
     fetchNextPage,
     refetch,
-  } = useInfiniteQuery<ConversationResponse>({
-    queryKey: ["conversations", user?.uid, tok.data],
+  } = useInfiniteQuery<ConversationResponse>(() => ({
+    queryKey: ["conversations", user()?.uid, tok()],
     queryFn: async ({ pageParam }) => {
-      if (!tok.data) {
+      const token = tok()
+      if (!token) {
         throw new Error("No token found")
       }
-      if (!user?.uid) {
+      if (!user()?.uid) {
         throw new Error("No user ID found")
       }
-      const url = new URL(`${BASE_URL}/api/v2/users/${user.uid}/conversations`)
+      const url = new URL(
+        `${BASE_URL}/api/v2/users/${user()!.uid}/conversations`
+      )
       url.searchParams.set("limit", "5")
       if (pageParam) {
         url.searchParams.set("cursor", pageParam as string)
       }
       const response = await fetch(url.toString(), {
         headers: {
-          Authorization: `Bearer ${tok.data}`,
+          Authorization: `Bearer ${token}`,
         },
       })
       if (!response.ok) {
@@ -116,8 +120,8 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
     initialPageParam: "",
     getNextPageParam: (lastPage: ConversationResponse) =>
       lastPage.nextCursor || undefined,
-    enabled: !!user?.uid && !!tok.data,
-  })
+    enabled: !!user()?.uid && !!tok(),
+  }))
 
   const messages = data?.pages.flatMap((page) => page.items) || []
 
@@ -129,15 +133,15 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
       // Only invalidate on deletions - new messages are already in cache via finalizeOptimisticMessage
       if (event.detail?.action === "deleted") {
         queryClient.invalidateQueries({
-          queryKey: ["conversations", user?.uid, tok.data],
+          queryKey: ["conversations", user()?.uid, tok()],
         })
       }
     }
 
-    if (user?.uid && tok.data) {
+    if (user()?.uid && tok()) {
       return onMemoryUpdated(handleMemoryUpdate)
     }
-  }, [queryClient, user?.uid, tok.data])
+  })
 
   // Add a new optimistic message pair (user prompt + empty assistant response)
   const addOptimisticMessage = (input: PromptV2Content[]): string => {
@@ -210,8 +214,8 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
           "[finalizeOptimisticMessage] No optimistic message to finalize, scheduling refetch in 1s",
           {
             finalizedPairId,
-            userId: user?.uid,
-            hasToken: !!tok.data,
+            userId: user()?.uid,
+            hasToken: !!tok(),
           }
         )
         setTimeout(() => {
@@ -231,7 +235,7 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
       }
       // Update the cached data directly without refetching
       queryClient.setQueryData(
-        ["conversations", user?.uid, tok.data],
+        ["conversations", user()?.uid, tok()],
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -422,78 +426,73 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
     })
   }
 
-  const addToolCallProgress =
-    ((toolCallData: ToolCallProgressData) => {
-      if (!toolCallData) return
+  const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
+    if (!toolCallData) return
 
-      setOptimisticMessage((prev) => {
-        if (!prev) return prev
+    setOptimisticMessage((prev) => {
+      if (!prev) return prev
 
-        const currentOutput = prev.output || []
-        const lastIndex = currentOutput.length - 1
+      const currentOutput = prev.output || []
+      const lastIndex = currentOutput.length - 1
 
-        // Strategy: First event has ID+name → create block
-        // Subsequent events have no ID → append to most recent block
-        if (toolCallData.id) {
-          // First event with ID - check if already exists to prevent duplicates in Strict Mode
-          const exists = currentOutput.some(
-            (c) => c.type === "tool_call" && c.toolCall?.id === toolCallData.id
-          )
-          if (exists) {
-            // Already created, skip
+      // Strategy: First event has ID+name → create block
+      // Subsequent events have no ID → append to most recent block
+      if (toolCallData.id) {
+        // First event with ID - check if already exists to prevent duplicates in Strict Mode
+        const exists = currentOutput.some(
+          (c) => c.type === "tool_call" && c.toolCall?.id === toolCallData.id
+        )
+        if (exists) {
+          // Already created, skip
+          return prev
+        }
+
+        // Create new tool call block
+        const toolCallContentEntry: ContentV2 = {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: toolCallData.id,
+            name: toolCallData.name || "",
+            args: {},
+            rawArguments: toolCallData.arguments || "",
+          },
+        }
+
+        return {
+          ...prev,
+          output: [...currentOutput, toolCallContentEntry],
+        }
+      } else {
+        // No ID - append arguments to the most recent tool call
+        if (lastIndex >= 0 && currentOutput[lastIndex]?.type === "tool_call") {
+          const currentArgs =
+            currentOutput[lastIndex].toolCall?.rawArguments || ""
+          const newArgs = toolCallData.arguments || ""
+
+          // Check if this delta was already appended (Strict Mode protection)
+          if (currentArgs.endsWith(newArgs)) {
+            // Already appended, skip
             return prev
           }
 
-          // Create new tool call block
-          const toolCallContentEntry: ContentV2 = {
-            type: "tool_call",
-            content: "",
-            toolCall: {
-              id: toolCallData.id,
-              name: toolCallData.name || "",
-              args: {},
-              rawArguments: toolCallData.arguments || "",
-            },
+          const updatedOutput = [...currentOutput]
+          if (updatedOutput[lastIndex].toolCall) {
+            updatedOutput[lastIndex].toolCall.rawArguments =
+              currentArgs + newArgs
           }
 
           return {
             ...prev,
-            output: [...currentOutput, toolCallContentEntry],
+            output: updatedOutput,
           }
         } else {
-          // No ID - append arguments to the most recent tool call
-          if (
-            lastIndex >= 0 &&
-            currentOutput[lastIndex]?.type === "tool_call"
-          ) {
-            const currentArgs =
-              currentOutput[lastIndex].toolCall?.rawArguments || ""
-            const newArgs = toolCallData.arguments || ""
-
-            // Check if this delta was already appended (Strict Mode protection)
-            if (currentArgs.endsWith(newArgs)) {
-              // Already appended, skip
-              return prev
-            }
-
-            const updatedOutput = [...currentOutput]
-            if (updatedOutput[lastIndex].toolCall) {
-              updatedOutput[lastIndex].toolCall.rawArguments =
-                currentArgs + newArgs
-            }
-
-            return {
-              ...prev,
-              output: updatedOutput,
-            }
-          } else {
-            // No recent tool call
-            return prev
-          }
+          // No recent tool call
+          return prev
         }
-      })
-    },
-    [])
+      }
+    })
+  }
 
   const addToolCallCompleted = (id: string, name: string) => {
     if (!id) return
@@ -622,37 +621,35 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
     })
   }
 
-  const addSeedMemories =
-    ((seedMemories: {
-      memories: Array<{
-        pairID: string
-        parent?: string
-        preview?: string
-        timestamp?: string
-      }>
-    }) => {
-      if (!seedMemories?.memories || seedMemories.memories.length === 0) return
+  const addSeedMemories = (seedMemories: {
+    memories: Array<{
+      pairID: string
+      parent?: string
+      preview?: string
+      timestamp?: string
+    }>
+  }) => {
+    if (!seedMemories?.memories || seedMemories.memories.length === 0) return
 
-      setOptimisticMessage((prev) => {
-        if (!prev) return prev
+    setOptimisticMessage((prev) => {
+      if (!prev) return prev
 
-        const currentOutput = prev.output || []
-        // Create seed memories content part
-        const seedMemoriesContent: ContentV2 = {
-          type: "seed_memories",
-          content: JSON.stringify(seedMemories),
-        }
+      const currentOutput = prev.output || []
+      // Create seed memories content part
+      const seedMemoriesContent: ContentV2 = {
+        type: "seed_memories",
+        content: JSON.stringify(seedMemories),
+      }
 
-        // Insert seed memories at the beginning of output (before reasoning/content)
-        const updatedOutput = [seedMemoriesContent, ...currentOutput]
+      // Insert seed memories at the beginning of output (before reasoning/content)
+      const updatedOutput = [seedMemoriesContent, ...currentOutput]
 
-        return {
-          ...prev,
-          output: updatedOutput,
-        }
-      })
-    },
-    [])
+      return {
+        ...prev,
+        output: updatedOutput,
+      }
+    })
+  }
 
   const addToolResult = (toolResult: { id: string; output: string }) => {
     if (!toolResult || !toolResult.id) return
@@ -730,7 +727,7 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
 
   return (
     <ConversationContext.Provider value={value}>
-      {children}
+      {props.children}
     </ConversationContext.Provider>
   )
 }

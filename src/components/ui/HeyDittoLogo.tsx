@@ -1,25 +1,12 @@
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { Component } from "solid-js"
 import { cn } from "@/lib/utils"
 
 interface HeyDittoLogoProps {
-  className?: string
+  class?: string
   alt?: string
 }
 
-const HeyDittoLogo: Component<HeyDittoLogoProps> = ({
-  className,
-  alt = "Hey Ditto",
-}) => {
+const HeyDittoLogo: Component<HeyDittoLogoProps> = (props) => {
   return (
     <img
       src="/assets/hey-ditto-words/hey-ditto-words-128h.png"
@@ -32,8 +19,8 @@ const HeyDittoLogo: Component<HeyDittoLogoProps> = ({
         /assets/hey-ditto-words/hey-ditto-words-512h.png 512w
       `}
       sizes="(max-width: 640px) 128px, 192px"
-      alt={alt}
-      className={cn("object-contain select-none", className)}
+      alt={props.alt ?? "Hey Ditto"}
+      class={cn("object-contain select-none", props.class)}
       loading="eager"
     />
   )

@@ -1,7 +1,10 @@
 import { z } from "zod"
-import { routes } from "@/firebaseConfig"
+import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
+
+// Define the memories route locally since it's not in the central routes object
+const MEMORIES_ROUTE = BASE_URL + "/api/v2/memories"
 
 export type ContentTypeV2 =
   | "text"
@@ -107,7 +110,7 @@ export async function getMemories(
   }
 
   try {
-    const response = await fetchWithDittoHeaders(() => routes.memories, {
+    const response = await fetchWithDittoHeaders(() => MEMORIES_ROUTE, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

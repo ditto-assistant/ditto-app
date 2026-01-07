@@ -98,15 +98,11 @@ function SelectItem({
   )
 }
 
-function SelectSeparator({
-  class: className,
-  ...props
-}: ComponentProps<typeof SelectPrimitive.Separator>) {
+function SelectSeparator(props: { class?: string }) {
   return (
-    <SelectPrimitive.Separator
+    <div
       data-slot="select-separator"
-      class={cn("bg-border pointer-events-none -mx-1 my-1 h-px", className)}
-      {...props}
+      class={cn("bg-border pointer-events-none -mx-1 my-1 h-px", props.class)}
     />
   )
 }

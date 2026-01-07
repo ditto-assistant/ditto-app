@@ -238,13 +238,13 @@ export const MemoryVisualization: Component<MemoryVisualizationProps> = ({
       ctx.fillText(item.label, legendX + 14, legendY + 2)
       legendX += ctx.measureText(item.label).width + 35
     })
-  }, [shortTermCount, longTermLevel1, longTermLevel2])
+  })
 
   return (
     <canvas
       ref={canvasRef}
-      className={cn("w-full h-full", className)}
-      style={{ minHeight: "200px" }}
+      class={cn("w-full h-full", className)}
+      style={{ "min-height": "200px" }}
     />
   )
 }

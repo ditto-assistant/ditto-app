@@ -1,19 +1,14 @@
-import {
-  SiAnthropic,
-  SiGoogle,
-  SiOpenai,
-  SiX,
-} from "@icons-pack/react-simple-icons"
+import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { Bolt, Brain, Coins, Zap } from "lucide-solid"
-import { createMemo } from "solid-js"
-import { useModelDetails } from "@/hooks/useModelDetails"
+import { Component, createMemo, Show } from "solid-js"
+import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { cn } from "@/lib/utils"
 import { Model, Vendor } from "@/types/llm"
 
 // Helper for provider icons (duplicated from ModelCard to keep components self-contained or could be util)
 const getVendorIcon = (vendor: Vendor, className?: string) => {
-  const props = { className: cn("w-full h-full text-foreground", className) }
+  const props = { class: cn("w-full h-full text-foreground", className) }
   switch (vendor) {
     case "google":
       return <SiGoogle {...props} />
@@ -30,77 +25,81 @@ const getVendorIcon = (vendor: Vendor, className?: string) => {
   }
 }
 
-export function SelectedModel() {
+export const SelectedModel: Component = () => {
   const { preferences } = useModelPreferences()
 
   const selectedModelId = createMemo(() => {
     if (!preferences) return undefined
     return preferences.mainModel as Model
-  }, [preferences])
+  })
 
-  const { data: selectedModel, isLoading } = useModelDetails(
-    selectedModelId,
-    false
-  )
+  const modelQuery = useLLMModelDetails(selectedModelId())
 
-  if (isLoading || !selectedModel) {
-    return null // Or a skeleton state
+  const selectedModel = () => modelQuery.data
+  const isLoading = () => modelQuery.isLoading
+
+  const provider = () => {
+    const model = selectedModel()
+    return model
+      ? (model.provider.toLowerCase() as Vendor)
+      : ("openai" as Vendor)
   }
 
-  const provider = selectedModel.provider.toLowerCase() as Vendor
-
   return (
-    <div className="w-full h-[80px] bg-background border-t flex items-center px-4 shadow-2xl z-50 relative">
-      {/* Left: Model Info ("Now Playing") */}
-      <div className="flex items-center gap-3 w-1/3 min-w-[180px]">
-        <div className="w-12 h-12 rounded bg-muted flex items-center justify-center shrink-0 overflow-hidden relative group">
-          {/* Mini Album Art */}
-          <div className="absolute inset-0 bg-linear-to-br from-muted-foreground/20 to-muted opacity-50" />
-          <div className="w-6 h-6 z-10">{getVendorIcon(provider)}</div>
-        </div>
-        <div className="flex flex-col overflow-hidden">
-          <h4 className="text-sm font-semibold truncate">
-            {selectedModel.displayName}
-          </h4>
-          <span className="text-xs text-muted-foreground truncate hover:underline cursor-pointer">
-            {selectedModel.provider} • {selectedModel.modelFlavor}
-          </span>
-        </div>
-      </div>
+    <Show when={!isLoading() && selectedModel()}>
+      {(model) => (
+        <div class="w-full h-[80px] bg-background border-t flex items-center px-4 shadow-2xl z-50 relative">
+          {/* Left: Model Info ("Now Playing") */}
+          <div class="flex items-center gap-3 w-1/3 min-w-[180px]">
+            <div class="w-12 h-12 rounded bg-muted flex items-center justify-center shrink-0 overflow-hidden relative group">
+              {/* Mini Album Art */}
+              <div class="absolute inset-0 bg-linear-to-br from-muted-foreground/20 to-muted opacity-50" />
+              <div class="w-6 h-6 z-10">{getVendorIcon(provider())}</div>
+            </div>
+            <div class="flex flex-col overflow-hidden">
+              <h4 class="text-sm font-semibold truncate">
+                {model().displayName}
+              </h4>
+              <span class="text-xs text-muted-foreground truncate hover:underline cursor-pointer">
+                {model().provider} • {model().modelFlavor}
+              </span>
+            </div>
+          </div>
 
-      {/* Center: Controls / Context Usage (Placeholder for actual playback controls) */}
-      <div className="flex-1 flex flex-col items-center justify-center max-w-xl mx-auto gap-2">
-        <div className="flex items-center gap-4 text-muted-foreground">
-          <span className="text-xs font-medium uppercase tracking-widest opacity-70">
-            Active Model
-          </span>
-        </div>
-      </div>
+          {/* Center: Controls / Context Usage (Placeholder for actual playback controls) */}
+          <div class="flex-1 flex flex-col items-center justify-center max-w-xl mx-auto gap-2">
+            <div class="flex items-center gap-4 text-muted-foreground">
+              <span class="text-xs font-medium uppercase tracking-widest opacity-70">
+                Active Model
+              </span>
+            </div>
+          </div>
 
-      {/* Right: Stats ("Track Info") */}
-      <div className="w-1/3 min-w-[180px] flex justify-end items-center gap-4 pr-2">
-        <div className="flex flex-col items-end gap-0.5" title="Speed">
-          <Zap className="w-4 h-4 text-muted-foreground" />
-          <span className="text-[10px] text-muted-foreground font-mono">
-            SPD {selectedModel.speedLevel}/10
-          </span>
+          {/* Right: Stats ("Track Info") */}
+          <div class="w-1/3 min-w-[180px] flex justify-end items-center gap-4 pr-2">
+            <div class="flex flex-col items-end gap-0.5" title="Speed">
+              <Zap class="w-4 h-4 text-muted-foreground" />
+              <span class="text-[10px] text-muted-foreground font-mono">
+                SPD {model().speedLevel}/10
+              </span>
+            </div>
+            <div class="flex flex-col items-end gap-0.5" title="Intelligence">
+              <Brain class="w-4 h-4 text-muted-foreground" />
+              <span class="text-[10px] text-muted-foreground font-mono">
+                INT {model().intelligenceLevel}/10
+              </span>
+            </div>
+            <div class="flex flex-col items-end gap-0.5" title="Cost">
+              <Coins class="w-4 h-4 text-muted-foreground" />
+              <span class="text-[10px] text-muted-foreground font-mono">
+                {/* Simple cost indicator logic */}
+                {model().costPerMillionInputTokens === 0 ? "FREE" : "$$$"}
+              </span>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-col items-end gap-0.5" title="Intelligence">
-          <Brain className="w-4 h-4 text-muted-foreground" />
-          <span className="text-[10px] text-muted-foreground font-mono">
-            INT {selectedModel.intelligenceLevel}/10
-          </span>
-        </div>
-        <div className="flex flex-col items-end gap-0.5" title="Cost">
-          <Coins className="w-4 h-4 text-muted-foreground" />
-          <span className="text-[10px] text-muted-foreground font-mono">
-            {/* Simple cost indicator logic */}
-            {"costPerMillionInputTokens" in selectedModel &&
-              (selectedModel.costPerMillionInputTokens === 0 ? "FREE" : "$$$")}
-          </span>
-        </div>
-      </div>
-    </div>
+      )}
+    </Show>
   )
 }
 

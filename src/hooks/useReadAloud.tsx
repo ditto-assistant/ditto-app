@@ -4,23 +4,25 @@ import {
   createMemo,
   createSignal,
   JSX,
+  onCleanup,
   useContext,
+  Accessor,
 } from "solid-js"
 import { ReadTarget, requestReadAloud } from "@/api/readAloud"
 import { useAuth } from "@/hooks/useAuth"
 
 export interface UseReadAloud {
-  isSupported: boolean
-  isLoading: boolean
-  isPlaying: boolean
-  audioUrl: string | null
-  error: string | null
-  currentPairId: string | null
-  currentTarget: ReadTarget | null
-  transcript: string | null
-  currentTime: number
-  duration: number
-  audioRef: React.RefObject<HTMLAudioElement | null>
+  isSupported: Accessor<boolean>
+  isLoading: Accessor<boolean>
+  isPlaying: Accessor<boolean>
+  audioUrl: Accessor<string | null>
+  error: Accessor<string | null>
+  currentPairId: Accessor<string | null>
+  currentTarget: Accessor<ReadTarget | null>
+  transcript: Accessor<string | null>
+  currentTime: Accessor<number>
+  duration: Accessor<number>
+  audioRef: Accessor<HTMLAudioElement | null>
   play: (pairID: string, target?: ReadTarget) => Promise<void>
   pause: () => void
   resume: () => void
@@ -33,9 +35,13 @@ export interface UseReadAloud {
 
 const ReadAloudContext = createContext<UseReadAloud | null>(null)
 
-export function ReadAloudProvider({ children }: { children: JSX.Element }) {
+interface ReadAloudProviderProps {
+  children: JSX.Element
+}
+
+export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const { user } = useAuth()
-  const audioRef = createSignal<HTMLAudioElement | null>(null)
+  const [audioRef, setAudioRef] = createSignal<HTMLAudioElement | null>(null)
   const [isLoading, setIsLoading] = createSignal(false)
   const [isPlaying, setIsPlaying] = createSignal(false)
   const [audioUrl, setAudioUrl] = createSignal<string | null>(null)
@@ -47,173 +53,159 @@ export function ReadAloudProvider({ children }: { children: JSX.Element }) {
   const [transcript, setTranscript] = createSignal<string | null>(null)
   const [currentTime, setCurrentTime] = createSignal(0)
   const [duration, setDuration] = createSignal(0)
-  const abortRef = createSignal<AbortController | null>(null)
+  let abortRef: AbortController | null = null
 
-  const isSupported = createMemo(() => typeof Audio !== "undefined", [])
+  const isSupported = createMemo(() => typeof Audio !== "undefined")
 
   createEffect(() => {
-    if (!audioRef.current && isSupported) {
-      audioRef.current = new Audio()
-      audioRef.current.addEventListener("playing", () => setIsPlaying(true))
-      audioRef.current.addEventListener("pause", () => setIsPlaying(false))
-      audioRef.current.addEventListener("ended", () => {
+    const audio = audioRef()
+    if (!audio && isSupported()) {
+      const newAudio = new Audio()
+      newAudio.addEventListener("playing", () => setIsPlaying(true))
+      newAudio.addEventListener("pause", () => setIsPlaying(false))
+      newAudio.addEventListener("ended", () => {
         setIsPlaying(false)
         setCurrentTime(0)
       })
-      audioRef.current.addEventListener("error", () => {
+      newAudio.addEventListener("error", () => {
         setError("Audio playback error")
         setIsPlaying(false)
       })
-      audioRef.current.addEventListener("loadedmetadata", () => {
-        if (audioRef.current) {
-          setDuration(audioRef.current.duration)
-        }
+      newAudio.addEventListener("loadedmetadata", () => {
+        setDuration(newAudio.duration)
       })
-      audioRef.current.addEventListener("timeupdate", () => {
-        if (audioRef.current) {
-          setCurrentTime(audioRef.current.currentTime)
-        }
+      newAudio.addEventListener("timeupdate", () => {
+        setCurrentTime(newAudio.currentTime)
       })
+      setAudioRef(newAudio)
     }
-    return () => {
-      if (audioRef.current) {
-        audioRef.current.pause()
-        audioRef.current.src = ""
-        audioRef.current.load()
-      }
-      abortRef.current?.abort()
-      setCurrentPairId(null)
-      setCurrentTarget(null)
-      setTranscript(null)
-      setCurrentTime(0)
-      setDuration(0)
+  })
+
+  onCleanup(() => {
+    const audio = audioRef()
+    if (audio) {
+      audio.pause()
+      audio.src = ""
+      audio.load()
     }
-  }, [isSupported])
+    abortRef?.abort()
+    setCurrentPairId(null)
+    setCurrentTarget(null)
+    setTranscript(null)
+    setCurrentTime(0)
+    setDuration(0)
+  })
 
-  const pause =
-    (() => {
-      audioRef.current?.pause()
-    },
-    [])
+  const pause = () => {
+    audioRef()?.pause()
+  }
 
-  const resume =
-    (() => {
-      if (audioRef.current && audioRef.current.src) {
-        void audioRef.current.play()
-      }
-    },
-    [])
+  const resume = () => {
+    const audio = audioRef()
+    if (audio && audio.src) {
+      void audio.play()
+    }
+  }
 
-  const stop =
-    (() => {
-      if (audioRef.current) {
-        audioRef.current.pause()
-        audioRef.current.currentTime = 0
-      }
-      setCurrentPairId(null)
-      setCurrentTarget(null)
-      setAudioUrl(null)
-      setTranscript(null)
-      setCurrentTime(0)
-      setDuration(0)
-    },
-    [])
+  const stop = () => {
+    const audio = audioRef()
+    if (audio) {
+      audio.pause()
+      audio.currentTime = 0
+    }
+    setCurrentPairId(null)
+    setCurrentTarget(null)
+    setAudioUrl(null)
+    setTranscript(null)
+    setCurrentTime(0)
+    setDuration(0)
+  }
 
-  const seek =
-    ((time: number) => {
-      if (audioRef.current) {
-        audioRef.current.currentTime = Math.max(0, Math.min(time, duration))
-      }
-    },
-    [duration])
+  const seek = (time: number) => {
+    const audio = audioRef()
+    if (audio) {
+      audio.currentTime = Math.max(0, Math.min(time, duration()))
+    }
+  }
 
-  const rewind =
-    ((seconds: number) => {
-      if (audioRef.current) {
-        audioRef.current.currentTime = Math.max(
-          0,
-          audioRef.current.currentTime - seconds
-        )
-      }
-    },
-    [])
+  const rewind = (seconds: number) => {
+    const audio = audioRef()
+    if (audio) {
+      audio.currentTime = Math.max(0, audio.currentTime - seconds)
+    }
+  }
 
-  const forward =
-    ((seconds: number) => {
-      if (audioRef.current) {
-        audioRef.current.currentTime = Math.min(
-          duration,
-          audioRef.current.currentTime + seconds
-        )
-      }
-    },
-    [duration])
+  const forward = (seconds: number) => {
+    const audio = audioRef()
+    if (audio) {
+      audio.currentTime = Math.min(duration(), audio.currentTime + seconds)
+    }
+  }
 
-  const isMessagePlaying =
-    ((pairID: string, target: ReadTarget) => {
-      return currentPairId === pairID && currentTarget === target
-    },
-    [currentPairId, currentTarget])
+  const isMessagePlaying = (pairID: string, target: ReadTarget) => {
+    return currentPairId() === pairID && currentTarget() === target
+  }
 
-  const play =
-    (async (pairID: string, target: ReadTarget = "response") => {
-      if (!user?.uid) {
-        setError("Not authenticated")
-        return
-      }
-      setError(null)
+  const play = async (pairID: string, target: ReadTarget = "response") => {
+    const currentUser = user()
+    if (!currentUser?.uid) {
+      setError("Not authenticated")
+      return
+    }
+    setError(null)
 
-      // Check if we're trying to play the same audio that's currently loaded
-      const isSameAudio = currentPairId === pairID && currentTarget === target
+    // Check if we're trying to play the same audio that's currently loaded
+    const isSameAudio = currentPairId() === pairID && currentTarget() === target
 
-      if (isSameAudio && audioRef.current && audioRef.current.src) {
-        // Same audio, just resume if paused
-        try {
-          await audioRef.current.play()
-        } catch (e) {
-          setError(e instanceof Error ? e.message : String(e))
-        }
-        return
-      }
-
-      // Different audio or no audio loaded - stop current audio first
-      if (audioRef.current && !audioRef.current.paused) {
-        audioRef.current.pause()
-      }
-
-      // Set current audio info and start loading
-      setCurrentPairId(pairID)
-      setCurrentTarget(target)
-      setIsLoading(true)
-      abortRef.current?.abort()
-      const abort = new AbortController()
-      abortRef.current = abort
-
+    const audio = audioRef()
+    if (isSameAudio && audio && audio.src) {
+      // Same audio, just resume if paused
       try {
-        const res = await requestReadAloud(pairID, target, abort.signal)
-
-        // Backend now always returns JSON with URL and optional transcript
-        const data = (await res.json()) as { url?: string; transcript?: string }
-        const url = data.url
-        if (!url) throw new Error("Invalid response: missing url")
-
-        setAudioUrl(url)
-        setTranscript(data.transcript || null)
-
-        if (audioRef.current) {
-          audioRef.current.src = url
-          await audioRef.current.play()
-        }
+        await audio.play()
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
-        // Clear current audio info on error
-        setCurrentPairId(null)
-        setCurrentTarget(null)
-      } finally {
-        setIsLoading(false)
       }
-    },
-    [user?.uid, currentPairId, currentTarget])
+      return
+    }
+
+    // Different audio or no audio loaded - stop current audio first
+    if (audio && !audio.paused) {
+      audio.pause()
+    }
+
+    // Set current audio info and start loading
+    setCurrentPairId(pairID)
+    setCurrentTarget(target)
+    setIsLoading(true)
+    abortRef?.abort()
+    const abort = new AbortController()
+    abortRef = abort
+
+    try {
+      const res = await requestReadAloud(pairID, target, abort.signal)
+
+      // Backend now always returns JSON with URL and optional transcript
+      const data = (await res.json()) as { url?: string; transcript?: string }
+      const url = data.url
+      if (!url) throw new Error("Invalid response: missing url")
+
+      setAudioUrl(url)
+      setTranscript(data.transcript || null)
+
+      const currentAudio = audioRef()
+      if (currentAudio) {
+        currentAudio.src = url
+        await currentAudio.play()
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      // Clear current audio info on error
+      setCurrentPairId(null)
+      setCurrentTarget(null)
+    } finally {
+      setIsLoading(false)
+    }
+  }
 
   const value: UseReadAloud = {
     isSupported,
@@ -239,7 +231,7 @@ export function ReadAloudProvider({ children }: { children: JSX.Element }) {
 
   return (
     <ReadAloudContext.Provider value={value}>
-      {children}
+      {props.children}
     </ReadAloudContext.Provider>
   )
 }

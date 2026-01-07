@@ -1,5 +1,5 @@
 import { ExternalLink, Eye, FileText } from "lucide-solid"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
@@ -36,11 +36,12 @@ export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
   }
 
   const handleViewMemory = async () => {
-    if (!result.id || !user?.uid) return
+    const currentUser = user()
+    if (!result.id || !currentUser?.uid) return
 
     setIsLoading(true)
     try {
-      const memoryResult = await fetchSingleMemory(user.uid, result.id)
+      const memoryResult = await fetchSingleMemory(currentUser.uid, result.id)
 
       if (memoryResult.err) {
         toast.error(memoryResult.err)
@@ -62,7 +63,7 @@ export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
   }
 
   // Memory type - show preview and button to view
-  if (type === "memory" && result.id) {
+  const MemoryCard = () => {
     const preview = result.prompt
       ? result.prompt.length > 120
         ? result.prompt.slice(0, 120) + "..."
@@ -70,31 +71,34 @@ export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
       : null
 
     return (
-      <div className="p-2 bg-background/50 rounded border border-green-300/30">
-        <div className="flex items-start gap-2">
+      <div class="p-2 bg-background/50 rounded border border-green-300/30">
+        <div class="flex items-start gap-2">
           <button
             onClick={handleViewMemory}
-            disabled={isLoading}
-            className="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
+            disabled={isLoading()}
+            class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
           >
             <Eye size={14} />
-            {isLoading ? "Loading..." : "View"}
+            {isLoading() ? "Loading..." : "View"}
           </button>
-          <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-            {preview ? (
-              <span className="text-xs text-muted-foreground truncate">
+          <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+            <Show
+              when={preview}
+              fallback={
+                <span class="text-xs text-muted-foreground">
+                  Memory {result.id?.slice(-8)}
+                </span>
+              }
+            >
+              <span class="text-xs text-muted-foreground truncate">
                 {preview}
               </span>
-            ) : (
-              <span className="text-xs text-muted-foreground">
-                Memory {result.id.slice(-8)}
-              </span>
-            )}
-            {result.timestamp && (
-              <span className="text-xs text-muted-foreground">
+            </Show>
+            <Show when={result.timestamp}>
+              <span class="text-xs text-muted-foreground">
                 {result.timestamp}
               </span>
-            )}
+            </Show>
           </div>
         </div>
       </div>
@@ -102,52 +106,64 @@ export function MemoryResultCard({ result, type }: MemoryResultCardProps) {
   }
 
   // URL type - show link + collapsible content
-  if (type === "url" && result.url) {
+  const UrlCard = () => {
     const hasContent = result.content || result.description
 
     return (
-      <div className="p-2 bg-background/50 rounded border border-green-300/30">
-        <div className="flex items-start justify-between gap-2 mb-1">
+      <div class="p-2 bg-background/50 rounded border border-green-300/30">
+        <div class="flex items-start justify-between gap-2 mb-1">
           <a
             href={result.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 flex-1 break-all"
+            class="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 flex-1 break-all"
           >
             {result.title || result.url}
-            <ExternalLink size={10} className="flex-shrink-0" />
+            <ExternalLink size={10} class="flex-shrink-0" />
           </a>
-          {hasContent && (
+          <Show when={hasContent}>
             <button
-              onClick={() => setIsExpanded(!isExpanded)}
-              className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 flex-shrink-0"
+              onClick={() => setIsExpanded(!isExpanded())}
+              class="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 flex-shrink-0"
             >
               <FileText size={12} />
-              {isExpanded ? "Hide" : "View"} Content
+              {isExpanded() ? "Hide" : "View"} Content
             </button>
-          )}
+          </Show>
         </div>
 
-        {result.error && (
-          <div className="text-xs text-red-600 dark:text-red-400 mt-1">
+        <Show when={result.error}>
+          <div class="text-xs text-red-600 dark:text-red-400 mt-1">
             Error: {result.error}
           </div>
-        )}
+        </Show>
 
-        {isExpanded && hasContent && (
-          <div className="mt-2 pt-2 border-t border-green-300/30">
-            <div className="text-xs text-foreground/80 max-h-96 overflow-auto">
-              {result.content ? (
+        <Show when={isExpanded() && hasContent}>
+          <div class="mt-2 pt-2 border-t border-green-300/30">
+            <div class="text-xs text-foreground/80 max-h-96 overflow-auto">
+              <Show
+                when={result.content}
+                fallback={<p>{result.description}</p>}
+              >
                 <MarkdownRenderer>{result.content}</MarkdownRenderer>
-              ) : (
-                <p>{result.description}</p>
-              )}
+              </Show>
             </div>
           </div>
-        )}
+        </Show>
       </div>
     )
   }
 
-  return null
+  return (
+    <Show
+      when={type === "memory" && result.id}
+      fallback={
+        <Show when={type === "url" && result.url}>
+          <UrlCard />
+        </Show>
+      }
+    >
+      <MemoryCard />
+    </Show>
+  )
 }

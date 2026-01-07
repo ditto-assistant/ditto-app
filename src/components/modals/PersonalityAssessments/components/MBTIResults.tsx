@@ -1,3 +1,4 @@
+import { For } from "solid-js"
 import { ArrowLeft, User } from "lucide-solid"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,11 +21,7 @@ interface MBTIResultsProps {
   onBack: () => void
 }
 
-const MBTIResults: React.FC<MBTIResultsProps> = ({
-  results,
-  answers,
-  onBack,
-}) => {
+const MBTIResults = (props: MBTIResultsProps) => {
   const getDimensionName = (dimId: string) => {
     switch (dimId) {
       case "ei":
@@ -79,39 +76,39 @@ const MBTIResults: React.FC<MBTIResultsProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-full p-4 bg-background text-foreground">
-      <div className="flex items-center gap-4 mb-6">
+    <div class="flex flex-col h-full p-4 bg-background text-foreground">
+      <div class="flex items-center gap-4 mb-6">
         <Button
           variant="outline"
-          onClick={onBack}
-          className="flex items-center gap-2"
+          onClick={props.onBack}
+          class="flex items-center gap-2"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft class="h-4 w-4" />
           Back
         </Button>
-        <div className="flex items-center gap-2">
-          <User className="h-5 w-5 text-purple-600" />
-          <h2 className="text-xl font-semibold">MBTI Personality Results</h2>
+        <div class="flex items-center gap-2">
+          <User class="h-5 w-5 text-purple-600" />
+          <h2 class="text-xl font-semibold">MBTI Personality Results</h2>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto space-y-6">
+      <div class="flex-1 overflow-y-auto space-y-6">
         {/* Personality Type */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Your Personality Type</CardTitle>
+            <CardTitle class="text-lg">Your Personality Type</CardTitle>
           </CardHeader>
-          <CardContent className="text-center space-y-4">
-            <div className="flex justify-center">
+          <CardContent class="text-center space-y-4">
+            <div class="flex justify-center">
               <Badge
                 variant="outline"
-                className={`text-3xl font-bold py-3 px-6 ${getTypeColor(results.personality_type)}`}
+                class={`text-3xl font-bold py-3 px-6 ${getTypeColor(props.results.personality_type)}`}
               >
-                {results.personality_type}
+                {props.results.personality_type}
               </Badge>
             </div>
-            <p className="text-lg text-muted-foreground leading-relaxed max-w-2xl mx-auto">
-              {results.type_description}
+            <p class="text-lg text-muted-foreground leading-relaxed max-w-2xl mx-auto">
+              {props.results.type_description}
             </p>
           </CardContent>
         </Card>
@@ -119,58 +116,58 @@ const MBTIResults: React.FC<MBTIResultsProps> = ({
         {/* Dimension Details */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Personality Dimensions</CardTitle>
+            <CardTitle class="text-lg">Personality Dimensions</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-6">
-            {Object.entries(results.dimension_details).map(
-              ([dimId, details]) => (
-                <div key={dimId} className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-medium">{getDimensionName(dimId)}</h3>
-                    <div className="flex items-center gap-2">
+          <CardContent class="space-y-6">
+            <For each={Object.entries(props.results.dimension_details)}>
+              {([dimId, details]) => (
+                <div class="space-y-3">
+                  <div class="flex items-center justify-between">
+                    <h3 class="font-medium">{getDimensionName(dimId)}</h3>
+                    <div class="flex items-center gap-2">
                       <Badge
                         variant="outline"
-                        className={getPreferenceColor(details.preference)}
+                        class={getPreferenceColor(details.preference)}
                       >
                         {details.preference}
                       </Badge>
-                      <span className="text-sm text-muted-foreground">
+                      <span class="text-sm text-muted-foreground">
                         {details.strength}%
                       </span>
                     </div>
                   </div>
-                  <div className="h-3 bg-muted rounded-full overflow-hidden">
+                  <div class="h-3 bg-muted rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-purple-500 rounded-full transition-all"
+                      class="h-full bg-purple-500 rounded-full transition-all"
                       style={{ width: `${details.strength}%` }}
                     />
                   </div>
                 </div>
-              )
-            )}
+              )}
+            </For>
           </CardContent>
         </Card>
 
         {/* Assessment Summary */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Assessment Summary</CardTitle>
+            <CardTitle class="text-lg">Assessment Summary</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-2 gap-4 text-center">
-              <div className="p-4 bg-muted/30 rounded-lg">
-                <div className="text-2xl font-bold text-purple-600">
-                  {Object.keys(answers || {}).length}
+            <div class="grid grid-cols-2 gap-4 text-center">
+              <div class="p-4 bg-muted/30 rounded-lg">
+                <div class="text-2xl font-bold text-purple-600">
+                  {Object.keys(props.answers || {}).length}
                 </div>
-                <div className="text-sm text-muted-foreground">
+                <div class="text-sm text-muted-foreground">
                   Questions Answered
                 </div>
               </div>
-              <div className="p-4 bg-muted/30 rounded-lg">
-                <div className="text-2xl font-bold text-blue-600">
-                  {Object.keys(results.dimension_details).length}
+              <div class="p-4 bg-muted/30 rounded-lg">
+                <div class="text-2xl font-bold text-blue-600">
+                  {Object.keys(props.results.dimension_details).length}
                 </div>
-                <div className="text-sm text-muted-foreground">
+                <div class="text-sm text-muted-foreground">
                   Dimensions Analyzed
                 </div>
               </div>

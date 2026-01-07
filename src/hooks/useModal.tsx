@@ -1,7 +1,7 @@
 import {
   createContext,
-  createMemo,
   createSignal,
+  For,
   JSX,
   Suspense,
   useContext,
@@ -21,7 +21,7 @@ export type ModalId =
   | "memories"
   | "personalityAssessments"
 type ModalRegistration = {
-  component: JSX.Element
+  component: () => JSX.Element
 }
 
 export type ModalRegistry = Partial<Record<ModalId, ModalRegistration>>
@@ -139,110 +139,126 @@ interface ModalProviderProps {
   registry: ModalRegistry
 }
 
-export function ModalProvider({ children, registry }: ModalProviderProps) {
-  const [state, dispatch] = useReducer(modalReducer, { modals: {} })
+export function ModalProvider(props: ModalProviderProps) {
+  const [modals, setModals] = createSignal<{
+    [key in ModalId]?: SingleModalState
+  }>({})
 
-  // Store stable references to all modal handlers to avoid recreating them
-  const stableHandlers = createSignal(
-    new Map<
-      ModalId,
-      {
-        // Add tabId parameter to the open function
-        open: (tabId?: string) => void
-        close: () => void
-        bringToFront: () => void
-      }
-    >()
-  )
+  // Store stable references to all modal handlers
+  const stableHandlers = new Map<
+    ModalId,
+    {
+      open: (tabId?: string) => void
+      close: () => void
+      bringToFront: () => void
+    }
+  >()
+
+  // Helper to get max z-index
+  const getMaxZIndex = () => {
+    const currentModals = modals()
+    return Object.values(currentModals)
+      .map((modal) => modal?.zIndex || 0)
+      .reduce((max, current) => Math.max(max, current), 0)
+  }
 
   // Function to get or create a stable handler for a modal
-  const getOrCreateHandlers =
-    ((id: ModalId) => {
-      if (!stableHandlers.current.has(id)) {
-        // Create stable handlers only once per modal ID
-        stableHandlers.current.set(id, {
-          // Updated open function to accept tabId
-          open: (tabId?: string) => {
-            const registration = registry[id]
-            if (!registration) {
-              console.error(`No modal registered for id: ${id}`)
-              return
-            }
-            dispatch({
-              type: "OPEN_MODAL",
-              id,
-              content: registration.component,
+  const getOrCreateHandlers = (id: ModalId) => {
+    if (!stableHandlers.has(id)) {
+      stableHandlers.set(id, {
+        open: (tabId?: string) => {
+          const registration = props.registry[id]
+          if (!registration) {
+            console.error(`No modal registered for id: ${id}`)
+            return
+          }
+          // Call the component factory function to create the JSX element
+          const content = registration.component()
+          setModals((prev) => ({
+            ...prev,
+            [id]: {
+              content,
+              zIndex: getMaxZIndex() + 1,
               initialTabId: tabId,
-            })
-          },
-          close: () => {
-            triggerHaptic(HapticPattern.Medium)
-            dispatch({ type: "CLOSE_MODAL", id })
-          },
-          bringToFront: () => dispatch({ type: "BRING_TO_FRONT", id }),
-        })
-      }
-      return stableHandlers.current.get(id)!
-    },
-    [registry])
+            },
+          }))
+        },
+        close: () => {
+          triggerHaptic(HapticPattern.Medium)
+          setModals((prev) => {
+            const { [id]: _, ...rest } = prev
+            return rest
+          })
+        },
+        bringToFront: () => {
+          setModals((prev) => {
+            const currentModal = prev[id]
+            if (!currentModal) return prev
+
+            const otherModals = Object.entries(prev)
+              .filter(([key]) => key !== id)
+              .map(([, modal]) => modal)
+
+            const maxZIndex = otherModals.reduce(
+              (max, modal) => Math.max(max, modal?.zIndex || 0),
+              0
+            )
+
+            if ((currentModal.zIndex || 0) >= maxZIndex) return prev
+
+            return {
+              ...prev,
+              [id]: {
+                ...currentModal,
+                zIndex: maxZIndex + 1,
+              },
+            }
+          })
+        },
+      })
+    }
+    return stableHandlers.get(id)!
+  }
 
   // Factory functions that return stable handler references
-  const createOpenHandler =
-    ((id: ModalId, initialTabId?: string) => {
-      const handlers = getOrCreateHandlers(id)
-      // Return the stable handler directly when no initialTabId is provided
-      if (initialTabId === undefined) {
-        return handlers.open
-      }
-      // For cases with initialTabId, we need to create a wrapper
-      return () => handlers.open(initialTabId)
-    },
-    [getOrCreateHandlers])
+  const createOpenHandler = (id: ModalId, initialTabId?: string) => {
+    const handlers = getOrCreateHandlers(id)
+    if (initialTabId === undefined) {
+      return handlers.open
+    }
+    return () => handlers.open(initialTabId)
+  }
 
-  const createCloseHandler =
-    ((id: ModalId) => {
-      return getOrCreateHandlers(id).close
-    },
-    [getOrCreateHandlers])
+  const createCloseHandler = (id: ModalId) => {
+    return getOrCreateHandlers(id).close
+  }
 
-  const createBringToFrontHandler =
-    ((id: ModalId) => {
-      return getOrCreateHandlers(id).bringToFront
-    },
-    [getOrCreateHandlers])
+  const createBringToFrontHandler = (id: ModalId) => {
+    return getOrCreateHandlers(id).bringToFront
+  }
 
-  const closeAllModals = (() => dispatch({ type: "CLOSE_ALL" }), [])
+  const closeAllModals = () => {
+    setModals({})
+  }
 
-  const getModalState = ((id: ModalId) => state.modals[id], [state.modals])
+  const getModalState = (id: ModalId) => modals()[id]
 
-  // Memoize the context value to prevent unnecessary rerenders
-  const contextValue = createMemo(
-    () => ({
-      createOpenHandler,
-      createCloseHandler,
-      createBringToFrontHandler,
-      closeAllModals,
-      getModalState,
-    }),
-    [
-      createOpenHandler,
-      createCloseHandler,
-      createBringToFrontHandler,
-      closeAllModals,
-      getModalState,
-    ]
-  )
+  const contextValue: ModalContextType = {
+    createOpenHandler,
+    createCloseHandler,
+    createBringToFrontHandler,
+    closeAllModals,
+    getModalState,
+  }
 
   return (
     <ModalContext.Provider value={contextValue}>
-      <>
-        {children}
-        {Object.entries(state.modals).map(([id, modal]) => (
-          <Suspense key={id} fallback={<LoadingSpinner />}>
-            {modal.content}
-          </Suspense>
-        ))}
-      </>
+      {props.children}
+      <For each={Object.entries(modals())}>
+        {([id, modal]) => (
+          <Suspense fallback={<LoadingSpinner />}>{modal.content}</Suspense>
+        )}
+      </For>
     </ModalContext.Provider>
   )
 }

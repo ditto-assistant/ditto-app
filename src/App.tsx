@@ -1,9 +1,9 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Route, Router } from "@solidjs/router"
 import { Component, JSX, lazy, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import ComposeModal from "@/components/modals/ComposeModal"
-import FeedbackModal from "@/components/modals/FeedbackModal"
 import ImageViewer from "@/components/modals/ImageViewer"
 import MemoriesDashboardOverlay from "@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay"
 import MemoryNetwork from "@/components/modals/MemoryNetwork"
@@ -39,6 +39,15 @@ import { ConversationProvider } from "./hooks/useConversationHistory"
 
 initUpdateService()
 
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      staleTime: 5 * 60 * 1000, // 5 minutes
+    },
+  },
+})
+
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
   if (isOutdated()) {
@@ -52,34 +61,31 @@ const Login = lazy(() => import("@/components/Login"))
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 
 const modalRegistry: ModalRegistry = {
-  feedback: {
-    component: <FeedbackModal />,
-  },
   imageViewer: {
-    component: <ImageViewer />,
+    component: () => <ImageViewer />,
   },
   settings: {
-    component: <Settings />,
+    component: () => <Settings />,
   },
   memories: {
-    component: <MemoriesDashboardOverlay />,
+    component: () => <MemoriesDashboardOverlay />,
   },
   memoryNetwork: {
-    component: <MemoryNetwork />,
+    component: () => <MemoryNetwork />,
   },
   memoryNodeViewer: {
-    component: <MemoryNodeModal />,
+    component: () => <MemoryNodeModal />,
   },
   personalityAssessments: {
-    component: <PersonalityAssessmentOverlay />,
+    component: () => <PersonalityAssessmentOverlay />,
   },
   whatsNew: {
-    component: <WhatsNew />,
+    component: () => <WhatsNew />,
   },
   tokenCheckout: {
-    component: <TokenModal />,
+    component: () => <TokenModal />,
   },
-} as const
+}
 
 // Component to handle dynamic toast offset based on PWA vs web
 const ToasterWrapper = () => {
@@ -95,81 +101,89 @@ const ToasterWrapper = () => {
 
 function App() {
   return (
-    <AuthProvider>
-      <MemoryCountProvider>
-        <ModelPreferencesProvider>
-          <ImageViewerProvider>
-            <MemoryNetworkProvider>
-              <ConfirmationDialogProvider>
-                <MemoryNodeViewerProvider>
-                  <ConversationProvider>
-                    <ServicesProvider>
-                      <PromptStorageProvider>
-                        <ComposeProvider>
-                          <MemorySyncProvider>
-                            <ReadAloudProvider>
-                              <ThemeProvider
-                                defaultTheme="system"
-                                storageKey="ditto-ui-theme"
-                              >
-                                <FontSizeProvider>
-                                  <ComposeModal />
-                                  <ModalProvider registry={modalRegistry}>
-                                    <AppErrorBoundary>
-                                      <Router>
-                                        <Route
-                                          path="/"
-                                          component={RouterErrorBoundary}
-                                        >
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <MemoryCountProvider>
+          <ModelPreferencesProvider>
+            <ImageViewerProvider>
+              <MemoryNetworkProvider>
+                <ConfirmationDialogProvider>
+                  <MemoryNodeViewerProvider>
+                    <ConversationProvider>
+                      <ServicesProvider>
+                        <PromptStorageProvider>
+                          <ComposeProvider>
+                            <MemorySyncProvider>
+                              <ReadAloudProvider>
+                                <ThemeProvider
+                                  defaultTheme="system"
+                                  storageKey="ditto-ui-theme"
+                                >
+                                  <FontSizeProvider>
+                                    <ComposeModal />
+                                    <ModalProvider registry={modalRegistry}>
+                                      <AppErrorBoundary>
+                                        <Router>
                                           <Route
-                                            path="/login"
-                                            component={() => (
-                                              <Layout class="login-layout">
+                                            path="/"
+                                            component={(props) => (
+                                              <RouterErrorBoundary>
+                                                {props.children}
+                                              </RouterErrorBoundary>
+                                            )}
+                                          >
+                                            <Route
+                                              path="/login"
+                                              component={() => (
+                                                <Layout class="login-layout">
+                                                  <Suspense
+                                                    fallback={
+                                                      <FullScreenSpinner />
+                                                    }
+                                                  >
+                                                    <Login />
+                                                  </Suspense>
+                                                </Layout>
+                                              )}
+                                            />
+                                            <Route
+                                              path="/"
+                                              component={() => (
                                                 <Suspense
                                                   fallback={
                                                     <FullScreenSpinner />
                                                   }
                                                 >
-                                                  <Login />
+                                                  <AuthenticatedRoute>
+                                                    <Layout class="main-layout">
+                                                      <HomeScreen />
+                                                    </Layout>
+                                                  </AuthenticatedRoute>
                                                 </Suspense>
-                                              </Layout>
-                                            )}
-                                          />
-                                          <Route
-                                            path="/"
-                                            component={() => (
-                                              <Suspense
-                                                fallback={<FullScreenSpinner />}
-                                              >
-                                                <AuthenticatedRoute>
-                                                  <Layout class="main-layout">
-                                                    <HomeScreen />
-                                                  </Layout>
-                                                </AuthenticatedRoute>
-                                              </Suspense>
-                                            )}
-                                          />
-                                        </Route>
-                                      </Router>
-                                    </AppErrorBoundary>
-                                    <UpdateNotification />
-                                    <ToasterWrapper />
-                                  </ModalProvider>
-                                </FontSizeProvider>
-                              </ThemeProvider>
-                            </ReadAloudProvider>
-                          </MemorySyncProvider>
-                        </ComposeProvider>
-                      </PromptStorageProvider>
-                    </ServicesProvider>
-                  </ConversationProvider>
-                </MemoryNodeViewerProvider>
-              </ConfirmationDialogProvider>
-            </MemoryNetworkProvider>
-          </ImageViewerProvider>
-        </ModelPreferencesProvider>
-      </MemoryCountProvider>
-    </AuthProvider>
+                                              )}
+                                            />
+                                          </Route>
+                                        </Router>
+                                      </AppErrorBoundary>
+                                      <UpdateNotification />
+                                      <ToasterWrapper />
+                                    </ModalProvider>
+                                  </FontSizeProvider>
+                                </ThemeProvider>
+                              </ReadAloudProvider>
+                            </MemorySyncProvider>
+                          </ComposeProvider>
+                        </PromptStorageProvider>
+                      </ServicesProvider>
+                    </ConversationProvider>
+                  </MemoryNodeViewerProvider>
+                </ConfirmationDialogProvider>
+              </MemoryNetworkProvider>
+            </ImageViewerProvider>
+          </ModelPreferencesProvider>
+        </MemoryCountProvider>
+      </AuthProvider>
+    </QueryClientProvider>
   )
 }
 

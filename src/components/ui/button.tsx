@@ -1,6 +1,6 @@
 import { Polymorphic } from "@kobalte/core"
 import { cva, type VariantProps } from "class-variance-authority"
-import { ComponentProps, ValidComponent } from "solid-js"
+import { ComponentProps, splitProps, ValidComponent } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
@@ -35,31 +35,40 @@ const buttonVariants = cva(
   }
 )
 
-function Button<T extends ValidComponent = "button">({
-  className,
-  variant,
-  size,
-  as,
-  ...props
-}: ComponentProps<T> &
+type ButtonProps<T extends ValidComponent = "button"> = ComponentProps<T> &
   VariantProps<typeof buttonVariants> & {
     as?: T
-  }) {
+    class?: string
+    className?: string
+  }
+
+function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
+  const [local, rest] = splitProps(props as ButtonProps<"button">, [
+    "class",
+    "className",
+    "variant",
+    "size",
+    "as",
+  ])
+
   const handlePointerDown = (e: PointerEvent) => {
     // Vibrate on press for tactile feedback (10ms is subtle, 20ms for destructive)
-    navigator.vibrate?.(variant === "destructive" ? 20 : 10)
+    navigator.vibrate?.(local.variant === "destructive" ? 20 : 10)
 
     // Forward the original onPointerDown handler if it exists
-    props.onPointerDown?.(e)
+    ;(rest as { onPointerDown?: (e: PointerEvent) => void }).onPointerDown?.(e)
   }
 
   return (
     <Polymorphic
-      as={as || ("button" as T)}
+      as={local.as || "button"}
       data-slot="button"
-      class={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-      onPointerDown={as ? props.onPointerDown : handlePointerDown}
+      class={cn(
+        buttonVariants({ variant: local.variant, size: local.size }),
+        local.class || local.className
+      )}
+      {...rest}
+      onPointerDown={local.as ? rest.onPointerDown : handlePointerDown}
     />
   )
 }

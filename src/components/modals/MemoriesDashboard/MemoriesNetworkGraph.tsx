@@ -9,14 +9,20 @@ import {
   Grid3X3,
   Info,
   Loader2,
-  Maximize2,
   RotateCcw,
   Search,
   Target,
   X,
 } from "lucide-solid"
 import { debounce } from "perfect-debounce"
-import React, { createEffect, createMemo, createSignal } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  JSX,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { DataSet } from "vis-data"
 import {
@@ -118,22 +124,11 @@ const getMemoryDepth = (memory: Memory): number => {
   return 1 + Math.max(...memory.children.map(getMemoryDepth))
 }
 
-const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
-  memories,
-  rootNodeConfig,
-  pairDetails: externalPairDetails,
-  onRootNodeClick,
-  viewMode: externalViewMode,
-  onViewModeChange,
-  showCardViewControls = true,
-  context = "dashboard",
-  onSearch,
-  onReset,
-  searchLoading = false,
-  defaultShowLegend,
-  defaultShowNeuralActivity,
-  onFitReady,
-}) => {
+const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
+  // Destructure with defaults
+  const showCardViewControls = () => props.showCardViewControls ?? true
+  const context = () => props.context ?? "dashboard"
+  const searchLoading = () => props.searchLoading ?? false
   let containerRef: HTMLDivElement | null = null
   let networkRef: VisNetwork | null = null
   let nodesDatasetRef: DataSet<Node> | null = null
@@ -150,14 +145,14 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   // Removed isOpeningNode - no longer needed with inline chat view
   // Auto-collapse legend and neural activity in widescreen context
   const [showLegend, setShowLegend] = createSignal(
-    defaultShowLegend !== undefined
-      ? defaultShowLegend
-      : context !== "widescreen" && context !== "minimap"
+    props.defaultShowLegend !== undefined
+      ? props.defaultShowLegend
+      : context() !== "widescreen" && context() !== "minimap"
   )
   const [showNeuralActivity, setShowNeuralActivity] = createSignal(
-    defaultShowNeuralActivity !== undefined
-      ? defaultShowNeuralActivity
-      : context !== "widescreen" && context !== "minimap"
+    props.defaultShowNeuralActivity !== undefined
+      ? props.defaultShowNeuralActivity
+      : context() !== "widescreen" && context() !== "minimap"
   )
   const [selectedNodeForModal, setSelectedNodeForModal] = createSignal<{
     memory: Memory | null
@@ -181,71 +176,73 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   >("graph")
 
   // Use external viewMode if provided, otherwise use internal state
-  const viewMode = externalViewMode ?? internalViewMode
-  const setViewMode = onViewModeChange ?? setInternalViewMode
+  const viewMode = () => props.viewMode ?? internalViewMode()
+  const setViewMode = (mode: "cards" | "graph") => {
+    if (props.onViewModeChange) {
+      props.onViewModeChange(mode)
+    } else {
+      setInternalViewMode(mode)
+    }
+  }
   const [currentCardIndex, setCurrentCardIndex] = createSignal(0)
   const { isMobile } = getPlatformInfo()
   const { theme } = useTheme()
 
   // Calculate effective theme for rendering (after theme hook)
   const effectiveTheme = createMemo(() => {
-    if (theme === "system") {
+    if (theme() === "system") {
       return window.matchMedia("(prefers-color-scheme: dark)").matches
         ? "dark"
         : "light"
     }
-    return theme
-  }, [theme])
+    return theme()
+  })
 
   // Use external pair details if provided, otherwise fall back to context
-  const pairDetails = externalPairDetails || contextPairDetails
+  const pairDetails = () => props.pairDetails || contextPairDetails()
 
   // Header state and functionality
   let searchInputRef: HTMLInputElement | undefined
   const [searchExpanded, setSearchExpanded] = createSignal(false)
 
   // Handle search functionality
-  const handleSearch =
-    (async () => {
-      const searchTerm = searchInputRef?.value?.trim()
-      if (!searchTerm) {
-        toast.error("Please enter a search term")
-        return
-      }
+  const handleSearch = async () => {
+    const searchTerm = searchInputRef?.value?.trim()
+    if (!searchTerm) {
+      toast.error("Please enter a search term")
+      return
+    }
 
-      if (onSearch) {
-        await onSearch(searchTerm)
-        setSearchExpanded(false) // Collapse search after search
-      }
-    },
-    [onSearch])
+    if (props.onSearch) {
+      await props.onSearch(searchTerm)
+      setSearchExpanded(false) // Collapse search after search
+    }
+  }
 
   // Handle Enter key in search
-  const handleKeyPress = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter") {
       handleSearch()
     }
   }
 
   // Handle reset functionality
-  const handleReset =
-    (() => {
-      if (searchInputRef) {
-        searchInputRef.value = ""
-      }
-      setSearchExpanded(false) // Collapse search on reset
-      if (onReset) {
-        onReset()
-      }
-    },
-    [onReset])
+  const handleReset = () => {
+    if (searchInputRef) {
+      searchInputRef.value = ""
+    }
+    setSearchExpanded(false) // Collapse search on reset
+    if (props.onReset) {
+      props.onReset()
+    }
+  }
 
   // Get query indicator text based on context
   const getQueryIndicatorText = () => {
-    if (context === "chatfeed") {
+    if (context() === "chatfeed") {
       return "User's Message"
     }
-    const label = rootNodeConfig.label || "Loading..."
+    const label = props.rootNodeConfig.label || "Loading..."
     // Truncate to 40 characters for better display in sidebar
     if (label.length > 40) {
       return label.substring(0, 40) + "..."
@@ -257,28 +254,31 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   // NOTE: We only update the ref inside the effect, not during render!
   // This ensures the effect sees "true" and can act on it before we mark it as processed.
   let lastBuiltHashRef: string = ""
-  const currentDataHash = JSON.stringify({
-    memoriesLength: memories.length,
-    memoriesIds: memories
-      .map((m) => m.id)
-      .sort()
-      .join(","),
-    rootId: rootNodeConfig.id,
-    rootLabel: rootNodeConfig.label,
-    pairDetailsKeys: Object.keys(pairDetails).sort().join(","),
-    pairDetailsLength: Object.keys(pairDetails).length,
-    effectiveTheme,
-  })
-  const shouldRebuildNetwork = lastBuiltHashRef !== currentDataHash
+  const currentDataHash = createMemo(() =>
+    JSON.stringify({
+      memoriesLength: props.memories.length,
+      memoriesIds: props.memories
+        .map((m) => m.id)
+        .sort()
+        .join(","),
+      rootId: props.rootNodeConfig.id,
+      rootLabel: props.rootNodeConfig.label,
+      pairDetailsKeys: Object.keys(pairDetails()).sort().join(","),
+      pairDetailsLength: Object.keys(pairDetails()).length,
+      effectiveTheme: effectiveTheme(),
+    })
+  )
+  const shouldRebuildNetwork = () => lastBuiltHashRef !== currentDataHash()
 
   // Memoize network statistics for rendering
   const networkStats = createMemo(() => {
-    const totalMemories = memories.length + 1
-    const totalSubjects = Object.values(pairDetails).reduce(
+    const totalMemories = props.memories.length + 1
+    const pd = pairDetails()
+    const totalSubjects = Object.values(pd).reduce(
       (sum, pd) => sum + pd.subjects.length,
       0
     )
-    const keySubjects = Object.values(pairDetails).reduce(
+    const keySubjects = Object.values(pd).reduce(
       (sum, pd) =>
         sum + pd.subjects.filter((s: PairSubject) => s.is_key_subject).length,
       0
@@ -291,30 +291,23 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
       avgSubjectsPerMemory:
         totalMemories > 0 ? (totalSubjects / totalMemories).toFixed(1) : "0",
       memoryDepth:
-        memories.length > 0
-          ? Math.max(...memories.map((m) => getMemoryDepth(m)), 1)
+        props.memories.length > 0
+          ? Math.max(...props.memories.map((m) => getMemoryDepth(m)), 1)
           : 1,
     }
-  }, [memories, pairDetails])
+  })
 
   // Ref to hold current data values for the network building effect.
   // This allows the effect to read current values without depending on them,
   // since shouldRebuildNetwork already handles detecting when data changes.
-  let buildDataRef = {
-    memories,
-    rootNodeConfig,
-    pairDetails,
-    networkStats,
-    theme,
-  }
-  // Update ref synchronously on every render (before effects run)
-  buildDataRef = {
-    memories,
-    rootNodeConfig,
-    pairDetails,
-    networkStats,
-    theme,
-  }
+  // In SolidJS, we compute these at effect time, not during render
+  const getBuildData = () => ({
+    memories: props.memories,
+    rootNodeConfig: props.rootNodeConfig,
+    pairDetails: pairDetails(),
+    networkStats: networkStats(),
+    theme: theme(),
+  })
 
   // Memoize ranked memories for card view
   const rankedMemories = createMemo(() => {
@@ -327,7 +320,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
     }> = []
 
     // Add L1 memories (depth 1)
-    memories.forEach((memory, index) => {
+    props.memories.forEach((memory, index) => {
       allMemories.push({
         memory,
         depth: 1,
@@ -358,7 +351,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
       }
       return (a.childRank || 0) - (b.childRank || 0)
     })
-  }, [memories])
+  })
 
   // Minimize overlays on mobile (widescreen is handled by initial state)
   createEffect(() => {
@@ -367,37 +360,35 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
       setShowLegend(false)
       setShowNeuralActivity(false)
     }
-  }, [])
+  })
 
   let isFittingRef: boolean = false
   let fitTimeoutRef: NodeJS.Timeout | null = null
 
-  const fitAllNodes =
-    (() => {
-      if (isFittingRef) return
-      if (fitTimeoutRef) {
-        clearTimeout(fitTimeoutRef)
-        fitTimeoutRef = null
-      }
-      if (networkRef && nodesDatasetRef && nodesDatasetRef.length > 0) {
-        try {
-          isFittingRef = true
-          const fitOptions: FitOptions = {
-            nodes: nodesDatasetRef.getIds(),
-            animation: { duration: 800, easingFunction: "easeOutCubic" },
-          }
-          networkRef.fit(fitOptions)
-          fitTimeoutRef = setTimeout(() => {
-            isFittingRef = false
-            fitTimeoutRef = null
-          }, 850)
-        } catch (e) {
-          console.error("Error fitting nodes:", e)
-          isFittingRef = false
+  const fitAllNodes = () => {
+    if (isFittingRef) return
+    if (fitTimeoutRef) {
+      clearTimeout(fitTimeoutRef)
+      fitTimeoutRef = null
+    }
+    if (networkRef && nodesDatasetRef && nodesDatasetRef.length > 0) {
+      try {
+        isFittingRef = true
+        const fitOptions: FitOptions = {
+          nodes: nodesDatasetRef.getIds(),
+          animation: { duration: 800, easingFunction: "easeOutCubic" },
         }
+        networkRef.fit(fitOptions)
+        fitTimeoutRef = setTimeout(() => {
+          isFittingRef = false
+          fitTimeoutRef = null
+        }, 850)
+      } catch (e) {
+        console.error("Error fitting nodes:", e)
+        isFittingRef = false
       }
-    },
-    [])
+    }
+  }
 
   // Handle window resize
   createEffect(() => {
@@ -413,25 +404,29 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
 
     window.addEventListener("resize", handleResize)
     return () => window.removeEventListener("resize", handleResize)
-  }, [fitAllNodes])
+  })
 
   // Cleanup animation state when modals are closed
   createEffect(() => {
-    if (!showChatMessage && !selectedNodeForModal && !selectedKeySubject) {
+    if (
+      !showChatMessage() &&
+      !selectedNodeForModal() &&
+      !selectedKeySubject()
+    ) {
       setIsAnimatingBack(false)
     }
-  }, [showChatMessage, selectedNodeForModal, selectedKeySubject])
+  })
 
   // Cleanup all modals when view mode changes
   createEffect(() => {
-    if (viewMode === "cards") {
+    if (viewMode() === "cards") {
       // Clear all modals when switching to card view to prevent z-index conflicts
       setShowChatMessage(null)
       setSelectedNodeForModal(null)
       setSelectedKeySubject(null)
       setIsAnimatingBack(false)
     }
-  }, [viewMode])
+  })
 
   // Cleanup all modals when memories change to prevent stale modal states
   createEffect(() => {
@@ -440,61 +435,27 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
     setSelectedNodeForModal(null)
     setSelectedKeySubject(null)
     setIsAnimatingBack(false)
-  }, [memories])
+  })
 
-  const handleNodeClick =
-    ((nodeId: string) => {
-      const processNodeClick = (nodeId: string) => {
-        // Handle root node click
-        if (nodeId === rootNodeConfig.id && onRootNodeClick) {
-          if (isMobile) {
-            // Add extra delay on mobile to ensure modal renders properly
-            setTimeout(() => onRootNodeClick(), 100)
-          } else {
-            onRootNodeClick()
-          }
-          return
+  const handleNodeClick = (nodeId: string) => {
+    const processNodeClick = (nodeId: string) => {
+      // Handle root node click
+      if (nodeId === props.rootNodeConfig.id && props.onRootNodeClick) {
+        if (isMobile) {
+          // Add extra delay on mobile to ensure modal renders properly
+          setTimeout(() => props.onRootNodeClick!(), 100)
+        } else {
+          props.onRootNodeClick()
         }
+        return
+      }
 
-        // Check if this is a subject node (nodeId format: "shared-subject-subjectId")
-        if (nodeId.startsWith("shared-subject-")) {
-          // Find the subject in our subject map (more reliable than searching pairDetails)
-          const foundSubject = subjectMapRef.get(nodeId)
+      // Check if this is a subject node (nodeId format: "shared-subject-subjectId")
+      if (nodeId.startsWith("shared-subject-")) {
+        // Find the subject in our subject map (more reliable than searching pairDetails)
+        const foundSubject = subjectMapRef.get(nodeId)
 
-          if (foundSubject) {
-            // Get canvas position for modal placement
-            const canvas = containerRef?.querySelector("canvas")
-            if (canvas && networkRef) {
-              const canvasPosition = canvas.getBoundingClientRect()
-              const nodePosition = networkRef.getPositions([nodeId])[nodeId]
-
-              if (nodePosition) {
-                // Convert network coordinates to screen coordinates
-                const scale = networkRef.getScale()
-                const viewPosition = networkRef.getViewPosition()
-
-                const screenX =
-                  canvasPosition.left +
-                  (nodePosition.x - viewPosition.x) * scale +
-                  canvasPosition.width / 2
-                const screenY =
-                  canvasPosition.top +
-                  (nodePosition.y - viewPosition.y) * scale +
-                  canvasPosition.height / 2
-
-                setSelectedKeySubject({
-                  subject: foundSubject,
-                  position: { x: screenX, y: screenY },
-                })
-              }
-            }
-          }
-          return
-        }
-
-        // Check if this is a memory node
-        const memory = memoryMapRef.get(nodeId)
-        if (memory && "prompt" in memory) {
+        if (foundSubject) {
           // Get canvas position for modal placement
           const canvas = containerRef?.querySelector("canvas")
           if (canvas && networkRef) {
@@ -515,44 +476,76 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
                 (nodePosition.y - viewPosition.y) * scale +
                 canvasPosition.height / 2
 
-              setSelectedNodeForModal({
-                memory: memory as Memory,
+              setSelectedKeySubject({
+                subject: foundSubject,
                 position: { x: screenX, y: screenY },
               })
             }
           }
         }
+        return
       }
 
-      if (isMobile) {
-        // Use debounced handler for mobile to prevent double-clicks
-        const debouncedMobileClick = debounce((nodeId: string) => {
-          console.log("Node clicked (mobile):", nodeId)
-          processNodeClick(nodeId)
-        }, MOBILE_CLICK_DEBOUNCE_MS)
-        debouncedMobileClick(nodeId)
-      } else {
-        // Process immediately for desktop
-        console.log("Node clicked (desktop):", nodeId)
-        processNodeClick(nodeId)
+      // Check if this is a memory node
+      const memory = memoryMapRef.get(nodeId)
+      if (memory && "prompt" in memory) {
+        // Get canvas position for modal placement
+        const canvas = containerRef?.querySelector("canvas")
+        if (canvas && networkRef) {
+          const canvasPosition = canvas.getBoundingClientRect()
+          const nodePosition = networkRef.getPositions([nodeId])[nodeId]
+
+          if (nodePosition) {
+            // Convert network coordinates to screen coordinates
+            const scale = networkRef.getScale()
+            const viewPosition = networkRef.getViewPosition()
+
+            const screenX =
+              canvasPosition.left +
+              (nodePosition.x - viewPosition.x) * scale +
+              canvasPosition.width / 2
+            const screenY =
+              canvasPosition.top +
+              (nodePosition.y - viewPosition.y) * scale +
+              canvasPosition.height / 2
+
+            setSelectedNodeForModal({
+              memory: memory as Memory,
+              position: { x: screenX, y: screenY },
+            })
+          }
+        }
       }
-    },
-    [isMobile, rootNodeConfig.id, onRootNodeClick])
+    }
+
+    if (isMobile) {
+      // Use debounced handler for mobile to prevent double-clicks
+      const debouncedMobileClick = debounce((nodeId: string) => {
+        console.log("Node clicked (mobile):", nodeId)
+        processNodeClick(nodeId)
+      }, MOBILE_CLICK_DEBOUNCE_MS)
+      debouncedMobileClick(nodeId)
+    } else {
+      // Process immediately for desktop
+      console.log("Node clicked (desktop):", nodeId)
+      processNodeClick(nodeId)
+    }
+  }
 
   // Network building effect - simplified and stable
-  // Data is read from buildDataRef to avoid depending on values that change when the network renders.
+  // Data is read from getBuildData to avoid depending on values that change when the network renders.
   // shouldRebuildNetwork already detects when data actually changes via hashing.
   createEffect(() => {
-    if (!shouldRebuildNetwork || !containerRef || initializationRef) {
+    if (!shouldRebuildNetwork() || !containerRef || initializationRef) {
       return
     }
 
     // Mark this hash as processed so we don't rebuild again until data changes
-    lastBuiltHashRef = currentDataHash
+    lastBuiltHashRef = currentDataHash()
     const buildNetwork = () => {
-      // Read current data from ref to avoid stale closures while keeping deps minimal
+      // Read current data from getter to avoid stale closures while keeping deps minimal
       const { memories, rootNodeConfig, pairDetails, networkStats, theme } =
-        buildDataRef
+        getBuildData()
 
       let effectiveTheme = theme
       if (theme === "system") {
@@ -1172,7 +1165,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
         })
 
         const resizeObserver = new ResizeObserver(() => {
-          if (isReady && networkRef && !isFittingRef) {
+          if (isReady() && networkRef && !isFittingRef) {
             if (fitTimeoutRef) clearTimeout(fitTimeoutRef)
             fitTimeoutRef = setTimeout(() => fitAllNodes(), 300)
           }
@@ -1206,329 +1199,339 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
     }
 
     buildNetwork()
-  }, [
-    shouldRebuildNetwork,
-    currentDataHash,
-    handleNodeClick,
-    fitAllNodes,
-    isMobile,
-    isReady,
-  ])
+  })
 
   createEffect(() => {
     if (
-      isReady &&
-      (memories.length > 0 ||
+      isReady() &&
+      (props.memories.length > 0 ||
         (nodesDatasetRef && nodesDatasetRef.length > 1)) &&
       !isFittingRef
     ) {
       if (fitTimeoutRef) clearTimeout(fitTimeoutRef)
       fitTimeoutRef = setTimeout(() => fitAllNodes(), 200)
     }
-  }, [isReady, memories.length, fitAllNodes])
+  })
 
   // Expose fit function to parent component
   createEffect(() => {
-    if (onFitReady && fitAllNodes) {
-      onFitReady(fitAllNodes)
+    if (props.onFitReady && fitAllNodes) {
+      props.onFitReady(fitAllNodes)
     }
-  }, [onFitReady, fitAllNodes])
+  })
 
-  if (
-    memories.length === 0 &&
-    rootNodeConfig.isQueryNode &&
-    !isReady &&
+  // Early return for empty state - rendered as Show component in SolidJS
+  const showEmptyState = () =>
+    props.memories.length === 0 &&
+    props.rootNodeConfig.isQueryNode &&
+    !isReady() &&
     containerRef?.parentElement?.style.display !== "none"
-  ) {
-    return (
-      <div className="flex flex-col items-center justify-center flex-1 min-h-[150px] text-muted-foreground text-lg text-center gap-3">
-        <Brain size={32} className="text-primary/60" />
-        <p className="text-base font-medium">Your Neural Memory Network</p>
-        <p className="text-sm opacity-70">
-          Search to explore your AI&apos;s hippocampus
-        </p>
-      </div>
-    )
-  }
 
   return (
-    <div
-      className="flex flex-col w-full h-full relative"
-      data-theme={effectiveTheme}
+    <Show
+      when={!showEmptyState()}
+      fallback={
+        <div class="flex flex-col items-center justify-center flex-1 min-h-[150px] text-muted-foreground text-lg text-center gap-3">
+          <Brain size={32} class="text-primary/60" />
+          <p class="text-base font-medium">Your Neural Memory Network</p>
+          <p class="text-sm opacity-70">
+            Search to explore your AI's hippocampus
+          </p>
+        </div>
+      }
     >
-      {/* Unified Header Controls - now part of the graph component - hidden for minimap */}
-      {context !== "minimap" && (
-        <div
-          className="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border/50"
-          style={{
-            background:
-              effectiveTheme === "light"
-                ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
-                : "rgba(18, 18, 18, 0.9)",
-          }}
-        >
-          {/* Top Row - Compact Controls */}
-          <div className="flex items-center justify-between p-3">
-            {/* Left Side - View Toggle */}
-            <div className="flex items-center gap-2 flex-1">
-              <div className="flex bg-white dark:bg-transparent rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 p-1 h-10">
-                <button
-                  onClick={() => setViewMode("cards")}
-                  className={cn(
-                    "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                    viewMode === "cards"
-                      ? "bg-blue-500 text-white shadow-md"
-                      : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
-                  )}
-                >
-                  Cards
-                </button>
-                <button
-                  onClick={() => setViewMode("graph")}
-                  className={cn(
-                    "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                    viewMode === "graph"
-                      ? "bg-blue-500 text-white shadow-md"
-                      : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
-                  )}
-                >
-                  Graph
-                </button>
-              </div>
-            </div>
-
-            {/* Center - Query Title */}
-            <div className="flex-1 flex justify-center">
-              <div className="h-10 px-4 md:px-5 rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 bg-white dark:bg-transparent flex items-center gap-2 max-w-[85vw] md:max-w-xl">
-                <Target className="h-4 w-4 text-cyan-400 dark:text-cyan-400" />
-                <span className="query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-black dark:text-cyan-400">
-                  {getQueryIndicatorText()}
-                </span>
-              </div>
-            </div>
-
-            {/* Right Side - Reset and Search Toggle */}
-            <div className="flex items-center gap-2 flex-1 justify-end">
-              {onReset && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleReset}
-                  className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
-                  title="Reset to Top Subjects"
-                >
-                  <RotateCcw className="h-5 w-5 text-black dark:text-muted-foreground" />
-                </Button>
-              )}
-              {onSearch && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setSearchExpanded(!searchExpanded)}
-                  className="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
-                  title={searchExpanded ? "Hide Search" : "Show Search"}
-                >
-                  {searchExpanded ? (
-                    <ChevronUp className="h-5 w-5 text-black dark:text-muted-foreground" />
-                  ) : (
-                    <Search className="h-5 w-5 text-black dark:text-muted-foreground" />
-                  )}
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {/* Collapsible Search Section */}
-          {onSearch && (
-            <div
-              className={cn(
-                "transition-all duration-300 ease-in-out overflow-hidden",
-                searchExpanded ? "max-h-32 opacity-100" : "max-h-0 opacity-0"
-              )}
-            >
-              <div className="p-3 pt-0">
-                <div className="flex gap-2 items-center">
-                  <div className="relative flex-1">
-                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4 neural-glow" />
-                    <Input
-                      ref={searchInputRef}
-                      placeholder="Search your neural memories..."
-                      className="neural-dashboard-search-input pl-10 bg-background/80 border-border/60 focus:border-primary/50 focus:ring-primary/20"
-                      onKeyPress={handleKeyPress}
-                      disabled={searchLoading}
-                    />
-                  </div>
-                  <Button
-                    onClick={handleSearch}
-                    disabled={searchLoading}
-                    className="neural-dashboard-button px-4 bg-primary hover:bg-primary/90 h-9"
-                  >
-                    {searchLoading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      "Search"
+      <div
+        class="flex flex-col w-full h-full relative"
+        data-theme={effectiveTheme()}
+      >
+        {/* Unified Header Controls - now part of the graph component - hidden for minimap */}
+        <Show when={context() !== "minimap"}>
+          <div
+            class="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border/50"
+            style={{
+              background:
+                effectiveTheme() === "light"
+                  ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
+                  : "rgba(18, 18, 18, 0.9)",
+            }}
+          >
+            {/* Top Row - Compact Controls */}
+            <div class="flex items-center justify-between p-3">
+              {/* Left Side - View Toggle */}
+              <div class="flex items-center gap-2 flex-1">
+                <div class="flex bg-white dark:bg-transparent rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 p-1 h-10">
+                  <button
+                    onClick={() => setViewMode("cards")}
+                    class={cn(
+                      "px-3 py-1 rounded-full text-xs font-medium transition-all",
+                      viewMode() === "cards"
+                        ? "bg-blue-500 text-white shadow-md"
+                        : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
                     )}
-                  </Button>
+                  >
+                    Cards
+                  </button>
+                  <button
+                    onClick={() => setViewMode("graph")}
+                    class={cn(
+                      "px-3 py-1 rounded-full text-xs font-medium transition-all",
+                      viewMode() === "graph"
+                        ? "bg-blue-500 text-white shadow-md"
+                        : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
+                    )}
+                  >
+                    Graph
+                  </button>
                 </div>
               </div>
-              <div className="neural-connection mx-3 mb-3"></div>
-            </div>
-          )}
-        </div>
-      )}
 
-      {/* Main Content Area */}
-      <div className="flex-1 relative overflow-hidden">
-        {/* Network Controls - hidden for minimap */}
-        {viewMode === "graph" && context !== "minimap" && (
-          <div className="memory-network-controls">
-            <button
-              className="memory-network-control-button"
-              onClick={fitAllNodes}
-              title="Fit to screen"
-            >
-              <Focus size={18} />
-            </button>
-            {/* Only show card view button when not in ChatFeed or Widescreen context and showCardViewControls is true */}
-            {/* Note: minimap check is already done at line 1399 */}
-            {showCardViewControls &&
-              context !== "chatfeed" &&
-              context !== "widescreen" && (
+              {/* Center - Query Title */}
+              <div class="flex-1 flex justify-center">
+                <div class="h-10 px-4 md:px-5 rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 bg-white dark:bg-transparent flex items-center gap-2 max-w-[85vw] md:max-w-xl">
+                  <Target class="h-4 w-4 text-cyan-400 dark:text-cyan-400" />
+                  <span class="query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-black dark:text-cyan-400">
+                    {getQueryIndicatorText()}
+                  </span>
+                </div>
+              </div>
+
+              {/* Right Side - Reset and Search Toggle */}
+              <div class="flex items-center gap-2 flex-1 justify-end">
+                <Show when={props.onReset}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={handleReset}
+                    class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
+                    title="Reset to Top Subjects"
+                  >
+                    <RotateCcw class="h-5 w-5 text-black dark:text-muted-foreground" />
+                  </Button>
+                </Show>
+                <Show when={props.onSearch}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setSearchExpanded(!searchExpanded())}
+                    class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
+                    title={searchExpanded() ? "Hide Search" : "Show Search"}
+                  >
+                    <Show
+                      when={searchExpanded()}
+                      fallback={
+                        <Search class="h-5 w-5 text-black dark:text-muted-foreground" />
+                      }
+                    >
+                      <ChevronUp class="h-5 w-5 text-black dark:text-muted-foreground" />
+                    </Show>
+                  </Button>
+                </Show>
+              </div>
+            </div>
+
+            {/* Collapsible Search Section */}
+            <Show when={props.onSearch}>
+              <div
+                class={cn(
+                  "transition-all duration-300 ease-in-out overflow-hidden",
+                  searchExpanded()
+                    ? "max-h-32 opacity-100"
+                    : "max-h-0 opacity-0"
+                )}
+              >
+                <div class="p-3 pt-0">
+                  <div class="flex gap-2 items-center">
+                    <div class="relative flex-1">
+                      <Search class="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4 neural-glow" />
+                      <Input
+                        ref={searchInputRef}
+                        placeholder="Search your neural memories..."
+                        class="neural-dashboard-search-input pl-10 bg-background/80 border-border/60 focus:border-primary/50 focus:ring-primary/20"
+                        onKeyDown={handleKeyDown}
+                        disabled={searchLoading()}
+                      />
+                    </div>
+                    <Button
+                      onClick={handleSearch}
+                      disabled={searchLoading()}
+                      class="neural-dashboard-button px-4 bg-primary hover:bg-primary/90 h-9"
+                    >
+                      <Show when={searchLoading()} fallback="Search">
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                      </Show>
+                    </Button>
+                  </div>
+                </div>
+                <div class="neural-connection mx-3 mb-3"></div>
+              </div>
+            </Show>
+          </div>
+        </Show>
+
+        {/* Main Content Area */}
+        <div class="flex-1 relative overflow-hidden">
+          {/* Network Controls - hidden for minimap */}
+          <Show when={viewMode() === "graph" && context() !== "minimap"}>
+            <div class="memory-network-controls">
+              <button
+                class="memory-network-control-button"
+                onClick={fitAllNodes}
+                title="Fit to screen"
+              >
+                <Focus size={18} />
+              </button>
+              {/* Only show card view button when not in ChatFeed or Widescreen context and showCardViewControls is true */}
+              <Show
+                when={
+                  showCardViewControls() &&
+                  context() !== "chatfeed" &&
+                  context() !== "widescreen"
+                }
+              >
                 <button
-                  className="memory-network-control-button"
+                  class="memory-network-control-button"
                   onClick={() => setViewMode("cards")}
                   title="Switch to Card View"
                 >
                   <Grid3X3 size={18} />
                 </button>
-              )}
-          </div>
-        )}
+              </Show>
+            </div>
+          </Show>
 
-        {/* Legend */}
-        {viewMode === "graph" && showLegend ? (
-          <div className="memory-network-legend">
-            <div className="legend-header">
-              <span className="legend-title">Legend</span>
-              <button
-                className="legend-close"
-                onClick={() => setShowLegend(false)}
-              >
-                <X size={14} />
-              </button>
-            </div>
+          {/* Legend */}
+          <Show
+            when={viewMode() === "graph" && showLegend()}
+            fallback={
+              <Show when={viewMode() === "graph" && context() !== "minimap"}>
+                <button
+                  class="memory-network-legend-toggle"
+                  onClick={() => setShowLegend(true)}
+                  title="Show legend"
+                >
+                  <Info size={16} />
+                </button>
+              </Show>
+            }
+          >
+            <div class="memory-network-legend">
+              <div class="legend-header">
+                <span class="legend-title">Legend</span>
+                <button
+                  class="legend-close"
+                  onClick={() => setShowLegend(false)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
 
-            <div className="legend-item">
-              <span className="legend-swatch node query"></span>
-              <span>Query Root</span>
-            </div>
-            <div className="legend-item">
-              <span className="legend-swatch node memory"></span>
-              <span>L2 Memory</span>
-            </div>
-            <div className="legend-item">
-              <span className="legend-swatch node subject"></span>
-              <span>L1 Memory</span>
-            </div>
-            <div className="legend-item">
-              <span className="legend-swatch node key-subject"></span>
-              <span>Key Subject</span>
-            </div>
+              <div class="legend-item">
+                <span class="legend-swatch node query"></span>
+                <span>Query Root</span>
+              </div>
+              <div class="legend-item">
+                <span class="legend-swatch node memory"></span>
+                <span>L2 Memory</span>
+              </div>
+              <div class="legend-item">
+                <span class="legend-swatch node subject"></span>
+                <span>L1 Memory</span>
+              </div>
+              <div class="legend-item">
+                <span class="legend-swatch node key-subject"></span>
+                <span>Key Subject</span>
+              </div>
 
-            <div className="legend-note">Node size = connection count</div>
-          </div>
-        ) : (
-          viewMode === "graph" &&
-          context !== "minimap" && (
-            <button
-              className="memory-network-legend-toggle"
-              onClick={() => setShowLegend(true)}
-              title="Show legend"
-            >
-              <Info size={16} />
-            </button>
-          )
-        )}
+              <div class="legend-note">Node size = connection count</div>
+            </div>
+          </Show>
 
-        {/* Network Statistics */}
-        {viewMode === "graph" &&
-          showNeuralActivity &&
-          context !== "minimap" && (
-            <div className="memory-network-stats">
-              <div className="memory-network-stats-title">
-                <div className="flex items-center justify-between">
+          {/* Network Statistics */}
+          <Show
+            when={
+              viewMode() === "graph" &&
+              showNeuralActivity() &&
+              context() !== "minimap"
+            }
+          >
+            <div class="memory-network-stats">
+              <div class="memory-network-stats-title">
+                <div class="flex items-center justify-between">
                   <span>🧠 Neural Activity</span>
                   <button
                     onClick={() => setShowNeuralActivity(false)}
-                    className="text-white/60 hover:text-white/90 transition-colors p-1 rounded hover:bg-white/10"
+                    class="text-white/60 hover:text-white/90 transition-colors p-1 rounded hover:bg-white/10"
                     title="Hide Neural Activity"
                   >
                     <X size={14} />
                   </button>
                 </div>
               </div>
-              <div className="memory-network-stats-item">
+              <div class="memory-network-stats-item">
                 <span>Memories:</span>
-                <span className="memory-network-stats-value">
-                  {networkStats.totalMemories}
+                <span class="memory-network-stats-value">
+                  {networkStats().totalMemories}
                 </span>
               </div>
-              <div className="memory-network-stats-item">
+              <div class="memory-network-stats-item">
                 <span>Subjects:</span>
-                <span className="memory-network-stats-value">
-                  {networkStats.totalSubjects}
+                <span class="memory-network-stats-value">
+                  {networkStats().totalSubjects}
                 </span>
               </div>
-              <div className="memory-network-stats-item">
+              <div class="memory-network-stats-item">
                 <span>Key Subjects:</span>
-                <span className="memory-network-stats-value">
-                  {networkStats.keySubjects}
+                <span class="memory-network-stats-value">
+                  {networkStats().keySubjects}
                 </span>
               </div>
-              <div className="memory-network-stats-item">
+              <div class="memory-network-stats-item">
                 <span>Max Depth:</span>
-                <span className="memory-network-stats-value">
-                  {networkStats.memoryDepth}
+                <span class="memory-network-stats-value">
+                  {networkStats().memoryDepth}
                 </span>
               </div>
-              <div className="memory-network-stats-item">
+              <div class="memory-network-stats-item">
                 <span>Avg Subjects:</span>
-                <span className="memory-network-stats-value">
-                  {networkStats.avgSubjectsPerMemory}
+                <span class="memory-network-stats-value">
+                  {networkStats().avgSubjectsPerMemory}
                 </span>
               </div>
             </div>
-          )}
+          </Show>
 
-        {/* Neural Activity Toggle Button (when hidden) */}
-        {viewMode === "graph" &&
-          !showNeuralActivity &&
-          context !== "minimap" && (
+          {/* Neural Activity Toggle Button (when hidden) */}
+          <Show
+            when={
+              viewMode() === "graph" &&
+              !showNeuralActivity() &&
+              context() !== "minimap"
+            }
+          >
             <button
               onClick={() => setShowNeuralActivity(true)}
-              className="memory-network-control-button"
+              class="memory-network-control-button"
               style={{
                 position: "absolute",
                 bottom: "16px",
                 left: "16px",
-                zIndex: 30,
+                "z-index": 30,
               }}
               title="Show Neural Activity"
             >
               <BarChart3 size={20} />
             </button>
-          )}
+          </Show>
 
-        {/* Floating Memory Preview */}
-        {selectedNodeForModal && selectedNodeForModal.memory && (
-          <>
+          {/* Floating Memory Preview */}
+          <Show when={selectedNodeForModal() && selectedNodeForModal()!.memory}>
             {/* Backdrop for click-outside */}
             <div
-              className="fixed inset-0 z-9999 bg-black/30"
+              class="fixed inset-0 z-9999 bg-black/30"
               onClick={() => setSelectedNodeForModal(null)}
             />
             <div
-              className="fixed z-10000"
+              class="fixed z-10000"
               style={{
                 left: "50%",
                 top: "50%",
@@ -1540,43 +1543,42 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
               }}
             >
               <MemoryCard
-                memory={selectedNodeForModal.memory}
-                details={pairDetails[selectedNodeForModal.memory.id]}
-                memoryType={getMemoryType(selectedNodeForModal.memory)}
+                memory={selectedNodeForModal()!.memory!}
+                details={pairDetails()[selectedNodeForModal()!.memory!.id]}
+                memoryType={getMemoryType(selectedNodeForModal()!.memory!)}
                 showCloseButton={true}
                 onClose={() => setSelectedNodeForModal(null)}
                 onShowChatMessage={(memory) => {
                   // Store the current node stats before opening chat
+                  const currentModal = selectedNodeForModal()
                   console.log(
                     "Opening chat message, selectedNodeForModal:",
-                    selectedNodeForModal
+                    currentModal
                   )
 
                   // Store in state for reliability
-                  setPreviousNodeStats(selectedNodeForModal)
+                  setPreviousNodeStats(currentModal)
 
                   setShowChatMessage({
                     memory: memory,
-                    position: selectedNodeForModal.position,
+                    position: currentModal!.position,
                   })
                   setSelectedNodeForModal(null)
                 }}
                 variant="modal"
               />
             </div>
-          </>
-        )}
+          </Show>
 
-        {/* Floating Key Subject Preview */}
-        {selectedKeySubject && (
-          <>
+          {/* Floating Key Subject Preview */}
+          <Show when={selectedKeySubject()}>
             {/* Backdrop for click-outside */}
             <div
-              className="fixed inset-0 z-9999 bg-black/30"
+              class="fixed inset-0 z-9999 bg-black/30"
               onClick={() => setSelectedKeySubject(null)}
             />
             <div
-              className="memory-preview-card fixed z-10000"
+              class="memory-preview-card fixed z-10000"
               style={{
                 left: "50%",
                 top: "50%",
@@ -1588,11 +1590,12 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
               }}
             >
               {(() => {
+                const subjectData = selectedKeySubject()!
                 console.log(
                   "Rendering key subject modal for:",
-                  selectedKeySubject.subject
+                  subjectData.subject
                 )
-                const subject = selectedKeySubject.subject
+                const subject = subjectData.subject
                 const subjectName = subject.subject_text
                 const subjectDescription = subject.description
 
@@ -1600,72 +1603,68 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
 
                 return (
                   <>
-                    <div className="memory-preview-header">
-                      <div className="memory-preview-icon">⭐</div>
-                      <div className="memory-preview-title">
+                    <div class="memory-preview-header">
+                      <div class="memory-preview-icon">⭐</div>
+                      <div class="memory-preview-title">
                         Key Subject: {subjectName}
                       </div>
-                      <div className="flex items-center gap-2 ml-auto">
+                      <div class="flex items-center gap-2 ml-auto">
                         <button
                           onClick={() => setSelectedKeySubject(null)}
-                          className="p-2 hover:bg-white/10 rounded-lg transition-colors"
+                          class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                           title="Close"
                         >
-                          <X size={16} className="text-white/60" />
+                          <X size={16} class="text-white/60" />
                         </button>
                       </div>
                     </div>
-                    <div className="memory-preview-content">
-                      <div className="mb-3">
-                        <p className="text-sm text-white/90 mb-2">
+                    <div class="memory-preview-content">
+                      <div class="mb-3">
+                        <p class="text-sm text-white/90 mb-2">
                           <strong>Subject:</strong> {subjectName}
                         </p>
-                        {subjectDescription && (
-                          <p className="text-sm text-white/80 mb-2">
+                        <Show when={subjectDescription}>
+                          <p class="text-sm text-white/80 mb-2">
                             <strong>Description:</strong> {subjectDescription}
                           </p>
-                        )}
+                        </Show>
                       </div>
 
-                      <div className="mb-4 p-4 bg-white/5 rounded-lg">
-                        <h4 className="text-sm font-semibold text-blue-400 mb-3">
+                      <div class="mb-4 p-4 bg-white/5 rounded-lg">
+                        <h4 class="text-sm font-semibold text-blue-400 mb-3">
                           📊 Statistics
                         </h4>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                          <div className="flex justify-between">
-                            <span className="text-white/70">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                          <div class="flex justify-between">
+                            <span class="text-white/70">
                               Total Connections:
                             </span>
-                            <span className="font-medium text-green-400">
+                            <span class="font-medium text-green-400">
                               {subject.pair_count}
                             </span>
                           </div>
-                          <div className="flex justify-between">
-                            <span className="text-white/70">Subject Type:</span>
-                            <span className="font-medium text-yellow-400">
+                          <div class="flex justify-between">
+                            <span class="text-white/70">Subject Type:</span>
+                            <span class="font-medium text-yellow-400">
                               {subject.is_key_subject
                                 ? "Key Subject"
                                 : "Regular"}
                             </span>
                           </div>
-                          <div className="flex justify-between">
-                            <span className="text-white/70">
-                              Network Impact:
-                            </span>
-                            <span className="font-medium text-purple-400">
+                          <div class="flex justify-between">
+                            <span class="text-white/70">Network Impact:</span>
+                            <span class="font-medium text-purple-400">
                               {(
                                 (subject.pair_count /
-                                  networkStats.totalMemories) *
+                                  networkStats().totalMemories) *
                                 100
                               ).toFixed(1)}
                               %
                             </span>
                           </div>
-                          <div className="flex justify-between">
-                            <span className="text-white/70">
-                              Relevance Score:
-                            </span>
-                            <span className="font-medium text-orange-400">
+                          <div class="flex justify-between">
+                            <span class="text-white/70">Relevance Score:</span>
+                            <span class="font-medium text-orange-400">
                               {Math.min(subject.pair_count * 20, 100)}%
                             </span>
                           </div>
@@ -1678,15 +1677,13 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
                 )
               })()}
             </div>
-          </>
-        )}
+          </Show>
 
-        {/* Floating Chat Message View - Use portal-like approach */}
-        {showChatMessage && (
-          <>
+          {/* Floating Chat Message View - Use portal-like approach */}
+          <Show when={showChatMessage()}>
             {/* Backdrop for click-outside */}
             <div
-              className="fixed inset-0 z-99999 bg-black/30"
+              class="fixed inset-0 z-99999 bg-black/30"
               onClick={() => {
                 setShowChatMessage(null)
                 // Clear any other modal states to prevent conflicts
@@ -1695,8 +1692,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
               }}
             />
             <div
-              className={`memory-preview-card chat-message-modal fixed z-100000 transition-all duration-300 ease-in-out ${
-                isAnimatingBack
+              class={`memory-preview-card chat-message-modal fixed z-100000 transition-all duration-300 ease-in-out ${
+                isAnimatingBack()
                   ? "animate-slide-out-left"
                   : "animate-slide-in-right"
               }`}
@@ -1711,17 +1708,18 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
               }}
             >
               {(() => {
-                const memory = showChatMessage.memory
+                const chatMsg = showChatMessage()!
+                const memory = chatMsg.memory
 
                 // Edge case: memory object validation
                 if (!memory || !memory.id) {
                   return (
-                    <div className="p-4 text-center">
-                      <div className="text-red-400 mb-2">⚠️</div>
-                      <div className="text-white/80">Invalid memory data</div>
+                    <div class="p-4 text-center">
+                      <div class="text-red-400 mb-2">⚠️</div>
+                      <div class="text-white/80">Invalid memory data</div>
                       <button
                         onClick={() => setShowChatMessage(null)}
-                        className="mt-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
+                        class="mt-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
                       >
                         Close
                       </button>
@@ -1731,29 +1729,30 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
 
                 return (
                   <>
-                    <div className="memory-preview-header">
-                      <div className="memory-preview-icon">💬</div>
-                      <div className="memory-preview-title">Chat Messages</div>
-                      <div className="flex items-center gap-2 ml-auto">
-                        {previousNodeStats && (
+                    <div class="memory-preview-header">
+                      <div class="memory-preview-icon">💬</div>
+                      <div class="memory-preview-title">Chat Messages</div>
+                      <div class="flex items-center gap-2 ml-auto">
+                        <Show when={previousNodeStats()}>
                           <button
                             onClick={() => {
                               console.log("Going back to node stats")
                               setIsAnimatingBack(true)
                               setTimeout(() => {
                                 setShowChatMessage(null)
-                                if (previousNodeStats) {
-                                  setSelectedNodeForModal(previousNodeStats)
+                                const prevStats = previousNodeStats()
+                                if (prevStats) {
+                                  setSelectedNodeForModal(prevStats)
                                 }
                                 setIsAnimatingBack(false)
                               }, 300)
                             }}
-                            className="p-2 hover:bg-white/10 rounded-lg transition-colors"
+                            class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                             title="Back to Memory Details"
                           >
-                            <ArrowLeft size={16} className="text-gray-400" />
+                            <ArrowLeft size={16} class="text-gray-400" />
                           </button>
-                        )}
+                        </Show>
                         <button
                           onClick={() => {
                             setShowChatMessage(null)
@@ -1761,15 +1760,15 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
                             setSelectedNodeForModal(null)
                             setSelectedKeySubject(null)
                           }}
-                          className="p-2 hover:bg-white/10 rounded-lg transition-colors"
+                          class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                           title="Close"
                         >
-                          <X size={16} className="text-gray-400" />
+                          <X size={16} class="text-gray-400" />
                         </button>
                       </div>
                     </div>
-                    <div className="memory-preview-content chat-message-content">
-                      <div className="space-y-6">
+                    <div class="memory-preview-content chat-message-content">
+                      <div class="space-y-6">
                         {/* User message */}
                         <ChatMessage
                           content={memory.prompt || "No prompt available"}
@@ -1811,154 +1810,170 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
             </div>
             {/* Click outside to close */}
             <div
-              className="absolute inset-0 -z-10"
+              class="absolute inset-0 -z-10"
               onClick={() => setShowChatMessage(null)}
             />
-          </>
-        )}
+          </Show>
 
-        <div
-          ref={containerRef}
-          className="absolute inset-0 w-full h-full overflow-hidden"
-          style={{
-            visibility: isReady ? "visible" : "hidden",
-            background:
-              effectiveTheme === "light"
-                ? "linear-gradient(180deg, #fafafa 0%, #ffffff 100%)"
-                : `linear-gradient(
+          <div
+            ref={(el) => (containerRef = el)}
+            class="absolute inset-0 w-full h-full overflow-hidden"
+            style={{
+              visibility: isReady() ? "visible" : "hidden",
+              background:
+                effectiveTheme() === "light"
+                  ? "linear-gradient(180deg, #fafafa 0%, #ffffff 100%)"
+                  : `linear-gradient(
                     135deg,
                     rgba(114, 137, 218, 0.25) 0%,
                     rgba(46, 204, 113, 0.25) 50%,
                     rgba(241, 196, 15, 0.25) 100%
                   ),
                   rgb(25, 25, 25)`,
-            backdropFilter: "blur(0.5px)",
-            position: "relative",
-          }}
-        >
-          {/* Subtle glass overlay */}
-          <div
-            className="absolute inset-0 pointer-events-none"
-            style={{
-              background: `
+              "backdrop-filter": "blur(0.5px)",
+              position: "relative",
+            }}
+          >
+            {/* Subtle glass overlay */}
+            <div
+              class="absolute inset-0 pointer-events-none"
+              style={{
+                background: `
                 radial-gradient(circle at 10% 20%, rgba(255, 255, 255, 0.08) 0%, transparent 30%),
                 radial-gradient(circle at 90% 90%, rgba(255, 255, 255, 0.06) 0%, transparent 40%),
                 radial-gradient(circle at 70% 10%, rgba(147, 197, 253, 0.04) 0%, transparent 35%)
               `,
-              mixBlendMode: "soft-light",
-            }}
-          />
+                "mix-blend-mode": "soft-light",
+              }}
+            />
+          </div>
+
+          {/* Card View */}
+          <Show when={viewMode() === "cards"}>
+            <div class="absolute inset-0 w-full h-full bg-background flex flex-col overflow-hidden">
+              {/* Card Content */}
+              <div class="flex-1 p-4 overflow-hidden">
+                <Show
+                  when={rankedMemories().length > 0}
+                  fallback={
+                    <div class="text-center text-muted-foreground">
+                      <Brain size={48} class="mx-auto mb-4 opacity-50" />
+                      <p>No memories found</p>
+                    </div>
+                  }
+                >
+                  <div class="w-full h-full">
+                    <Show when={rankedMemories()[currentCardIndex()]}>
+                      <MemoryCard
+                        memory={rankedMemories()[currentCardIndex()].memory}
+                        details={
+                          pairDetails()[
+                            rankedMemories()[currentCardIndex()].memory.id
+                          ]
+                        }
+                        memoryType={getMemoryType(
+                          rankedMemories()[currentCardIndex()].memory
+                        )}
+                        rankDisplay={
+                          rankedMemories()[currentCardIndex()].depth === 1
+                            ? `#${rankedMemories()[currentCardIndex()].rank}`
+                            : `#${rankedMemories()[currentCardIndex()].parentRank}.${rankedMemories()[currentCardIndex()].childRank}`
+                        }
+                        showRank={true}
+                        onShowChatMessage={(memory) => {
+                          // Clear any existing modals first to prevent z-index conflicts
+                          setSelectedNodeForModal(null)
+                          setSelectedKeySubject(null)
+
+                          // Set the chat message modal
+                          setShowChatMessage({
+                            memory,
+                            position: { x: 0, y: 0 },
+                          })
+                        }}
+                        variant="card"
+                        class="w-full h-full"
+                      />
+                    </Show>
+                  </div>
+                </Show>
+              </div>
+
+              {/* Navigation Controls */}
+              <div class="p-4 border-t border-border flex-shrink-0">
+                {/* Slider */}
+                <div class="slider-container mb-4">
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(0, rankedMemories().length - 1)}
+                    value={currentCardIndex()}
+                    onInput={(e) =>
+                      setCurrentCardIndex(parseInt(e.currentTarget.value))
+                    }
+                    class="w-full slider"
+                  />
+                </div>
+
+                {/* Card Counter */}
+                <div class="text-center mb-4">
+                  <div class="text-sm text-muted-foreground">
+                    {currentCardIndex() + 1} of {rankedMemories().length}
+                  </div>
+                </div>
+
+                {/* Navigation Buttons */}
+                <div class="flex items-center justify-between">
+                  <button
+                    onClick={() =>
+                      setCurrentCardIndex(Math.max(0, currentCardIndex() - 1))
+                    }
+                    disabled={currentCardIndex() === 0}
+                    class="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    <ChevronLeft size={16} />
+                    Previous
+                  </button>
+
+                  <button
+                    onClick={() =>
+                      setCurrentCardIndex(
+                        Math.min(
+                          rankedMemories().length - 1,
+                          currentCardIndex() + 1
+                        )
+                      )
+                    }
+                    disabled={
+                      currentCardIndex() === rankedMemories().length - 1
+                    }
+                    class="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Next
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </Show>
+
+          <Show
+            when={
+              !isReady() &&
+              nodesDatasetRef !== null &&
+              (nodesDatasetRef as DataSet<Node>).length > 0
+            }
+          >
+            <div class="memory-network-loading">
+              <div class="memory-network-loading-spinner"></div>
+              <div class="memory-network-loading-text">
+                Mapping your neural pathways...
+              </div>
+            </div>
+          </Show>
         </div>
-
-        {/* Card View */}
-        {viewMode === "cards" && (
-          <div className="absolute inset-0 w-full h-full bg-background flex flex-col overflow-hidden">
-            {/* Card Content */}
-            <div className="flex-1 p-4 overflow-hidden">
-              {rankedMemories.length > 0 ? (
-                <div className="w-full h-full">
-                  {rankedMemories[currentCardIndex] && (
-                    <MemoryCard
-                      memory={rankedMemories[currentCardIndex].memory}
-                      details={
-                        pairDetails[rankedMemories[currentCardIndex].memory.id]
-                      }
-                      memoryType={getMemoryType(
-                        rankedMemories[currentCardIndex].memory
-                      )}
-                      rankDisplay={
-                        rankedMemories[currentCardIndex].depth === 1
-                          ? `#${rankedMemories[currentCardIndex].rank}`
-                          : `#${rankedMemories[currentCardIndex].parentRank}.${rankedMemories[currentCardIndex].childRank}`
-                      }
-                      showRank={true}
-                      onShowChatMessage={(memory) => {
-                        // Clear any existing modals first to prevent z-index conflicts
-                        setSelectedNodeForModal(null)
-                        setSelectedKeySubject(null)
-
-                        // Set the chat message modal
-                        setShowChatMessage({
-                          memory,
-                          position: { x: 0, y: 0 },
-                        })
-                      }}
-                      variant="card"
-                      className="w-full h-full"
-                    />
-                  )}
-                </div>
-              ) : (
-                <div className="text-center text-muted-foreground">
-                  <Brain size={48} className="mx-auto mb-4 opacity-50" />
-                  <p>No memories found</p>
-                </div>
-              )}
-            </div>
-
-            {/* Navigation Controls */}
-            <div className="p-4 border-t border-border flex-shrink-0">
-              {/* Slider */}
-              <div className="slider-container mb-4">
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(0, rankedMemories.length - 1)}
-                  value={currentCardIndex}
-                  onChange={(e) =>
-                    setCurrentCardIndex(parseInt(e.target.value))
-                  }
-                  className="w-full slider"
-                />
-              </div>
-
-              {/* Card Counter */}
-              <div className="text-center mb-4">
-                <div className="text-sm text-muted-foreground">
-                  {currentCardIndex + 1} of {rankedMemories.length}
-                </div>
-              </div>
-
-              {/* Navigation Buttons */}
-              <div className="flex items-center justify-between">
-                <button
-                  onClick={() =>
-                    setCurrentCardIndex(Math.max(0, currentCardIndex - 1))
-                  }
-                  disabled={currentCardIndex === 0}
-                  className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  <ChevronLeft size={16} />
-                  Previous
-                </button>
-
-                <button
-                  onClick={() =>
-                    setCurrentCardIndex(
-                      Math.min(rankedMemories.length - 1, currentCardIndex + 1)
-                    )
-                  }
-                  disabled={currentCardIndex === rankedMemories.length - 1}
-                  className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  Next
-                  <ChevronRight size={16} />
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {!isReady && nodesDatasetRef && nodesDatasetRef.length > 0 && (
-          <div className="memory-network-loading">
-            <div className="memory-network-loading-spinner"></div>
-            <div className="memory-network-loading-text">
-              Mapping your neural pathways...
-            </div>
-          </div>
-        )}
       </div>
-    </div>
+    </Show>
   )
 }
 

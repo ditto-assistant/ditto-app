@@ -15,9 +15,9 @@ type ServicesContextType = {
 const ServicesContext = createContext<ServicesContextType | null>(null)
 
 // Extract query hooks for proper type inference
-function usePromptModelsQuery(userId?: string) {
-  return useInfiniteQuery({
-    queryKey: ["promptModels", userId],
+function usePromptModelsQuery(userId: () => string | undefined) {
+  return useInfiniteQuery(() => ({
+    queryKey: ["promptModels", userId()],
     queryFn: async ({ pageParam = 1 }) => {
       const params: PageParams = {
         page: pageParam as number,
@@ -40,14 +40,14 @@ function usePromptModelsQuery(userId?: string) {
       }
       return page.nextPage
     },
-    enabled: !!userId,
+    enabled: !!userId(),
     placeholderData: (prev) => prev ?? undefined,
-  })
+  }))
 }
 
-function useImageModelsQuery(userId?: string) {
-  return useInfiniteQuery({
-    queryKey: ["imageModels", userId],
+function useImageModelsQuery(userId: () => string | undefined) {
+  return useInfiniteQuery(() => ({
+    queryKey: ["imageModels", userId()],
     queryFn: async ({ pageParam = 1 }) => {
       const params: PageParams = {
         page: pageParam as number,
@@ -70,16 +70,16 @@ function useImageModelsQuery(userId?: string) {
       }
       return page.nextPage
     },
-    enabled: !!userId,
+    enabled: !!userId(),
     placeholderData: (prev) => prev ?? undefined,
-  })
+  }))
 }
 
-export function ServicesProvider({ children }: { children: JSX.Element }) {
+export function ServicesProvider(props: { children: import("solid-js").JSX.Element }) {
   const { user } = useAuth()
 
-  const promptQuery = usePromptModelsQuery(user?.uid)
-  const imageQuery = useImageModelsQuery(user?.uid)
+  const promptQuery = usePromptModelsQuery(() => user()?.uid)
+  const imageQuery = useImageModelsQuery(() => user()?.uid)
 
   const value: ServicesContextType = {
     promptModels: promptQuery,
@@ -88,7 +88,7 @@ export function ServicesProvider({ children }: { children: JSX.Element }) {
 
   return (
     <ServicesContext.Provider value={value}>
-      {children}
+      {props.children}
     </ServicesContext.Provider>
   )
 }

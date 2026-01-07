@@ -1,13 +1,9 @@
 import { Check, Edit2, X } from "lucide-solid"
 import {
   Component,
-  createEffect,
-  createMemo,
   createSignal,
   For,
-  JSX,
   onCleanup,
-  onMount,
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -30,27 +26,13 @@ interface SubjectSelectorProps {
   searchQuery?: string // Add this to show what the subjects are related to
 }
 
-const SubjectSelector: Component<SubjectSelectorProps> = ({
-  subjects,
-  loading,
-  error,
-  selectedSubjectId,
-  onSelect,
-  onShowMore,
-  hasMore,
-  showMoreLoading,
-  isSearchMode,
-  _onResetSearch,
-  userID,
-  onSubjectUpdated,
-  searchQuery,
-}) => {
-  const [editingSubjectId, setEditingSubjectId] = React.createSignal<
-    string | null
-  >(null)
-  const [editingText, setEditingText] = React.createSignal("")
-  const [saving, setSaving] = React.createSignal(false)
-  const [touchTimer, setTouchTimer] = React.createSignal<number | null>(null)
+const SubjectSelector: Component<SubjectSelectorProps> = (props) => {
+  const [editingSubjectId, setEditingSubjectId] = createSignal<string | null>(
+    null
+  )
+  const [editingText, setEditingText] = createSignal("")
+  const [saving, setSaving] = createSignal(false)
+  const [touchTimer, setTouchTimer] = createSignal<number | null>(null)
 
   const startEditing = (subject: Subject) => {
     setEditingSubjectId(subject.id)
@@ -63,14 +45,16 @@ const SubjectSelector: Component<SubjectSelectorProps> = ({
   }
 
   const saveEdit = async () => {
-    if (!editingSubjectId || !editingText.trim() || !userID) return
+    const currentEditingId = editingSubjectId()
+    const currentEditingText = editingText()
+    if (!currentEditingId || !currentEditingText.trim() || !props.userID) return
 
     setSaving(true)
     try {
       const result = await renameSubject({
-        userID,
-        subjectId: editingSubjectId,
-        newSubjectText: editingText.trim(),
+        userID: props.userID,
+        subjectId: currentEditingId,
+        newSubjectText: currentEditingText.trim(),
       })
 
       if (result.err) {
@@ -82,8 +66,8 @@ const SubjectSelector: Component<SubjectSelectorProps> = ({
         toast.success("Subject renamed successfully!")
 
         // Update the subject in the parent component
-        if (onSubjectUpdated) {
-          onSubjectUpdated(result.ok.subject)
+        if (props.onSubjectUpdated) {
+          props.onSubjectUpdated(result.ok.subject)
         }
 
         cancelEditing()
@@ -99,18 +83,19 @@ const SubjectSelector: Component<SubjectSelectorProps> = ({
   const handleTouchStart = (subject: Subject) => {
     const timer = setTimeout(() => {
       startEditing(subject)
-    }, 1000) // 1000ms long press for better accessibility
+    }, 1000) as unknown as number // 1000ms long press for better accessibility
     setTouchTimer(timer)
   }
 
   const handleTouchEnd = () => {
-    if (touchTimer) {
-      clearTimeout(touchTimer)
+    const timer = touchTimer()
+    if (timer) {
+      clearTimeout(timer)
       setTouchTimer(null)
     }
   }
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
+  const handleKeyPress = (e: KeyboardEvent) => {
     if (e.key === "Enter") {
       saveEdit()
     } else if (e.key === "Escape") {
@@ -118,133 +103,148 @@ const SubjectSelector: Component<SubjectSelectorProps> = ({
     }
   }
 
+  // Clean up touch timer on unmount
+  onCleanup(() => {
+    const timer = touchTimer()
+    if (timer) {
+      clearTimeout(timer)
+    }
+  })
+
   return (
-    <div className="subject-selector flex flex-col gap-2">
+    <div class="subject-selector flex flex-col gap-2">
       {/* Show context about what subjects are displayed */}
-      {searchQuery && (
-        <div className="text-sm text-muted-foreground">
-          Subjects related to &quot;{searchQuery}&quot;
+      <Show when={props.searchQuery}>
+        <div class="text-sm text-muted-foreground">
+          Subjects related to &quot;{props.searchQuery}&quot;
         </div>
-      )}
+      </Show>
 
-      {error && <div className="text-destructive text-sm">{error}</div>}
+      <Show when={props.error}>
+        <div class="text-destructive text-sm">{props.error}</div>
+      </Show>
 
-      {loading && (
-        <div className="flex items-center justify-center py-4 text-muted-foreground">
+      <Show when={props.loading}>
+        <div class="flex items-center justify-center py-4 text-muted-foreground">
           Loading subjects...
         </div>
-      )}
+      </Show>
 
-      {!loading && subjects.length === 0 && searchQuery && (
-        <div className="text-sm text-muted-foreground text-center py-4">
-          No subjects found related to &quot;{searchQuery}&quot;
+      <Show when={!props.loading && props.subjects.length === 0 && props.searchQuery}>
+        <div class="text-sm text-muted-foreground text-center py-4">
+          No subjects found related to &quot;{props.searchQuery}&quot;
         </div>
-      )}
+      </Show>
 
-      {!loading && subjects.length === 0 && !searchQuery && (
-        <div className="text-sm text-muted-foreground text-center py-4">
+      <Show when={!props.loading && props.subjects.length === 0 && !props.searchQuery}>
+        <div class="text-sm text-muted-foreground text-center py-4">
           No subjects found
         </div>
-      )}
+      </Show>
 
-      {!loading && subjects.length > 0 && (
-        <div className="max-h-48 overflow-y-auto">
-          <div className="flex flex-wrap gap-2">
-            {subjects.map((subject) => (
-              <div key={subject.id} className="relative">
-                {editingSubjectId === subject.id ? (
-                  // Editing mode
-                  <div className="flex items-center gap-1 px-3 py-1 rounded-full border bg-background border-primary">
-                    <input
-                      type="text"
-                      value={editingText}
-                      onChange={(e) => setEditingText(e.target.value)}
-                      onKeyDown={handleKeyPress}
-                      className="text-sm font-medium bg-transparent border-none outline-none min-w-[100px] max-w-[200px]"
-                      autoFocus
-                      disabled={saving}
-                    />
-                    <button
-                      onClick={saveEdit}
-                      disabled={saving || !editingText.trim()}
-                      className="p-1 rounded text-green-600 hover:bg-green-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                      title="Save"
-                      aria-label="Save subject name changes"
-                    >
-                      <Check size={14} />
-                    </button>
-                    <button
-                      onClick={cancelEditing}
-                      disabled={saving}
-                      className="p-1 rounded text-red-600 hover:bg-red-100 disabled:opacity-50 disabled:cursor-not-allowed"
-                      title="Cancel"
-                      aria-label="Cancel editing subject name"
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                ) : (
-                  // Normal mode
-                  <button
-                    className={`px-3 py-1 rounded-full border text-sm font-medium transition-colors relative group
-                      ${
-                        selectedSubjectId === subject.id
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "bg-background text-muted-foreground border-border hover:bg-muted"
-                      }
-                    `}
-                    onClick={() => onSelect(subject)}
-                    onTouchStart={() => handleTouchStart(subject)}
-                    onTouchEnd={handleTouchEnd}
-                    onTouchCancel={handleTouchEnd}
-                    type="button"
-                    title="Click to select • Long press to rename"
-                    aria-label={`Select subject: ${subject.subject_text}${subject.pair_count !== undefined ? `, ${subject.pair_count} pairs` : ""}`}
+      <Show when={!props.loading && props.subjects.length > 0}>
+        <div class="max-h-48 overflow-y-auto">
+          <div class="flex flex-wrap gap-2">
+            <For each={props.subjects}>
+              {(subject) => (
+                <div class="relative">
+                  <Show
+                    when={editingSubjectId() === subject.id}
+                    fallback={
+                      // Normal mode
+                      <button
+                        class={`px-3 py-1 rounded-full border text-sm font-medium transition-colors relative group
+                          ${
+                            props.selectedSubjectId === subject.id
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-background text-muted-foreground border-border hover:bg-muted"
+                          }
+                        `}
+                        onClick={() => props.onSelect(subject)}
+                        onTouchStart={() => handleTouchStart(subject)}
+                        onTouchEnd={handleTouchEnd}
+                        onTouchCancel={handleTouchEnd}
+                        type="button"
+                        title="Click to select • Long press to rename"
+                        aria-label={`Select subject: ${subject.subject_text}${subject.pair_count !== undefined ? `, ${subject.pair_count} pairs` : ""}`}
+                      >
+                        {subject.subject_text}
+                        <Show when={subject.pair_count !== undefined}>
+                          <span class="ml-2 text-xs text-muted-foreground">
+                            ({subject.pair_count})
+                          </span>
+                        </Show>
+
+                        {/* Edit icon on hover (desktop) */}
+                        <Edit2
+                          size={12}
+                          class="absolute -top-1 -right-1 opacity-0 group-hover:opacity-100 transition-opacity bg-background border border-border rounded-full p-1 w-5 h-5 text-muted-foreground hidden md:block cursor-pointer"
+                          onClick={(e: MouseEvent) => {
+                            e.stopPropagation()
+                            startEditing(subject)
+                          }}
+                          aria-label={`Edit subject: ${subject.subject_text}`}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e: KeyboardEvent) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              startEditing(subject)
+                            }
+                          }}
+                        />
+                      </button>
+                    }
                   >
-                    {subject.subject_text}
-                    {subject.pair_count !== undefined && (
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        ({subject.pair_count})
-                      </span>
-                    )}
-
-                    {/* Edit icon on hover (desktop) */}
-                    <Edit2
-                      size={12}
-                      className="absolute -top-1 -right-1 opacity-0 group-hover:opacity-100 transition-opacity bg-background border border-border rounded-full p-1 w-5 h-5 text-muted-foreground hidden md:block cursor-pointer"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        startEditing(subject)
-                      }}
-                      aria-label={`Edit subject: ${subject.subject_text}`}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          startEditing(subject)
-                        }
-                      }}
-                    />
-                  </button>
-                )}
-              </div>
-            ))}
+                    {/* Editing mode */}
+                    <div class="flex items-center gap-1 px-3 py-1 rounded-full border bg-background border-primary">
+                      <input
+                        type="text"
+                        value={editingText()}
+                        onInput={(e) => setEditingText(e.currentTarget.value)}
+                        onKeyDown={handleKeyPress}
+                        class="text-sm font-medium bg-transparent border-none outline-none min-w-[100px] max-w-[200px]"
+                        autofocus
+                        disabled={saving()}
+                      />
+                      <button
+                        onClick={saveEdit}
+                        disabled={saving() || !editingText().trim()}
+                        class="p-1 rounded text-green-600 hover:bg-green-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                        title="Save"
+                        aria-label="Save subject name changes"
+                      >
+                        <Check size={14} />
+                      </button>
+                      <button
+                        onClick={cancelEditing}
+                        disabled={saving()}
+                        class="p-1 rounded text-red-600 hover:bg-red-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                        title="Cancel"
+                        aria-label="Cancel editing subject name"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  </Show>
+                </div>
+              )}
+            </For>
             {/* Show more button as a pill */}
-            {!isSearchMode && hasMore && onShowMore && (
+            <Show when={!props.isSearchMode && props.hasMore && props.onShowMore}>
               <button
                 type="button"
-                onClick={onShowMore}
-                disabled={showMoreLoading}
-                className="px-3 py-1 rounded-full border text-sm font-medium transition-colors bg-background text-primary border-primary/30 hover:bg-primary/10 disabled:opacity-50 disabled:cursor-not-allowed"
+                onClick={props.onShowMore}
+                disabled={props.showMoreLoading}
+                class="px-3 py-1 rounded-full border text-sm font-medium transition-colors bg-background text-primary border-primary/30 hover:bg-primary/10 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {showMoreLoading ? "Loading..." : "+ Show More"}
+                {props.showMoreLoading ? "Loading..." : "+ Show More"}
               </button>
-            )}
+            </Show>
           </div>
         </div>
-      )}
+      </Show>
     </div>
   )
 }

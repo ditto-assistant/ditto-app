@@ -166,13 +166,20 @@ export default defineConfig({
     exclude: [],
   },
   optimizeDeps: {
+    // Exclude packages with JSX that need Solid's transform (not esbuild's React transform)
+    exclude: ["@solidjs/router", "@kobalte/core"],
+    // Include CommonJS packages that need ESM conversion (used by solid-markdown)
     include: [
-      "solid-js",
-      "@solidjs/router",
-      "firebase/app",
-      "firebase/auth",
-      "firebase/storage",
+      "debug",
+      "extend",
+      "bail",
+      "is-plain-obj",
+      "trough",
+      "vfile",
+      "unified",
+      "micromark",
+      "style-to-object",
+      "inline-style-parser",
     ],
-    extensions: [".js", ".jsx", ".ts", ".tsx"],
   },
 })

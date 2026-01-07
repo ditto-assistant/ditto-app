@@ -1,3 +1,4 @@
+import { For } from "solid-js"
 import { Section, VersionSection } from "./VersionTemplate"
 
 const sections: Section[] = [
@@ -72,9 +73,9 @@ const sections: Section[] = [
 
 const V0_19_0 = () => (
   <div>
-    {sections.map((section, index) => (
-      <VersionSection key={index} {...section} />
-    ))}
+    <For each={sections}>
+      {(section) => <VersionSection {...section} />}
+    </For>
   </div>
 )
 

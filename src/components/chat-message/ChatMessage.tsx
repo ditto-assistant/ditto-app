@@ -1,3 +1,4 @@
+import { Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -78,16 +79,16 @@ export default function ChatMessage({
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
-      className={cn(
+      class={cn(
         "flex flex-col w-full", // stack each message
         isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
       )}
     >
       {/* Chat bubble - only render if there's content or it's not an empty optimistic message */}
-      {hasContent && (
-        <div className="max-w-[95%] pt-2 overflow-visible relative">
+      <Show when={hasContent}>
+        <div class="max-w-[95%] pt-2 overflow-visible relative">
           <Card
-            className={cn(
+            class={cn(
               "py-0",
               isUser
                 ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
@@ -95,57 +96,57 @@ export default function ChatMessage({
               isOptimistic && "border border-dashed border-opacity-20"
             )}
           >
-            <CardContent className="p-3 sm:p-4 relative">
+            <CardContent class="p-3 sm:p-4 relative">
               {/* Message content with markdown rendering */}
               <div
-                className={cn(
+                class={cn(
                   "prose dark:prose-invert max-w-none",
-                  fontSize === "small" && "text-sm",
-                  fontSize === "medium" && "text-base",
-                  fontSize === "large" && "text-lg"
+                  fontSize() === "small" && "text-sm",
+                  fontSize() === "medium" && "text-base",
+                  fontSize() === "large" && "text-lg"
                 )}
               >
                 {/* Render v2 parts if provided (images/files already presigned) */}
-                {inputParts && isUser && (
-                  <MessagePartsRenderer parts={inputParts} keyPrefix="in" />
-                )}
-                {outputParts && !isUser && (
-                  <MessagePartsRenderer parts={outputParts} keyPrefix="out" />
-                )}
+                <Show when={inputParts && isUser}>
+                  <MessagePartsRenderer parts={inputParts!} keyPrefix="in" />
+                </Show>
+                <Show when={outputParts && !isUser}>
+                  <MessagePartsRenderer parts={outputParts!} keyPrefix="out" />
+                </Show>
 
                 <MarkdownRenderer>{content}</MarkdownRenderer>
               </div>
               {/* Sync Indicator - keep inside bubble when syncing */}
-              {!isUser && showSyncIndicator && (
-                <div className="flex items-center mt-2">
-                  <div className="text-xs opacity-70">
+              <Show when={!isUser && showSyncIndicator}>
+                <div class="flex items-center mt-2">
+                  <div class="text-xs opacity-70">
                     <SyncIndicator isVisible={true} currentStage={syncStage} />
                   </div>
                 </div>
-              )}
+              </Show>
             </CardContent>
           </Card>
         </div>
-      )}
+      </Show>
 
       {/* Gutter area with Avatar, Action Buttons, and Timestamp */}
       <div
-        className={cn(
+        class={cn(
           "mt-1.5 mb-1.5 flex items-center gap-2 w-full",
           isUser ? "flex-row-reverse" : "flex-row"
         )}
       >
         {/* Avatar */}
         <div
-          className="shrink-0"
+          class="shrink-0"
           role="img"
           aria-label={isUser ? "User message" : "Ditto assistant message"}
         >
-          <Avatar className="h-7 w-7 ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50">
+          <Avatar class="h-7 w-7 ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50">
             <AvatarImage
               src={avatar}
               alt={isUser ? "User Avatar" : "Ditto Avatar"}
-              className="object-cover"
+              class="object-cover"
               draggable={false}
             />
             <AvatarFallback aria-hidden="true">
@@ -154,24 +155,23 @@ export default function ChatMessage({
           </Avatar>
         </div>
 
-        {isOptimistic ? (
-          <>
-            {isUser ? (
-              <div className="text-xs opacity-70 shrink-0">
+        <Show
+          when={!isOptimistic}
+          fallback={
+            <Show when={isUser} fallback={<TypingIndicator />}>
+              <div class="text-xs opacity-70 shrink-0">
                 {formatChatTimestamp(timestamp)}
               </div>
-            ) : (
-              <TypingIndicator />
-            )}
-          </>
-        ) : (
+            </Show>
+          }
+        >
           <div
-            className={cn(
+            class={cn(
               "flex items-center gap-1.5 flex-1",
               isUser ? "flex-row-reverse" : "flex-row"
             )}
           >
-            <div className="text-xs opacity-70 shrink-0">
+            <div class="text-xs opacity-70 shrink-0">
               {formatChatTimestamp(timestamp)}
             </div>
 
@@ -220,7 +220,7 @@ export default function ChatMessage({
               onShowMemories={menuProps.onShowMemories}
             />
           </div>
-        )}
+        </Show>
       </div>
     </div>
   )

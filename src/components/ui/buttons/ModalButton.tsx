@@ -1,15 +1,5 @@
 import { Loader } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { ComponentProps, JSX, Show, splitProps } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
@@ -21,35 +11,34 @@ interface ModalButtonProps extends ComponentProps<typeof Button> {
   children?: JSX.Element
 }
 
-export const ModalButton: Component<ModalButtonProps> = ({
-  children,
-  variant = "default",
-  icon,
-  isLoading,
-  fullWidth,
-  fixedWidth,
-  size = "default",
-  className = "",
-  ...props
-}) => {
+export function ModalButton(props: ModalButtonProps) {
+  const [local, rest] = splitProps(props, [
+    "children",
+    "variant",
+    "icon",
+    "isLoading",
+    "fullWidth",
+    "fixedWidth",
+    "size",
+    "class",
+  ])
+
   return (
     <Button
-      variant={variant}
-      size={size}
-      disabled={isLoading || props.disabled}
-      className={cn(
-        fullWidth && "w-full",
-        fixedWidth && "min-w-[150px]",
-        className
+      variant={local.variant ?? "default"}
+      size={local.size ?? "default"}
+      disabled={local.isLoading || rest.disabled}
+      class={cn(
+        local.fullWidth && "w-full",
+        local.fixedWidth && "min-w-[150px]",
+        local.class
       )}
-      {...props}
+      {...rest}
     >
-      {isLoading ? (
-        <Loader className="mr-2 h-4 w-4 animate-spin" />
-      ) : (
-        icon && icon
-      )}
-      {children}
+      <Show when={local.isLoading} fallback={local.icon}>
+        <Loader class="mr-2 h-4 w-4 animate-spin" />
+      </Show>
+      {local.children}
     </Button>
   )
 }

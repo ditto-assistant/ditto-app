@@ -1,3 +1,4 @@
+import { For } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { BigFiveResults } from "../types/assessmentTypes"
 
@@ -48,11 +49,11 @@ export const BigFivePentagon = ({ results }: BigFivePentagonProps) => {
   const scores = dimensions.map(([_, dim]) => dim.score)
 
   return (
-    <div className="flex flex-col items-center gap-2">
+    <div class="flex flex-col items-center gap-2">
       <svg
         width={size}
         height={size}
-        className="drop-shadow-sm"
+        class="drop-shadow-sm"
         role="img"
         aria-label={`Big Five personality pentagon showing scores: ${dimensions.map(([key, dim]) => `${key}: ${dim.score.toFixed(1)}`).join(", ")}`}
       >
@@ -63,50 +64,53 @@ export const BigFivePentagon = ({ results }: BigFivePentagonProps) => {
           points={getOutlinePoints()}
           fill="none"
           stroke="rgb(203 213 225)"
-          strokeWidth="1"
-          className="opacity-30"
+          stroke-width="1"
+          class="opacity-30"
         />
 
         {/* Data polygon */}
         <polygon
           points={getPolygonPoints(scores)}
           fill="rgb(59 130 246)"
-          fillOpacity="0.3"
+          fill-opacity="0.3"
           stroke="rgb(59 130 246)"
-          strokeWidth="2"
+          stroke-width="2"
         />
 
         {/* Dimension labels */}
-        {dimensions.map(([key, _dim], index) => {
-          const angle = (index * 2 * Math.PI) / 5 - Math.PI / 2
-          const labelRadius = radius + 15
-          const x = center + labelRadius * Math.cos(angle)
-          const y = center + labelRadius * Math.sin(angle)
+        <For each={dimensions}>
+          {([key, _dim], index) => {
+            const angle = (index() * 2 * Math.PI) / 5 - Math.PI / 2
+            const labelRadius = radius + 15
+            const x = center + labelRadius * Math.cos(angle)
+            const y = center + labelRadius * Math.sin(angle)
 
-          return (
-            <text
-              key={key}
-              x={x}
-              y={y}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              className="text-xs font-medium fill-current"
-            >
-              {getDimensionLabel(key)}
-            </text>
-          )
-        })}
+            return (
+              <text
+                x={x}
+                y={y}
+                text-anchor="middle"
+                dominant-baseline="middle"
+                class="text-xs font-medium fill-current"
+              >
+                {getDimensionLabel(key)}
+              </text>
+            )
+          }}
+        </For>
 
         {/* Center dot */}
         <circle cx={center} cy={center} r="2" fill="rgb(59 130 246)" />
       </svg>
 
-      <div className="flex flex-wrap gap-1 justify-center text-xs">
-        {dimensions.map(([key, dim]) => (
-          <Badge key={key} variant="outline" className="text-xs px-1.5 py-0.5">
-            {getDimensionLabel(key)}: {dim.score.toFixed(1)}
-          </Badge>
-        ))}
+      <div class="flex flex-wrap gap-1 justify-center text-xs">
+        <For each={dimensions}>
+          {([key, dim]) => (
+            <Badge variant="outline" class="text-xs px-1.5 py-0.5">
+              {getDimensionLabel(key)}: {dim.score.toFixed(1)}
+            </Badge>
+          )}
+        </For>
       </div>
     </div>
   )

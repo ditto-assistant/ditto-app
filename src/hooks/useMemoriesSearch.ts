@@ -73,19 +73,19 @@ export function createMemoriesSearch(
     enabled = true,
   } = options
 
-  const query = useQuery({
+  const query = useQuery(() => ({
     queryKey: memoriesKeys.search(
-      user?.uid ?? "",
+      user()?.uid ?? "",
       queries,
       stripImages,
       alreadyFoundPairIDs
     ),
     queryFn: async () => {
-      if (!user?.uid || queries.length === 0) {
+      if (!user()?.uid || queries.length === 0) {
         return []
       }
 
-      const result = await searchMemories(user.uid, queries, {
+      const result = await searchMemories(user()!.uid, queries, {
         stripImages,
         alreadyFoundPairIDs,
       })
@@ -96,10 +96,10 @@ export function createMemoriesSearch(
 
       return result.ok ?? []
     },
-    enabled: enabled && !!user?.uid && queries.length > 0,
+    enabled: enabled && !!user()?.uid && queries.length > 0,
     staleTime: ONE_HOUR_MS,
     gcTime: ONE_HOUR_MS,
-  })
+  }))
 
   return {
     memories: query.data ?? [],
@@ -124,7 +124,7 @@ interface UsePairDetailsResult {
  * @param pairIDs - Array of pair IDs to fetch details for
  */
 export function usePairDetails(pairIDs: string[]): UsePairDetailsResult {
-  const query = useQuery({
+  const query = useQuery(() => ({
     queryKey: memoriesKeys.pairDetails(pairIDs),
     queryFn: async () => {
       if (pairIDs.length === 0) {
@@ -142,7 +142,7 @@ export function usePairDetails(pairIDs: string[]): UsePairDetailsResult {
     enabled: pairIDs.length > 0,
     staleTime: ONE_HOUR_MS,
     gcTime: ONE_HOUR_MS,
-  })
+  }))
 
   return {
     pairDetails: query.data ?? {},
@@ -188,14 +188,14 @@ export function useSearchMemoriesWithDetails(
         : ""
   )
 
-  const query = useQuery({
-    queryKey: memoriesKeys.search(user?.uid ?? "", currentQuery, false, []),
+  const query = useQuery(() => ({
+    queryKey: memoriesKeys.search(user()?.uid ?? "", currentQuery(), false, []),
     queryFn: async (): Promise<MemoriesWithDetails> => {
-      if (!user?.uid || currentQuery.length === 0) {
+      if (!user()?.uid || currentQuery().length === 0) {
         return { memories: [], pairDetails: {} }
       }
 
-      const memoriesResult = await searchMemories(user.uid, currentQuery, {
+      const memoriesResult = await searchMemories(user()!.uid, currentQuery(), {
         stripImages: false,
       })
 
@@ -231,30 +231,26 @@ export function useSearchMemoriesWithDetails(
 
       return { memories: allMemories, pairDetails }
     },
-    enabled: !!user?.uid && currentQuery.length > 0,
+    enabled: !!user()?.uid && currentQuery().length > 0,
     staleTime: ONE_HOUR_MS,
     gcTime: ONE_HOUR_MS,
-  })
+  }))
 
-  const search =
-    ((term: string) => {
-      setSearchTerm(term)
-      setCurrentQuery([term])
-    },
-    [])
+  const search = (term: string) => {
+    setSearchTerm(term)
+    setCurrentQuery([term])
+  }
 
-  const reset =
-    (() => {
-      setSearchTerm(
-        defaultQueries?.length === 1
-          ? defaultQueries[0]
-          : (defaultQueries?.length ?? 0) > 1
-            ? "Top Memory Subjects"
-            : ""
-      )
-      setCurrentQuery(defaultQueries ?? [])
-    },
-    [defaultQueries])
+  const reset = () => {
+    setSearchTerm(
+      defaultQueries?.length === 1
+        ? defaultQueries[0]
+        : (defaultQueries?.length ?? 0) > 1
+          ? "Top Memory Subjects"
+          : ""
+    )
+    setCurrentQuery(defaultQueries ?? [])
+  }
 
   return {
     data: query.data ?? null,
@@ -263,7 +259,7 @@ export function useSearchMemoriesWithDetails(
     error: query.error?.message ?? null,
     search,
     reset,
-    searchTerm,
+    searchTerm: searchTerm(),
   }
 }
 
@@ -293,19 +289,19 @@ export function useTopSubjectsMemories(
 ): UseTopSubjectsMemoriesResult {
   const { user } = useAuth()
 
-  const query = useQuery({
+  const query = useQuery(() => ({
     queryKey: memoriesKeys.topSubjectsMemories(
-      user?.uid ?? "",
+      user()?.uid ?? "",
       subjectTexts,
       fallbackPrompt
     ),
     queryFn: async (): Promise<TopSubjectsMemoriesData> => {
-      if (!user?.uid || subjectTexts.length === 0) {
+      if (!user()?.uid || subjectTexts.length === 0) {
         return { memories: [], pairDetails: {} }
       }
 
       // Batch search for all subjects
-      const memoriesResult = await searchMemories(user.uid, subjectTexts, {
+      const memoriesResult = await searchMemories(user()!.uid, subjectTexts, {
         stripImages: false,
       })
 
@@ -319,7 +315,7 @@ export function useTopSubjectsMemories(
       // Fallback search if not enough results
       if (allMemories.length < 5 && fallbackPrompt) {
         const fallbackResult = await searchMemories(
-          user.uid,
+          user()!.uid,
           [fallbackPrompt],
           {
             stripImages: false,
@@ -357,10 +353,10 @@ export function useTopSubjectsMemories(
 
       return { memories: allMemories, pairDetails }
     },
-    enabled: !!user?.uid && subjectTexts.length > 0,
+    enabled: !!user()?.uid && subjectTexts.length > 0,
     staleTime: ONE_HOUR_MS,
     gcTime: ONE_HOUR_MS,
-  })
+  }))
 
   return {
     data: query.data ?? null,

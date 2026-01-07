@@ -1,4 +1,11 @@
-import { createContext, createSignal, JSX, useContext } from "solid-js"
+import {
+  Accessor,
+  createContext,
+  createSignal,
+  JSX,
+  Show,
+  useContext,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -20,7 +27,7 @@ interface ConfirmationDialogConfig {
 }
 
 interface ConfirmationDialogContextType {
-  config: ConfirmationDialogConfig | null
+  config: Accessor<ConfirmationDialogConfig | null>
   showConfirmationDialog: (config: ConfirmationDialogConfig) => void
   hideConfirmationDialog: () => void
 }
@@ -29,11 +36,7 @@ const ConfirmationDialogContext = createContext<
   ConfirmationDialogContextType | undefined
 >(undefined)
 
-export function ConfirmationDialogProvider({
-  children,
-}: {
-  children: JSX.Element
-}) {
+export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   const [config, setConfig] = createSignal<ConfirmationDialogConfig | null>(
     null
   )
@@ -51,15 +54,15 @@ export function ConfirmationDialogProvider({
   }
 
   const handleCancel = () => {
-    if (config?.onCancel) {
-      config.onCancel()
+    if (config()?.onCancel) {
+      config()!.onCancel!()
     }
     hideConfirmationDialog()
   }
 
   const handleConfirm = () => {
-    if (config?.onConfirm) {
-      config.onConfirm()
+    if (config()?.onConfirm) {
+      config()!.onConfirm!()
     }
     hideConfirmationDialog()
   }
@@ -72,37 +75,39 @@ export function ConfirmationDialogProvider({
         hideConfirmationDialog,
       }}
     >
-      {children}
+      {props.children}
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md">
-          {config && (
-            <>
+      <Show when={open()}>
+        <Dialog open={open()} onOpenChange={setOpen}>
+          <DialogContent class="sm:max-w-md">
+            <Show when={config()}>
               <DialogHeader>
-                <DialogTitle>{config.title}</DialogTitle>
-                {typeof config.content === "string" ? (
-                  <DialogDescription>{config.content}</DialogDescription>
+                <DialogTitle>{config()!.title}</DialogTitle>
+                {typeof config()!.content === "string" ? (
+                  <DialogDescription>{config()!.content}</DialogDescription>
                 ) : (
-                  <div className="mt-2">{config.content}</div>
+                  <div class="mt-2">{config()!.content}</div>
                 )}
               </DialogHeader>
-              <DialogFooter className="flex gap-2 justify-end mt-4">
+              <DialogFooter class="flex gap-2 justify-end mt-4">
                 <Button variant="outline" onClick={handleCancel}>
-                  {config.cancelLabel || "Cancel"}
+                  {config()!.cancelLabel || "Cancel"}
                 </Button>
                 <Button
                   variant={
-                    config.variant === "destructive" ? "destructive" : "default"
+                    config()!.variant === "destructive"
+                      ? "destructive"
+                      : "default"
                   }
                   onClick={handleConfirm}
                 >
-                  {config.confirmLabel || "Confirm"}
+                  {config()!.confirmLabel || "Confirm"}
                 </Button>
               </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+            </Show>
+          </DialogContent>
+        </Dialog>
+      </Show>
     </ConfirmationDialogContext.Provider>
   )
 }

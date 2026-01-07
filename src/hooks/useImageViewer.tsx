@@ -1,17 +1,17 @@
-import { createContext, createSignal, JSX, useContext } from "solid-js"
+import { Accessor, createContext, createSignal, JSX, useContext } from "solid-js"
 
 interface MediaViewerContextType {
-  mediaUrl: string
+  mediaUrl: Accessor<string>
   setMediaUrl: (url: string) => void
 }
 
 const MediaViewerContext = createContext<MediaViewerContextType | null>(null)
 
-export function MediaViewerProvider({ children }: { children: JSX.Element }) {
+export function MediaViewerProvider(props: { children: JSX.Element }) {
   const [mediaUrl, setMediaUrl] = createSignal("")
   return (
     <MediaViewerContext.Provider value={{ mediaUrl, setMediaUrl }}>
-      {children}
+      {props.children}
     </MediaViewerContext.Provider>
   )
 }

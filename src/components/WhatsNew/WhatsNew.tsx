@@ -1,3 +1,4 @@
+import { Component } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { version as appVersion } from "../../../package.json"
 import "./WhatsNew.css"
@@ -50,7 +51,7 @@ import V0_19_1 from "./versions/V0_19_1"
 // Add imports for future versions here
 
 // Map versions to their components
-const versionComponents: Record<string, React.ComponentType> = {
+const versionComponents: Record<string, Component> = {
   "0.11.54": V0_11_54,
   "0.11.55": V0_11_55,
   "0.11.56": V0_11_56,
@@ -109,7 +110,7 @@ const WhatsNew = ({ version = appVersion }: WhatsNewProps) => {
   const content = VersionComponent ? (
     <VersionComponent />
   ) : (
-    <div className="whats-new-generic">
+    <div class="whats-new-generic">
       <p>Welcome to Ditto version {version}!</p>
       <p>Check back later for detailed release notes.</p>
     </div>
@@ -117,7 +118,7 @@ const WhatsNew = ({ version = appVersion }: WhatsNewProps) => {
 
   return (
     <Modal id="whatsNew" title={`What's New in v${version}`}>
-      <div className="whats-new-content">{content}</div>
+      <div class="whats-new-content">{content}</div>
     </Modal>
   )
 }

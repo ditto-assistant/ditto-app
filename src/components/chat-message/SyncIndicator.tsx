@@ -1,15 +1,5 @@
 import { Brain, CheckCircle, Sparkles, Zap } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { Component, For, Show } from "solid-js"
 import { cn } from "@/lib/utils"
 
 interface SyncIndicatorProps {
@@ -18,10 +8,7 @@ interface SyncIndicatorProps {
   onComplete?: () => void
 }
 
-const SyncIndicator: Component<SyncIndicatorProps> = ({
-  isVisible,
-  currentStage,
-}) => {
+const SyncIndicator: Component<SyncIndicatorProps> = (props) => {
   const phases = [
     {
       icon: Brain,
@@ -38,57 +25,63 @@ const SyncIndicator: Component<SyncIndicatorProps> = ({
   ]
 
   // Map stage number to phase index (stage 1-4 → phase 0-3)
-  const currentPhase = Math.max(
-    0,
-    Math.min(currentStage - 1, phases.length - 1)
-  )
-
-  if (!isVisible) {
-    return null
-  }
-  const CurrentIcon = phases[currentPhase].icon
+  const currentPhase = () =>
+    Math.max(0, Math.min(props.currentStage - 1, phases.length - 1))
 
   return (
-    <div
-      className="animate-in slide-in-from-bottom-2 duration-300"
-      style={{
-        zIndex: 1000,
-      }}
-    >
-      <div className="flex items-center justify-center p-2 rounded-md bg-background/90 border border-border/50 shadow-sm backdrop-blur-sm">
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <CurrentIcon
-              className={cn(
-                "w-4 h-4 transition-all duration-500 drop-shadow-sm",
-                phases[currentPhase].color
-              )}
-            />
-            <div className="absolute inset-0 animate-ping">
-              <CurrentIcon
-                className={cn("w-4 h-4 opacity-20", phases[currentPhase].color)}
-              />
+    <Show when={props.isVisible}>
+      <div
+        class="animate-in slide-in-from-bottom-2 duration-300"
+        style={{
+          "z-index": 1000,
+        }}
+      >
+        <div class="flex items-center justify-center p-2 rounded-md bg-background/90 border border-border/50 shadow-sm backdrop-blur-sm">
+          <div class="flex items-center gap-2">
+            <div class="relative">
+              {(() => {
+                const CurrentIcon = phases[currentPhase()].icon
+                return (
+                  <>
+                    <CurrentIcon
+                      class={cn(
+                        "w-4 h-4 transition-all duration-500 drop-shadow-sm",
+                        phases[currentPhase()].color
+                      )}
+                    />
+                    <div class="absolute inset-0 animate-ping">
+                      <CurrentIcon
+                        class={cn(
+                          "w-4 h-4 opacity-20",
+                          phases[currentPhase()].color
+                        )}
+                      />
+                    </div>
+                  </>
+                )
+              })()}
             </div>
-          </div>
-          <span className="text-xs font-medium text-foreground/80 transition-all duration-300">
-            {phases[currentPhase].text}
-          </span>
-          <div className="flex gap-0.5">
-            {[1, 2, 3, 4].map((stage) => (
-              <div
-                key={stage}
-                className={cn(
-                  "w-1 h-1 rounded-full transition-all duration-300",
-                  stage <= currentStage
-                    ? "bg-primary/80 shadow-sm"
-                    : "bg-muted-foreground/20"
+            <span class="text-xs font-medium text-foreground/80 transition-all duration-300">
+              {phases[currentPhase()].text}
+            </span>
+            <div class="flex gap-0.5">
+              <For each={[1, 2, 3, 4]}>
+                {(stage) => (
+                  <div
+                    class={cn(
+                      "w-1 h-1 rounded-full transition-all duration-300",
+                      stage <= props.currentStage
+                        ? "bg-primary/80 shadow-sm"
+                        : "bg-muted-foreground/20"
+                    )}
+                  />
                 )}
-              />
-            ))}
+              </For>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </Show>
   )
 }
 

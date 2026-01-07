@@ -1,15 +1,5 @@
 import { Copy, Network, Trash } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { Component, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
@@ -28,29 +18,21 @@ interface MessageActionsProps {
   onShowMemories: () => void
 }
 
-const MessageActions: Component<MessageActionsProps> = ({
-  isUser,
-  pairID,
-  showSyncIndicator,
-  hideActions,
-  onCopy,
-  onDelete,
-  onShowMemories,
-}) => {
+const MessageActions: Component<MessageActionsProps> = (props) => {
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   return (
-    <div className={cn("flex flex-col gap-2 w-full", isUser && "items-end")}>
+    <div class={cn("flex flex-col gap-2 w-full", props.isUser && "items-end")}>
       <div
-        className={cn(
+        class={cn(
           "flex items-center gap-1.5",
-          isUser && "flex-row-reverse"
+          props.isUser && "flex-row-reverse"
         )}
       >
         {/* Read Aloud button - for both user and bot messages */}
         <ReadAloudButton
-          pairID={pairID}
-          target={isUser ? "prompt" : "response"}
+          pairID={props.pairID}
+          target={props.isUser ? "prompt" : "response"}
           size="md"
           variant="ghost"
           className="h-8 w-8"
@@ -59,53 +41,53 @@ const MessageActions: Component<MessageActionsProps> = ({
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8 text-foreground/70 hover:bg-background/20"
+          class="h-8 w-8 text-foreground/70 hover:bg-background/20"
           onClick={() => {
             triggerLightHaptic()
-            onCopy()
+            props.onCopy()
           }}
           aria-label="Copy message"
         >
-          <Copy className="h-5 w-5" />
+          <Copy class="h-5 w-5" />
         </Button>
 
-        {!hideActions.memories && (
+        <Show when={!props.hideActions.memories}>
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8 text-foreground/70 hover:bg-background/20"
+            class="h-8 w-8 text-foreground/70 hover:bg-background/20"
             onClick={() => {
               triggerLightHaptic()
-              onShowMemories()
+              props.onShowMemories()
             }}
             aria-label="Show memory graph"
           >
-            <Network className="h-5 w-5" />
+            <Network class="h-5 w-5" />
           </Button>
-        )}
+        </Show>
 
-        {!hideActions.delete && (
+        <Show when={!props.hideActions.delete}>
           <Button
             variant="ghost"
             size="icon"
-            className={cn(
+            class={cn(
               "h-8 w-8 text-foreground/70 hover:bg-background/20",
-              showSyncIndicator
+              props.showSyncIndicator
                 ? "opacity-50 cursor-not-allowed"
                 : "hover:text-destructive"
             )}
             onClick={() => {
-              if (!showSyncIndicator) {
+              if (!props.showSyncIndicator) {
                 triggerLightHaptic()
-                onDelete()
+                props.onDelete()
               }
             }}
-            disabled={showSyncIndicator}
+            disabled={props.showSyncIndicator}
             aria-label="Delete message"
           >
-            <Trash className="h-5 w-5" />
+            <Trash class="h-5 w-5" />
           </Button>
-        )}
+        </Show>
       </div>
     </div>
   )

@@ -5,7 +5,7 @@ import { createEffect, createSignal, onCleanup } from "solid-js"
  * Respects the prefers-reduced-motion CSS media query
  */
 export function useReducedMotion(): () => boolean {
-  const [prefersReducedMotion, setPrefersReducedMotion] = createSignal(() => {
+  const getInitialValue = () => {
     // Check if window is available (SSR safe)
     if (typeof window === "undefined") {
       return false
@@ -15,7 +15,11 @@ export function useReducedMotion(): () => boolean {
       return false
     }
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  })
+  }
+
+  const [prefersReducedMotion, setPrefersReducedMotion] = createSignal(
+    getInitialValue()
+  )
 
   createEffect(() => {
     // Check if window is available (SSR safe)
