@@ -7,7 +7,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-solid"
-import { createEffect, createSignal, useRef } from "solid-js"
+import { createEffect, createSignal, onCleanup } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { useImageViewer } from "@/hooks/useImageViewer"
@@ -64,13 +64,13 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
   const [currentTime, setCurrentTime] = createSignal(0)
   const [duration, setDuration] = createSignal(0)
 
-  const imageRef = useRef<HTMLImageElement>(null)
-  const audioRef = useRef<HTMLAudioElement>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
+  let imageRef!: HTMLImageElement
+  let audioRef!: HTMLAudioElement
+  let containerRef!: HTMLDivElement
 
   // Audio event handlers
   createEffect(() => {
-    const audio = audioRef.current
+    const audio = audioRef
     if (!audio || type !== "audio") return
 
     const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
@@ -81,20 +81,20 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
     audio.addEventListener("loadedmetadata", handleLoadedMetadata)
     audio.addEventListener("ended", handleEnded)
 
-    return () => {
+    onCleanup(() => {
       audio.removeEventListener("timeupdate", handleTimeUpdate)
       audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
       audio.removeEventListener("ended", handleEnded)
-    }
-  }, [type])
+    })
+  })
 
   const handleDownload = () => {
     triggerHaptic(HapticPattern.Medium)
     window.open(url, "_blank")
   }
 
-  const toggleControls = (e: React.MouseEvent) => {
-    if (isDragging) return // Don't toggle controls if we're dragging
+  const toggleControls = (e: MouseEvent) => {
+    if (isDragging()) return // Don't toggle controls if we're dragging
 
     // Check if click was on a control button
     const target = e.target as HTMLElement
@@ -112,22 +112,24 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
 
   // Audio controls
   const handlePlayPause = () => {
-    const audio = audioRef.current
+    const audio = audioRef
     if (!audio) return
 
-    if (isPlaying) {
+    if (isPlaying()) {
       audio.pause()
     } else {
       audio.play()
     }
-    setIsPlaying(!isPlaying)
+    setIsPlaying(!isPlaying())
   }
 
-  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const audio = audioRef.current
+  const handleSeek = (
+    e: Event & { currentTarget: HTMLInputElement; target: HTMLInputElement }
+  ) => {
+    const audio = audioRef
     if (!audio) return
 
-    const newTime = (parseFloat(e.target.value) / 100) * duration
+    const newTime = (parseFloat(e.target.value) / 100) * duration()
     audio.currentTime = newTime
     setCurrentTime(newTime)
   }
@@ -168,19 +170,19 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
   }
 
   // Pinch zoom handling
-  const handleWheel = (e: React.WheelEvent) => {
+  const handleWheel = (e: WheelEvent) => {
     // Only handle pinch zoom (ctrl + wheel) to be desktop-friendly
     if (e.ctrlKey) {
       e.preventDefault()
       const delta = e.deltaY * -0.01
-      const newScale = Math.min(Math.max(scale + delta, 1), 4) // Min fit-to-screen, max 4x
+      const newScale = Math.min(Math.max(scale() + delta, 1), 4) // Min fit-to-screen, max 4x
       setScale(newScale)
     }
   }
 
   // Touch event handling for pinch zoom
   createEffect(() => {
-    const container = containerRef.current
+    const container = containerRef
     if (!container) return
 
     let initialDistance = 0
@@ -192,7 +194,7 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
           e.touches[0].clientX - e.touches[1].clientX,
           e.touches[0].clientY - e.touches[1].clientY
         )
-        initialScale = scale
+        initialScale = scale()
       }
     }
 
@@ -217,46 +219,46 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
     container.addEventListener("touchstart", handleTouchStart)
     container.addEventListener("touchmove", handleTouchMove, { passive: false })
 
-    return () => {
+    onCleanup(() => {
       container.removeEventListener("touchstart", handleTouchStart)
       container.removeEventListener("touchmove", handleTouchMove)
-    }
-  }, [scale])
+    })
+  })
 
   // Dragging functionality
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (scale > 1) {
+  const handleMouseDown = (e: MouseEvent) => {
+    if (scale() > 1) {
       setIsDragging(true)
-      setDragStart({ x: e.clientX - position.x, y: e.clientY - position.y })
+      setDragStart({ x: e.clientX - position().x, y: e.clientY - position().y })
     }
   }
 
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (scale > 1 && e.touches.length === 1) {
+  const handleTouchStart = (e: TouchEvent) => {
+    if (scale() > 1 && e.touches.length === 1) {
       setIsDragging(true)
       setDragStart({
-        x: e.touches[0].clientX - position.x,
-        y: e.touches[0].clientY - position.y,
+        x: e.touches[0].clientX - position().x,
+        y: e.touches[0].clientY - position().y,
       })
     }
   }
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (isDragging) {
+  const handleMouseMove = (e: MouseEvent) => {
+    if (isDragging()) {
       const newPosition = {
-        x: e.clientX - dragStart.x,
-        y: e.clientY - dragStart.y,
+        x: e.clientX - dragStart().x,
+        y: e.clientY - dragStart().y,
       }
       setPosition(newPosition)
     }
   }
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (isDragging && e.touches.length === 1) {
+  const handleTouchMove = (e: TouchEvent) => {
+    if (isDragging() && e.touches.length === 1) {
       e.preventDefault()
       const newPosition = {
-        x: e.touches[0].clientX - dragStart.x,
-        y: e.touches[0].clientY - dragStart.y,
+        x: e.touches[0].clientX - dragStart().x,
+        y: e.touches[0].clientY - dragStart().y,
       }
       setPosition(newPosition)
     }
@@ -268,7 +270,7 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
 
   // Double-click to reset zoom
   const handleDoubleClick = () => {
-    if (scale !== 1) {
+    if (scale() !== 1) {
       handleReset()
     } else {
       handleZoomIn() // If already at default zoom, zoom in instead
@@ -305,22 +307,22 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
               <button
                 className="media-control-button play-pause"
                 onClick={handlePlayPause}
-                title={isPlaying ? "Pause" : "Play"}
+                title={isPlaying() ? "Pause" : "Play"}
               >
-                {isPlaying ? <Pause size={24} /> : <Play size={24} />}
+                {isPlaying() ? <Pause size={24} /> : <Play size={24} />}
               </button>
 
               <div className="audio-progress-container">
-                <span className="audio-time">{formatTime(currentTime)}</span>
+                <span className="audio-time">{formatTime(currentTime())}</span>
                 <input
                   type="range"
                   min="0"
                   max="100"
-                  value={duration ? (currentTime / duration) * 100 : 0}
+                  value={duration() ? (currentTime() / duration()) * 100 : 0}
                   onChange={handleSeek}
                   className="audio-progress"
                 />
-                <span className="audio-time">{formatTime(duration)}</span>
+                <span className="audio-time">{formatTime(duration())}</span>
               </div>
 
               <div className="audio-info">
@@ -350,15 +352,15 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
               alt="Media preview"
               className="media-viewer-content image-viewer-img"
               style={{
-                transform: `scale(${scale}) translate(${position.x / scale}px, ${position.y / scale}px)`,
-                transition: isDragging
+                transform: `scale(${scale()}) translate(${position().x / scale()}px, ${position().y / scale()}px)`,
+                transition: isDragging()
                   ? "none"
                   : "transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-                maxWidth: scale <= 1 ? "100%" : "none",
-                maxHeight: scale <= 1 ? "100%" : "none",
+                "max-width": scale() <= 1 ? "100%" : "none",
+                "max-height": scale() <= 1 ? "100%" : "none",
               }}
             />
-            {controlsVisible && (
+            {controlsVisible() && (
               <div className="media-viewer-controls">
                 <button
                   className="media-control-button zoom-in"
@@ -398,7 +400,7 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
   }
 
   const canZoom = type === "image"
-  const showZoomControls = canZoom && controlsVisible
+  const showZoomControls = canZoom && controlsVisible()
 
   return (
     <Modal
@@ -407,7 +409,7 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
       headerRightContent={HeaderDownloadButton}
     >
       <div
-        className={`media-viewer-container ${type} ${scale > 1 ? "is-zoomed" : ""}`}
+        className={`media-viewer-container ${type} ${scale() > 1 ? "is-zoomed" : ""}`}
         ref={containerRef}
         onWheel={canZoom ? handleWheel : undefined}
         onMouseDown={canZoom ? handleMouseDown : undefined}
@@ -421,9 +423,9 @@ function MediaViewer({ url, type, filename }: MediaViewerProps) {
         onDoubleClick={canZoom ? handleDoubleClick : undefined}
         style={{
           cursor: canZoom
-            ? isDragging
+            ? isDragging()
               ? "grabbing"
-              : scale > 1
+              : scale() > 1
                 ? "grab"
                 : "default"
             : "default",
