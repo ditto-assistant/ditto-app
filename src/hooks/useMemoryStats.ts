@@ -80,3 +80,6 @@ export const stringifyTopSubjects = (topSubjects: Subject[]): string => {
 
   return section
 }
+
+// Export as createMemoryStats for backward compatibility with SolidJS naming
+export const createMemoryStats = useMemoryStats
