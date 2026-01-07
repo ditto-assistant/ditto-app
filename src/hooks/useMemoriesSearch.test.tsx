@@ -52,7 +52,7 @@ import {
   usePairDetails,
   useSearchMemoriesWithDetails,
   useTopSubjectsMemories,
-} from "./createMemoriesSearch"
+} from "./useMemoriesSearch"
 
 // ============================================================================
 // Test Utilities
