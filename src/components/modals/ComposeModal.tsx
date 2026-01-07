@@ -1,5 +1,5 @@
 import { PlaneTakeoff } from "lucide-solid"
-import React, { createEffect, useRef } from "solid-js"
+import React, { createEffect } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -25,7 +25,7 @@ const ComposeModal: Component = () => {
     closeComposeModal,
   } = useComposeContext()
   const { isMobile, isMac } = getPlatformInfo()
-  const textAreaRef = useRef<HTMLTextAreaElement>(null)
+  let textAreaRef: HTMLTextAreaElement | undefined
 
   const handleChange =
     ((e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -61,10 +61,10 @@ const ComposeModal: Component = () => {
 
   // Focus the textarea when the modal opens
   createEffect(() => {
-    if (isOpen && textAreaRef.current) {
+    if (isOpen && textAreaRef) {
       // Small delay to ensure modal is fully rendered
       setTimeout(() => {
-        textAreaRef.current?.focus()
+        textAreaRef?.focus()
       }, 50)
     }
   }, [isOpen])

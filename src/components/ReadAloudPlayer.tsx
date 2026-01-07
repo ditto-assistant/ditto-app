@@ -1,5 +1,5 @@
 import { AlertCircle, Pause, Play, Volume2 } from "lucide-solid"
-import React, { createEffect, createSignal, useRef } from "solid-js"
+import React, { createEffect, createSignal } from "solid-js"
 import { ReadTarget } from "@/api/readAloud"
 import { Button } from "@/components/ui/button"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -40,7 +40,7 @@ const ReadAloudPlayer: Component<ReadAloudPlayerProps> = ({
     stop,
   } = useReadAloud()
 
-  const audioRef = useRef<HTMLAudioElement | null>(null)
+  let audioRef: HTMLAudioElement | null = null
   const [currentTime, setCurrentTime] = createSignal(0)
   const [duration, setDuration] = createSignal(0)
   const [isDragging, setIsDragging] = createSignal(false)
@@ -54,14 +54,14 @@ const ReadAloudPlayer: Component<ReadAloudPlayerProps> = ({
   createEffect(() => {
     const findAndAttachListeners = () => {
       // Try to find the audio element created by useReadAloud
-      let audio = audioRef.current
+      let audio = audioRef
 
       if (!audio) {
         // Search for audio elements in the DOM
         const audioElements = document.querySelectorAll("audio")
         if (audioElements.length > 0) {
           audio = audioElements[audioElements.length - 1] as HTMLAudioElement
-          audioRef.current = audio
+          audioRef = audio
         }
       }
 
@@ -121,8 +121,8 @@ const ReadAloudPlayer: Component<ReadAloudPlayerProps> = ({
 
   const handleProgressChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newTime = (parseFloat(e.target.value) / 100) * duration
-    if (audioRef.current) {
-      audioRef.current.currentTime = newTime
+    if (audioRef) {
+      audioRef.currentTime = newTime
       setCurrentTime(newTime)
     }
   }

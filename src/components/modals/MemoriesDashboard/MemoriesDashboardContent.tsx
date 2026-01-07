@@ -1,5 +1,5 @@
 import { Brain, Loader2, Maximize2, RotateCcw, Target, X } from "lucide-solid"
-import { createMemo, createSignal, useRef } from "solid-js"
+import { createMemo, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemories } from "@/api/memories"
@@ -46,7 +46,7 @@ export default function MemoriesDashboardContent({
     "compact" | "fullscreen"
   >("compact")
 
-  const fitGraphRef = useRef<(() => void) | null>(null)
+  let fitGraphRef: (() => void) | null = null
 
   // Extract subject texts for the cached hook
   const subjectTexts = createMemo(
@@ -262,7 +262,7 @@ export default function MemoriesDashboardContent({
 
       // Trigger fit after state update
       setTimeout(() => {
-        fitGraphRef.current?.()
+        fitGraphRef?.()
       }, 100)
     },
     [])
@@ -364,7 +364,7 @@ export default function MemoriesDashboardContent({
                 defaultShowLegend={false}
                 defaultShowNeuralActivity={false}
                 onFitReady={(fitFn) => {
-                  fitGraphRef.current = fitFn
+                  fitGraphRef = fitFn
                 }}
               />
             </div>

@@ -1,6 +1,6 @@
 import { useSearchParams } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, Suspense, useRef } from "solid-js"
+import { createEffect, createSignal, Suspense } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
 import CameraModal from "@/components/modals/CameraModal"
 import SendMessage from "@/components/SendMessage"
@@ -27,9 +27,7 @@ export default function HomeScreen() {
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
-  const imageCaptureHandlerRef = useRef<
-    ((imageDataURL: string) => void) | null
-  >(null)
+  let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Removed Live Mode modal state
 
@@ -122,8 +120,8 @@ export default function HomeScreen() {
   const handleCaptureImage =
     ((imageDataURL: string) => {
       // Forward the capture to SendMessage's handler
-      if (imageCaptureHandlerRef.current) {
-        imageCaptureHandlerRef.current(imageDataURL)
+      if (imageCaptureHandlerRef) {
+        imageCaptureHandlerRef(imageDataURL)
       }
     },
     [])
@@ -142,7 +140,7 @@ export default function HomeScreen() {
               <SendMessage
                 onCameraOpen={handleCameraOpen}
                 onImageCapture={(handler) => {
-                  imageCaptureHandlerRef.current = handler
+                  imageCaptureHandlerRef = handler
                 }}
                 onStop={() => {
                   userQuery.refetch()

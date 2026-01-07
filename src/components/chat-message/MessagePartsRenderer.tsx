@@ -9,7 +9,7 @@ import {
   Volume2,
   Wrench,
 } from "lucide-solid"
-import { createEffect, createSignal, useRef } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import { z } from "zod"
 import { ContentV2, CreateImageResultSchema } from "@/api/getMemories"
 import { Button } from "@/components/ui/button"
@@ -54,10 +54,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = ({
     const [isPlaying, setIsPlaying] = createSignal(false)
     const [currentTime, setCurrentTime] = createSignal(0)
     const [duration, setDuration] = createSignal(0)
-    const audioRef = useRef<HTMLAudioElement>(null)
+    let audioRef!: HTMLAudioElement
 
     createEffect(() => {
-      const audio = audioRef.current
+      const audio = audioRef
       if (!audio) return
 
       const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
@@ -76,7 +76,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = ({
     }, [])
 
     const handlePlayPause = () => {
-      const audio = audioRef.current
+      const audio = audioRef
       if (!audio) return
 
       if (isPlaying) {
@@ -88,7 +88,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = ({
     }
 
     const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const audio = audioRef.current
+      const audio = audioRef
       if (!audio) return
 
       const newTime = (parseFloat(e.target.value) / 100) * duration

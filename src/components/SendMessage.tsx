@@ -10,7 +10,7 @@ import {
   Square,
   X,
 } from "lucide-solid"
-import { createEffect, createMemo, createSignal, useRef } from "solid-js"
+import { createEffect, createMemo, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   cancelPrompt,
@@ -73,8 +73,8 @@ export default function SendMessage({
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
-  const textAreaRef = useRef<HTMLTextAreaElement>(null)
-  const blobUrlsRef = useRef<Map<File, string>>(new Map())
+  let textAreaRef!: HTMLTextAreaElement
+  let blobUrlsRef: Map<File, string> = new Map()
   const preferences = useModelPreferences()
   const { setMediaUrl } = useMediaViewer()
   const { theme } = useTheme()
@@ -389,10 +389,10 @@ export default function SendMessage({
         // Clear local message state (backend will clear draft automatically after prompt send)
         setMessage("")
         // Clean up blob URLs before clearing images
-        blobUrlsRef.current.forEach((url) => {
+        blobUrlsRef.forEach((url) => {
           URL.revokeObjectURL(url)
         })
-        blobUrlsRef.current.clear()
+        blobUrlsRef.clear()
         setImages([])
         setDocuments([])
         setAudios([])
@@ -596,10 +596,10 @@ export default function SendMessage({
           setDocuments([])
           setAudios([])
           // Clean up blob URLs
-          blobUrlsRef.current.forEach((url) => {
+          blobUrlsRef.forEach((url) => {
             URL.revokeObjectURL(url)
           })
-          blobUrlsRef.current.clear()
+          blobUrlsRef.clear()
           // Reset waiting state on error (but not on cancellation)
           setIsWaitingForResponse(false)
           onStop()
@@ -636,7 +636,7 @@ export default function SendMessage({
 
   // Cleanup blob URLs when images are removed or component unmounts
   createEffect(() => {
-    const blobUrls = blobUrlsRef.current
+    const blobUrls = blobUrlsRef
     return () => {
       // Revoke all blob URLs on unmount
       blobUrls.forEach((url) => {
@@ -652,10 +652,10 @@ export default function SendMessage({
     const currentFiles = new Set(
       images.filter((img): img is File => img instanceof File)
     )
-    blobUrlsRef.current.forEach((url, file) => {
+    blobUrlsRef.forEach((url, file) => {
       if (!currentFiles.has(file)) {
         URL.revokeObjectURL(url)
-        blobUrlsRef.current.delete(file)
+        blobUrlsRef.delete(file)
       }
     })
 
@@ -672,12 +672,12 @@ export default function SendMessage({
         return ""
       }
       // Check if we already have a URL for this file
-      if (blobUrlsRef.current.has(file as File)) {
-        return blobUrlsRef.current.get(file as File)!
+      if (blobUrlsRef.has(file as File)) {
+        return blobUrlsRef.get(file as File)!
       }
       // Create new URL and store it
       const url = URL.createObjectURL(file)
-      blobUrlsRef.current.set(file as File, url)
+      blobUrlsRef.set(file as File, url)
       return url
     })
   }, [images])
@@ -753,10 +753,10 @@ export default function SendMessage({
       setImages((prev) => {
         const removed = prev[idx]
         // Revoke blob URL if it's a File object
-        if (removed instanceof File && blobUrlsRef.current.has(removed)) {
-          const url = blobUrlsRef.current.get(removed)!
+        if (removed instanceof File && blobUrlsRef.has(removed)) {
+          const url = blobUrlsRef.get(removed)!
           URL.revokeObjectURL(url)
-          blobUrlsRef.current.delete(removed)
+          blobUrlsRef.delete(removed)
         }
         return prev.filter((_, i) => i !== idx)
       })

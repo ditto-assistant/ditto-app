@@ -42,15 +42,15 @@ export default function WidescreenLayout({
   const { messages } = useConversationHistory()
   const { theme } = useTheme()
   const modal = useModal()
-  const lastAutoLoadedMessageIdRef = useRef<string | null>(null)
-  const userSelectedMemoryRef = useRef<Memory | null>(null)
+  let lastAutoLoadedMessageIdRef: string | null = null
+  let userSelectedMemoryRef: Memory | null = null
 
   // Sidebar state
   const [sidebarWidth, setSidebarWidth] = createSignal(600)
   const [isCollapsed, setIsCollapsed] = createSignal(false)
   const [isResizing, setIsResizing] = createSignal(false)
-  const sidebarRef = useRef<HTMLDivElement>(null)
-  const resizeHandleRef = useRef<HTMLDivElement>(null)
+  let sidebarRef!: HTMLDivElement
+  let resizeHandleRef!: HTMLDivElement
 
   // Track whether to show dashboard or individual message network
   const [showDashboard, setShowDashboard] = createSignal(true)
@@ -162,11 +162,11 @@ export default function WidescreenLayout({
     const isManualSelection =
       currentRootMemory &&
       currentRootMemory.id !== latestMessage.id &&
-      currentRootMemory.id !== lastAutoLoadedMessageIdRef.current
+      currentRootMemory.id !== lastAutoLoadedMessageIdRef
 
     if (isManualSelection) {
       // User manually selected a memory, track it and don't auto-switch
-      userSelectedMemoryRef.current = currentRootMemory
+      userSelectedMemoryRef = currentRootMemory
       return
     }
 
@@ -174,9 +174,9 @@ export default function WidescreenLayout({
     if (
       currentRootMemory &&
       currentRootMemory.id === latestMessage.id &&
-      userSelectedMemoryRef.current
+      userSelectedMemoryRef
     ) {
-      userSelectedMemoryRef.current = null
+      userSelectedMemoryRef = null
     }
 
     // Auto-load latest message if:
@@ -190,8 +190,8 @@ export default function WidescreenLayout({
         memories.length === 0 &&
         !loading)
 
-    if (shouldLoad && latestMessage.id !== lastAutoLoadedMessageIdRef.current) {
-      lastAutoLoadedMessageIdRef.current = latestMessage.id
+    if (shouldLoad && latestMessage.id !== lastAutoLoadedMessageIdRef) {
+      lastAutoLoadedMessageIdRef = latestMessage.id
       setLoading(true)
       setCurrentRootMemory(latestMessage)
       fetchMemories(latestMessage).catch((error) => {
@@ -216,7 +216,7 @@ export default function WidescreenLayout({
     isWidescreen && currentRootMemory && !loading && memories.length > 0
 
   // Switch to message view when a memory network is opened from a message while in dashboard view
-  const previousRootMemoryRef = useRef<Memory | null>(null)
+  let previousRootMemoryRef: Memory | null = null
   createEffect(() => {
     if (!isWidescreen) return
 
@@ -227,20 +227,20 @@ export default function WidescreenLayout({
     if (
       currentRootMemory &&
       showDashboard &&
-      currentRootMemory.id !== previousRootMemoryRef.current?.id
+      currentRootMemory.id !== previousRootMemoryRef?.id
     ) {
       // Use setTimeout to avoid calling setState synchronously within effect
       const timeoutId = setTimeout(() => {
         setShowDashboard(false)
         // Track that this was a manual selection
-        userSelectedMemoryRef.current = currentRootMemory
+        userSelectedMemoryRef = currentRootMemory
       }, 0)
 
       return () => clearTimeout(timeoutId)
     }
 
     // Update the previous ref
-    previousRootMemoryRef.current = currentRootMemory
+    previousRootMemoryRef = currentRootMemory
   }, [currentRootMemory, isWidescreen, showDashboard])
 
   // Resize handle handlers
@@ -253,9 +253,9 @@ export default function WidescreenLayout({
 
   const handleResize =
     ((e: MouseEvent) => {
-      if (!isResizing || !sidebarRef.current) return
+      if (!isResizing || !sidebarRef) return
 
-      const container = sidebarRef.current.closest(".widescreen-chat-container")
+      const container = sidebarRef.closest(".widescreen-chat-container")
       if (!container) return
 
       const containerRect = container.getBoundingClientRect()
@@ -431,7 +431,7 @@ export default function WidescreenLayout({
                           onClick={() => {
                             setShowDashboard(true)
                             setCurrentRootMemory(null)
-                            userSelectedMemoryRef.current = null
+                            userSelectedMemoryRef = null
                           }}
                           aria-label="Show memory dashboard"
                         >
@@ -449,7 +449,7 @@ export default function WidescreenLayout({
                             // Auto-load latest message when switching to message view
                             const latestMessage = getLatestMessage()
                             if (latestMessage) {
-                              lastAutoLoadedMessageIdRef.current = null
+                              lastAutoLoadedMessageIdRef = null
                             }
                           }}
                           aria-label="Show message memory network"

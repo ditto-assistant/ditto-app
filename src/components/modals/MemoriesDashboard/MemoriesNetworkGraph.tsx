@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-solid"
 import { debounce } from "perfect-debounce"
-import React, { createEffect, createMemo, createSignal, useRef } from "solid-js"
+import React, { createEffect, createMemo, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { DataSet } from "vis-data"
 import {
@@ -134,18 +134,15 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   defaultShowNeuralActivity,
   onFitReady,
 }) => {
-  const containerRef = useRef<HTMLDivElement | null>(null)
-  const networkRef = useRef<VisNetwork | null>(null)
-  const nodesDatasetRef = useRef<DataSet<Node> | null>(null)
-  const edgesDatasetRef = useRef<DataSet<Edge> | null>(null)
-  const memoryMapRef = useRef<
-    Map<
-      string,
-      Memory | { isQueryNode: boolean; query?: string; originalMemory?: Memory }
-    >
-  >(new Map())
-  const subjectMapRef = useRef<Map<string, PairSubject>>(new Map())
-  const initializationRef = useRef<boolean>(false)
+  let containerRef: HTMLDivElement | null = null
+  let networkRef: VisNetwork | null = null
+  let nodesDatasetRef: DataSet<Node> | null = null
+  let memoryMapRef: Map<
+    string,
+    Memory | { isQueryNode: boolean; query?: string; originalMemory?: Memory }
+  > = new Map()
+  let subjectMapRef: Map<string, PairSubject> = new Map()
+  let initializationRef: boolean = false
 
   // Removed createMemoryNodeViewer - now using inline chat message view
   const { pairDetails: contextPairDetails } = createMemoryNetwork()
@@ -179,10 +176,6 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
     memory: Memory | null
     position: { x: number; y: number }
   } | null>(null)
-  const previousNodeStatsRef = useRef<{
-    memory: Memory | null
-    position: { x: number; y: number }
-  } | null>(null)
   const [internalViewMode, setInternalViewMode] = createSignal<
     "graph" | "cards"
   >("graph")
@@ -208,13 +201,13 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   const pairDetails = externalPairDetails || contextPairDetails
 
   // Header state and functionality
-  const searchInputRef = useRef<HTMLInputElement>(null)
+  let searchInputRef: HTMLInputElement | undefined
   const [searchExpanded, setSearchExpanded] = createSignal(false)
 
   // Handle search functionality
   const handleSearch =
     (async () => {
-      const searchTerm = searchInputRef.current?.value?.trim()
+      const searchTerm = searchInputRef?.value?.trim()
       if (!searchTerm) {
         toast.error("Please enter a search term")
         return
@@ -237,8 +230,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   // Handle reset functionality
   const handleReset =
     (() => {
-      if (searchInputRef.current) {
-        searchInputRef.current.value = ""
+      if (searchInputRef) {
+        searchInputRef.value = ""
       }
       setSearchExpanded(false) // Collapse search on reset
       if (onReset) {
@@ -263,7 +256,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   // Track data changes to determine when network needs rebuilding
   // NOTE: We only update the ref inside the effect, not during render!
   // This ensures the effect sees "true" and can act on it before we mark it as processed.
-  const lastBuiltHashRef = useRef<string>("")
+  let lastBuiltHashRef: string = ""
   const currentDataHash = JSON.stringify({
     memoriesLength: memories.length,
     memoriesIds: memories
@@ -276,7 +269,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
     pairDetailsLength: Object.keys(pairDetails).length,
     effectiveTheme,
   })
-  const shouldRebuildNetwork = lastBuiltHashRef.current !== currentDataHash
+  const shouldRebuildNetwork = lastBuiltHashRef !== currentDataHash
 
   // Memoize network statistics for rendering
   const networkStats = createMemo(() => {
@@ -307,15 +300,15 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   // Ref to hold current data values for the network building effect.
   // This allows the effect to read current values without depending on them,
   // since shouldRebuildNetwork already handles detecting when data changes.
-  const buildDataRef = useRef({
+  let buildDataRef = {
     memories,
     rootNodeConfig,
     pairDetails,
     networkStats,
     theme,
-  })
+  }
   // Update ref synchronously on every render (before effects run)
-  buildDataRef.current = {
+  buildDataRef = {
     memories,
     rootNodeConfig,
     pairDetails,
@@ -376,32 +369,31 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
     }
   }, [])
 
+  let isFittingRef: boolean = false
+  let fitTimeoutRef: NodeJS.Timeout | null = null
+
   const fitAllNodes =
     (() => {
-      if (isFittingRef.current) return
-      if (fitTimeoutRef.current) {
-        clearTimeout(fitTimeoutRef.current)
-        fitTimeoutRef.current = null
+      if (isFittingRef) return
+      if (fitTimeoutRef) {
+        clearTimeout(fitTimeoutRef)
+        fitTimeoutRef = null
       }
-      if (
-        networkRef.current &&
-        nodesDatasetRef.current &&
-        nodesDatasetRef.current.length > 0
-      ) {
+      if (networkRef && nodesDatasetRef && nodesDatasetRef.length > 0) {
         try {
-          isFittingRef.current = true
+          isFittingRef = true
           const fitOptions: FitOptions = {
-            nodes: nodesDatasetRef.current.getIds(),
+            nodes: nodesDatasetRef.getIds(),
             animation: { duration: 800, easingFunction: "easeOutCubic" },
           }
-          networkRef.current.fit(fitOptions)
-          fitTimeoutRef.current = setTimeout(() => {
-            isFittingRef.current = false
-            fitTimeoutRef.current = null
+          networkRef.fit(fitOptions)
+          fitTimeoutRef = setTimeout(() => {
+            isFittingRef = false
+            fitTimeoutRef = null
           }, 850)
         } catch (e) {
           console.error("Error fitting nodes:", e)
-          isFittingRef.current = false
+          isFittingRef = false
         }
       }
     },
@@ -410,9 +402,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   // Handle window resize
   createEffect(() => {
     const handleResize = () => {
-      if (networkRef.current) {
-        networkRef.current.redraw()
-        networkRef.current.setSize("100%", "100%")
+      if (networkRef) {
+        networkRef.redraw()
+        networkRef.setSize("100%", "100%")
         setTimeout(() => {
           fitAllNodes()
         }, 100)
@@ -450,9 +442,6 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
     setIsAnimatingBack(false)
   }, [memories])
 
-  const isFittingRef = useRef<boolean>(false)
-  const fitTimeoutRef = useRef<NodeJS.Timeout | null>(null)
-
   const handleNodeClick =
     ((nodeId: string) => {
       const processNodeClick = (nodeId: string) => {
@@ -470,21 +459,19 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
         // Check if this is a subject node (nodeId format: "shared-subject-subjectId")
         if (nodeId.startsWith("shared-subject-")) {
           // Find the subject in our subject map (more reliable than searching pairDetails)
-          const foundSubject = subjectMapRef.current.get(nodeId)
+          const foundSubject = subjectMapRef.get(nodeId)
 
           if (foundSubject) {
             // Get canvas position for modal placement
-            const canvas = containerRef.current?.querySelector("canvas")
-            if (canvas && networkRef.current) {
+            const canvas = containerRef?.querySelector("canvas")
+            if (canvas && networkRef) {
               const canvasPosition = canvas.getBoundingClientRect()
-              const nodePosition = networkRef.current.getPositions([nodeId])[
-                nodeId
-              ]
+              const nodePosition = networkRef.getPositions([nodeId])[nodeId]
 
               if (nodePosition) {
                 // Convert network coordinates to screen coordinates
-                const scale = networkRef.current.getScale()
-                const viewPosition = networkRef.current.getViewPosition()
+                const scale = networkRef.getScale()
+                const viewPosition = networkRef.getViewPosition()
 
                 const screenX =
                   canvasPosition.left +
@@ -506,20 +493,18 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
         }
 
         // Check if this is a memory node
-        const memory = memoryMapRef.current.get(nodeId)
+        const memory = memoryMapRef.get(nodeId)
         if (memory && "prompt" in memory) {
           // Get canvas position for modal placement
-          const canvas = containerRef.current?.querySelector("canvas")
-          if (canvas && networkRef.current) {
+          const canvas = containerRef?.querySelector("canvas")
+          if (canvas && networkRef) {
             const canvasPosition = canvas.getBoundingClientRect()
-            const nodePosition = networkRef.current.getPositions([nodeId])[
-              nodeId
-            ]
+            const nodePosition = networkRef.getPositions([nodeId])[nodeId]
 
             if (nodePosition) {
               // Convert network coordinates to screen coordinates
-              const scale = networkRef.current.getScale()
-              const viewPosition = networkRef.current.getViewPosition()
+              const scale = networkRef.getScale()
+              const viewPosition = networkRef.getViewPosition()
 
               const screenX =
                 canvasPosition.left +
@@ -558,20 +543,16 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
   // Data is read from buildDataRef to avoid depending on values that change when the network renders.
   // shouldRebuildNetwork already detects when data actually changes via hashing.
   createEffect(() => {
-    if (
-      !shouldRebuildNetwork ||
-      !containerRef.current ||
-      initializationRef.current
-    ) {
+    if (!shouldRebuildNetwork || !containerRef || initializationRef) {
       return
     }
 
     // Mark this hash as processed so we don't rebuild again until data changes
-    lastBuiltHashRef.current = currentDataHash
+    lastBuiltHashRef = currentDataHash
     const buildNetwork = () => {
       // Read current data from ref to avoid stale closures while keeping deps minimal
       const { memories, rootNodeConfig, pairDetails, networkStats, theme } =
-        buildDataRef.current
+        buildDataRef
 
       let effectiveTheme = theme
       if (theme === "system") {
@@ -582,16 +563,16 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
       }
       const nodeFontColor = effectiveTheme === "dark" ? "#FFFFFF" : "#000000"
 
-      const container = containerRef.current
+      const container = containerRef
       if (!container) return
 
       const nodes = new DataSet<Node>()
       const edges = new DataSet<Edge>()
-      memoryMapRef.current.clear()
-      subjectMapRef.current.clear()
+      memoryMapRef.clear()
+      subjectMapRef.clear()
 
       setIsReady(false)
-      initializationRef.current = true
+      initializationRef = true
 
       // Enhanced root node with neural styling
       const rootSize = 35 + Math.min(networkStats.totalSubjects * 2, 15)
@@ -629,10 +610,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
         y: persistedNodePositions.get(rootNodeConfig.id)?.y,
       })
       if (rootNodeConfig.originalMemory) {
-        memoryMapRef.current.set(
-          rootNodeConfig.id,
-          rootNodeConfig.originalMemory
-        )
+        memoryMapRef.set(rootNodeConfig.id, rootNodeConfig.originalMemory)
       }
 
       const addMemoryRecursive = (
@@ -642,7 +620,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
         path: string
       ) => {
         const nodeId = `${path}-${memory.id}`
-        if (memoryMapRef.current.has(nodeId)) return
+        if (memoryMapRef.has(nodeId)) return
 
         const colors = ["#3498DB", "#2ECC71", "#9B59B6", "#F1C40F", "#E74C3C"]
         const nodeColor = colors[depth % colors.length]
@@ -693,7 +671,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
           x: persistedNodePositions.get(nodeId)?.x,
           y: persistedNodePositions.get(nodeId)?.y,
         })
-        memoryMapRef.current.set(nodeId, memory)
+        memoryMapRef.set(nodeId, memory)
 
         if (parentNodeId) {
           // Dynamic edge thickness based on memory relevance
@@ -751,9 +729,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
             if (consolidatedSubjects.has(subjectKey)) {
               const existing = consolidatedSubjects.get(subjectKey)!
               // Find the memory node for this pair
-              const memoryNodeId = Array.from(memoryMapRef.current.keys()).find(
+              const memoryNodeId = Array.from(memoryMapRef.keys()).find(
                 (nodeId) => {
-                  const memory = memoryMapRef.current.get(nodeId)
+                  const memory = memoryMapRef.get(nodeId)
                   return memory && "id" in memory && memory.id === pairId
                 }
               )
@@ -770,9 +748,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
               }
             } else {
               // Find the memory node for this pair
-              const memoryNodeId = Array.from(memoryMapRef.current.keys()).find(
+              const memoryNodeId = Array.from(memoryMapRef.keys()).find(
                 (nodeId) => {
-                  const memory = memoryMapRef.current.get(nodeId)
+                  const memory = memoryMapRef.get(nodeId)
                   return memory && "id" in memory && memory.id === pairId
                 }
               )
@@ -854,7 +832,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
         })
 
         // Store subject in the subject map for lookup
-        subjectMapRef.current.set(subjectNodeId, subj)
+        subjectMapRef.set(subjectNodeId, subj)
 
         // Connect to all related memory nodes
         data.connectedMemoryNodes.forEach((memoryNodeId) => {
@@ -888,8 +866,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
         })
       })
 
-      nodesDatasetRef.current = nodes
-      edgesDatasetRef.current = edges
+      nodesDatasetRef = nodes
 
       if (container) {
         const options: Options = {
@@ -1033,9 +1010,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
           }
         }
 
-        if (networkRef.current) {
-          networkRef.current.setData({ nodes, edges })
-          networkRef.current.setOptions(options)
+        if (networkRef) {
+          networkRef.setData({ nodes, edges })
+          networkRef.setOptions(options)
           // Reapply transparency after update in light mode
           if (effectiveTheme === "light") {
             makeCanvasTransparent()
@@ -1043,11 +1020,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
             setTimeout(makeCanvasTransparent, 200)
           }
         } else {
-          networkRef.current = new VisNetwork(
-            container,
-            { nodes, edges },
-            options
-          )
+          networkRef = new VisNetwork(container, { nodes, edges }, options)
 
           // Make canvas background transparent for light mode gradient
           if (effectiveTheme === "light") {
@@ -1062,8 +1035,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
           if (isMobile) {
             // Force immediate interaction readiness on mobile
             setTimeout(() => {
-              if (networkRef.current) {
-                networkRef.current.setOptions({
+              if (networkRef) {
+                networkRef.setOptions({
                   interaction: {
                     tooltipDelay: 0,
                     hover: false,
@@ -1074,7 +1047,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
             }, 100)
           }
 
-          networkRef.current.on("click", (params) => {
+          networkRef.on("click", (params) => {
             if (params.nodes.length > 0) {
               const clickedNodeId = params.nodes[0] as string
               handleNodeClick(clickedNodeId)
@@ -1086,7 +1059,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
             let touchStartTime = 0
             let touchStartNode: string | number | null = null
 
-            networkRef.current.on("oncontext", () => {
+            networkRef.on("oncontext", () => {
               // Disable context menu on mobile to prevent interference
               return false
             })
@@ -1099,7 +1072,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
                 (e) => {
                   touchStartTime = Date.now()
                   // Get the touched node if any
-                  const params = networkRef.current?.getNodeAt({
+                  const params = networkRef?.getNodeAt({
                     x:
                       e.touches[0].clientX -
                       canvas.getBoundingClientRect().left,
@@ -1117,7 +1090,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
                   const touchDuration = Date.now() - touchStartTime
                   // Only process if it's a quick tap (< 300ms) and on the same node
                   if (touchDuration < 300 && touchStartNode) {
-                    const params = networkRef.current?.getNodeAt({
+                    const params = networkRef?.getNodeAt({
                       x:
                         e.changedTouches[0].clientX -
                         canvas.getBoundingClientRect().left,
@@ -1147,10 +1120,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
           // Add additional event handling for better mobile compatibility
           if (isMobile) {
             // Ensure the network is ready for interaction immediately
-            networkRef.current.on("stabilizationIterationsDone", () => {
+            networkRef.on("stabilizationIterationsDone", () => {
               // Force the network to be immediately interactive on mobile
-              if (networkRef.current) {
-                networkRef.current.setOptions({
+              if (networkRef) {
+                networkRef.setOptions({
                   interaction: {
                     tooltipDelay: 0,
                     hover: false,
@@ -1161,13 +1134,13 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
           }
         }
 
-        networkRef.current.once("stabilizationIterationsDone", () => {
+        networkRef.once("stabilizationIterationsDone", () => {
           setIsReady(true)
-          initializationRef.current = false
+          initializationRef = false
 
           // Disable physics after stabilization to prevent perpetual motion
-          if (networkRef.current) {
-            networkRef.current.setOptions({
+          if (networkRef) {
+            networkRef.setOptions({
               physics: {
                 enabled: false,
               },
@@ -1176,15 +1149,15 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
 
           // Force resize and fit
           setTimeout(() => {
-            if (networkRef.current) {
-              networkRef.current.redraw()
-              networkRef.current.setSize("100%", "100%")
+            if (networkRef) {
+              networkRef.redraw()
+              networkRef.setSize("100%", "100%")
             }
             fitAllNodes()
           }, 200)
-          if (networkRef.current && nodesDatasetRef.current) {
-            networkRef.current.storePositions()
-            nodesDatasetRef.current
+          if (networkRef && nodesDatasetRef) {
+            networkRef.storePositions()
+            nodesDatasetRef
               .get({ fields: ["id", "x", "y"] })
               .forEach((node) => {
                 if (node.x != null && node.y != null) {
@@ -1199,24 +1172,24 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
         })
 
         const resizeObserver = new ResizeObserver(() => {
-          if (isReady && networkRef.current && !isFittingRef.current) {
-            if (fitTimeoutRef.current) clearTimeout(fitTimeoutRef.current)
-            fitTimeoutRef.current = setTimeout(() => fitAllNodes(), 300)
+          if (isReady && networkRef && !isFittingRef) {
+            if (fitTimeoutRef) clearTimeout(fitTimeoutRef)
+            fitTimeoutRef = setTimeout(() => fitAllNodes(), 300)
           }
         })
         if (container) resizeObserver.observe(container)
 
-        if (networkRef.current && (memories.length > 0 || nodes.length > 1)) {
-          networkRef.current.stabilize(300)
+        if (networkRef && (memories.length > 0 || nodes.length > 1)) {
+          networkRef.stabilize(300)
         }
 
         return () => {
-          initializationRef.current = false
+          initializationRef = false
           if (container) resizeObserver.unobserve(container)
           resizeObserver.disconnect()
-          if (networkRef.current && nodesDatasetRef.current) {
-            networkRef.current.storePositions()
-            nodesDatasetRef.current
+          if (networkRef && nodesDatasetRef) {
+            networkRef.storePositions()
+            nodesDatasetRef
               .get({ fields: ["id", "x", "y"] })
               .forEach((node) => {
                 if (node.x != null && node.y != null) {
@@ -1246,11 +1219,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
     if (
       isReady &&
       (memories.length > 0 ||
-        (nodesDatasetRef.current && nodesDatasetRef.current.length > 1)) &&
-      !isFittingRef.current
+        (nodesDatasetRef && nodesDatasetRef.length > 1)) &&
+      !isFittingRef
     ) {
-      if (fitTimeoutRef.current) clearTimeout(fitTimeoutRef.current)
-      fitTimeoutRef.current = setTimeout(() => fitAllNodes(), 200)
+      if (fitTimeoutRef) clearTimeout(fitTimeoutRef)
+      fitTimeoutRef = setTimeout(() => fitAllNodes(), 200)
     }
   }, [isReady, memories.length, fitAllNodes])
 
@@ -1265,7 +1238,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
     memories.length === 0 &&
     rootNodeConfig.isQueryNode &&
     !isReady &&
-    containerRef.current?.parentElement?.style.display !== "none"
+    containerRef?.parentElement?.style.display !== "none"
   ) {
     return (
       <div className="flex flex-col items-center justify-center flex-1 min-h-[150px] text-muted-foreground text-lg text-center gap-3">
@@ -1579,9 +1552,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
                     selectedNodeForModal
                   )
 
-                  // Store in both state and ref for reliability
+                  // Store in state for reliability
                   setPreviousNodeStats(selectedNodeForModal)
-                  previousNodeStatsRef.current = selectedNodeForModal
 
                   setShowChatMessage({
                     memory: memory,
@@ -1977,16 +1949,14 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = ({
           </div>
         )}
 
-        {!isReady &&
-          nodesDatasetRef.current &&
-          nodesDatasetRef.current.length > 0 && (
-            <div className="memory-network-loading">
-              <div className="memory-network-loading-spinner"></div>
-              <div className="memory-network-loading-text">
-                Mapping your neural pathways...
-              </div>
+        {!isReady && nodesDatasetRef && nodesDatasetRef.length > 0 && (
+          <div className="memory-network-loading">
+            <div className="memory-network-loading-spinner"></div>
+            <div className="memory-network-loading-text">
+              Mapping your neural pathways...
             </div>
-          )}
+          </div>
+        )}
       </div>
     </div>
   )

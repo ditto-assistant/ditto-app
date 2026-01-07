@@ -1,5 +1,5 @@
 import { AlertCircle, FlipVertical, X } from "lucide-solid"
-import { createEffect, createMemo, createSignal, useRef } from "solid-js"
+import { createEffect, createMemo, createSignal } from "solid-js"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 
@@ -19,10 +19,10 @@ export default function CameraModal({
     string | null
   >(null)
   const [error, setError] = createSignal<string | null>(null)
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const streamRef = useRef<MediaStream | null>(null)
-  const isMountedRef = useRef<boolean>(true)
+  let videoRef!: HTMLVideoElement
+  let canvasRef!: HTMLCanvasElement
+  let streamRef: MediaStream | null = null
+  let isMountedRef: boolean = true
   const {
     hasMultipleCameras,
     devices: availableDevices,
@@ -33,13 +33,13 @@ export default function CameraModal({
   const startCamera =
     ((deviceId?: string) => {
       // Stop existing stream first
-      if (streamRef.current) {
-        const tracks = streamRef.current.getTracks()
+      if (streamRef) {
+        const tracks = streamRef.getTracks()
         tracks.forEach((track) => track.stop())
-        streamRef.current = null
+        streamRef = null
       }
-      if (videoRef.current) {
-        videoRef.current.srcObject = null
+      if (videoRef) {
+        videoRef.srcObject = null
       }
 
       // Clear any previous errors
@@ -60,14 +60,14 @@ export default function CameraModal({
         .getUserMedia(constraints)
         .then((stream) => {
           // Only update refs if component is still mounted
-          if (!isMountedRef.current) {
+          if (!isMountedRef) {
             // Component unmounted, clean up the stream
             stream.getTracks().forEach((track) => track.stop())
             return
           }
-          streamRef.current = stream
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream
+          streamRef = stream
+          if (videoRef) {
+            videoRef.srcObject = stream
           }
 
           // Detect actual facing mode from the stream
@@ -105,22 +105,22 @@ export default function CameraModal({
 
   const stopCameraFeed =
     (() => {
-      if (streamRef.current) {
-        const tracks = streamRef.current.getTracks()
+      if (streamRef) {
+        const tracks = streamRef.getTracks()
         tracks.forEach((track) => track.stop())
-        streamRef.current = null
+        streamRef = null
       }
-      if (videoRef.current) {
-        videoRef.current.srcObject = null
+      if (videoRef) {
+        videoRef.srcObject = null
       }
     },
     [])
 
   // Track component mount status to prevent memory leaks
   createEffect(() => {
-    isMountedRef.current = true
+    isMountedRef = true
     return () => {
-      isMountedRef.current = false
+      isMountedRef = false
     }
   }, [])
 
@@ -166,14 +166,14 @@ export default function CameraModal({
 
   const handleSnap = () => {
     triggerHaptic(VibrationPatterns.Success)
-    if (canvasRef.current && videoRef.current) {
-      const context = canvasRef.current.getContext("2d")
+    if (canvasRef && videoRef) {
+      const context = canvasRef.getContext("2d")
       if (context) {
-        canvasRef.current.width = videoRef.current.videoWidth
-        canvasRef.current.height = videoRef.current.videoHeight
+        canvasRef.width = videoRef.videoWidth
+        canvasRef.height = videoRef.videoHeight
         // Draw the video feed directly (non-mirrored) to match native camera saved images
-        context.drawImage(videoRef.current, 0, 0)
-        const imageDataURL = canvasRef.current.toDataURL("image/png")
+        context.drawImage(videoRef, 0, 0)
+        const imageDataURL = canvasRef.toDataURL("image/png")
         onCapture(imageDataURL)
         onClose()
       }
