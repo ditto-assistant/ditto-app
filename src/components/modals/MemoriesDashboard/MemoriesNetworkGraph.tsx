@@ -17,7 +17,7 @@ import {
 } from "lucide-solid"
 import { debounce } from "perfect-debounce"
 import React, { createEffect, createMemo, createSignal, useRef } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { DataSet } from "vis-data"
 import {
   Edge,

@@ -1,6 +1,6 @@
 import { Brain, Loader2, Maximize2, RotateCcw, Target, X } from "lucide-solid"
 import { createMemo, createSignal, useRef } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemories } from "@/api/memories"
 import { Button } from "@/components/ui/button"

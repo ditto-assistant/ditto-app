@@ -1,6 +1,6 @@
 import { Bug, ExternalLink, Lightbulb } from "lucide-solid"
 import React, { createSignal } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { BASE_URL } from "@/firebaseConfig"
 import { useAuth, useAuthToken } from "@/hooks/useAuth"
 import { useModal } from "@/hooks/useModal"

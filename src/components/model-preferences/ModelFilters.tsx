@@ -4,7 +4,7 @@ import {
   SiOpenai,
   SiX,
 } from "@icons-pack/react-simple-icons"
-import { Layers } from "lucide-react"
+import { Layers } from "lucide-solid"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { Badge } from "../ui/badge"

@@ -1,5 +1,5 @@
+import { isRouteErrorResponse, useRouteError } from "@solidjs/router"
 import { AlertTriangle, Bug, ExternalLink, Home } from "lucide-solid"
-import { isRouteErrorResponse, useRouteError } from "react-router"
 import {
   Component,
   createEffect,

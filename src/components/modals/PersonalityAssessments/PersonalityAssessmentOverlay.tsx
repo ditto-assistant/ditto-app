@@ -21,7 +21,7 @@ import {
   Zap,
 } from "lucide-solid"
 import { createEffect, createMemo, createSignal } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import Modal from "@/components/modals/Modal"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"

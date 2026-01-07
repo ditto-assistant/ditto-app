@@ -1,4 +1,4 @@
-import { Outlet } from "react-router"
+import { Outlet } from "@solidjs/router"
 import { JSX } from "solid-js"
 import "../../styles/layouts/layout.css"
 

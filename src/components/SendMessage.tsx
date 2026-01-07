@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, useRef } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import {
   cancelPrompt,
   getStreamStatus,

@@ -10,7 +10,7 @@ import {
   onMount,
   Show,
 } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { renameSubject } from "@/api/kg"
 import type { Subject } from "@/types/common"
 

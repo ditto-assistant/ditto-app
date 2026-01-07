@@ -9,7 +9,7 @@ import {
   X,
 } from "lucide-solid"
 import React, { createEffect, createSignal, useRef } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import {
   getTopSubjects,
   renameSubject,

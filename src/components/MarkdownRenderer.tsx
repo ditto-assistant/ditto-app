@@ -19,7 +19,7 @@ import {
   Show,
 } from "solid-js"
 import ReactMarkdown from "solid-markdown"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import { useTheme } from "@/components/theme-provider"

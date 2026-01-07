@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createContext, useContext } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { User } from "@/api/getUser"
 import {
   UserPreferencesUpdate,

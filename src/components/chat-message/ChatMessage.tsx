@@ -1,4 +1,4 @@
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"

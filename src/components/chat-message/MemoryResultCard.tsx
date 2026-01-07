@@ -1,6 +1,6 @@
 import { ExternalLink, Eye, FileText } from "lucide-solid"
 import { createSignal } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import MarkdownRenderer from "@/components/MarkdownRenderer"

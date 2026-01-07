@@ -1,5 +1,5 @@
+import { useSearchParams } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
-import { useSearchParams } from "react-router"
 import { createEffect, createSignal, Suspense, useRef } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
 import CameraModal from "@/components/modals/CameraModal"

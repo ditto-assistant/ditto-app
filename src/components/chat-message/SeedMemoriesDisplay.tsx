@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Eye } from "lucide-solid"
 import { createMemo, createSignal } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import {

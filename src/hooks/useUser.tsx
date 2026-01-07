@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { getUser, User } from "@/api/getUser"
 import {
   ErrorPaymentRequired,

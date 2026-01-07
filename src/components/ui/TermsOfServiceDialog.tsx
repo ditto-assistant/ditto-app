@@ -1,5 +1,5 @@
-import { useNavigate } from "react-router"
-import { toast } from "sonner"
+import { useNavigate } from "@solidjs/router"
+import { toast } from "sonner-solid"
 import { deleteUserAccount } from "@/api/userContent"
 import { Button } from "@/components/ui/button"
 import {

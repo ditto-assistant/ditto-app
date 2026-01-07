@@ -7,7 +7,7 @@ import {
   Skull,
 } from "lucide-solid"
 import { createMemo } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
 // UI Components

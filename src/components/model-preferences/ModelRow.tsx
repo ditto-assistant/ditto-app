@@ -4,7 +4,7 @@ import {
   SiOpenai,
   SiX,
 } from "@icons-pack/react-simple-icons"
-import { Bolt, Info, Microchip, ZapIcon } from "lucide-react"
+import { Bolt, Info, Microchip, ZapIcon } from "lucide-solid"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"

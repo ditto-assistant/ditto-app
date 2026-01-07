@@ -1,5 +1,5 @@
-import { Trash } from "lucide-react"
-import { toast } from "sonner"
+import { Trash } from "lucide-solid"
+import { toast } from "sonner-solid"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
 import ChatMessage from "../chat-message/ChatMessage"

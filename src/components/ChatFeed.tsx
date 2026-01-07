@@ -1,7 +1,7 @@
 import React, { createEffect, createSignal, useRef } from "solid-js"
 import "./ChatFeed.css"
 import { ChevronDown } from "lucide-solid"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { createMemorySyncContext } from "@/contexts/MemorySyncContext"
 import { createMemoryNetwork } from "@/hooks/createMemoryNetwork"

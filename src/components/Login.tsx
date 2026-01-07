@@ -1,4 +1,5 @@
 import { SiGoogle } from "@icons-pack/react-simple-icons"
+import { useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
   createUserWithEmailAndPassword,
@@ -9,9 +10,8 @@ import {
   signInWithPopup,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
-import { useNavigate, useSearchParams } from "react-router"
 import { createEffect, createSignal } from "solid-js"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
 import { Button } from "@/components/ui/button"

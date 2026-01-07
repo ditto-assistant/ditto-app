@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router"
+import { useNavigate } from "@solidjs/router"
 import { createEffect } from "solid-js"
 import { useAuth } from "./useAuth"
 
