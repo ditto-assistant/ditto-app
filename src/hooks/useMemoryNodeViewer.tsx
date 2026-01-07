@@ -1,11 +1,4 @@
-import {
-  createContext,
-  JSX.Element,
-  ,
-  useContext,
-  createSignal,
-  createSignal,
-} from "solid-js"
+import { createContext, createSignal, JSX, useContext } from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { useModal } from "./useModal"
 
@@ -60,8 +53,8 @@ export function createMemoryNodeViewer() {
   // Add a ref to track if a modal is already open to prevent duplicate operations
   const isModalOpenRef = createSignal(false)
 
-  const showMemoryNode = (
-    (node: Memory, deleteCallback?: (node: Memory) => void) => {
+  const showMemoryNode =
+    ((node: Memory, deleteCallback?: (node: Memory) => void) => {
       const modalState = getModalState("memoryNodeViewer")
       const isModalActuallyOpen = !!modalState
 
@@ -94,19 +87,20 @@ export function createMemoryNodeViewer() {
       isModalOpenRef.current = true
       openModal()
     },
-    [context, openModal, getModalState]
-  )
+    [context, openModal, getModalState])
 
-  const hideMemoryNode = (() => {
-    // First close the modal
-    closeModal()
-    isModalOpenRef.current = false
+  const hideMemoryNode =
+    (() => {
+      // First close the modal
+      closeModal()
+      isModalOpenRef.current = false
 
-    // Clear the data immediately so the same memory can be reopened
-    // The timeout was causing issues where nodeData persisted after modal closed
-    context.setNodeData(null)
-    context.setOnDelete(undefined)
-  }, [context, closeModal])
+      // Clear the data immediately so the same memory can be reopened
+      // The timeout was causing issues where nodeData persisted after modal closed
+      context.setNodeData(null)
+      context.setOnDelete(undefined)
+    },
+    [context, closeModal])
 
   return {
     ...context,

@@ -1,13 +1,11 @@
 import {
   createContext,
-  Fragment,
-  JSX.Element,
-  Suspense,
-  ,
-  useContext,
   createMemo,
-  useReducer,
   createSignal,
+  Fragment,
+  JSX,
+  Suspense,
+  useContext,
 } from "solid-js"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -159,8 +157,8 @@ export function ModalProvider({ children, registry }: ModalProviderProps) {
   )
 
   // Function to get or create a stable handler for a modal
-  const getOrCreateHandlers = (
-    (id: ModalId) => {
+  const getOrCreateHandlers =
+    ((id: ModalId) => {
       if (!stableHandlers.current.has(id)) {
         // Create stable handlers only once per modal ID
         stableHandlers.current.set(id, {
@@ -187,12 +185,11 @@ export function ModalProvider({ children, registry }: ModalProviderProps) {
       }
       return stableHandlers.current.get(id)!
     },
-    [registry]
-  )
+    [registry])
 
   // Factory functions that return stable handler references
-  const createOpenHandler = (
-    (id: ModalId, initialTabId?: string) => {
+  const createOpenHandler =
+    ((id: ModalId, initialTabId?: string) => {
       const handlers = getOrCreateHandlers(id)
       // Return the stable handler directly when no initialTabId is provided
       if (initialTabId === undefined) {
@@ -201,29 +198,23 @@ export function ModalProvider({ children, registry }: ModalProviderProps) {
       // For cases with initialTabId, we need to create a wrapper
       return () => handlers.open(initialTabId)
     },
-    [getOrCreateHandlers]
-  )
+    [getOrCreateHandlers])
 
-  const createCloseHandler = (
-    (id: ModalId) => {
+  const createCloseHandler =
+    ((id: ModalId) => {
       return getOrCreateHandlers(id).close
     },
-    [getOrCreateHandlers]
-  )
+    [getOrCreateHandlers])
 
-  const createBringToFrontHandler = (
-    (id: ModalId) => {
+  const createBringToFrontHandler =
+    ((id: ModalId) => {
       return getOrCreateHandlers(id).bringToFront
     },
-    [getOrCreateHandlers]
-  )
+    [getOrCreateHandlers])
 
   const closeAllModals = (() => dispatch({ type: "CLOSE_ALL" }), [])
 
-  const getModalState = (
-    (id: ModalId) => state.modals[id],
-    [state.modals]
-  )
+  const getModalState = ((id: ModalId) => state.modals[id], [state.modals])
 
   // Memoize the context value to prevent unnecessary rerenders
   const contextValue = createMemo(

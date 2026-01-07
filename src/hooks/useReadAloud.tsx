@@ -1,12 +1,10 @@
 import {
   createContext,
-  JSX.Element,
-  ,
-  useContext,
   createEffect,
   createMemo,
   createSignal,
-  createSignal,
+  JSX,
+  useContext,
 } from "solid-js"
 import { ReadTarget, requestReadAloud } from "@/api/readAloud"
 import { useAuth } from "@/hooks/useAuth"
@@ -43,7 +41,9 @@ export function ReadAloudProvider({ children }: { children: JSX.Element }) {
   const [audioUrl, setAudioUrl] = createSignal<string | null>(null)
   const [error, setError] = createSignal<string | null>(null)
   const [currentPairId, setCurrentPairId] = createSignal<string | null>(null)
-  const [currentTarget, setCurrentTarget] = createSignal<ReadTarget | null>(null)
+  const [currentTarget, setCurrentTarget] = createSignal<ReadTarget | null>(
+    null
+  )
   const [transcript, setTranscript] = createSignal<string | null>(null)
   const [currentTime, setCurrentTime] = createSignal(0)
   const [duration, setDuration] = createSignal(0)
@@ -90,49 +90,56 @@ export function ReadAloudProvider({ children }: { children: JSX.Element }) {
     }
   }, [isSupported])
 
-  const pause = (() => {
-    audioRef.current?.pause()
-  }, [])
+  const pause =
+    (() => {
+      audioRef.current?.pause()
+    },
+    [])
 
-  const resume = (() => {
-    if (audioRef.current && audioRef.current.src) {
-      void audioRef.current.play()
-    }
-  }, [])
+  const resume =
+    (() => {
+      if (audioRef.current && audioRef.current.src) {
+        void audioRef.current.play()
+      }
+    },
+    [])
 
-  const stop = (() => {
-    if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current.currentTime = 0
-    }
-    setCurrentPairId(null)
-    setCurrentTarget(null)
-    setAudioUrl(null)
-    setTranscript(null)
-    setCurrentTime(0)
-    setDuration(0)
-  }, [])
+  const stop =
+    (() => {
+      if (audioRef.current) {
+        audioRef.current.pause()
+        audioRef.current.currentTime = 0
+      }
+      setCurrentPairId(null)
+      setCurrentTarget(null)
+      setAudioUrl(null)
+      setTranscript(null)
+      setCurrentTime(0)
+      setDuration(0)
+    },
+    [])
 
-  const seek = (
-    (time: number) => {
+  const seek =
+    ((time: number) => {
       if (audioRef.current) {
         audioRef.current.currentTime = Math.max(0, Math.min(time, duration))
       }
     },
-    [duration]
-  )
+    [duration])
 
-  const rewind = ((seconds: number) => {
-    if (audioRef.current) {
-      audioRef.current.currentTime = Math.max(
-        0,
-        audioRef.current.currentTime - seconds
-      )
-    }
-  }, [])
+  const rewind =
+    ((seconds: number) => {
+      if (audioRef.current) {
+        audioRef.current.currentTime = Math.max(
+          0,
+          audioRef.current.currentTime - seconds
+        )
+      }
+    },
+    [])
 
-  const forward = (
-    (seconds: number) => {
+  const forward =
+    ((seconds: number) => {
       if (audioRef.current) {
         audioRef.current.currentTime = Math.min(
           duration,
@@ -140,18 +147,16 @@ export function ReadAloudProvider({ children }: { children: JSX.Element }) {
         )
       }
     },
-    [duration]
-  )
+    [duration])
 
-  const isMessagePlaying = (
-    (pairID: string, target: ReadTarget) => {
+  const isMessagePlaying =
+    ((pairID: string, target: ReadTarget) => {
       return currentPairId === pairID && currentTarget === target
     },
-    [currentPairId, currentTarget]
-  )
+    [currentPairId, currentTarget])
 
-  const play = (
-    async (pairID: string, target: ReadTarget = "response") => {
+  const play =
+    (async (pairID: string, target: ReadTarget = "response") => {
       if (!user?.uid) {
         setError("Not authenticated")
         return
@@ -208,8 +213,7 @@ export function ReadAloudProvider({ children }: { children: JSX.Element }) {
         setIsLoading(false)
       }
     },
-    [user?.uid, currentPairId, currentTarget]
-  )
+    [user?.uid, currentPairId, currentTarget])
 
   const value: UseReadAloud = {
     isSupported,

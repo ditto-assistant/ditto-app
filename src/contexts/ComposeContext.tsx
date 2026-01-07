@@ -1,12 +1,10 @@
 import { debounce } from "perfect-debounce"
 import {
   createContext,
-  JSX.Element,
-  ,
-  useContext,
   createMemo,
-  useRef,
   createSignal,
+  JSX,
+  useContext,
 } from "solid-js"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 
@@ -52,39 +50,40 @@ export const ComposeProvider: Component<{ children: JSX.Element }> = ({
   )
 
   // Custom setter that updates local state immediately and debounces storage
-  const setMessage = (
-    (msg: string) => {
+  const setMessage =
+    ((msg: string) => {
       setLocalMessage(msg)
       debouncedSave(msg)
     },
-    [debouncedSave]
-  )
+    [debouncedSave])
 
   // Function to append text to existing message
-  const appendToMessage = (
-    (textToAppend: string) => {
+  const appendToMessage =
+    ((textToAppend: string) => {
       const newMessage = localMessage + textToAppend
       setLocalMessage(newMessage)
       debouncedSave(newMessage)
     },
-    [localMessage, debouncedSave]
-  )
+    [localMessage, debouncedSave])
 
   const submitCallback = useRef<(() => void) | null>(null)
   const registerSubmitCallback = (callback: () => void) => {
     submitCallback.current = callback
   }
 
-  const handleSubmit = (() => {
-    if (submitCallback.current) {
-      submitCallback.current()
-    }
-  }, [])
+  const handleSubmit =
+    (() => {
+      if (submitCallback.current) {
+        submitCallback.current()
+      }
+    },
+    [])
 
   const openComposeModal = (() => setIsOpen(true), [])
   const closeComposeModal = (() => setIsOpen(false), [])
 
-  const [isWaitingForResponse, setIsWaitingForResponse] = React.createSignal(false)
+  const [isWaitingForResponse, setIsWaitingForResponse] =
+    React.createSignal(false)
 
   return (
     <ComposeContext.Provider

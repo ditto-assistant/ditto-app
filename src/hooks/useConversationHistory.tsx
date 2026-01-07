@@ -5,11 +5,10 @@ import {
 } from "@tanstack/react-query"
 import {
   createContext,
-  JSX.Element,
-  ,
-  useContext,
   createEffect,
   createSignal,
+  JSX,
+  useContext,
 } from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { cancelPrompt, type PromptV2Content } from "@/api/LLM"
@@ -423,8 +422,8 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
     })
   }
 
-  const addToolCallProgress = (
-    (toolCallData: ToolCallProgressData) => {
+  const addToolCallProgress =
+    ((toolCallData: ToolCallProgressData) => {
       if (!toolCallData) return
 
       setOptimisticMessage((prev) => {
@@ -494,8 +493,7 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
         }
       })
     },
-    []
-  )
+    [])
 
   const addToolCallCompleted = (id: string, name: string) => {
     if (!id) return
@@ -624,8 +622,8 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
     })
   }
 
-  const addSeedMemories = (
-    (seedMemories: {
+  const addSeedMemories =
+    ((seedMemories: {
       memories: Array<{
         pairID: string
         parent?: string
@@ -654,8 +652,7 @@ export function ConversationProvider({ children }: { children: JSX.Element }) {
         }
       })
     },
-    []
-  )
+    [])
 
   const addToolResult = (toolResult: { id: string; output: string }) => {
     if (!toolResult || !toolResult.id) return
