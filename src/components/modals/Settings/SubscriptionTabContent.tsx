@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/solid-query"
 import { Check, CreditCard, Edit3, LogOut, X } from "lucide-solid"
 import { createMemo, createSignal } from "solid-js"
 import { useFormStatus } from "solid-js/web"

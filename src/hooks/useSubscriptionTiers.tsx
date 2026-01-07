@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/solid-query"
 import { getSubscriptionTiers, SubscriptionResponse } from "@/api/subscriptions"
 
 export function useSubscriptionTiers() {

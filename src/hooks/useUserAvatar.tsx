@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/solid-query"
 import { DEFAULT_USER_AVATAR } from "@/constants"
 import { useAuth } from "./useAuth"
 

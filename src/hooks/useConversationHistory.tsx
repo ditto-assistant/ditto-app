@@ -2,7 +2,7 @@ import {
   InfiniteData,
   useInfiniteQuery,
   useQueryClient,
-} from "@tanstack/react-query"
+} from "@tanstack/solid-query"
 import {
   createContext,
   createEffect,

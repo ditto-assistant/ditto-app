@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemories } from "@/api/memories"

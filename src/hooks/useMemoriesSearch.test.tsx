@@ -43,7 +43,7 @@ mock.module("./useAuth", () => ({
 // Imports (after mocks are registered)
 // ============================================================================
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { act, renderHook, waitFor } from "@testing-library/react"
 import type { JSX } from "solid-js"
 

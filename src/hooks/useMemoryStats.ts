@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/solid-query"
 import { getTopSubjects } from "@/api/kg"
 import { Subject } from "@/types/common"
 import { useAuth } from "./useAuth"

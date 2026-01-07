@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createContext, useContext } from "solid-js"
 import { toast } from "sonner"
 import { User } from "@/api/getUser"

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/solid-query"
 import { getImageModel, getLLMModel } from "@/api/modelServices"
 import { useAuth } from "@/hooks/useAuth"
 import { Model } from "@/types/llm"

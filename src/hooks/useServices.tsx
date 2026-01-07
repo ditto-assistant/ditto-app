@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/react-query"
+import { useInfiniteQuery } from "@tanstack/solid-query"
 import { createContext, useContext } from "solid-js"
 import { getImageModels, getPromptModels, PageParams } from "@/api/services"
 import { useAuth } from "@/hooks/useAuth"

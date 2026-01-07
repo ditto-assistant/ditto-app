@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { debounce } from "perfect-debounce"
 import { createContext, useContext } from "solid-js"
 import { getPromptDraft, savePromptDraft } from "@/api/userDrafts"

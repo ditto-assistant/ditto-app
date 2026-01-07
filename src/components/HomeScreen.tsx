@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/solid-query"
 import { useSearchParams } from "react-router"
 import { createEffect, createSignal, Suspense, useRef } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"

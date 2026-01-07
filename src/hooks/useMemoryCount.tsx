@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import React, { createContext, createEffect, useContext } from "solid-js"
 import {
   ConversationCountResponse,

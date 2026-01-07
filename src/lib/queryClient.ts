@@ -1,9 +1,9 @@
-import { QueryClient } from "@tanstack/react-query"
+import { QueryClient } from "@tanstack/solid-query"
 import {
   PersistedClient,
   Persister,
   PersistQueryClientOptions,
-} from "@tanstack/react-query-persist-client"
+} from "@tanstack/solid-query-persist-client"
 import { del, get, set } from "idb-keyval"
 
 // Cache configuration
@@ -11,14 +11,14 @@ const ONE_HOUR_MS = 1000 * 60 * 60
 const CACHE_BUSTER = "v1" // Increment to invalidate all caches on deploy
 
 /**
- * Creates an IndexedDB persister for React Query cache.
+ * Creates an IndexedDB persister for Solid Query cache.
  * Uses JSON serialization to ensure only serializable data is stored,
  * avoiding DataCloneError with functions, Dates, etc.
  *
- * https://tanstack.com/query/v4/docs/framework/react/plugins/persistQueryClient#building-a-persister
+ * https://tanstack.com/query/latest/docs/framework/solid/plugins/persistQueryClient#building-a-persister
  */
 export function createIDBPersister(
-  idbValidKey: IDBValidKey = "ditto-react-query"
+  idbValidKey: IDBValidKey = "ditto-solid-query"
 ): Persister {
   return {
     persistClient: async (client: PersistedClient) => {
