@@ -2,6 +2,15 @@ import { Route, Router } from "@solidjs/router"
 import { Component, JSX, lazy, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
+import ComposeModal from "@/components/modals/ComposeModal"
+import FeedbackModal from "@/components/modals/FeedbackModal"
+import ImageViewer from "@/components/modals/ImageViewer"
+import MemoriesDashboardOverlay from "@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay"
+import MemoryNetwork from "@/components/modals/MemoryNetwork"
+import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
+import PersonalityAssessmentOverlay from "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
+import Settings from "@/components/modals/Settings"
+import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
@@ -38,29 +47,9 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
 }
 
-// Lazy load components
+// Lazy load route components only (not modals)
 const Login = lazy(() => import("@/components/Login"))
-const FeedbackModal = lazy(() => import("@/components/modals/FeedbackModal"))
-const ImageViewer = lazy(() => import("@/components/modals/ImageViewer"))
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
-const Settings = lazy(() => import("@/components/modals/Settings"))
-const TokenModal = lazy(() => import("@/components/modals/TokenModal"))
-const MemoriesDashboardOverlay = lazy(
-  () => import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
-)
-const MemoryNetworkModal = lazy(
-  () => import("@/components/modals/MemoryNetwork")
-)
-const MemoryNodeModal = lazy(
-  () => import("@/components/modals/MemoryNodeModal")
-)
-const PersonalityAssessmentOverlay = lazy(
-  () =>
-    import(
-      "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
-    )
-)
-const ComposeModal = lazy(() => import("@/components/modals/ComposeModal"))
 
 const modalRegistry: ModalRegistry = {
   feedback: {
@@ -76,7 +65,7 @@ const modalRegistry: ModalRegistry = {
     component: <MemoriesDashboardOverlay />,
   },
   memoryNetwork: {
-    component: <MemoryNetworkModal />,
+    component: <MemoryNetwork />,
   },
   memoryNodeViewer: {
     component: <MemoryNodeModal />,

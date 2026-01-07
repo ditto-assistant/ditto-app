@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test"
-import { act, renderHook } from "@testing-library/react"
+import { beforeEach, describe, expect, it, mock } from "bun:test"
+import { renderHook } from "@solidjs/testing-library"
 import { useMediaQuery } from "./useMediaQuery"
 
 // ============================================================================
@@ -78,7 +78,7 @@ describe("useMediaQuery", () => {
 
       const { result } = renderHook(() => useMediaQuery("(min-width: 768px)"))
 
-      expect(result.current).toBe(true)
+      expect(result()).toBe(true)
     })
 
     it("returns false when media query does not match initially", () => {
@@ -86,7 +86,7 @@ describe("useMediaQuery", () => {
 
       const { result } = renderHook(() => useMediaQuery("(min-width: 768px)"))
 
-      expect(result.current).toBe(false)
+      expect(result()).toBe(false)
     })
   })
 
@@ -96,13 +96,11 @@ describe("useMediaQuery", () => {
 
       const { result } = renderHook(() => useMediaQuery("(min-width: 768px)"))
 
-      expect(result.current).toBe(false)
+      expect(result()).toBe(false)
 
-      act(() => {
-        mockMediaQuery.triggerChange(true)
-      })
+      mockMediaQuery.triggerChange(true)
 
-      expect(result.current).toBe(true)
+      expect(result()).toBe(true)
     })
 
     it("updates when media query changes from true to false", () => {
@@ -110,13 +108,11 @@ describe("useMediaQuery", () => {
 
       const { result } = renderHook(() => useMediaQuery("(min-width: 768px)"))
 
-      expect(result.current).toBe(true)
+      expect(result()).toBe(true)
 
-      act(() => {
-        mockMediaQuery.triggerChange(false)
-      })
+      mockMediaQuery.triggerChange(false)
 
-      expect(result.current).toBe(false)
+      expect(result()).toBe(false)
     })
 
     it("handles multiple change events", () => {
@@ -124,22 +120,16 @@ describe("useMediaQuery", () => {
 
       const { result } = renderHook(() => useMediaQuery("(min-width: 768px)"))
 
-      expect(result.current).toBe(false)
+      expect(result()).toBe(false)
 
-      act(() => {
-        mockMediaQuery.triggerChange(true)
-      })
-      expect(result.current).toBe(true)
+      mockMediaQuery.triggerChange(true)
+      expect(result()).toBe(true)
 
-      act(() => {
-        mockMediaQuery.triggerChange(false)
-      })
-      expect(result.current).toBe(false)
+      mockMediaQuery.triggerChange(false)
+      expect(result()).toBe(false)
 
-      act(() => {
-        mockMediaQuery.triggerChange(true)
-      })
-      expect(result.current).toBe(true)
+      mockMediaQuery.triggerChange(true)
+      expect(result()).toBe(true)
     })
   })
 
@@ -209,7 +199,7 @@ describe("useMediaQuery", () => {
         const { result } = renderHook(() => useMediaQuery(query))
 
         expect(window.matchMedia).toHaveBeenCalledWith(query)
-        expect(result.current).toBe(true)
+        expect(result()).toBe(true)
       })
     })
   })
