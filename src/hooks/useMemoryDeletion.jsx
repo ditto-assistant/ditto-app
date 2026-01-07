@@ -1,105 +1,98 @@
-import { useCallback } from "react"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { deleteConversationComplete } from "@/api/userContent"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { useAuth } from "./useAuth"
 import { useConfirmationDialog } from "./useConfirmationDialog"
 
-export const useMemoryDeletion = () => {
+export const createMemoryDeletion = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
   const { user } = useAuth()
 
-  const deleteMemory = useCallback(
-    async (docId, options = {}) => {
-      if (!user.uid) return
-      if (!docId) return
-      try {
-        const toastId = toast.loading("Deleting memory...")
+  const deleteMemory = async (docId, options = {}) => {
+    if (!user()?.uid) return
+    if (!docId) return
+    try {
+      const toastId = toast.loading("Deleting memory...")
 
-        // Use the new complete deletion that handles both Firestore and KG
-        const result = await deleteConversationComplete(docId)
+      // Use the new complete deletion that handles both Firestore and KG
+      const result = await deleteConversationComplete(docId)
 
-        if (!(result instanceof Error)) {
-          // Show success message with cleanup stats if available
-          let successMessage = "Memory deleted successfully"
-          if (result.kg_cleanup && result.kg_cleanup.cleanup_stats) {
-            const stats = result.kg_cleanup.cleanup_stats
-            const cleanupDetails = []
-            if (stats.pairs_deleted > 0)
-              cleanupDetails.push(`${stats.pairs_deleted} pairs`)
-            if (stats.subjects_removed > 0)
-              cleanupDetails.push(`${stats.subjects_removed} subjects`)
-            if (stats.links_removed > 0)
-              cleanupDetails.push(`${stats.links_removed} links`)
+      if (!(result instanceof Error)) {
+        // Show success message with cleanup stats if available
+        let successMessage = "Memory deleted successfully"
+        if (result.kg_cleanup && result.kg_cleanup.cleanup_stats) {
+          const stats = result.kg_cleanup.cleanup_stats
+          const cleanupDetails = []
+          if (stats.pairs_deleted > 0)
+            cleanupDetails.push(`${stats.pairs_deleted} pairs`)
+          if (stats.subjects_removed > 0)
+            cleanupDetails.push(`${stats.subjects_removed} subjects`)
+          if (stats.links_removed > 0)
+            cleanupDetails.push(`${stats.links_removed} links`)
 
-            if (cleanupDetails.length > 0) {
-              successMessage += ` (cleaned: ${cleanupDetails.join(", ")})`
-            }
-          }
-
-          toast.success(successMessage, { id: toastId })
-
-          // Fire event to notify other parts of the app (useConversationHistory, useMemoryCount, etc.)
-          dispatchMemoryUpdated({ memoryId: docId, action: "deleted" })
-
-          if (options.onSuccess) {
-            options.onSuccess(docId)
-          }
-        } else {
-          toast.error(result.message || "Failed to delete memory", {
-            id: toastId,
-          })
-          if (options.onError) {
-            options.onError(result)
+          if (cleanupDetails.length > 0) {
+            successMessage += ` (cleaned: ${cleanupDetails.join(", ")})`
           }
         }
-      } catch (error) {
-        console.error("Error deleting memory:", error)
-        toast.error("Failed to delete memory")
+
+        toast.success(successMessage, { id: toastId })
+
+        // Fire event to notify other parts of the app (useConversationHistory, useMemoryCount, etc.)
+        dispatchMemoryUpdated({ memoryId: docId, action: "deleted" })
+
+        if (options.onSuccess) {
+          options.onSuccess(docId)
+        }
+      } else {
+        toast.error(result.message || "Failed to delete memory", {
+          id: toastId,
+        })
         if (options.onError) {
-          options.onError(error)
+          options.onError(result)
         }
       }
-    },
-    [user]
-  )
+    } catch (error) {
+      console.error("Error deleting memory:", error)
+      toast.error("Failed to delete memory")
+      if (options.onError) {
+        options.onError(error)
+      }
+    }
+  }
 
-  const confirmMemoryDeletion = useCallback(
-    (docId, options = {}) => {
-      if (!user.uid) return
-      const title = "Delete Memory?"
-      const content =
-        "Are you sure you want to delete this memory? This will permanently remove it from your memory collection and clean up any orphaned subjects in your knowledge graph. This action cannot be undone."
+  const confirmMemoryDeletion = (docId, options = {}) => {
+    if (!user()?.uid) return
+    const title = "Delete Memory?"
+    const content =
+      "Are you sure you want to delete this memory? This will permanently remove it from your memory collection and clean up any orphaned subjects in your knowledge graph. This action cannot be undone."
 
-      showConfirmationDialog({
-        title,
-        content: (
-          <>
-            <div>{content}</div>
-            {docId && (
-              <div
-                style={{
-                  marginTop: "10px",
-                  fontSize: "0.85rem",
-                  opacity: 0.7,
-                  padding: "6px 10px",
-                  background: "rgba(0, 0, 0, 0.2)",
-                  borderRadius: "4px",
-                }}
-              >
-                Document ID: {docId}
-              </div>
-            )}
-          </>
-        ),
-        confirmLabel: "Delete",
-        cancelLabel: "Cancel",
-        variant: "danger",
-        onConfirm: () => deleteMemory(docId, options),
-      })
-    },
-    [showConfirmationDialog, deleteMemory, user]
-  )
+    showConfirmationDialog({
+      title,
+      content: (
+        <div>
+          <div>{content}</div>
+          {docId && (
+            <div
+              style={{
+                "margin-top": "10px",
+                "font-size": "0.85rem",
+                opacity: 0.7,
+                padding: "6px 10px",
+                background: "rgba(0, 0, 0, 0.2)",
+                "border-radius": "4px",
+              }}
+            >
+              Document ID: {docId}
+            </div>
+          )}
+        </div>
+      ),
+      confirmLabel: "Delete",
+      cancelLabel: "Cancel",
+      variant: "danger",
+      onConfirm: () => deleteMemory(docId, options),
+    })
+  }
 
   return {
     deleteMemory,
