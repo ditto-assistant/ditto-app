@@ -13,7 +13,7 @@ import {
   onMount,
   Show,
 } from "solid-js"
-import SolidMarkdown from "solid-markdown"
+import { SolidMarkdown } from "solid-markdown"
 import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
