@@ -108,3 +108,6 @@ export function createMemoryNodeViewer() {
     hideMemoryNode,
   }
 }
+
+// Export as useMemoryNodeViewer for backward compatibility
+export const useMemoryNodeViewer = createMemoryNodeViewer

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import { routes } from "@/firebaseConfig"
 import { auth } from "@/lib/firebase"
 import { PersonalityStorage } from "@/lib/personalityStorage"
@@ -13,11 +13,13 @@ interface PersonalityAssessmentsResponse {
 }
 
 export function usePersonalityAssessments(userId: string | undefined) {
-  const [assessments, setAssessments] = useState<PersonalityAssessment[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [assessments, setAssessments] = createSignal<PersonalityAssessment[]>(
+    []
+  )
+  const [loading, setLoading] = createSignal(false)
+  const [error, setError] = createSignal<string | null>(null)
 
-  const fetchAssessmentsFromAPI = useCallback(async () => {
+  const fetchAssessmentsFromAPI = async () => {
     if (!userId) return []
 
     const user = auth.currentUser
@@ -47,76 +49,70 @@ export function usePersonalityAssessments(userId: string | undefined) {
 
     const data: PersonalityAssessmentsResponse = await response.json()
     return data.assessments || []
-  }, [userId])
+  }
 
-  const fetchAssessments = useCallback(
-    async (forceRefresh = false) => {
-      if (!userId) {
-        setAssessments([])
-        setError(null)
-        return
-      }
-
-      setLoading(true)
+  const fetchAssessments = async (forceRefresh = false) => {
+    if (!userId) {
+      setAssessments([])
       setError(null)
+      return
+    }
 
-      try {
-        // Try to get from localStorage first (unless force refresh)
-        if (!forceRefresh) {
-          const cachedAssessments = PersonalityStorage.get(userId)
-          if (cachedAssessments) {
-            setAssessments(cachedAssessments)
-            setLoading(false)
-            return
-          }
-        }
+    setLoading(true)
+    setError(null)
 
-        // Fetch from API if no cache or force refresh
-        const apiAssessments = await fetchAssessmentsFromAPI()
-
-        // Update localStorage with fresh data
-        PersonalityStorage.set(userId, apiAssessments)
-
-        setAssessments(apiAssessments)
-      } catch (err) {
-        console.error("Error fetching personality assessments:", err)
-        setError(
-          err instanceof Error ? err.message : "Failed to fetch assessments"
-        )
-
-        // On error, try to fall back to cached data if available
+    try {
+      // Try to get from localStorage first (unless force refresh)
+      if (!forceRefresh) {
         const cachedAssessments = PersonalityStorage.get(userId)
         if (cachedAssessments) {
           setAssessments(cachedAssessments)
-        } else {
-          setAssessments([])
+          setLoading(false)
+          return
         }
-      } finally {
-        setLoading(false)
       }
-    },
-    [userId, fetchAssessmentsFromAPI]
-  )
 
-  useEffect(() => {
+      // Fetch from API if no cache or force refresh
+      const apiAssessments = await fetchAssessmentsFromAPI()
+
+      // Update localStorage with fresh data
+      PersonalityStorage.set(userId, apiAssessments)
+
+      setAssessments(apiAssessments)
+    } catch (err) {
+      console.error("Error fetching personality assessments:", err)
+      setError(
+        err instanceof Error ? err.message : "Failed to fetch assessments"
+      )
+
+      // On error, try to fall back to cached data if available
+      const cachedAssessments = PersonalityStorage.get(userId)
+      if (cachedAssessments) {
+        setAssessments(cachedAssessments)
+      } else {
+        setAssessments([])
+      }
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  createEffect(() => {
     fetchAssessments()
-  }, [fetchAssessments])
+  })
 
   // Method to force refresh from API
-  const refetch = useCallback(() => {
+  const refetch = () => {
     return fetchAssessments(true)
-  }, [fetchAssessments])
+  }
 
   // Method to update assessments (for when sync completes)
-  const updateAssessments = useCallback(
-    (newAssessments: PersonalityAssessment[]) => {
-      if (userId) {
-        PersonalityStorage.set(userId, newAssessments)
-        setAssessments(newAssessments)
-      }
-    },
-    [userId]
-  )
+  const updateAssessments = (newAssessments: PersonalityAssessment[]) => {
+    if (userId) {
+      PersonalityStorage.set(userId, newAssessments)
+      setAssessments(newAssessments)
+    }
+  }
 
   return {
     assessments,

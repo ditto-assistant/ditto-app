@@ -167,3 +167,6 @@ export function createMemoryNetwork() {
     closeMemoryNetwork: closeModal,
   }
 }
+
+// Export as useMemoryNetwork for backward compatibility
+export const useMemoryNetwork = createMemoryNetwork

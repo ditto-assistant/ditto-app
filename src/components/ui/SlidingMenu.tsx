@@ -1,4 +1,4 @@
-import React, { createEffect, useRef } from "solid-js"
+import { Component, createEffect } from "solid-js"
 import "./SlidingMenu.css"
 import { Crown } from "lucide-solid"
 import { Portal } from "solid-js/web"
@@ -16,7 +16,7 @@ interface SlidingMenuProps {
   menuItems: MenuItem[]
   isOpen: boolean
   onClose: () => void
-  triggerRef?: React.RefObject<HTMLElement>
+  triggerRef?: HTMLElement
   menuTitle?: string
 }
 
@@ -27,7 +27,7 @@ const SlidingMenu: Component<SlidingMenuProps> = ({
   triggerRef,
   menuTitle,
 }) => {
-  const menuRef = useRef<HTMLDivElement>(null)
+  let menuRef!: HTMLDivElement
   const { data: user } = useUser()
   const { createOpenHandler } = useModal()
 
@@ -37,7 +37,7 @@ const SlidingMenu: Component<SlidingMenuProps> = ({
     return userTier < minimumTier
   }
 
-  const handleItemClick = (item: MenuItem, e: React.MouseEvent) => {
+  const handleItemClick = (item: MenuItem, e: MouseEvent) => {
     e.stopPropagation()
     if (isItemLocked(item.minimumTier)) {
       // Create a new handler with the general tab specified
@@ -57,9 +57,9 @@ const SlidingMenu: Component<SlidingMenuProps> = ({
     const handleClickOutside = (event: MouseEvent) => {
       if (
         isOpen &&
-        menuRef.current &&
-        !menuRef.current.contains(event.target as Node) &&
-        (!triggerRef || !triggerRef.current?.contains(event.target as Node))
+        menuRef &&
+        !menuRef.contains(event.target as Node) &&
+        (!triggerRef || !triggerRef.contains(event.target as Node))
       ) {
         // Always close when clicking outside, even if pinned
         onClose()

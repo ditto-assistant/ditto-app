@@ -8,7 +8,7 @@ import {
   Search,
   X,
 } from "lucide-solid"
-import React, { createEffect, createSignal, useRef } from "solid-js"
+import { Component, createEffect, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   getTopSubjects,
@@ -53,7 +53,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
   const [editingDescriptionText, setEditingDescriptionText] = createSignal("")
   const [saving, setSaving] = createSignal(false)
   const [savingDescription, setSavingDescription] = createSignal(false)
-  const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  let searchTimeoutRef: NodeJS.Timeout | null = null
   const limit = 20
   const { count: totalMemoryCount } = createMemoryCount()
 
@@ -159,13 +159,13 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
 
   // Debounced search
   createEffect(() => {
-    if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current)
+    if (searchTimeoutRef) {
+      clearTimeout(searchTimeoutRef)
     }
 
     if (searchQuery.trim()) {
       setIsSearching(true)
-      searchTimeoutRef.current = setTimeout(() => {
+      searchTimeoutRef = setTimeout(() => {
         performSearch(searchQuery)
       }, 300)
     } else {
@@ -175,8 +175,8 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
     }
 
     return () => {
-      if (searchTimeoutRef.current) {
-        clearTimeout(searchTimeoutRef.current)
+      if (searchTimeoutRef) {
+        clearTimeout(searchTimeoutRef)
       }
     }
   }, [searchQuery, loadSubjects, performSearch])
@@ -231,7 +231,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
     },
     [editingSubjectId, editingText, user?.uid, cancelEditing])
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       saveEdit()
     } else if (e.key === "Escape") {
@@ -294,7 +294,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = ({
       cancelEditingDescription,
     ])
 
-  const handleDescriptionKeyDown = (e: React.KeyboardEvent) => {
+  const handleDescriptionKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       saveDescriptionEdit()
     } else if (e.key === "Escape") {

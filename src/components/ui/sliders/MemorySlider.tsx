@@ -1,5 +1,5 @@
 import { Info, Zap } from "lucide-solid"
-import React, { createEffect, createSignal, useRef } from "solid-js"
+import { Component, createEffect, createSignal } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
 import { useUser } from "@/hooks/useUser"
@@ -22,16 +22,16 @@ function useDebounce<T>(
   callback: (...args: T[]) => void,
   delay: number
 ): [(...args: T[]) => void, boolean] {
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  let timeoutRef: ReturnType<typeof setTimeout> | null = null
   const [isSaving, setIsSaving] = createSignal(false)
 
   const debouncedCallback =
     ((...args: T[]) => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current)
+      if (timeoutRef) {
+        clearTimeout(timeoutRef)
       }
       setIsSaving(true)
-      timeoutRef.current = setTimeout(() => {
+      timeoutRef = setTimeout(() => {
         callback(...args)
         setIsSaving(false)
         console.log("debouncedCallback", args)

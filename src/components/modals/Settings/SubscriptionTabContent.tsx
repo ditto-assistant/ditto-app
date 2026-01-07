@@ -1,7 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { Check, CreditCard, Edit3, LogOut, X } from "lucide-solid"
-import { createMemo, createSignal } from "solid-js"
-import { useFormStatus } from "solid-js/web"
+import { Component, createMemo, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { User } from "@/api/getUser"
 import { updateUserName } from "@/api/updateUserName"
@@ -25,7 +24,7 @@ import { formatLargeNumber } from "@/lib/formatNumber"
 import { cn } from "@/lib/utils"
 import packageJson from "../../../../package.json"
 
-// Name edit form component that uses React 19 form actions
+// Name edit form component that uses form actions
 const NameEditForm: Component<{
   user: User & {
     uid: string
@@ -35,7 +34,12 @@ const NameEditForm: Component<{
   onSuccess: () => void
 }> = ({ user, onCancel, onSuccess }) => {
   const queryClient = useQueryClient()
-  const updateNameAction = async (formData: FormData) => {
+  const [pending, setPending] = createSignal(false)
+
+  const updateNameAction = async (e: Event) => {
+    e.preventDefault()
+    const formData = new FormData(e.target as HTMLFormElement)
+
     if (!user?.uid) {
       toast.error("User not authenticated")
       return
@@ -46,14 +50,20 @@ const NameEditForm: Component<{
       toast.error("Both first and last name are required")
       return
     }
-    const result = await updateUserName({ firstName, lastName })
-    if (result.err) {
-      toast.error(`Failed to update name: ${result.err}`)
-      return
+
+    setPending(true)
+    try {
+      const result = await updateUserName({ firstName, lastName })
+      if (result.err) {
+        toast.error(`Failed to update name: ${result.err}`)
+        return
+      }
+      queryClient.setQueryData(["user", user.uid], result.ok)
+      toast.success("Name updated successfully!")
+      onSuccess()
+    } finally {
+      setPending(false)
     }
-    queryClient.setQueryData(["user", user.uid], result.ok)
-    toast.success("Name updated successfully!")
-    onSuccess()
   }
 
   // Extract current names, fallback to display name if needed
@@ -63,52 +73,43 @@ const NameEditForm: Component<{
     user?.lastName || user?.displayName?.split(" ")[1] || ""
 
   return (
-    <form action={updateNameAction} className="space-y-3">
+    <form onSubmit={updateNameAction} className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
         <Input
           name="firstName"
           placeholder="First Name"
-          defaultValue={currentFirstName}
+          value={currentFirstName}
           required
           className="h-9"
         />
         <Input
           name="lastName"
           placeholder="Last Name"
-          defaultValue={currentLastName}
+          value={currentLastName}
           required
           className="h-9"
         />
       </div>
       <div className="flex gap-2">
-        <NameFormSubmitButton />
+        <Button type="submit" size="sm" disabled={pending()}>
+          {pending() ? (
+            <>
+              <Skeleton className="h-3 w-3 rounded-full mr-1" />
+              Saving...
+            </>
+          ) : (
+            <>
+              <Check className="h-4 w-4 mr-1" />
+              Save
+            </>
+          )}
+        </Button>
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           <X className="h-4 w-4 mr-1" />
           Cancel
         </Button>
       </div>
     </form>
-  )
-}
-
-// Separate component for submit button to use useFormStatus
-const NameFormSubmitButton: Component = () => {
-  const { pending } = useFormStatus()
-
-  return (
-    <Button type="submit" size="sm" disabled={pending}>
-      {pending ? (
-        <>
-          <Skeleton className="h-3 w-3 rounded-full mr-1" />
-          Saving...
-        </>
-      ) : (
-        <>
-          <Check className="h-4 w-4 mr-1" />
-          Save
-        </>
-      )}
-    </Button>
   )
 }
 
