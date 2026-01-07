@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react"
+import { createEffect, createSignal, onCleanup } from "solid-js"
 
 /**
  * Hook to detect user's preference for reduced motion
  * Respects the prefers-reduced-motion CSS media query
  */
-export function useReducedMotion(): boolean {
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => {
+export function useReducedMotion(): () => boolean {
+  const [prefersReducedMotion, setPrefersReducedMotion] = createSignal(() => {
     // Check if window is available (SSR safe)
     if (typeof window === "undefined") {
       return false
@@ -17,7 +17,7 @@ export function useReducedMotion(): boolean {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches
   })
 
-  useEffect(() => {
+  createEffect(() => {
     // Check if window is available (SSR safe)
     if (typeof window === "undefined") {
       return
@@ -44,15 +44,15 @@ export function useReducedMotion(): boolean {
     }
 
     // Cleanup
-    return () => {
+    onCleanup(() => {
       if (mediaQuery.removeEventListener) {
         mediaQuery.removeEventListener("change", handleChange)
       } else {
         // Fallback for older browsers
         mediaQuery.removeListener(handleChange)
       }
-    }
-  }, [])
+    })
+  })
 
   return prefersReducedMotion
 }
