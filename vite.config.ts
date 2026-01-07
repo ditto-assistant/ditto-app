@@ -1,16 +1,13 @@
 import tailwindcss from "@tailwindcss/vite"
-import react from "@vitejs/plugin-react"
 import { resolve } from "path"
 import { defineConfig } from "vite"
 import { VitePWA } from "vite-plugin-pwa"
+import solidPlugin from "vite-plugin-solid"
 
 export default defineConfig({
   plugins: [
-    // MillionLint.vite({
-    //   enabled: true,
-    // }),
     tailwindcss(),
-    react({ babel: { plugins: ["babel-plugin-react-compiler"] } }),
+    solidPlugin(),
     VitePWA({
       registerType: "prompt",
       injectRegister: false,
@@ -170,18 +167,12 @@ export default defineConfig({
   },
   optimizeDeps: {
     include: [
-      "react",
-      "react-dom",
-      "react-router",
+      "solid-js",
+      "@solidjs/router",
       "firebase/app",
       "firebase/auth",
       "firebase/storage",
     ],
-    esbuildOptions: {
-      loader: {
-        ".js": "jsx",
-        ".ts": "tsx",
-      },
-    },
+    extensions: [".js", ".jsx", ".ts", ".tsx"],
   },
 })

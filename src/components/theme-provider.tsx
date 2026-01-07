@@ -1,54 +1,59 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react"
+import {
+  createContext,
+  createEffect,
+  createMemo,
+  createSignal,
+  JSX,
+  onMount,
+  useContext,
+} from "solid-js"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 
 type Theme = "dark" | "light" | "system"
 
 type ThemeProviderProps = {
-  children: React.ReactNode
+  children: JSX.Element
   defaultTheme?: Theme
   storageKey?: string
 }
 
 type ThemeProviderState = {
-  theme: Theme
+  theme: () => Theme
   setTheme: (theme: Theme) => void
 }
 
 const initialState: ThemeProviderState = {
-  theme: "system",
+  theme: () => "system",
   setTheme: () => null,
 }
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState)
 
-export function ThemeProvider({
-  children,
-  defaultTheme = "system",
-  storageKey = "ditto-ui-theme",
-  ...props
-}: ThemeProviderProps) {
+export function ThemeProvider(props: ThemeProviderProps) {
+  const defaultTheme = props.defaultTheme || "system"
+  const storageKey = props.storageKey || "ditto-ui-theme"
+
   // Get user preferences from API
-  const { data: userData } = useUser()
-  const { mutate: updatePreferences } = useUserPreferences()
+  const userData = useUser()
+  const updatePreferences = useUserPreferences()
 
   // Local theme state - only used when user manually changes theme before preferences load
-  const [localTheme, setLocalTheme] = useState<Theme>(
+  const [localTheme, setLocalTheme] = createSignal<Theme>(
     () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
   )
 
   // Derive effective theme: user preferences take priority over local state
-  const theme = useMemo(
-    () => userData?.preferences?.theme || localTheme,
-    [userData?.preferences?.theme, localTheme]
+  const theme = createMemo(
+    () => userData.data?.preferences?.theme || localTheme()
   )
 
   // Apply theme class to document
-  useEffect(() => {
+  createEffect(() => {
     const root = window.document.documentElement
 
     root.classList.remove("light", "dark")
 
-    if (theme === "system") {
+    if (theme() === "system") {
       const systemTheme = window.matchMedia("(prefers-color-scheme: dark)")
         .matches
         ? "dark"
@@ -58,11 +63,11 @@ export function ThemeProvider({
       return
     }
 
-    root.classList.add(theme)
-  }, [theme])
+    root.classList.add(theme())
+  })
 
   // Initialize font size from local storage
-  useEffect(() => {
+  onMount(() => {
     const savedFontSize = localStorage.getItem("fontSizePreference")
     if (savedFontSize) {
       const fontSizeVar =
@@ -78,9 +83,9 @@ export function ThemeProvider({
       // Force update across all elements with attribute
       document.body.setAttribute("data-font-size", savedFontSize)
     }
-  }, [])
+  })
 
-  const value = {
+  const value: ThemeProviderState = {
     theme,
     setTheme: (newTheme: Theme) => {
       // Update local state for immediate feedback
@@ -90,15 +95,16 @@ export function ThemeProvider({
       localStorage.setItem(storageKey, newTheme)
 
       // Update user preferences in the API
-      if (userData) {
-        updatePreferences({ theme: newTheme })
+      const user = userData.data
+      if (user) {
+        updatePreferences.mutate({ theme: newTheme })
       }
     },
   }
 
   return (
-    <ThemeProviderContext.Provider {...props} value={value}>
-      {children}
+    <ThemeProviderContext.Provider value={value}>
+      {props.children}
     </ThemeProviderContext.Provider>
   )
 }

@@ -1,9 +1,15 @@
-import { createContext, useContext, useEffect, useState } from "react"
+import {
+  createContext,
+  createEffect,
+  createSignal,
+  JSX,
+  useContext,
+} from "solid-js"
 
 type FontSize = "small" | "medium" | "large"
 
 interface FontSizeContextType {
-  fontSize: FontSize
+  fontSize: () => FontSize
   setFontSize: (size: FontSize) => void
 }
 
@@ -11,24 +17,20 @@ const FontSizeContext = createContext<FontSizeContextType | undefined>(
   undefined
 )
 
-export const FontSizeProvider = ({
-  children,
-}: {
-  children: React.ReactNode
-}) => {
-  const [fontSize, setFontSize] = useState<FontSize>(() => {
-    // Initialize from localStorage if available
-    return (localStorage.getItem("fontSizePreference") as FontSize) || "medium"
-  })
+export const FontSizeProvider = (props: { children: JSX.Element }) => {
+  const [fontSize, setFontSize] = createSignal<FontSize>(
+    () => (localStorage.getItem("fontSizePreference") as FontSize) || "medium"
+  )
 
-  useEffect(() => {
+  createEffect(() => {
+    const size = fontSize()
     // Update localStorage and CSS variable when fontSize changes
-    localStorage.setItem("fontSizePreference", fontSize)
+    localStorage.setItem("fontSizePreference", size)
 
     const fontSizeVar =
-      fontSize === "small"
+      size === "small"
         ? "var(--font-size-small)"
-        : fontSize === "large"
+        : size === "large"
           ? "var(--font-size-large)"
           : "var(--font-size-medium)"
 
@@ -38,13 +40,17 @@ export const FontSizeProvider = ({
     )
 
     // Force update across all elements
-    document.body.setAttribute("data-font-size", fontSize)
-  }, [fontSize])
+    document.body.setAttribute("data-font-size", size)
+  })
 
-  const value = { fontSize, setFontSize }
+  const value: FontSizeContextType = {
+    fontSize,
+    setFontSize,
+  }
+
   return (
     <FontSizeContext.Provider value={value}>
-      {children}
+      {props.children}
     </FontSizeContext.Provider>
   )
 }
