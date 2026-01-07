@@ -1,5 +1,4 @@
 import {
-  AudioLines,
   Camera,
   Crown,
   Expand,
@@ -71,7 +70,6 @@ export default function SendMessage({
 }: SendMessageProps) {
   const [images, setImages] = useState<Array<string | File>>([])
   const [documents, setDocuments] = useState<File[]>([])
-  const [audios, setAudios] = useState<File[]>([])
   const [isUploading, setIsUploading] = useState(false)
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
   const blobUrlsRef = useRef<Map<File, string>>(new Map())
@@ -221,12 +219,10 @@ export default function SendMessage({
       fileArrays: {
         images: Array<string | File>
         documents: File[]
-        audios: File[]
       }
     ) => {
       const uploadedImageURIs: string[] = []
       const uploadedDocURIs: { url: string; originalFilename: string }[] = []
-      const uploadedAudioURIs: { url: string; originalFilename: string }[] = []
 
       // Track filenames to prevent duplicates within this chat
       const uploadedFilenames = new Set<string>()
@@ -234,11 +230,10 @@ export default function SendMessage({
       // Calculate total files
       const totalFiles =
         fileArrays.images.length +
-        fileArrays.documents.length +
-        fileArrays.audios.length
+        fileArrays.documents.length
 
       if (totalFiles === 0) {
-        return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
+        return { uploadedImageURIs, uploadedDocURIs }
       }
 
       // Initialize progress tracking
@@ -305,28 +300,6 @@ export default function SendMessage({
           updateToast(doc.name, true)
         }
 
-        // Upload audio files
-        for (const audio of fileArrays.audios) {
-          // Check for duplicate filename
-          if (uploadedFilenames.has(audio.name)) {
-            throw new Error(
-              `File "${audio.name}" has already been uploaded in this chat`
-            )
-          }
-          uploadedFilenames.add(audio.name)
-
-          updateToast(audio.name, false)
-
-          const res = await uploadFile(audio, "audio")
-          if (res instanceof Error) throw res
-          uploadedAudioURIs.push({
-            url: res.downloadURL,
-            originalFilename: res.filename,
-          })
-
-          updateToast(audio.name, true)
-        }
-
         // Success - dismiss the loading toast
         toast.dismiss(toastId)
         toast.success(
@@ -340,7 +313,7 @@ export default function SendMessage({
         setIsUploading(false)
       }
 
-      return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
+      return { uploadedImageURIs, uploadedDocURIs }
     },
     []
   )
@@ -360,8 +333,7 @@ export default function SendMessage({
       if (
         message === "" &&
         images.length === 0 &&
-        documents.length === 0 &&
-        audios.length === 0
+        documents.length === 0
       )
         return
 
@@ -378,11 +350,10 @@ export default function SendMessage({
       setIsWaitingForResponse(true)
 
       try {
-        const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
+        const { uploadedImageURIs, uploadedDocURIs } =
           await uploadFiles(userID, {
             images,
             documents,
-            audios,
           })
 
         // Clear local message state (backend will clear draft automatically after prompt send)
@@ -394,14 +365,12 @@ export default function SendMessage({
         blobUrlsRef.current.clear()
         setImages([])
         setDocuments([])
-        setAudios([])
 
         // Construct complete input array for optimistic display
         const optimisticInput: PromptV2Content[] = []
         const hasAttachments =
           uploadedImageURIs.length > 0 ||
-          uploadedDocURIs.length > 0 ||
-          uploadedAudioURIs.length > 0
+          uploadedDocURIs.length > 0
         const defaultText = "Please see the attached files in this message"
 
         if (message.trim().length > 0) {
@@ -410,7 +379,7 @@ export default function SendMessage({
           // Add default text when user sends only attachments
           optimisticInput.push({ type: "text", content: defaultText })
         }
-        // Add all uploaded content (images, PDFs, audio files, etc.)
+        // Add all uploaded content (images, PDFs, etc.)
         optimisticInput.push(
           ...uploadedImageURIs.map((u) => ({
             type: "image" as const,
@@ -418,11 +387,6 @@ export default function SendMessage({
           })),
           ...uploadedDocURIs.map(({ url, originalFilename }) => ({
             type: "application/pdf" as const,
-            content: url,
-            originalFilename,
-          })),
-          ...uploadedAudioURIs.map(({ url, originalFilename }) => ({
-            type: "audio/mp3" as const,
             content: url,
             originalFilename,
           }))
@@ -447,7 +411,7 @@ export default function SendMessage({
           // Add default text when user sends only attachments
           input.push({ type: "text", content: defaultText })
         }
-        // Add all uploaded content (images, PDFs, audio files, etc.)
+        // Add all uploaded content (images, PDFs, etc.)
         input.push(
           ...uploadedImageURIs.map((u) => ({
             type: "image" as const,
@@ -455,11 +419,6 @@ export default function SendMessage({
           })),
           ...uploadedDocURIs.map(({ url, originalFilename }) => ({
             type: "application/pdf" as const,
-            content: url,
-            originalFilename,
-          })),
-          ...uploadedAudioURIs.map(({ url, originalFilename }) => ({
-            type: "audio/mp3" as const,
             content: url,
             originalFilename,
           }))
@@ -593,7 +552,6 @@ export default function SendMessage({
           // This allows users to retry without needing to restart the app
           setImages([])
           setDocuments([])
-          setAudios([])
           // Clean up blob URLs
           blobUrlsRef.current.forEach((url) => {
             URL.revokeObjectURL(url)
@@ -610,7 +568,6 @@ export default function SendMessage({
       message,
       images,
       documents,
-      audios,
       authUser?.uid,
       preferences.preferences,
       setIsWaitingForResponse,
@@ -737,20 +694,6 @@ export default function SendMessage({
     []
   )
 
-  const handleAudioUpload = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      const files = event.target.files
-      if (!files || files.length === 0) return
-
-      // Validate file sizes before adding
-      const validFiles = Array.from(files).filter(validateFileSizeCallback)
-      if (validFiles.length > 0) {
-        setAudios((prev) => [...prev, ...validFiles])
-      }
-    },
-    []
-  )
-
   const handleClearImage = useCallback((idx: number) => {
     setImages((prev) => {
       const removed = prev[idx]
@@ -818,10 +761,6 @@ export default function SendMessage({
 
   const handlePDFClick = useCallback(() => {
     document.getElementById("pdf-upload")?.click()
-  }, [])
-
-  const handleAudioClick = useCallback(() => {
-    document.getElementById("audio-upload")?.click()
   }, [])
 
   const handleExpandClick = useCallback(
@@ -1023,30 +962,22 @@ export default function SendMessage({
                       {isUploading ? "Uploading files..." : "Add media"}
                     </TooltipContent>
                   </Tooltip>
-                  <DropdownMenuContent align="start">
+                  <DropdownMenuContent align="start" className="min-w-[140px]">
                     <DropdownMenuItem
                       onClick={handleGalleryClick}
                       onPointerDown={vibrateLight}
-                      className="h-12"
+                      className="h-12 cursor-pointer"
                     >
-                      <Image className="mr-2 h-4 w-4" />
-                      <span>Photo</span>
+                      <Image className="mr-3 h-5 w-5" />
+                      <span className="text-base">Photo</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={handlePDFClick}
                       onPointerDown={vibrateLight}
-                      className="h-12"
+                      className="h-12 cursor-pointer"
                     >
-                      <FileText className="mr-2 h-4 w-4" />
-                      <span>PDF</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={handleAudioClick}
-                      onPointerDown={vibrateLight}
-                      className="h-12"
-                    >
-                      <AudioLines className="mr-2 h-4 w-4" />
-                      <span>Audio</span>
+                      <FileText className="mr-3 h-5 w-5" />
+                      <span className="text-base">PDF</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -1115,19 +1046,11 @@ export default function SendMessage({
               style={{ display: "none" }}
               onChange={handlePDFUpload}
             />
-            <input
-              id="audio-upload"
-              type="file"
-              multiple
-              accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mp4, audio/x-m4a"
-              style={{ display: "none" }}
-              onChange={handleAudioUpload}
-            />
           </>
         )}
 
         {/* Media previews */}
-        {(images.length > 0 || documents.length > 0 || audios.length > 0) && (
+        {(images.length > 0 || documents.length > 0) && (
           <div className="absolute bottom-full left-3 mb-3 flex gap-2 flex-wrap max-w-[calc(100vw-2rem)]">
             {/* Image previews */}
             {images.map((img, idx) => {
@@ -1172,29 +1095,6 @@ export default function SendMessage({
                     e.preventDefault()
                     e.stopPropagation()
                     setDocuments((prev) => prev.filter((_, i) => i !== idx))
-                  }}
-                >
-                  <X className="h-3 w-3" />
-                </Button>
-              </div>
-            ))}
-
-            {/* Audio previews */}
-            {audios.map((audio, idx) => (
-              <div
-                key={`audio-${idx}`}
-                className="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12"
-              >
-                <AudioLines className="w-6 h-6 text-muted-foreground" />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  type="button"
-                  className="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    setAudios((prev) => prev.filter((_, i) => i !== idx))
                   }}
                 >
                   <X className="h-3 w-3" />

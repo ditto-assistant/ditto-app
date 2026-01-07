@@ -27,7 +27,7 @@ const sections: Section[] = [
         type: "new",
         title: "Multi-Media Attachments",
         description:
-          "Attach multiple images, audio files, and PDFs to your messages! The attachment system now supports various file types, with a dedicated camera button for quick image capture and a redesigned paperclip icon for clarity.",
+          "Attach multiple images and PDFs to your messages! The attachment system now supports various file types, with a dedicated camera button for quick image capture and a redesigned paperclip icon for clarity.",
       },
       {
         type: "new",
