@@ -9,7 +9,7 @@ on:
       - main
 jobs:
   build_and_deploy:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
@@ -28,6 +28,7 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
+
       - uses: ditto-assistant/firebase-action-hosting-deploy@main
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
