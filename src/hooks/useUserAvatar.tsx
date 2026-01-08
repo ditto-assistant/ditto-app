@@ -51,7 +51,8 @@ export function useUserAvatar(
   const { user } = useAuth()
   const photoURL = () => user()?.photoURL
   // Use Solid Query to efficiently fetch and cache the image
-  const { data: avatarUrl, isError } = useQuery(() => ({
+  // Don't destructure - access properties directly to maintain SolidJS reactivity
+  const query = useQuery(() => ({
     queryKey: ["avatar", photoURL()],
     queryFn: async (): Promise<string | null> => {
       const url = photoURL()
@@ -138,6 +139,6 @@ export function useUserAvatar(
     refetchOnMount: false, // Don't refetch when component mounts
   }))
 
-  // Always return a valid avatar URL
-  return isError ? fallbackAvatar : (avatarUrl ?? fallbackAvatar)
+  // Always return a valid avatar URL - access query properties directly for reactivity
+  return query.isError ? fallbackAvatar : (query.data ?? fallbackAvatar)
 }

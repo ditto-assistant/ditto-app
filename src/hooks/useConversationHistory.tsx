@@ -700,12 +700,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   }
 
+  // Use getters for query properties to maintain SolidJS reactivity
   const value = {
     messages,
     optimisticMessage,
-    isLoading: query.isLoading,
-    isFetchingNextPage: query.isFetchingNextPage,
-    hasNextPage: query.hasNextPage,
+    get isLoading() {
+      return query.isLoading
+    },
+    get isFetchingNextPage() {
+      return query.isFetchingNextPage
+    },
+    get hasNextPage() {
+      return query.hasNextPage
+    },
     fetchNextPage: query.fetchNextPage,
     refetch: query.refetch,
     addOptimisticMessage,

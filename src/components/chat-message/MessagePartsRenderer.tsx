@@ -171,13 +171,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const toolCallKey = `${key}-tool-call`
         // Auto-open when streaming (has rawArguments), auto-close when completed (only has args)
         const isStreaming = !!part.toolCall.rawArguments
-        const isToolCallOpen =
+        // Use getter function to maintain reactivity when accessing signal
+        const getToolCallOpen = () =>
           collapsedStates()[toolCallKey] !== undefined
             ? collapsedStates()[toolCallKey]
             : isStreaming
         return (
           <Collapsible
-            open={isToolCallOpen}
+            open={getToolCallOpen()}
             onOpenChange={() => toggleCollapsed(toolCallKey)}
           >
             <div class="bg-muted/50 rounded-md border border-border">
@@ -193,7 +194,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     </span>
                   </div>
                   <Show
-                    when={isToolCallOpen}
+                    when={getToolCallOpen()}
                     fallback={
                       <ChevronRight size={16} class="text-muted-foreground" />
                     }
@@ -239,13 +240,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const isCompleted = imageURL && !imageURL.startsWith("data:")
 
         // Image blocks should default to open (expanded)
-        const isImageOpen =
+        // Use getter function to maintain reactivity when accessing signal
+        const getImageOpen = () =>
           collapsedStates()[imageToolResultKey] !== undefined
             ? collapsedStates()[imageToolResultKey]
             : true
         return (
           <Collapsible
-            open={isImageOpen}
+            open={getImageOpen()}
             onOpenChange={() => toggleCollapsed(imageToolResultKey)}
           >
             <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
@@ -266,7 +268,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     </div>
                   </div>
                   <Show
-                    when={isImageOpen}
+                    when={getImageOpen()}
                     fallback={
                       <ChevronRight
                         size={16}
@@ -331,7 +333,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <For each={parsedOutput.queries}>
                 {(queryData: any, qIdx) => {
                   const queryKey = `${toolResultKey}-q${qIdx()}`
-                  const isQueryOpen = collapsedStates()[queryKey] ?? false
+                  // Use getter function to maintain reactivity when accessing signal
+                  const getQueryOpen = () =>
+                    collapsedStates()[queryKey] ?? false
                   const resultCount = queryData.results?.length || 0
                   const resultType = queryData.results?.[0]?.id
                     ? "memory"
@@ -339,7 +343,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
                   return (
                     <Collapsible
-                      open={isQueryOpen}
+                      open={getQueryOpen()}
                       onOpenChange={() => toggleCollapsed(queryKey)}
                     >
                       <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
@@ -359,7 +363,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                               </div>
                             </div>
                             <Show
-                              when={isQueryOpen}
+                              when={getQueryOpen()}
                               fallback={
                                 <ChevronRight
                                   size={16}
@@ -400,12 +404,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
         // Handle simple array structure for read_links: {reasoning, results: [{url, summary}]}
         if (parsedOutput.results && Array.isArray(parsedOutput.results)) {
-          const isReadLinksOpen = collapsedStates()[toolResultKey] ?? false
+          // Use getter function to maintain reactivity when accessing signal
+          const getReadLinksOpen = () =>
+            collapsedStates()[toolResultKey] ?? false
           const resultCount = parsedOutput.results.length
 
           return (
             <Collapsible
-              open={isReadLinksOpen}
+              open={getReadLinksOpen()}
               onOpenChange={() => toggleCollapsed(toolResultKey)}
             >
               <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
@@ -424,7 +430,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       </div>
                     </div>
                     <Show
-                      when={isReadLinksOpen}
+                      when={getReadLinksOpen()}
                       fallback={
                         <ChevronRight
                           size={16}
@@ -461,11 +467,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // Fallback for old formats or plain text
         const isXML = isStringFallback && output.trim().startsWith("<")
         const toolName = isXML ? "Memory Search" : "Research"
-        const isResultOpen = collapsedStates()[toolResultKey] ?? false
+        // Use getter function to maintain reactivity when accessing signal
+        const getResultOpen = () => collapsedStates()[toolResultKey] ?? false
 
         return (
           <Collapsible
-            open={isResultOpen}
+            open={getResultOpen()}
             onOpenChange={() => toggleCollapsed(toolResultKey)}
           >
             <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
@@ -481,7 +488,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     </span>
                   </div>
                   <Show
-                    when={isResultOpen}
+                    when={getResultOpen()}
                     fallback={
                       <ChevronRight
                         size={16}
@@ -545,13 +552,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const reasoningKey = `${key}-reasoning`
         // Auto-open if streaming, auto-collapse if not streaming
         const isReasoningStreaming = part.isStreaming ?? false
-        const isReasoningOpen =
+        // Use getter function to maintain reactivity when accessing signal
+        const getReasoningOpen = () =>
           collapsedStates()[reasoningKey] !== undefined
             ? collapsedStates()[reasoningKey]
             : isReasoningStreaming
         return (
           <Collapsible
-            open={isReasoningOpen}
+            open={getReasoningOpen()}
             onOpenChange={() => toggleCollapsed(reasoningKey)}
           >
             <div class="bg-blue-50 dark:bg-blue-950/20 rounded-md border border-blue-200 dark:border-blue-800">
@@ -567,7 +575,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     </span>
                   </div>
                   <Show
-                    when={isReasoningOpen}
+                    when={getReasoningOpen()}
                     fallback={
                       <ChevronRight
                         size={16}

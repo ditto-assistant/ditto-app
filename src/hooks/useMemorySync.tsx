@@ -1,8 +1,11 @@
-import { createEffect, createSignal } from "solid-js"
+import { Accessor, createEffect, createSignal } from "solid-js"
 import { getSyncStatus, SyncStatus, startSync } from "@/api/sync"
 import { useAuth } from "@/hooks/useAuth"
 
-export const createMemorySync = (isStreaming: boolean = false) => {
+// Accept an accessor function to maintain SolidJS reactivity
+export const createMemorySync = (
+  isStreaming: Accessor<boolean> = () => false
+) => {
   const [syncsInProgress, setSyncsInProgress] = createSignal<
     Map<string, SyncStatus>
   >(new Map())
@@ -57,7 +60,8 @@ export const createMemorySync = (isStreaming: boolean = false) => {
       if (isCancelled) return
 
       // Don't poll sync status while streaming content
-      if (isStreaming) {
+      // Call the accessor to get the current reactive value
+      if (isStreaming()) {
         // Schedule a quick check when streaming might stop
         timeoutId = setTimeout(pollStatuses, 1000)
         return

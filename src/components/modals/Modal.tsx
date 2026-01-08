@@ -57,7 +57,8 @@ export default function Modal({
     getModalState,
     createOpenHandler,
   } = useModal()
-  const { data: user } = useUser()
+  // Don't destructure - access properties directly to maintain SolidJS reactivity
+  const userQuery = useUser()
   let modalRef: HTMLDivElement | undefined
   let tabsContainerRef: HTMLDivElement | undefined
   const [isDragging, setIsDragging] = createSignal(false)
@@ -260,7 +261,7 @@ export default function Modal({
 
   const isTabLocked = (minimumTier?: number) => {
     if (!minimumTier) return false
-    const userTier = user?.planTier || 0
+    const userTier = userQuery.data?.planTier || 0
     return userTier < minimumTier
   }
 

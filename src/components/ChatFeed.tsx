@@ -638,7 +638,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   })
 
   return (
-    <div class={props.className} style={props.style}>
+    <div class={props.class} style={props.style}>
       <div
         ref={scrollContainerRef}
         class={props.scrollViewClassName || "custom-scroll-view"}

@@ -22,9 +22,10 @@ type MemoryControlsModalProps = {
 const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
   const minimumTier = () => props.minimumTier ?? 1
   const { preferences, updatePreferences } = useModelPreferences()
-  const { data: user } = useUser()
+  // Don't destructure - access properties directly to maintain SolidJS reactivity
+  const userQuery = useUser()
 
-  const isLocked = () => (user?.planTier || 0) < minimumTier()
+  const isLocked = () => (userQuery.data?.planTier || 0) < minimumTier()
 
   const handleShortTermChange = (newValues: number[]) => {
     if (!preferences) return

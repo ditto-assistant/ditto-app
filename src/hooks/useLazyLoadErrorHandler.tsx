@@ -43,9 +43,14 @@ function LazyLoadErrorBoundary(props: {
     setIsOutdated(outdated)
     props.onError(error, outdated)
 
+    // Use getters to maintain SolidJS reactivity
     const contextValue = {
-      hasError: true,
-      isOutdated: outdated,
+      get hasError() {
+        return true
+      },
+      get isOutdated() {
+        return outdated
+      },
       resetError: () => {
         reset()
         resetError()
@@ -59,9 +64,14 @@ function LazyLoadErrorBoundary(props: {
     )
   }
 
+  // Use getters to maintain SolidJS reactivity
   const contextValue = {
-    hasError: hasError(),
-    isOutdated: isOutdated(),
+    get hasError() {
+      return hasError()
+    },
+    get isOutdated() {
+      return isOutdated()
+    },
     resetError,
   }
 

@@ -19,7 +19,7 @@ export default function CameraModal(props: CameraModalProps) {
   let canvasRef!: HTMLCanvasElement
   let streamRef: MediaStream | null = null
   let isMountedRef: boolean = true
-  const { info: cameraInfo, refresh: refreshDevices } = useCameraAvailability()
+  const { info: cameraInfo } = useCameraAvailability()
   // Access camera info reactively
   const hasMultipleCameras = () => cameraInfo().hasMultipleCameras
   const availableDevices = () => cameraInfo().devices
@@ -78,7 +78,7 @@ export default function CameraModal(props: CameraModalProps) {
 
         // Camera initialized successfully
         setError(null)
-        refreshDevices()
+        // Note: Don't call refreshDevices() here - it causes infinite loops in SolidJS
       })
       .catch((err) => {
         console.error("Error accessing the camera: ", err)
@@ -114,7 +114,6 @@ export default function CameraModal(props: CameraModalProps) {
   })
 
   // Handle camera lifecycle based on modal open state
-  // SolidJS: createEffect auto-tracks reactive dependencies, no deps array needed
   createEffect(() => {
     if (props.isOpen) {
       // Only start camera if device enumeration is complete

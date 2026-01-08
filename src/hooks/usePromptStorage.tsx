@@ -79,10 +79,17 @@ function usePromptStorageData(): PromptStorageContextType {
     },
   }))
 
+  // Use getters to maintain SolidJS reactivity
   return {
-    promptData: query.data ?? null,
-    isLoading: query.isLoading,
-    error: query.error as Error | null,
+    get promptData() {
+      return query.data ?? null
+    },
+    get isLoading() {
+      return query.isLoading
+    },
+    get error() {
+      return query.error as Error | null
+    },
     savePrompt: (prompt: string) => saveMutation.mutate({ prompt }),
   }
 }

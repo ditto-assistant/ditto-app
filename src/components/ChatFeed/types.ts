@@ -33,7 +33,7 @@ export interface CustomScrollToBottomProps {
   children: JSX.Element
   onScroll?: (e: Event) => void
   onScrollComplete?: () => void
-  className?: string
+  class?: string
   style?: JSX.CSSProperties
   scrollViewClassName?: string
   initialScrollBehavior?: ScrollBehavior

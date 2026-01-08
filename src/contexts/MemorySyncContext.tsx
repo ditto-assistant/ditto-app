@@ -32,13 +32,13 @@ export const MemorySyncProvider: Component<MemorySyncProviderProps> = (
   props
 ) => {
   const { isWaitingForResponse } = useComposeContext()
-  const isStreamingValue = () => isWaitingForResponse()
-  const syncState = createMemorySync(isStreamingValue())
+  // Pass the accessor function, not the called value, to maintain reactivity
+  const syncState = createMemorySync(isWaitingForResponse)
   const value: MemorySyncContextType = {
     syncsInProgress: syncState.syncsInProgress,
     triggerSync: syncState.triggerSync,
     checkStatuses: syncState.checkStatuses,
-    isStreaming: isStreamingValue,
+    isStreaming: isWaitingForResponse,
   }
 
   return (

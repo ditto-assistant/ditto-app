@@ -29,11 +29,8 @@ export function useTermsOfService(
   const queryClient = useQueryClient()
 
   // Query to fetch the Terms of Service
-  const {
-    data: tosData,
-    isLoading: tosLoading,
-    error: tosError,
-  } = useQuery(() => ({
+  // Don't destructure - access properties directly to maintain SolidJS reactivity
+  const tosQuery = useQuery(() => ({
     queryKey: ["termsOfService", version],
     queryFn: async () => {
       const result = await fetchTermsOfService(version)
@@ -45,11 +42,8 @@ export function useTermsOfService(
   }))
 
   // Query to check TOS acceptance status
-  const {
-    data: statusData,
-    isLoading: statusLoading,
-    error: statusError,
-  } = useQuery(() => ({
+  // Don't destructure - access properties directly to maintain SolidJS reactivity
+  const statusQuery = useQuery(() => ({
     queryKey: ["tosStatus", userId],
     queryFn: async () => {
       if (!userId) throw new Error("User ID is required to check status")
@@ -80,7 +74,7 @@ export function useTermsOfService(
         ["tosStatus", userId],
         (oldData) => ({
           has_accepted: true,
-          tos_version: tosData?.version ?? oldData?.tos_version,
+          tos_version: tosQuery.data?.version ?? oldData?.tos_version,
           accepted_at: new Date().toISOString(),
         })
       )
@@ -99,16 +93,23 @@ export function useTermsOfService(
     }
   }
 
-  // Safe access to data with null fallback for undefined values
-  const tos = tosData || null
-  const status = statusData || null
-
+  // Return object with getters to maintain SolidJS reactivity
   return {
-    tos,
-    status,
-    tosLoading,
-    statusLoading,
-    error: tosError?.message || statusError?.message || null,
+    get tos() {
+      return tosQuery.data || null
+    },
+    get status() {
+      return statusQuery.data || null
+    },
+    get tosLoading() {
+      return tosQuery.isLoading
+    },
+    get statusLoading() {
+      return statusQuery.isLoading
+    },
+    get error() {
+      return tosQuery.error?.message || statusQuery.error?.message || null
+    },
     acceptTOS: handleAcceptTOS,
   }
 }
