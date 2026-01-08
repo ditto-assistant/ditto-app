@@ -35,12 +35,14 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   const isOpen = () =>
     typeof props.open === "function" ? props.open() : props.open
 
-  const { tos, tosLoading, statusLoading, error, acceptTOS } =
-    useTermsOfService(user()?.uid, props.tosVersion)
+  // Don't destructure tos/tosLoading/statusLoading/error - access via object to maintain getter reactivity
+  const tosService = useTermsOfService(user()?.uid, props.tosVersion)
+  const { acceptTOS } = tosService
 
   // Use provided content or the content from the backend
-  const content = () => props.tosContent || (tos ? tos.content : "")
-  const isLoading = () => tosLoading || statusLoading
+  const content = () =>
+    props.tosContent || (tosService.tos ? tosService.tos.content : "")
+  const isLoading = () => tosService.tosLoading || tosService.statusLoading
 
   const handleAccept = async () => {
     const currentUser = user()
@@ -50,14 +52,14 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
       return
     }
 
-    if (!tos?.id) {
+    if (!tosService.tos?.id) {
       console.error("Missing TOS ID")
       toast.error("Unable to accept terms of service. Please try again.")
       return
     }
 
     try {
-      const success = await acceptTOS(tos.id)
+      const success = await acceptTOS(tosService.tos.id)
 
       if (success) {
         if (props.isNewAccount) {
@@ -122,9 +124,9 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
         <DialogHeader>
           <DialogTitle class="text-xl font-bold">
             Terms of Service
-            {tos?.version && (
+            {tosService.tos?.version && (
               <span class="ml-2 text-sm font-normal text-muted-foreground">
-                v{tos.version}
+                v{tosService.tos.version}
               </span>
             )}
           </DialogTitle>
@@ -181,7 +183,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
               <Button
                 variant="default"
                 onClick={handleAccept}
-                disabled={isLoading() || !tos}
+                disabled={isLoading() || !tosService.tos}
               >
                 Accept
               </Button>

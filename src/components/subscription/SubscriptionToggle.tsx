@@ -1,14 +1,4 @@
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { Component } from "solid-js"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 
@@ -18,28 +8,27 @@ interface SubscriptionToggleProps {
   class?: string
 }
 
-const SubscriptionToggle: Component<SubscriptionToggleProps> = ({
-  isYearly,
-  onChange,
-  class: className,
-}) => {
+const SubscriptionToggle: Component<SubscriptionToggleProps> = (props) => {
+  // Access props directly to maintain SolidJS reactivity (don't destructure!)
   return (
-    <div class={cn("flex items-center justify-center space-x-4", className)}>
-      <span class={cn("text-sm", !isYearly && "font-semibold text-primary")}>
+    <div class={cn("flex items-center justify-center space-x-4", props.class)}>
+      <span
+        class={cn("text-sm", !props.isYearly && "font-semibold text-primary")}
+      >
         Monthly
       </span>
 
       <div class="flex items-center space-x-2">
         <Switch
-          checked={isYearly}
-          onChange={onChange}
+          checked={props.isYearly}
+          onChange={props.onChange}
           id="subscription-toggle"
         />
         <label
           for="subscription-toggle"
           class={cn(
             "text-sm cursor-pointer",
-            isYearly && "font-semibold text-primary"
+            props.isYearly && "font-semibold text-primary"
           )}
         >
           Annual (Save 20%)

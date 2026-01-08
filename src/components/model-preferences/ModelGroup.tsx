@@ -17,7 +17,9 @@ interface ModelGroupProps {
 
 export const ModelGroup: Component<ModelGroupProps> = (props) => {
   // Hooks: must be at top
-  const { preferences, updatePreferences } = useModelPreferences()
+  // Don't destructure preferences - access via object to maintain getter reactivity
+  const modelPrefs = useModelPreferences()
+  const { updatePreferences } = modelPrefs
   const [selectedModelDetails, setSelectedModelDetails] = createSignal<
     LLMModel | ImageModel | null
   >(null)
@@ -79,7 +81,7 @@ export const ModelGroup: Component<ModelGroupProps> = (props) => {
   // Determines if an item is selected
   const isModelSelected = (item: LLMModel | ImageModel) => {
     if (isLLMGroup()) {
-      return item.name === preferences?.mainModel
+      return item.name === modelPrefs.preferences?.mainModel
     }
     return false
   }
@@ -110,7 +112,7 @@ export const ModelGroup: Component<ModelGroupProps> = (props) => {
   return (
     <Show
       when={
-        preferences &&
+        modelPrefs.preferences &&
         props.models &&
         props.models.length > 0 &&
         filteredModels().length > 0

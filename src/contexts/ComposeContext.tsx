@@ -2,6 +2,7 @@ import { debounce } from "perfect-debounce"
 import {
   Accessor,
   createContext,
+  createEffect,
   createSignal,
   JSX,
   useContext,
@@ -25,7 +26,8 @@ interface ComposeContextType {
 const ComposeContext = createContext<ComposeContextType | undefined>(undefined)
 
 export function ComposeProvider(props: { children: JSX.Element }) {
-  const { promptData, savePrompt } = usePromptStorage()
+  // Don't destructure promptData - access via object to maintain getter reactivity
+  const promptStorage = usePromptStorage()
   const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
 
@@ -34,15 +36,22 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [isInitialized, setIsInitialized] = createSignal(false)
 
   // Initialize with saved prompt data only once when promptData first loads
-  if (!isInitialized() && promptData) {
-    if (promptData.prompt && localMessage() === "") {
-      setLocalMessage(promptData.prompt)
+  // Use createEffect to reactively wait for promptData to be available
+  createEffect(() => {
+    const data = promptStorage.promptData
+    if (!isInitialized() && data) {
+      if (data.prompt && localMessage() === "") {
+        setLocalMessage(data.prompt)
+      }
+      setIsInitialized(true)
     }
-    setIsInitialized(true)
-  }
+  })
 
   // Debounced save function
-  const debouncedSave = debounce((text: string) => savePrompt(text), 1500)
+  const debouncedSave = debounce(
+    (text: string) => promptStorage.savePrompt(text),
+    500
+  )
 
   // Custom setter that updates local state immediately and debounces storage
   const setMessage = (msg: string) => {

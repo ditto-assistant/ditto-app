@@ -1,20 +1,19 @@
 import { Switch as SwitchPrimitive } from "@kobalte/core/switch"
-import { ComponentProps } from "solid-js"
+import { ComponentProps, splitProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
-function Switch({
-  class: className,
-  onChange,
-  ...props
-}: ComponentProps<typeof SwitchPrimitive>) {
+function Switch(props: ComponentProps<typeof SwitchPrimitive>) {
+  // Use splitProps to maintain reactivity for specific props in SolidJS
+  const [local, others] = splitProps(props, ["class", "onChange", "checked"])
+
   // Create a handler that vibrates on toggle
   const handleChange = (checked: boolean) => {
     // Vibrate when toggled - 15ms is a good balance for toggle feedback
     navigator.vibrate?.(15)
 
     // Forward to original handler if provided
-    onChange?.(checked)
+    local.onChange?.(checked)
   }
 
   return (
@@ -22,11 +21,13 @@ function Switch({
       data-slot="switch"
       class={cn(
         "peer data-[checked]:bg-primary data-[unchecked]:bg-input focus-visible:border-ring focus-visible:ring-ring/50 dark:data-[unchecked]:bg-input/80 inline-flex h-[1.15rem] w-8 shrink-0 items-center rounded-full border border-transparent shadow-xs transition-all outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50",
-        className
+        local.class
       )}
       onChange={handleChange}
-      {...props}
+      checked={local.checked}
+      {...others}
     >
+      <SwitchPrimitive.Input />
       <SwitchPrimitive.Control>
         <SwitchPrimitive.Thumb
           data-slot="switch-thumb"

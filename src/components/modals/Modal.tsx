@@ -401,8 +401,9 @@ export default function Modal({
                     return (
                       <TabsTrigger
                         value={tab.id}
+                        data-tab-id={tab.id}
                         class={cn(
-                          "data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 h-full data-[state=active]:shadow-none",
+                          "modal-tab hover:bg-muted/50 data-[selected]:bg-muted data-[selected]:border-b-2 data-[selected]:border-primary rounded-t-md rounded-b-none px-4 h-full data-[selected]:shadow-none transition-colors",
                           tab.customClass === "danger" && "text-destructive",
                           locked && "premium-tab relative"
                         )}

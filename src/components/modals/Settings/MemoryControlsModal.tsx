@@ -21,24 +21,26 @@ type MemoryControlsModalProps = {
 
 const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
   const minimumTier = () => props.minimumTier ?? 1
-  const { preferences, updatePreferences } = useModelPreferences()
+  // Don't destructure preferences - access via object to maintain getter reactivity
+  const modelPrefs = useModelPreferences()
+  const { updatePreferences } = modelPrefs
   // Don't destructure - access properties directly to maintain SolidJS reactivity
   const userQuery = useUser()
 
   const isLocked = () => (userQuery.data?.planTier || 0) < minimumTier()
 
   const handleShortTermChange = (newValues: number[]) => {
-    if (!preferences) return
+    if (!modelPrefs.preferences) return
     updatePreferences({
       memory: {
-        ...preferences.memory,
+        ...modelPrefs.modelPrefs.preferences!.memory,
         shortTermMemoryCount: newValues[0],
       },
     })
   }
 
   const handleLongTermChange = (newValues: number[]) => {
-    if (!preferences) return
+    if (!modelPrefs.preferences) return
     // Always keep exactly 2 levels
     const finalValues = newValues.slice(0, 2)
     while (finalValues.length < 2) {
@@ -46,7 +48,7 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
     }
     updatePreferences({
       memory: {
-        ...preferences.memory,
+        ...modelPrefs.modelPrefs.preferences!.memory,
         longTermMemoryChain: finalValues,
       },
     })
@@ -56,12 +58,12 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
   const [showLongTermInfo, setShowLongTermInfo] = createSignal(false)
 
   return (
-    <Show when={preferences}>
+    <Show when={modelPrefs.preferences}>
       <div class="memory-controls-content space-y-4">
         <div class="relative">
           <MemorySlider
             label="Short Term Memory"
-            values={[preferences!.memory.shortTermMemoryCount]}
+            values={[modelPrefs.preferences!.memory.shortTermMemoryCount]}
             onChange={handleShortTermChange}
             min={MEMORY_CONFIG.shortTerm.min}
             max={MEMORY_CONFIG.shortTerm.max}
@@ -95,7 +97,10 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
         <div class="relative">
           <MemorySlider
             label="Long Term Memory"
-            values={preferences!.memory.longTermMemoryChain.slice(0, 2)}
+            values={modelPrefs.preferences!.memory.longTermMemoryChain.slice(
+              0,
+              2
+            )}
             onChange={handleLongTermChange}
             min={MEMORY_CONFIG.longTerm.min}
             max={MEMORY_CONFIG.longTerm.max}
@@ -134,9 +139,15 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
           </h4>
           <div class="h-64">
             <MemoryVisualization
-              shortTermCount={preferences!.memory.shortTermMemoryCount}
-              longTermLevel1={preferences!.memory.longTermMemoryChain[0] || 0}
-              longTermLevel2={preferences!.memory.longTermMemoryChain[1] || 0}
+              shortTermCount={
+                modelPrefs.preferences!.memory.shortTermMemoryCount
+              }
+              longTermLevel1={
+                modelPrefs.preferences!.memory.longTermMemoryChain[0] || 0
+              }
+              longTermLevel2={
+                modelPrefs.preferences!.memory.longTermMemoryChain[1] || 0
+              }
               class="w-full h-full"
             />
           </div>
