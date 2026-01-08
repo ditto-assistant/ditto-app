@@ -1,6 +1,5 @@
 import {
   Brain,
-  ChevronDown,
   FileText,
   LucideIcon,
   Pause,
@@ -60,7 +59,9 @@ const TopBar: Component = () => {
       role="banner"
       class={cn(
         "top-bar w-full backdrop-blur-md border-b border-border/50",
-        "px-4 py-4 flex items-center justify-between relative z-10"
+        "px-4 flex items-center justify-between relative z-10",
+        // Expand height when audio controls are shown
+        showAudioControls() ? "py-2" : "py-4"
       )}
       style={{
         background:
@@ -134,157 +135,157 @@ const TopBarAudioControls: Component = () => {
   }
 
   return (
-    <div class="flex items-center gap-1">
-      {/* Rewind 15s */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-8 w-8 p-0 flex flex-col items-center justify-center gap-0"
-            onClick={() => rewind(15)}
-            disabled={isLoading() || duration() === 0}
-            aria-label="Rewind 15 seconds"
-          >
-            <RotateCcw class="h-4 w-4 shrink-0" />
-            <span class="text-[8px] font-semibold leading-none">15</span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Rewind 15s</TooltipContent>
-      </Tooltip>
+    <div class="flex flex-col items-center gap-1 w-full max-w-md">
+      {/* Controls Row */}
+      <div class="flex items-center gap-1">
+        {/* Rewind 15s */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-7 w-7 p-0 flex flex-col items-center justify-center gap-0"
+              onClick={() => rewind(15)}
+              disabled={isLoading() || duration() === 0}
+              aria-label="Rewind 15 seconds"
+            >
+              <RotateCcw class="h-3.5 w-3.5 shrink-0" />
+              <span class="text-[7px] font-semibold leading-none">15</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Rewind 15s</TooltipContent>
+        </Tooltip>
 
-      {/* Play/Pause */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-10 w-10 p-0 rounded-full ring-1 ring-primary/50"
-            onClick={isPlaying() ? pause : resume}
-            disabled={isLoading()}
-            aria-label={isPlaying() ? "Pause" : "Play"}
-          >
-            <Show when={isLoading()}>
-              <div class="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-            </Show>
-            <Show when={!isLoading() && isPlaying()}>
-              <Pause class="h-5 w-5" />
-            </Show>
-            <Show when={!isLoading() && !isPlaying()}>
-              <Play class="h-5 w-5" />
-            </Show>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          {isPlaying() ? "Pause" : "Play"}
-        </TooltipContent>
-      </Tooltip>
+        {/* Play/Pause */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-8 w-8 p-0 rounded-full ring-1 ring-primary/50"
+              onClick={isPlaying() ? pause : resume}
+              disabled={isLoading()}
+              aria-label={isPlaying() ? "Pause" : "Play"}
+            >
+              <Show when={isLoading()}>
+                <div class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+              </Show>
+              <Show when={!isLoading() && isPlaying()}>
+                <Pause class="h-4 w-4" />
+              </Show>
+              <Show when={!isLoading() && !isPlaying()}>
+                <Play class="h-4 w-4" />
+              </Show>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {isPlaying() ? "Pause" : "Play"}
+          </TooltipContent>
+        </Tooltip>
 
-      {/* Forward 15s */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-8 w-8 p-0 flex flex-col items-center justify-center gap-0"
-            onClick={() => forward(15)}
-            disabled={isLoading() || duration() === 0}
-            aria-label="Forward 15 seconds"
-          >
-            <RotateCw class="h-4 w-4 shrink-0" />
-            <span class="text-[8px] font-semibold leading-none">15</span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Forward 15s</TooltipContent>
-      </Tooltip>
+        {/* Forward 15s */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-7 w-7 p-0 flex flex-col items-center justify-center gap-0"
+              onClick={() => forward(15)}
+              disabled={isLoading() || duration() === 0}
+              aria-label="Forward 15 seconds"
+            >
+              <RotateCw class="h-3.5 w-3.5 shrink-0" />
+              <span class="text-[7px] font-semibold leading-none">15</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Forward 15s</TooltipContent>
+        </Tooltip>
 
-      {/* Scrubber Popover */}
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-8 w-8 p-0"
-            aria-label="Show scrubber"
-            title="Show scrubber"
-          >
-            <ChevronDown class="h-4 w-4" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverPortal>
-          <PopoverContent class="w-80 p-3">
-            <div class="space-y-3">
-              {/* Progress Bar */}
-              <div class="flex items-center gap-3">
-                <span class="text-xs font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem]">
-                  {formatTime(currentTime())}
-                </span>
-
-                <div class="flex-1 min-w-0">
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    value={progressPercent()}
-                    onInput={handleProgressChange}
-                    disabled={isLoading() || duration() === 0}
-                    class={cn(
-                      "h-1.5 w-full cursor-pointer rounded-full appearance-none transition-opacity",
-                      "bg-muted",
-                      "[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:border-0",
-                      "[&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-primary [&::-moz-range-thumb]:cursor-pointer [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:shadow-sm",
-                      "[&::-moz-range-track]:bg-transparent [&::-moz-range-track]:border-0",
-                      (isLoading() || duration() === 0) &&
-                        "opacity-50 cursor-not-allowed"
-                    )}
-                    style={{
-                      background:
-                        duration() > 0
-                          ? `linear-gradient(to right, hsl(var(--primary)) 0%, hsl(var(--primary)) ${progressPercent()}%, hsl(var(--muted)) ${progressPercent()}%, hsl(var(--muted)) 100%)`
-                          : undefined,
-                    }}
-                  />
-                </div>
-
-                <span class="text-xs font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem]">
-                  {formatTime(duration())}
-                </span>
-              </div>
-
-              {/* Transcript Section */}
-              <Show when={transcript()}>
-                <div class="border-t pt-3">
-                  <h4 class="text-xs font-semibold text-foreground/70 mb-2 flex items-center gap-1">
+        {/* Transcript Popover */}
+        <Show when={transcript()}>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 p-0"
+                aria-label="Show transcript"
+                title="Show transcript"
+              >
+                <FileText class="h-3.5 w-3.5" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverPortal>
+              <PopoverContent class="w-80 p-3">
+                <div class="space-y-2">
+                  <h4 class="text-xs font-semibold text-foreground/70 flex items-center gap-1">
                     <FileText class="h-3 w-3" />
                     Transcript
                   </h4>
-                  <ScrollArea class="h-32">
+                  <ScrollArea class="h-48">
                     <p class="text-sm text-foreground/90 whitespace-pre-wrap">
                       {transcript()}
                     </p>
                   </ScrollArea>
                 </div>
-              </Show>
-            </div>
-          </PopoverContent>
-        </PopoverPortal>
-      </Popover>
+              </PopoverContent>
+            </PopoverPortal>
+          </Popover>
+        </Show>
 
-      {/* Stop/Close */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-8 w-8 p-0"
-            onClick={stop}
-            aria-label="Stop audio"
-          >
-            <X class="h-4 w-4" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Stop</TooltipContent>
-      </Tooltip>
+        {/* Stop/Close */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-7 w-7 p-0"
+              onClick={stop}
+              aria-label="Stop audio"
+            >
+              <X class="h-3.5 w-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Stop</TooltipContent>
+        </Tooltip>
+      </div>
+
+      {/* Scrubber Row - Always visible */}
+      <div class="flex items-center gap-2 w-full">
+        <span class="text-[10px] font-medium text-foreground/70 whitespace-nowrap min-w-[2rem] text-right">
+          {formatTime(currentTime())}
+        </span>
+
+        <div class="flex-1 min-w-0">
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={progressPercent()}
+            onInput={handleProgressChange}
+            disabled={isLoading() || duration() === 0}
+            class={cn(
+              "h-1.5 w-full cursor-pointer rounded-full appearance-none transition-opacity",
+              "bg-muted",
+              "[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:shadow-sm [&::-webkit-slider-thumb]:border-0",
+              "[&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-primary [&::-moz-range-thumb]:cursor-pointer [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:shadow-sm",
+              "[&::-moz-range-track]:bg-transparent [&::-moz-range-track]:border-0",
+              (isLoading() || duration() === 0) &&
+                "opacity-50 cursor-not-allowed"
+            )}
+            style={{
+              background:
+                duration() > 0
+                  ? `linear-gradient(to right, hsl(var(--primary)) 0%, hsl(var(--primary)) ${progressPercent()}%, hsl(var(--muted)) ${progressPercent()}%, hsl(var(--muted)) 100%)`
+                  : undefined,
+            }}
+          />
+        </div>
+
+        <span class="text-[10px] font-medium text-foreground/70 whitespace-nowrap min-w-[2rem]">
+          {formatTime(duration())}
+        </span>
+      </div>
     </div>
   )
 }
