@@ -807,14 +807,14 @@ const ChatFeed: Component = () => {
 
   const { addTimeout, clearAllTimeouts } = useTimeoutCleanup()
 
-  // Check if there's an optimistic message
-  const hasOptimisticMessages = !!optimisticMessage()
+  // Check if there's an optimistic message (reactive accessor for SolidJS)
+  const hasOptimisticMessages = () => !!optimisticMessage()
 
   createEffect(() => {
     if (
       messagesVisible() &&
       forceScrollToBottomRef.current &&
-      hasOptimisticMessages
+      hasOptimisticMessages()
     ) {
       // Check if user has manually scrolled up before forcing scroll
       const scrollContainer = messagesScrollViewRef.current
@@ -1040,7 +1040,7 @@ const ChatFeed: Component = () => {
           onScrollToTopRef={detectScrollToTopRef}
           forceScrollToBottomRef={forceScrollToBottomRef}
           scrollContainerRefExternal={messagesScrollViewRef}
-          hasOptimisticMessages={hasOptimisticMessages}
+          hasOptimisticMessages={hasOptimisticMessages()}
           onManualScrollStateChange={(isManualScrolling) => {
             manualScrollStateRef = isManualScrolling
           }}

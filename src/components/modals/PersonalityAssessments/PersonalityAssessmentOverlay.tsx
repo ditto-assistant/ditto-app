@@ -70,9 +70,9 @@ export default function PersonalityAssessmentOverlay() {
   const { assessments, loading, error, refetch } = usePersonalityAssessments(
     user()?.uid
   )
-  const { data: syncStatusData } = usePersonalitySyncStatus(user()?.uid)
-  const { data: lastSyncStatusData, isLoading: loadingLastSync } =
-    usePersonalityLastSync(user()?.uid)
+  // Don't destructure solid-query results - access properties directly to maintain reactivity
+  const syncStatusQuery = usePersonalitySyncStatus(user()?.uid)
+  const lastSyncQuery = usePersonalityLastSync(user()?.uid)
   const updateSyncStatus = useUpdatePersonalitySyncStatus()
   const [selectedAssessment, setSelectedAssessment] =
     createSignal<PersonalityAssessment | null>(null)
@@ -81,21 +81,23 @@ export default function PersonalityAssessmentOverlay() {
   // Derive sync state from API data
   const isSyncing = createMemo(
     () =>
-      syncStatusData?.status === "processing" ||
-      syncStatusData?.status === "completed"
+      syncStatusQuery.data?.status === "processing" ||
+      syncStatusQuery.data?.status === "completed"
   )
-  const syncStatus = createMemo(() => syncStatusData?.message || null)
+  const syncStatus = createMemo(() => syncStatusQuery.data?.message || null)
 
   // Use rate limit data from Python service, fallback to Firestore status if not available
   const lastSyncStatus = createMemo((): LastSyncStatus | null => {
-    if (lastSyncStatusData) {
+    const lastSyncData = lastSyncQuery.data
+    const syncStatusData = syncStatusQuery.data
+    if (lastSyncData) {
       return {
-        can_sync: lastSyncStatusData.can_sync,
-        last_sync_time: lastSyncStatusData.last_sync_time || null,
-        hours_until_next_sync: lastSyncStatusData.hours_until_next_sync,
-        reason: lastSyncStatusData.reason,
-        is_processing: lastSyncStatusData.is_processing,
-        status: lastSyncStatusData.status || undefined,
+        can_sync: lastSyncData.can_sync,
+        last_sync_time: lastSyncData.last_sync_time || null,
+        hours_until_next_sync: lastSyncData.hours_until_next_sync,
+        reason: lastSyncData.reason,
+        is_processing: lastSyncData.is_processing,
+        status: lastSyncData.status || undefined,
       }
     }
     // Fallback to Firestore status if Python service data not available
@@ -126,12 +128,13 @@ export default function PersonalityAssessmentOverlay() {
 
   // Handle sync completion
   createEffect(() => {
-    if (syncStatusData?.status === "completed") {
+    const syncData = syncStatusQuery.data
+    if (syncData?.status === "completed") {
       refetch()
-    } else if (syncStatusData?.status === "error") {
+    } else if (syncData?.status === "error") {
       toast.error(
-        syncStatusData.error ||
-          syncStatusData.message ||
+        syncData.error ||
+          syncData.message ||
           "Ditto couldn't update their understanding"
       )
     }
@@ -785,7 +788,9 @@ export default function PersonalityAssessmentOverlay() {
             </div>
 
             {/* Loading State */}
-            <Show when={loading() || memoryCountLoading || loadingLastSync}>
+            <Show
+              when={loading() || memoryCountLoading || lastSyncQuery.isLoading}
+            >
               <div class="flex items-center justify-center h-64">
                 <div class="flex flex-col items-center gap-4">
                   <div class="relative">
@@ -802,7 +807,10 @@ export default function PersonalityAssessmentOverlay() {
             {/* Error State */}
             <Show
               when={
-                !loading() && !memoryCountLoading && !loadingLastSync && error()
+                !loading() &&
+                !memoryCountLoading &&
+                !lastSyncQuery.isLoading &&
+                error()
               }
             >
               <div class="flex flex-col items-center justify-center h-64">
@@ -860,7 +868,7 @@ export default function PersonalityAssessmentOverlay() {
               when={
                 !loading() &&
                 !memoryCountLoading &&
-                !loadingLastSync &&
+                !lastSyncQuery.isLoading &&
                 !error() &&
                 assessments().length === 0 &&
                 !isSyncing()
@@ -999,7 +1007,7 @@ export default function PersonalityAssessmentOverlay() {
               when={
                 !loading() &&
                 !memoryCountLoading &&
-                !loadingLastSync &&
+                !lastSyncQuery.isLoading &&
                 !error() &&
                 assessments().length > 0
               }

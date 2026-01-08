@@ -70,10 +70,17 @@ export function MemoryCountProvider(props: MemoryCountProviderProps) {
     }
   })
 
+  // Use getters to maintain reactivity - solid-query properties are reactive
   const contextValue: MemoryCountContextValue = {
-    count: query.data?.count ?? 0,
-    loading: query.isLoading,
-    error: query.error?.message ?? null,
+    get count() {
+      return query.data?.count ?? 0
+    },
+    get loading() {
+      return query.isLoading
+    },
+    get error() {
+      return query.error?.message ?? null
+    },
     refetch: () =>
       queryClient.invalidateQueries({
         queryKey: ["memory-count", user()?.uid],

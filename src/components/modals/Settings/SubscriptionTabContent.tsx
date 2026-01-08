@@ -117,14 +117,14 @@ const NameEditForm: Component<{
 const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
 
 const SubscriptionTabContent: Component = () => {
-  const { data: user, isLoading: isUserLoading } = useUser()
+  // Don't destructure solid-query results - access properties directly to maintain reactivity
+  const userQuery = useUser()
+  const subscriptionQuery = useSubscriptionTiers()
   const [isYearly, setIsYearly] = createSignal(false)
   const [isEditingName, setIsEditingName] = createSignal(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
   const token = useAuthToken()
-  const { data: subscriptionData, isLoading: isLoadingSubscriptions } =
-    useSubscriptionTiers()
   const { createOpenHandler, createCloseHandler } = useModal()
   const openTokenModal = createOpenHandler("tokenCheckout")
   const closeSettingsModal = createCloseHandler("settings")
@@ -132,8 +132,8 @@ const SubscriptionTabContent: Component = () => {
   const { openWhatsNew } = useWhatsNew()
 
   const selectedPlan = createMemo(() => {
-    if (!subscriptionData?.tiers) return ""
-    const defaultTier = subscriptionData.tiers[0]
+    if (!subscriptionQuery.data?.tiers) return ""
+    const defaultTier = subscriptionQuery.data.tiers[0]
     const defaultPrice = defaultTier?.prices.find(
       (p) => p.interval === (isYearly() ? "year" : "month")
     )
@@ -150,9 +150,9 @@ const SubscriptionTabContent: Component = () => {
   }
 
   // Compute derived values as functions for reactivity
-  const userData = () => user
+  const userData = () => userQuery.data
   const isSubscribed = () => {
-    const u = user
+    const u = userQuery.data
     return (
       u &&
       u.subscriptionStatus !== "free" &&
@@ -165,8 +165,8 @@ const SubscriptionTabContent: Component = () => {
       when={
         !auth.isLoading() &&
         !token.loading &&
-        !isLoadingSubscriptions &&
-        !isUserLoading
+        !subscriptionQuery.isLoading &&
+        !userQuery.isLoading
       }
       fallback={
         <div class="p-4 space-y-6">
@@ -272,7 +272,7 @@ const SubscriptionTabContent: Component = () => {
                               : "bg-secondary text-secondary-foreground"
                           )}
                         >
-                          {subscriptionData?.tiers.find(
+                          {subscriptionQuery.data?.tiers.find(
                             (tier) =>
                               tier.planTier === (userData()?.planTier || 0)
                           )?.name || "Free"}
@@ -329,7 +329,7 @@ const SubscriptionTabContent: Component = () => {
                         class="mb-6"
                       />
                       <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                        <For each={subscriptionData?.tiers}>
+                        <For each={subscriptionQuery.data?.tiers}>
                           {(tier) => (
                             <SubscriptionCard
                               tier={tier}
