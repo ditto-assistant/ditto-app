@@ -1,9 +1,6 @@
-"use client"
-
 import { ToggleButton as TogglePrimitive } from "@kobalte/core/toggle-button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { ComponentProps } from "solid-js"
-
 import { cn } from "@/lib/utils"
 
 const toggleVariants = cva(

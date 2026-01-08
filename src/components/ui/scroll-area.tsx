@@ -1,7 +1,4 @@
-"use client"
-
-import { ComponentProps, createSignal, onCleanup, onMount } from "solid-js"
-
+import { ComponentProps } from "solid-js"
 import { cn } from "@/lib/utils"
 
 // Note: Kobalte doesn't have a ScrollArea component, so this uses native scrolling

@@ -21,8 +21,10 @@ interface SeedMemoriesDisplayProps {
   }>
 }
 
-export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
-  const { showMemoryNode } = createMemoryNodeViewer()
+export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
+  // Use optional: true to gracefully handle cases where provider isn't available
+  // (e.g., during navigation errors or when rendered outside the provider tree)
+  const memoryNodeViewer = createMemoryNodeViewer({ optional: true })
   const { user } = useAuth()
   const { confirmMemoryDeletion } = createMemoryDeletion()
   const [isExpanded, setIsExpanded] = createSignal(false) // Default to collapsed
@@ -43,7 +45,7 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
     >()
 
     // Initialize all memories
-    memories.forEach((mem) => {
+    props.memories.forEach((mem) => {
       memoryMap.set(mem.pairID, {
         pairID: mem.pairID,
         parent: mem.parent,
@@ -54,7 +56,7 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
     })
 
     // Build parent-child relationships
-    memories.forEach((mem) => {
+    props.memories.forEach((mem) => {
       if (mem.parent) {
         const parent = memoryMap.get(mem.parent)
         if (parent) {
@@ -91,7 +93,7 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
       }
 
       if (memoryResult.ok) {
-        showMemoryNode(memoryResult.ok, handleDelete)
+        memoryNodeViewer.showMemoryNode(memoryResult.ok, handleDelete)
       }
     } catch (error) {
       console.error("Error fetching memory:", error)
@@ -186,7 +188,7 @@ export function SeedMemoriesDisplay({ memories }: SeedMemoriesDisplayProps) {
               <Eye size={16} class="text-purple-600 dark:text-purple-400" />
               <div class="flex-1">
                 <span class="text-sm font-medium text-purple-700 dark:text-purple-300">
-                  Seed Memories ({memories.length})
+                  Seed Memories ({props.memories.length})
                 </span>
               </div>
               <Show

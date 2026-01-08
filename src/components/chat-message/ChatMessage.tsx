@@ -1,4 +1,4 @@
-import { Show } from "solid-js"
+import { mergeProps, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -41,59 +41,59 @@ interface ChatMessageProps {
   outputParts?: ContentV2[]
 }
 
-export default function ChatMessage({
-  content,
-  timestamp,
-  isUser,
-  isOptimistic = false,
-  menuProps,
-  showSyncIndicator = false,
-  syncStage = 1,
-  hideActions = {},
-  imagePartial,
-  inputParts,
-  outputParts,
-}: ChatMessageProps) {
+export default function ChatMessage(rawProps: ChatMessageProps) {
+  // SolidJS: Use mergeProps for defaults instead of destructuring
+  const props = mergeProps(
+    {
+      isOptimistic: false,
+      showSyncIndicator: false,
+      syncStage: 1,
+      hideActions: {},
+    },
+    rawProps
+  )
+
   const userAvatar = useUserAvatar()
-  const avatar = isUser ? (userAvatar ?? DEFAULT_USER_AVATAR) : DITTO_AVATAR
+  const avatar = () =>
+    props.isUser ? (userAvatar ?? DEFAULT_USER_AVATAR) : DITTO_AVATAR
   const { fontSize } = useFontSize()
   const { confirmMemoryDeletion } = useMemoryDeletion()
   const { refetch } = useConversationHistory()
 
   const onDelete = () => {
     triggerHaptic(HapticPattern.Light)
-    if (isOptimistic) return
-    confirmMemoryDeletion(menuProps.id, {
+    if (props.isOptimistic) return
+    confirmMemoryDeletion(props.menuProps.id, {
       onSuccess: () => {
         refetch()
       },
     })
   }
 
-  // Check if we have content to render
-  const hasContent =
-    content ||
-    (outputParts && outputParts.length > 0) ||
-    (inputParts && inputParts.length > 0)
+  // Check if we have content to render - make it reactive with getter
+  const hasContent = () =>
+    props.content ||
+    (props.outputParts && props.outputParts.length > 0) ||
+    (props.inputParts && props.inputParts.length > 0)
 
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
       class={cn(
         "flex flex-col w-full", // stack each message
-        isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
+        props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
       )}
     >
       {/* Chat bubble - only render if there's content or it's not an empty optimistic message */}
-      <Show when={hasContent}>
+      <Show when={hasContent()}>
         <div class="max-w-[95%] pt-2 overflow-visible relative">
           <Card
             class={cn(
               "py-0",
-              isUser
+              props.isUser
                 ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
                 : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
-              isOptimistic && "border border-dashed border-opacity-20"
+              props.isOptimistic && "border border-dashed border-opacity-20"
             )}
           >
             <CardContent class="p-3 sm:p-4 relative">
@@ -107,20 +107,29 @@ export default function ChatMessage({
                 )}
               >
                 {/* Render v2 parts if provided (images/files already presigned) */}
-                <Show when={inputParts && isUser}>
-                  <MessagePartsRenderer parts={inputParts!} keyPrefix="in" />
+                <Show when={props.inputParts && props.isUser}>
+                  <MessagePartsRenderer
+                    parts={props.inputParts!}
+                    keyPrefix="in"
+                  />
                 </Show>
-                <Show when={outputParts && !isUser}>
-                  <MessagePartsRenderer parts={outputParts!} keyPrefix="out" />
+                <Show when={props.outputParts && !props.isUser}>
+                  <MessagePartsRenderer
+                    parts={props.outputParts!}
+                    keyPrefix="out"
+                  />
                 </Show>
 
-                <MarkdownRenderer>{content}</MarkdownRenderer>
+                <MarkdownRenderer>{props.content}</MarkdownRenderer>
               </div>
               {/* Sync Indicator - keep inside bubble when syncing */}
-              <Show when={!isUser && showSyncIndicator}>
+              <Show when={!props.isUser && props.showSyncIndicator}>
                 <div class="flex items-center mt-2">
                   <div class="text-xs opacity-70">
-                    <SyncIndicator isVisible={true} currentStage={syncStage} />
+                    <SyncIndicator
+                      isVisible={true}
+                      currentStage={props.syncStage}
+                    />
                   </div>
                 </div>
               </Show>
@@ -133,34 +142,34 @@ export default function ChatMessage({
       <div
         class={cn(
           "mt-1.5 mb-1.5 flex items-center gap-2 w-full",
-          isUser ? "flex-row-reverse" : "flex-row"
+          props.isUser ? "flex-row-reverse" : "flex-row"
         )}
       >
         {/* Avatar */}
         <div
           class="shrink-0"
           role="img"
-          aria-label={isUser ? "User message" : "Ditto assistant message"}
+          aria-label={props.isUser ? "User message" : "Ditto assistant message"}
         >
           <Avatar class="h-7 w-7 ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50">
             <AvatarImage
-              src={avatar}
-              alt={isUser ? "User Avatar" : "Ditto Avatar"}
+              src={avatar()}
+              alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
               class="object-cover"
               draggable={false}
             />
             <AvatarFallback aria-hidden="true">
-              {isUser ? "U" : "D"}
+              {props.isUser ? "U" : "D"}
             </AvatarFallback>
           </Avatar>
         </div>
 
         <Show
-          when={!isOptimistic}
+          when={!props.isOptimistic}
           fallback={
-            <Show when={isUser} fallback={<TypingIndicator />}>
+            <Show when={props.isUser} fallback={<TypingIndicator />}>
               <div class="text-xs opacity-70 shrink-0">
-                {formatChatTimestamp(timestamp)}
+                {formatChatTimestamp(props.timestamp)}
               </div>
             </Show>
           }
@@ -168,39 +177,39 @@ export default function ChatMessage({
           <div
             class={cn(
               "flex items-center gap-1.5 flex-1",
-              isUser ? "flex-row-reverse" : "flex-row"
+              props.isUser ? "flex-row-reverse" : "flex-row"
             )}
           >
             <div class="text-xs opacity-70 shrink-0">
-              {formatChatTimestamp(timestamp)}
+              {formatChatTimestamp(props.timestamp)}
             </div>
 
             <MessageActions
-              isUser={isUser}
-              pairID={menuProps.id}
-              showSyncIndicator={showSyncIndicator}
-              hideActions={hideActions}
+              isUser={props.isUser}
+              pairID={props.menuProps.id}
+              showSyncIndicator={props.showSyncIndicator}
+              hideActions={props.hideActions}
               onCopy={() => {
                 triggerHaptic(HapticPattern.Light)
 
                 // Collect all text content first
                 let textToCopy = ""
 
-                if (inputParts) {
-                  for (let i = 0; i < inputParts.length; i++) {
-                    if (inputParts[i].type === "text") {
-                      textToCopy += inputParts[i].content
+                if (props.inputParts) {
+                  for (let i = 0; i < props.inputParts.length; i++) {
+                    if (props.inputParts[i].type === "text") {
+                      textToCopy += props.inputParts[i].content
                     }
                   }
-                } else if (outputParts) {
-                  for (let i = 0; i < outputParts.length; i++) {
-                    if (outputParts[i].type === "text") {
-                      textToCopy += outputParts[i].content
+                } else if (props.outputParts) {
+                  for (let i = 0; i < props.outputParts.length; i++) {
+                    if (props.outputParts[i].type === "text") {
+                      textToCopy += props.outputParts[i].content
                     }
                   }
-                } else if (content) {
+                } else if (props.content) {
                   // legacy support, todo remove this once we've migrated all messages
-                  textToCopy = content
+                  textToCopy = props.content
                 }
 
                 // Copy once with single toast
@@ -217,7 +226,7 @@ export default function ChatMessage({
                 }
               }}
               onDelete={onDelete}
-              onShowMemories={menuProps.onShowMemories}
+              onShowMemories={props.menuProps.onShowMemories}
             />
           </div>
         </Show>

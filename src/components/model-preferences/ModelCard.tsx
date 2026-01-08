@@ -60,7 +60,7 @@ export const ModelCard: Component<ModelCardProps> = (props) => {
         "model-card group relative flex flex-col gap-2 p-2 rounded-md transition-all duration-200 hover:bg-muted/50 cursor-pointer",
         props.isSelected && "bg-muted/50"
       )}
-      onClick={props.isAccessible ? props.onSelect : undefined}
+      onClick={() => props.isAccessible && props.onSelect()}
     >
       {/* Album Art Area */}
       <div

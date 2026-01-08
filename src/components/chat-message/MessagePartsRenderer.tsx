@@ -41,10 +41,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     Record<string, boolean>
   >({})
 
-  const toggleCollapsed = (key: string) => {
+  // Use direct state setter instead of toggle to work correctly with Kobalte's onOpenChange
+  const setOpenState = (key: string, isOpen: boolean) => {
     setCollapsedStates((prev) => ({
       ...prev,
-      [key]: prev[key] === undefined ? false : !prev[key],
+      [key]: isOpen,
     }))
   }
 
@@ -179,7 +180,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return (
           <Collapsible
             open={getToolCallOpen()}
-            onOpenChange={() => toggleCollapsed(toolCallKey)}
+            onOpenChange={(isOpen) => setOpenState(toolCallKey, isOpen)}
           >
             <div class="bg-muted/50 rounded-md border border-border">
               <CollapsibleTrigger asChild>
@@ -248,7 +249,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return (
           <Collapsible
             open={getImageOpen()}
-            onOpenChange={() => toggleCollapsed(imageToolResultKey)}
+            onOpenChange={(isOpen) => setOpenState(imageToolResultKey, isOpen)}
           >
             <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
               <CollapsibleTrigger asChild>
@@ -344,7 +345,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   return (
                     <Collapsible
                       open={getQueryOpen()}
-                      onOpenChange={() => toggleCollapsed(queryKey)}
+                      onOpenChange={(isOpen) => setOpenState(queryKey, isOpen)}
                     >
                       <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
                         <CollapsibleTrigger asChild>
@@ -412,7 +413,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           return (
             <Collapsible
               open={getReadLinksOpen()}
-              onOpenChange={() => toggleCollapsed(toolResultKey)}
+              onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
             >
               <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
                 <CollapsibleTrigger asChild>
@@ -473,7 +474,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return (
           <Collapsible
             open={getResultOpen()}
-            onOpenChange={() => toggleCollapsed(toolResultKey)}
+            onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
           >
             <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
               <CollapsibleTrigger asChild>
@@ -560,7 +561,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return (
           <Collapsible
             open={getReasoningOpen()}
-            onOpenChange={() => toggleCollapsed(reasoningKey)}
+            onOpenChange={(isOpen) => setOpenState(reasoningKey, isOpen)}
           >
             <div class="bg-blue-50 dark:bg-blue-950/20 rounded-md border border-blue-200 dark:border-blue-800">
               <CollapsibleTrigger asChild>

@@ -1,5 +1,5 @@
 import { marked } from "marked"
-import { createMemo } from "solid-js"
+import { createMemo, Show } from "solid-js"
 import "./MarkdownRenderer.css"
 
 // Configure marked for safe rendering
@@ -23,10 +23,13 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     return marked.parse(props.children) as string
   })
 
-  if (!props.children || typeof props.children !== "string") return null
+  // SolidJS: Use Show for reactive conditional rendering instead of early return
+  const hasContent = () => props.children && typeof props.children === "string"
 
   return (
-    <div class={`markdown-content ${cssClass()}`} innerHTML={htmlContent()} />
+    <Show when={hasContent()}>
+      <div class={`markdown-content ${cssClass()}`} innerHTML={htmlContent()} />
+    </Show>
   )
 }
 

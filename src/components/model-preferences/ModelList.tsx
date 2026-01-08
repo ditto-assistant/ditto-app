@@ -27,7 +27,8 @@ interface ModelListProps {
 export const ModelList = (props: ModelListProps) => {
   const userQuery = useUser()
   const { createOpenHandler } = useModal()
-  const { preferences, updatePreferences } = useModelPreferences()
+  // Don't destructure - maintain SolidJS getter reactivity
+  const modelPrefs = useModelPreferences()
   const [selectedModelDetails, setSelectedModelDetails] = createSignal<
     LLMModel | ImageModel | null
   >(null)
@@ -84,7 +85,7 @@ export const ModelList = (props: ModelListProps) => {
   // Determines if an item is selected
   const isModelSelected = (item: LLMModel | ImageModel) => {
     if (isLLMGroup()) {
-      return item.name === preferences?.mainModel
+      return item.name === modelPrefs.preferences?.mainModel
     }
     return false
   }
@@ -101,7 +102,7 @@ export const ModelList = (props: ModelListProps) => {
   const viewMode = () => props.viewMode ?? "grid"
 
   return (
-    <Show when={user() && preferences} fallback={null}>
+    <Show when={user() && modelPrefs.preferences} fallback={null}>
       <Show
         when={props.models.length > 0}
         fallback={
@@ -178,7 +179,7 @@ export const ModelList = (props: ModelListProps) => {
                         }
                         onSelect={() => {
                           triggerHaptic(VibrationPatterns.Success)
-                          updatePreferences({ mainModel: item.name })
+                          modelPrefs.updatePreferences({ mainModel: item.name })
                         }}
                         onShowDetails={() => setSelectedModelDetails(item)}
                         redirectToSubscription={redirectToGeneralTab}
@@ -197,7 +198,7 @@ export const ModelList = (props: ModelListProps) => {
                       isAccessible={item.minimumTier <= (user()?.planTier || 0)}
                       onSelect={() => {
                         triggerHaptic(VibrationPatterns.Success)
-                        updatePreferences({ mainModel: item.name })
+                        modelPrefs.updatePreferences({ mainModel: item.name })
                       }}
                       onShowDetails={() => setSelectedModelDetails(item)}
                     />

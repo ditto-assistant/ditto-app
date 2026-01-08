@@ -26,14 +26,16 @@ const getVendorIcon = (vendor: Vendor, className?: string) => {
 }
 
 export const SelectedModel: Component = () => {
-  const { preferences } = useModelPreferences()
+  // Don't destructure - maintain SolidJS getter reactivity
+  const modelPrefs = useModelPreferences()
 
   const selectedModelId = createMemo(() => {
-    if (!preferences) return undefined
-    return preferences.mainModel as Model
+    if (!modelPrefs.preferences) return undefined
+    return modelPrefs.preferences.mainModel as Model
   })
 
-  const modelQuery = useLLMModelDetails(selectedModelId())
+  // Pass accessor, not value, for reactivity
+  const modelQuery = useLLMModelDetails(selectedModelId)
 
   const selectedModel = () => modelQuery.data
   const isLoading = () => modelQuery.isLoading

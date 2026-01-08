@@ -1,8 +1,5 @@
-"use client"
-
 import { Separator as SeparatorPrimitive } from "@kobalte/core/separator"
 import { ComponentProps } from "solid-js"
-
 import { cn } from "@/lib/utils"
 
 function Separator({

@@ -1,4 +1,3 @@
-import { Layers } from "lucide-solid"
 import { Component, For, JSX, Show } from "solid-js"
 import { FilterValues } from "@/hooks/useAllServices"
 import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
@@ -151,17 +150,6 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
               </button>
             )}
           </For>
-        </div>
-
-        {/* Collections / Other */}
-        <div class="space-y-1 mt-auto">
-          <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-            Collections
-          </h3>
-          <button class="w-full flex items-center gap-3 px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded-md transition-colors opacity-50 cursor-not-allowed">
-            <Layers class="w-4 h-4" />
-            My Favorites
-          </button>
         </div>
       </div>
     </Show>
