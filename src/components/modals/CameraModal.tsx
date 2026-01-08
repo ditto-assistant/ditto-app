@@ -211,7 +211,10 @@ export default function CameraModal(props: CameraModalProps) {
               <p class="text-white text-lg font-semibold">Camera Error</p>
               <p class="text-white/80 text-sm">{error()}</p>
               <button
-                onClick={handleClose}
+                onClick={() => {
+                  triggerHaptic(HapticPattern.Light)
+                  handleClose()
+                }}
                 class="mt-2 px-6 py-2 rounded-full bg-white/20 backdrop-blur-sm text-white hover:bg-white/30 transition-colors"
               >
                 Close
@@ -223,7 +226,10 @@ export default function CameraModal(props: CameraModalProps) {
         {/* Top bar with close button */}
         <div class="absolute top-0 left-0 right-0 flex justify-end p-4 z-10">
           <button
-            onClick={handleClose}
+            onClick={() => {
+              triggerHaptic(HapticPattern.Light)
+              handleClose()
+            }}
             class="p-3 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
             aria-label="Close camera"
           >
@@ -243,6 +249,7 @@ export default function CameraModal(props: CameraModalProps) {
             <button
               onClick={(e) => {
                 e.stopPropagation()
+                triggerHaptic(HapticPattern.Medium)
                 toggleCamera()
               }}
               class="p-4 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
@@ -256,6 +263,7 @@ export default function CameraModal(props: CameraModalProps) {
           <button
             onClick={(e) => {
               e.stopPropagation()
+              triggerHaptic(VibrationPatterns.Success)
               handleSnap()
             }}
             class="w-20 h-20 rounded-full bg-white border-4 border-white/20 shadow-lg hover:scale-105 transition-transform"

@@ -15,6 +15,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useModal } from "@/hooks/useModal"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import "./WidescreenLayout.css"
 import "@/components/modals/MemoryNetwork.css"
@@ -371,6 +372,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                   class="widescreen-resize-handle-collapse"
                   onClick={(e) => {
                     e.stopPropagation()
+                    triggerHaptic(HapticPattern.Light)
                     toggleCollapse()
                   }}
                   aria-label="Collapse sidebar"
@@ -407,6 +409,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                             "widescreen-sidebar-toggle-button-active"
                         )}
                         onClick={() => {
+                          triggerHaptic(HapticPattern.Light)
                           setShowDashboard(true)
                           setCurrentRootMemory(null)
                           userSelectedMemoryRef = null
@@ -423,6 +426,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                             "widescreen-sidebar-toggle-button-active"
                         )}
                         onClick={() => {
+                          triggerHaptic(HapticPattern.Light)
                           setShowDashboard(false)
                           // Auto-load latest message when switching to message view
                           const latestMessage = getLatestMessage()
@@ -495,7 +499,10 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
               <div class="widescreen-resize-handle widescreen-resize-handle-collapsed">
                 <button
                   class="widescreen-resize-handle-expand"
-                  onClick={toggleCollapse}
+                  onClick={() => {
+                    triggerHaptic(HapticPattern.Light)
+                    toggleCollapse()
+                  }}
                   aria-label="Expand memory network"
                 >
                   <ChevronLeft class="h-4 w-4" />

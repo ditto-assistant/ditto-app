@@ -41,6 +41,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
@@ -1261,7 +1262,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               <div class="flex items-center gap-2 flex-1">
                 <div class="flex bg-white dark:bg-transparent rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 p-1 h-10">
                   <button
-                    onClick={() => setViewMode("cards")}
+                    onClick={() => {
+                      triggerHaptic(HapticPattern.Light)
+                      setViewMode("cards")
+                    }}
                     class={cn(
                       "px-3 py-1 rounded-full text-xs font-medium transition-all",
                       viewMode() === "cards"
@@ -1272,7 +1276,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     Cards
                   </button>
                   <button
-                    onClick={() => setViewMode("graph")}
+                    onClick={() => {
+                      triggerHaptic(HapticPattern.Light)
+                      setViewMode("graph")
+                    }}
                     class={cn(
                       "px-3 py-1 rounded-full text-xs font-medium transition-all",
                       viewMode() === "graph"
@@ -1375,7 +1382,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             <div class="memory-network-controls">
               <button
                 class="memory-network-control-button"
-                onClick={fitAllNodes}
+                onClick={() => {
+                  triggerHaptic(HapticPattern.Light)
+                  fitAllNodes()
+                }}
                 title="Fit to screen"
               >
                 <Focus size={18} />
@@ -1390,7 +1400,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               >
                 <button
                   class="memory-network-control-button"
-                  onClick={() => setViewMode("cards")}
+                  onClick={() => {
+                    triggerHaptic(HapticPattern.Light)
+                    setViewMode("cards")
+                  }}
                   title="Switch to Card View"
                 >
                   <Grid3X3 size={18} />
@@ -1406,7 +1419,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               <Show when={viewMode() === "graph" && context() !== "minimap"}>
                 <button
                   class="memory-network-legend-toggle"
-                  onClick={() => setShowLegend(true)}
+                  onClick={() => {
+                    triggerHaptic(HapticPattern.Light)
+                    setShowLegend(true)
+                  }}
                   title="Show legend"
                 >
                   <Info size={16} />
@@ -1419,7 +1435,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 <span class="legend-title">Legend</span>
                 <button
                   class="legend-close"
-                  onClick={() => setShowLegend(false)}
+                  onClick={() => {
+                    triggerHaptic(HapticPattern.Light)
+                    setShowLegend(false)
+                  }}
                 >
                   <X size={14} />
                 </button>
@@ -1459,7 +1478,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 <div class="flex items-center justify-between">
                   <span>🧠 Neural Activity</span>
                   <button
-                    onClick={() => setShowNeuralActivity(false)}
+                    onClick={() => {
+                      triggerHaptic(HapticPattern.Light)
+                      setShowNeuralActivity(false)
+                    }}
                     class="text-white/60 hover:text-white/90 transition-colors p-1 rounded hover:bg-white/10"
                     title="Hide Neural Activity"
                   >
@@ -1509,7 +1531,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             }
           >
             <button
-              onClick={() => setShowNeuralActivity(true)}
+              onClick={() => {
+                triggerHaptic(HapticPattern.Light)
+                setShowNeuralActivity(true)
+              }}
               class="memory-network-control-button"
               style={{
                 position: "absolute",

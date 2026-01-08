@@ -10,6 +10,7 @@ import {
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useReducedMotion } from "@/hooks/useReducedMotion"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
 import {
   A11Y_CONSTANTS,
@@ -663,6 +664,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
           onClick={(e) => {
             e.stopPropagation()
             e.preventDefault()
+            triggerHaptic(HapticPattern.Light)
             // Clear all manual scrolling flags when user explicitly scrolls to bottom
             clearAllScrollFlags()
             scrollToBottom()

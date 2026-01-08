@@ -309,7 +309,10 @@ function MediaViewer(props: MediaViewerProps) {
             <div class="audio-player-controls">
               <button
                 class="media-control-button play-pause"
-                onClick={handlePlayPause}
+                onClick={() => {
+                  triggerHaptic(HapticPattern.Light)
+                  handlePlayPause()
+                }}
                 title={isPlaying() ? "Pause" : "Play"}
               >
                 <Show when={isPlaying()} fallback={<Play size={24} />}>
@@ -371,6 +374,7 @@ function MediaViewer(props: MediaViewerProps) {
                   class="media-control-button zoom-in"
                   onClick={(e) => {
                     e.stopPropagation()
+                    triggerHaptic(HapticPattern.Light)
                     handleZoomIn()
                   }}
                   title="Zoom In"
@@ -381,6 +385,7 @@ function MediaViewer(props: MediaViewerProps) {
                   class="media-control-button zoom-out"
                   onClick={(e) => {
                     e.stopPropagation()
+                    triggerHaptic(HapticPattern.Light)
                     handleZoomOut()
                   }}
                   title="Zoom Out"
@@ -391,6 +396,7 @@ function MediaViewer(props: MediaViewerProps) {
                   class="media-control-button reset"
                   onClick={(e) => {
                     e.stopPropagation()
+                    triggerHaptic(HapticPattern.Medium)
                     handleReset()
                   }}
                   title="Reset View"
@@ -444,6 +450,7 @@ function MediaViewer(props: MediaViewerProps) {
               class="media-control-button zoom-in"
               onClick={(e) => {
                 e.stopPropagation()
+                triggerHaptic(HapticPattern.Light)
                 handleZoomIn()
               }}
               title="Zoom In"
@@ -454,6 +461,7 @@ function MediaViewer(props: MediaViewerProps) {
               class="media-control-button zoom-out"
               onClick={(e) => {
                 e.stopPropagation()
+                triggerHaptic(HapticPattern.Light)
                 handleZoomOut()
               }}
               title="Zoom Out"
@@ -464,6 +472,7 @@ function MediaViewer(props: MediaViewerProps) {
               class="media-control-button reset"
               onClick={(e) => {
                 e.stopPropagation()
+                triggerHaptic(HapticPattern.Medium)
                 handleReset()
               }}
               title="Reset View"
