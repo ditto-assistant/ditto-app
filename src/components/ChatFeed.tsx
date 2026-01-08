@@ -701,14 +701,10 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 }
 
 const ChatFeed: Component = () => {
-  const {
-    messages,
-    optimisticMessage,
-    isLoading,
-    isFetchingNextPage,
-    hasNextPage,
-    fetchNextPage,
-  } = useConversationHistory()
+  // Note: Don't destructure isLoading, isFetchingNextPage, hasNextPage as they are getters
+  // and destructuring breaks SolidJS reactivity
+  const conversationHistory = useConversationHistory()
+  const { messages, optimisticMessage, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isMobile, isIOS } = getPlatformInfo()
   const { syncsInProgress, checkStatuses, isStreaming } =
@@ -919,7 +915,11 @@ const ChatFeed: Component = () => {
 
   createEffect(() => {
     // Don't check sync status while streaming - it causes excessive requests
-    if (!isLoading && !isStreaming && messages().length > 0) {
+    if (
+      !conversationHistory.isLoading &&
+      !isStreaming &&
+      messages().length > 0
+    ) {
       checkStatuses(messages().map((msg) => msg.id))
     }
   })
@@ -927,7 +927,10 @@ const ChatFeed: Component = () => {
   createEffect(() => {
     let isMounted = true
 
-    if (!isLoading && (messages().length > 0 || optimisticMessage())) {
+    if (
+      !conversationHistory.isLoading &&
+      (messages().length > 0 || optimisticMessage())
+    ) {
       requestAnimationFrame(() => {
         if (!isMounted) return
         if (isMobile && isIOS) {
@@ -949,7 +952,13 @@ const ChatFeed: Component = () => {
   })
 
   const handleScrollToTop = () => {
-    if (hasNextPage && !isLoading && !isFetchingNextPage && !fetchingRef) {
+    // Access query state as getters to maintain SolidJS reactivity
+    if (
+      conversationHistory.hasNextPage &&
+      !conversationHistory.isLoading &&
+      !conversationHistory.isFetchingNextPage &&
+      !fetchingRef
+    ) {
       fetchingRef = true
       setShouldFetchNext(true)
     }
@@ -1018,7 +1027,7 @@ const ChatFeed: Component = () => {
 
   return (
     <div class="chat-feed-container">
-      {isFetchingNextPage && (
+      {conversationHistory.isFetchingNextPage && (
         <div
           class="loading-indicator"
           style={{ position: "sticky", top: 0, "z-index": 10 }}
@@ -1028,7 +1037,7 @@ const ChatFeed: Component = () => {
         </div>
       )}
 
-      {isLoading ? (
+      {conversationHistory.isLoading ? (
         <div class="empty-chat-message">
           <div class="loading-spinner"></div>
           <p>Loading conversation...</p>
