@@ -1,25 +1,40 @@
 import { Trash } from "lucide-solid"
-import { Show } from "solid-js"
+import { createMemo, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
-import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
+import {
+  createMemoryNodeViewer,
+  globalNodeData,
+  setGlobalNodeData,
+} from "@/hooks/useMemoryNodeViewer"
+import { useModal } from "@/hooks/useModal"
 import ChatMessage from "../chat-message/ChatMessage"
 import { Button } from "../ui/button"
 import Modal from "./Modal"
 
 export default function MemoryNodeModal() {
-  const { nodeData, onDelete, hideMemoryNode } = useMemoryNodeViewer()
+  // Use optional mode since modal is rendered outside MemoryNodeViewerProvider
+  const viewer = createMemoryNodeViewer({ optional: true })
   const { showMemoryNetwork } = useMemoryNetwork()
+  const { createCloseHandler } = useModal()
+  const closeModal = createCloseHandler("memoryNodeViewer")
+
+  // Use context nodeData if available, otherwise fall back to global signal
+  // Global signal is used for memory links from MarkdownRenderer
+  const nodeData = createMemo(() => viewer.nodeData() || globalNodeData())
   const isRootNode = () => nodeData()?.depth === 0
 
   const handleDelete = () => {
     try {
       const data = nodeData()
-      const deleteCallback = onDelete()
+      const deleteCallback = viewer.onDelete()
       if (data && typeof deleteCallback === "function") {
         deleteCallback(data)
       }
-      hideMemoryNode()
+      // Clear both context and global signal
+      viewer.hideMemoryNode()
+      setGlobalNodeData(null)
+      closeModal()
     } catch (error) {
       console.error("Error deleting node:", error)
       toast.error("Failed to delete memory")

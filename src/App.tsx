@@ -26,7 +26,10 @@ import { ImageViewerProvider } from "@/hooks/useImageViewer"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import { MemoryCountProvider } from "@/hooks/useMemoryCount"
 import { MemoryNetworkProvider } from "@/hooks/useMemoryNetwork"
-import { MemoryNodeViewerProvider } from "@/hooks/useMemoryNodeViewer"
+import {
+  MemoryLinkHandler,
+  MemoryNodeViewerProvider,
+} from "@/hooks/useMemoryNodeViewer"
 import { ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { ModelPreferencesProvider } from "@/hooks/useModelPreferences"
 import { PromptStorageProvider } from "@/hooks/usePromptStorage"
@@ -110,14 +113,15 @@ function App() {
                 <FontSizeProvider>
                   <ConfirmationDialogProvider>
                     <MemoryNetworkProvider>
-                      <MemoryNodeViewerProvider>
-                        <ConversationProvider>
-                          <ServicesProvider>
-                            <PromptStorageProvider>
-                              <ComposeProvider>
-                                <MemorySyncProvider>
-                                  <ReadAloudProvider>
+                      <ConversationProvider>
+                        <ServicesProvider>
+                          <PromptStorageProvider>
+                            <ComposeProvider>
+                              <MemorySyncProvider>
+                                <ReadAloudProvider>
+                                  <MemoryNodeViewerProvider>
                                     <ModalProvider registry={modalRegistry}>
+                                      <MemoryLinkHandler />
                                       <ComposeModal />
                                       <AppErrorBoundary>
                                         <Router>
@@ -165,13 +169,13 @@ function App() {
                                       <UpdateNotification />
                                       <ToasterWrapper />
                                     </ModalProvider>
-                                  </ReadAloudProvider>
-                                </MemorySyncProvider>
-                              </ComposeProvider>
-                            </PromptStorageProvider>
-                          </ServicesProvider>
-                        </ConversationProvider>
-                      </MemoryNodeViewerProvider>
+                                  </MemoryNodeViewerProvider>
+                                </ReadAloudProvider>
+                              </MemorySyncProvider>
+                            </ComposeProvider>
+                          </PromptStorageProvider>
+                        </ServicesProvider>
+                      </ConversationProvider>
                     </MemoryNetworkProvider>
                   </ConfirmationDialogProvider>
                 </FontSizeProvider>
