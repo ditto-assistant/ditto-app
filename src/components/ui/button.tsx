@@ -49,6 +49,7 @@ function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
     "variant",
     "size",
     "as",
+    "onPointerDown",
   ])
 
   const handlePointerDown = (e: PointerEvent) => {
@@ -56,7 +57,9 @@ function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
     navigator.vibrate?.(local.variant === "destructive" ? 20 : 10)
 
     // Forward the original onPointerDown handler if it exists
-    ;(rest as { onPointerDown?: (e: PointerEvent) => void }).onPointerDown?.(e)
+    if (typeof local.onPointerDown === "function") {
+      local.onPointerDown(e)
+    }
   }
 
   return (
@@ -68,7 +71,7 @@ function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
         local.class || local.className
       )}
       {...rest}
-      onPointerDown={local.as ? rest.onPointerDown : handlePointerDown}
+      onPointerDown={local.as ? local.onPointerDown : handlePointerDown}
     />
   )
 }
