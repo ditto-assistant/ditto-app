@@ -1,21 +1,23 @@
 import { Image as ImagePrimitive } from "@kobalte/core/image"
-import { ComponentProps } from "solid-js"
+import { ComponentProps, JSX, splitProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
-function Avatar({
-  class: className,
-  ...props
-}: ComponentProps<typeof ImagePrimitive>) {
+// Avatar wraps Kobalte's Image which provides the context
+// Using splitProps to prevent class from being overwritten by spread
+function Avatar(props: ComponentProps<typeof ImagePrimitive> & { children?: JSX.Element }) {
+  const [local, rest] = splitProps(props, ["class", "children"])
   return (
     <ImagePrimitive
       data-slot="avatar"
       class={cn(
-        "relative flex size-8 shrink-0 overflow-hidden rounded-full",
-        className
+        "relative flex h-8 w-8 shrink-0 overflow-hidden rounded-full",
+        local.class
       )}
-      {...props}
-    />
+      {...rest}
+    >
+      {local.children}
+    </ImagePrimitive>
   )
 }
 

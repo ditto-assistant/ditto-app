@@ -371,6 +371,9 @@ export default function SendMessage(props: SendMessageProps) {
 
     setIsWaitingForResponse(true)
 
+    // Capture message value before any async operations or state changes
+    const messageText = message()
+
     try {
       const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
         await uploadFiles(userID, {
@@ -398,8 +401,8 @@ export default function SendMessage(props: SendMessageProps) {
         uploadedAudioURIs.length > 0
       const defaultText = "Please see the attached files in this message"
 
-      if (message().trim().length > 0) {
-        optimisticInput.push({ type: "text", content: message() })
+      if (messageText.trim().length > 0) {
+        optimisticInput.push({ type: "text", content: messageText })
       } else if (hasAttachments) {
         // Add default text when user sends only attachments
         optimisticInput.push({ type: "text", content: defaultText })
@@ -432,11 +435,11 @@ export default function SendMessage(props: SendMessageProps) {
       if (process.env.NODE_ENV === "development") {
         console.log(
           "📝 [SendMessage] Building input, message length:",
-          message().trim().length
+          messageText.trim().length
         )
       }
-      if (message().trim().length > 0) {
-        input.push({ type: "text", content: message() })
+      if (messageText.trim().length > 0) {
+        input.push({ type: "text", content: messageText })
       } else if (hasAttachments) {
         // Add default text when user sends only attachments
         input.push({ type: "text", content: defaultText })

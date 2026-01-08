@@ -1,5 +1,5 @@
 import { useNavigate } from "@solidjs/router"
-import { Accessor, Show } from "solid-js"
+import { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import { deleteUserAccount } from "@/api/userContent"
 import { Button } from "@/components/ui/button"
@@ -113,13 +113,12 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   }
 
   return (
-    <Show when={isOpen()}>
-      <Dialog
-        open={isOpen()}
-        onOpenChange={props.isNewAccount ? () => {} : props.onOpenChange}
-        modal
-      >
-        <DialogContent class="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
+    <Dialog
+      open={isOpen()}
+      onOpenChange={props.isNewAccount ? () => {} : props.onOpenChange}
+      modal
+    >
+      <DialogContent class="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
           <DialogHeader>
             <DialogTitle class="text-xl font-bold">
               Terms of Service
@@ -199,6 +198,5 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Show>
   )
 }

@@ -42,9 +42,9 @@ export interface AllServicesData {
   filteredPromptModels: Accessor<LLMModel[]>
   filteredImageModels: Accessor<ImageModel[]>
 
-  // Loading states
-  isLoadingPromptModels: boolean
-  isLoadingImageModels: boolean
+  // Loading states (Accessors from createMemo)
+  isLoadingPromptModels: Accessor<boolean>
+  isLoadingImageModels: Accessor<boolean>
 
   // Filter handling (Signal accessors and setters)
   promptFilters: Accessor<FilterValues>
@@ -89,8 +89,8 @@ function compareModelsByFamily<
  * with filtering, grouping and other data manipulations
  */
 export function useAllServices(): AllServicesData {
-  // We need user data for filtering by subscription tier
-  const { data: _user } = useUser()
+  // We need user data for filtering by subscription tier (unused but kept for future)
+  const _userQuery = useUser()
   const { promptModels, imageModels } = useServices()
 
   // Filter states
@@ -113,14 +113,16 @@ export function useAllServices(): AllServicesData {
     vendor: null, // Required by interface but not used for images
   })
 
-  // Loading states
-  const isLoadingPromptModels =
+  // Loading states - use createMemo for reactivity
+  const isLoadingPromptModels = createMemo(() =>
     promptModels.isLoading ||
     promptModels.isFetchingNextPage ||
     !promptModels.data
+  )
 
-  const isLoadingImageModels =
+  const isLoadingImageModels = createMemo(() =>
     imageModels.isLoading || imageModels.isFetchingNextPage || !imageModels.data
+  )
 
   // Get all prompt models by flattening the pages
   const allPromptModels = createMemo(() => {

@@ -34,7 +34,7 @@ interface ModalState {
 
 export interface SingleModalState {
   zIndex: number
-  content: JSX.Element
+  component: () => JSX.Element
   initialTabId?: string
 }
 
@@ -42,7 +42,7 @@ type ModalAction =
   | {
       type: "OPEN_MODAL"
       id: ModalId
-      content: JSX.Element
+      component: () => JSX.Element
       initialTabId?: string
     }
   | { type: "CLOSE_MODAL"; id: ModalId }
@@ -62,7 +62,7 @@ const modalReducer = (state: ModalState, action: ModalAction): ModalState => {
         modals: {
           ...state.modals,
           [action.id]: {
-            content: action.content,
+            component: action.component,
             zIndex: maxZIndex + 1, // Set z-index higher than any existing modal
             initialTabId: action.initialTabId,
           },
@@ -172,12 +172,11 @@ export function ModalProvider(props: ModalProviderProps) {
             console.error(`No modal registered for id: ${id}`)
             return
           }
-          // Call the component factory function to create the JSX element
-          const content = registration.component()
+          // Store the component factory function to be called during render
           setModals((prev) => ({
             ...prev,
             [id]: {
-              content,
+              component: registration.component,
               zIndex: getMaxZIndex() + 1,
               initialTabId: tabId,
             },
@@ -256,7 +255,7 @@ export function ModalProvider(props: ModalProviderProps) {
       {props.children}
       <For each={Object.entries(modals())}>
         {([id, modal]) => (
-          <Suspense fallback={<LoadingSpinner />}>{modal.content}</Suspense>
+          <Suspense fallback={<LoadingSpinner />}>{modal.component()}</Suspense>
         )}
       </For>
     </ModalContext.Provider>
@@ -273,7 +272,7 @@ export function useModal() {
 }
 
 export const DEFAULT_MODAL_STATE: SingleModalState = {
-  content: null,
+  component: () => null,
   zIndex: 1,
   initialTabId: undefined,
 }

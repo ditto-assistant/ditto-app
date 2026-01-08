@@ -715,9 +715,9 @@ const ChatFeed: Component = () => {
 
   // Initialize last assistant message ID on mount or when messages first load
   createEffect(() => {
-    if (messages.length > 0 && lastAssistantMessageIdRef === null) {
+    if (messages().length > 0 && lastAssistantMessageIdRef === null) {
       // Find the last assistant message (messages are in reverse chronological order)
-      const lastAssistantMessage = messages.find(
+      const lastAssistantMessage = messages().find(
         (msg) => msg.output && msg.output.length > 0
       )
       if (lastAssistantMessage) {
@@ -728,13 +728,13 @@ const ChatFeed: Component = () => {
 
   // Detect stream completion and trigger scroll when appropriate
   createEffect(() => {
-    const isCurrentlyStreaming = isWaitingForResponse() || !!optimisticMessage
+    const isCurrentlyStreaming = isWaitingForResponse() || !!optimisticMessage()
 
     // Detect transition from streaming to not streaming
     if (wasStreamingRef && !isCurrentlyStreaming) {
       // Streaming just finished - check if we have a new assistant message
       // Messages are in reverse chronological order, so find the first one with output (most recent)
-      const lastAssistantMessage = messages.find(
+      const lastAssistantMessage = messages().find(
         (msg) => msg.output && msg.output.length > 0
       )
 
@@ -810,7 +810,7 @@ const ChatFeed: Component = () => {
   const { addTimeout, clearAllTimeouts } = useTimeoutCleanup()
 
   // Check if there's an optimistic message
-  const hasOptimisticMessages = !!optimisticMessage
+  const hasOptimisticMessages = !!optimisticMessage()
 
   createEffect(() => {
     if (
@@ -919,15 +919,15 @@ const ChatFeed: Component = () => {
 
   createEffect(() => {
     // Don't check sync status while streaming - it causes excessive requests
-    if (!isLoading && !isStreaming && messages.length > 0) {
-      checkStatuses(messages.map((msg) => msg.id))
+    if (!isLoading && !isStreaming && messages().length > 0) {
+      checkStatuses(messages().map((msg) => msg.id))
     }
   })
 
   createEffect(() => {
     let isMounted = true
 
-    if (!isLoading && (messages.length > 0 || optimisticMessage())) {
+    if (!isLoading && (messages().length > 0 || optimisticMessage())) {
       requestAnimationFrame(() => {
         if (!isMounted) return
         if (isMobile && isIOS) {
@@ -1035,7 +1035,7 @@ const ChatFeed: Component = () => {
           <div class="loading-spinner"></div>
           <p>Loading conversation...</p>
         </div>
-      ) : messages.length > 0 || optimisticMessage ? (
+      ) : messages().length > 0 || optimisticMessage() ? (
         <CustomScrollToBottom
           className="messages-container"
           scrollViewClassName="messages-scroll-view"
@@ -1054,7 +1054,7 @@ const ChatFeed: Component = () => {
           }}
         >
           {/* Render server messages */}
-          {messages
+          {messages()
             .map((message, index) => {
               const syncState = syncsInProgress().get(message.id)
               const showSync = !!syncState

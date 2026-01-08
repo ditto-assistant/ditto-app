@@ -37,10 +37,26 @@ export function MemoryNodeViewerProvider({
   )
 }
 
-export function createMemoryNodeViewer() {
+/**
+ * Create a memory node viewer hook.
+ * @param options.optional - If true, returns a no-op version when used outside the provider (useful for portals)
+ */
+export function createMemoryNodeViewer(options?: { optional?: boolean }) {
   const context = useContext(MemoryNodeViewerContext)
 
   if (context === undefined) {
+    if (options?.optional) {
+      // Return a no-op version for use outside the provider (e.g., in portals)
+      return {
+        nodeData: () => null,
+        setNodeData: () => {},
+        onDelete: () => undefined,
+        setOnDelete: () => {},
+        showMemoryNode: () => {},
+        hideMemoryNode: () => {},
+        isAvailable: false,
+      }
+    }
     throw new Error(
       "createMemoryNodeViewer must be used within a MemoryNodeViewerProvider"
     )
@@ -106,6 +122,7 @@ export function createMemoryNodeViewer() {
     ...context,
     showMemoryNode,
     hideMemoryNode,
+    isAvailable: true,
   }
 }
 

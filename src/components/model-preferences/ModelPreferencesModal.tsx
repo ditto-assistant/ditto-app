@@ -47,7 +47,7 @@ export const ModelPreferencesModal: Component = () => {
           {/* Scrollable Grid */}
           <div class="flex-1 min-h-0 relative">
             <Show
-              when={!isLoadingPromptModels}
+              when={!isLoadingPromptModels()}
               fallback={
                 <div class="flex items-center justify-center h-full">
                   <div

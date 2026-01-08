@@ -382,7 +382,7 @@ export default function Modal({
         >
           <Tabs
             value={activeTabId()}
-            onValueChange={handleTabChange}
+            onChange={handleTabChange}
             class="flex flex-col flex-1 overflow-hidden"
           >
             <div class="overflow-x-auto scrollbar-thin">

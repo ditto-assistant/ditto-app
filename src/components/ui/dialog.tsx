@@ -1,10 +1,11 @@
 import { Dialog as DialogPrimitive } from "@kobalte/core/dialog"
 import { XIcon } from "lucide-solid"
-import { ComponentProps, JSX, Show } from "solid-js"
+import { ComponentProps, JSX, splitProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
-function Dialog({ ...props }: ComponentProps<typeof DialogPrimitive>) {
+function Dialog(props: ComponentProps<typeof DialogPrimitive>) {
+  // Pass all props directly to DialogPrimitive - it handles children internally
   return <DialogPrimitive data-slot="dialog" {...props} />
 }
 
@@ -46,9 +47,11 @@ function DialogContent(
   props: ComponentProps<typeof DialogPrimitive.Content> & {
     children?: JSX.Element
     class?: string
+    forceMount?: boolean
   }
 ) {
-  // Use DialogPrimitive.Portal directly
+  const [local, rest] = splitProps(props, ["children", "class", "forceMount"])
+
   return (
     <DialogPrimitive.Portal data-slot="dialog-portal">
       <DialogPrimitive.Overlay
@@ -59,11 +62,11 @@ function DialogContent(
         data-slot="dialog-content"
         class={cn(
           "bg-background data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
-          props.class
+          local.class
         )}
-        {...props}
+        {...rest}
       >
-        {props.children}
+        {local.children}
         <DialogPrimitive.CloseButton class="ring-offset-background focus:ring-ring data-[expanded]:bg-accent data-[expanded]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 z-30">
           <XIcon />
           <span class="sr-only">Close</span>

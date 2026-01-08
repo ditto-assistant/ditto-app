@@ -63,9 +63,9 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
 
   // Find the latest message with output (most recent assistant message)
   const getLatestMessage = (): Memory | null => {
-    if (messages.length === 0) return null
+    if (messages().length === 0) return null
     // Messages are in reverse chronological order, so find the first one with output
-    return messages.find((msg) => msg.output && msg.output.length > 0) || null
+    return messages().find((msg) => msg.output && msg.output.length > 0) || null
   }
 
   // Get user prompt text from input parts or prompt field

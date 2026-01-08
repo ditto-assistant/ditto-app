@@ -106,22 +106,19 @@ function App() {
         <MemoryCountProvider>
           <ModelPreferencesProvider>
             <ImageViewerProvider>
-              <MemoryNetworkProvider>
-                <ConfirmationDialogProvider>
-                  <MemoryNodeViewerProvider>
-                    <ConversationProvider>
-                      <ServicesProvider>
-                        <PromptStorageProvider>
-                          <ComposeProvider>
-                            <MemorySyncProvider>
-                              <ReadAloudProvider>
-                                <ThemeProvider
-                                  defaultTheme="system"
-                                  storageKey="ditto-ui-theme"
-                                >
-                                  <FontSizeProvider>
-                                    <ComposeModal />
+              <ThemeProvider defaultTheme="system" storageKey="ditto-ui-theme">
+                <FontSizeProvider>
+                  <ConfirmationDialogProvider>
+                    <MemoryNetworkProvider>
+                      <MemoryNodeViewerProvider>
+                        <ConversationProvider>
+                          <ServicesProvider>
+                            <PromptStorageProvider>
+                              <ComposeProvider>
+                                <MemorySyncProvider>
+                                  <ReadAloudProvider>
                                     <ModalProvider registry={modalRegistry}>
+                                      <ComposeModal />
                                       <AppErrorBoundary>
                                         <Router>
                                           <Route
@@ -168,17 +165,17 @@ function App() {
                                       <UpdateNotification />
                                       <ToasterWrapper />
                                     </ModalProvider>
-                                  </FontSizeProvider>
-                                </ThemeProvider>
-                              </ReadAloudProvider>
-                            </MemorySyncProvider>
-                          </ComposeProvider>
-                        </PromptStorageProvider>
-                      </ServicesProvider>
-                    </ConversationProvider>
-                  </MemoryNodeViewerProvider>
-                </ConfirmationDialogProvider>
-              </MemoryNetworkProvider>
+                                  </ReadAloudProvider>
+                                </MemorySyncProvider>
+                              </ComposeProvider>
+                            </PromptStorageProvider>
+                          </ServicesProvider>
+                        </ConversationProvider>
+                      </MemoryNodeViewerProvider>
+                    </MemoryNetworkProvider>
+                  </ConfirmationDialogProvider>
+                </FontSizeProvider>
+              </ThemeProvider>
             </ImageViewerProvider>
           </ModelPreferencesProvider>
         </MemoryCountProvider>

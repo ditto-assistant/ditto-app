@@ -295,86 +295,12 @@ export default function MemoriesDashboardContent({
     }
   })
 
-  // If in compact mode, show subjects management view with docked mini-map
-  if (dashboardLayoutMode() === "compact") {
-    return (
-      <div class="flex flex-col h-full bg-background relative memory-dashboard-with-minimap">
-        {/* Subjects list - with padding to avoid minimap */}
-        <SubjectsManagementView
-          onSubjectClick={handleSubjectClick}
-          onOpenGraph={() => {
-            setDashboardLayoutMode("fullscreen")
-          }}
-          onViewPairs={handleViewPairs}
-        />
-
-        {/* Docked Mini-Map - positioned absolutely but content avoids it */}
-        <div class="memory-minimap-docked">
-          <Show when={networkState().loading && networkState().isInitialLoad}>
-            <div class="memory-minimap-loading">
-              <LoadingSpinner size={18} inline={true} />
-            </div>
-          </Show>
-          <Show when={!networkState().loading && networkState().error}>
-            <div class="memory-minimap-error">
-              <Target class="h-4 w-4 text-destructive" />
-            </div>
-          </Show>
-          <Show
-            when={
-              !networkState().loading &&
-              !networkState().error &&
-              networkState().memories.length === 0
-            }
-          >
-            <div class="memory-minimap-empty">
-              <Brain class="h-5 w-5 text-muted-foreground opacity-50" />
-            </div>
-          </Show>
-          <Show
-            when={
-              !networkState().loading &&
-              !networkState().error &&
-              networkState().memories.length > 0
-            }
-          >
-            <div class="memory-minimap-graph">
-              <MemoriesNetworkGraph
-                memories={networkState().memories}
-                rootNodeConfig={rootNodeConfig()}
-                pairDetails={networkState().pairDetails}
-                onRootNodeClick={handleRootNodeClick}
-                viewMode="graph"
-                onViewModeChange={handleViewModeChange}
-                showCardViewControls={false}
-                context="minimap"
-                onSearch={handleSearch}
-                onReset={resetToTopSubjects}
-                searchLoading={networkState().loading}
-                defaultShowLegend={false}
-                defaultShowNeuralActivity={false}
-                onFitReady={(fitFn) => {
-                  fitGraphRef = fitFn
-                }}
-              />
-            </div>
-          </Show>
-
-          {/* Expand Button Overlay */}
-          <button
-            class="memory-minimap-expand"
-            onClick={() => setDashboardLayoutMode("fullscreen")}
-            title="Full Graph"
-          >
-            <Maximize2 class="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-    )
-  }
-
+  // Use Show for reactive rendering based on layout mode
   return (
-    <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+    <Show
+      when={dashboardLayoutMode() === "compact"}
+      fallback={(
+        <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
       {/* Header with back button */}
       <div class="flex items-center justify-between p-3 border-b border-border">
         <Button
@@ -729,6 +655,81 @@ export default function MemoriesDashboardContent({
           </div>
         </>
       </Show>
-    </div>
+      </div>
+      )}>
+      {/* Compact mode: subjects management view with docked mini-map */}
+      <div class="flex flex-col h-full bg-background relative memory-dashboard-with-minimap">
+        {/* Subjects list - with padding to avoid minimap */}
+        <SubjectsManagementView
+          onSubjectClick={handleSubjectClick}
+          onOpenGraph={() => {
+            setDashboardLayoutMode("fullscreen")
+          }}
+          onViewPairs={handleViewPairs}
+        />
+
+        {/* Docked Mini-Map - positioned absolutely but content avoids it */}
+        <div class="memory-minimap-docked">
+          <Show when={networkState().loading && networkState().isInitialLoad}>
+            <div class="memory-minimap-loading">
+              <LoadingSpinner size={18} inline={true} />
+            </div>
+          </Show>
+          <Show when={!networkState().loading && networkState().error}>
+            <div class="memory-minimap-error">
+              <Target class="h-4 w-4 text-destructive" />
+            </div>
+          </Show>
+          <Show
+            when={
+              !networkState().loading &&
+              !networkState().error &&
+              networkState().memories.length === 0
+            }
+          >
+            <div class="memory-minimap-empty">
+              <Brain class="h-5 w-5 text-muted-foreground opacity-50" />
+            </div>
+          </Show>
+          <Show
+            when={
+              !networkState().loading &&
+              !networkState().error &&
+              networkState().memories.length > 0
+            }
+          >
+            <div class="memory-minimap-graph">
+              <MemoriesNetworkGraph
+                memories={networkState().memories}
+                rootNodeConfig={rootNodeConfig()}
+                pairDetails={networkState().pairDetails}
+                onRootNodeClick={handleRootNodeClick}
+                viewMode="graph"
+                onViewModeChange={handleViewModeChange}
+                showCardViewControls={false}
+                context="minimap"
+                onSearch={handleSearch}
+                onReset={resetToTopSubjects}
+                searchLoading={networkState().loading}
+                defaultShowLegend={false}
+                defaultShowNeuralActivity={false}
+                onFitReady={(fitFn) => {
+                  fitGraphRef = fitFn
+                }}
+              />
+            </div>
+          </Show>
+
+          {/* Expand Button Overlay */}
+          <button
+            class="memory-minimap-expand"
+            onClick={() => setDashboardLayoutMode("fullscreen")}
+            title="Full Graph"
+          >
+            <Maximize2 class="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </Show>
   )
 }

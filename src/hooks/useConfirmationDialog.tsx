@@ -77,37 +77,35 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
     >
       {props.children}
 
-      <Show when={open()}>
-        <Dialog open={open()} onOpenChange={setOpen}>
-          <DialogContent class="sm:max-w-md">
-            <Show when={config()}>
-              <DialogHeader>
-                <DialogTitle>{config()!.title}</DialogTitle>
-                {typeof config()!.content === "string" ? (
-                  <DialogDescription>{config()!.content}</DialogDescription>
-                ) : (
-                  <div class="mt-2">{config()!.content}</div>
-                )}
-              </DialogHeader>
-              <DialogFooter class="flex gap-2 justify-end mt-4">
-                <Button variant="outline" onClick={handleCancel}>
-                  {config()!.cancelLabel || "Cancel"}
-                </Button>
-                <Button
-                  variant={
-                    config()!.variant === "destructive"
-                      ? "destructive"
-                      : "default"
-                  }
-                  onClick={handleConfirm}
-                >
-                  {config()!.confirmLabel || "Confirm"}
-                </Button>
-              </DialogFooter>
-            </Show>
-          </DialogContent>
-        </Dialog>
-      </Show>
+      <Dialog open={open()} onOpenChange={setOpen}>
+        <DialogContent class="sm:max-w-md">
+          <Show when={config()}>
+            <DialogHeader>
+              <DialogTitle>{config()!.title}</DialogTitle>
+              {typeof config()!.content === "string" ? (
+                <DialogDescription>{config()!.content}</DialogDescription>
+              ) : (
+                <div class="mt-2">{config()!.content}</div>
+              )}
+            </DialogHeader>
+            <DialogFooter class="flex gap-2 justify-end mt-4">
+              <Button variant="outline" onClick={handleCancel}>
+                {config()!.cancelLabel || "Cancel"}
+              </Button>
+              <Button
+                variant={
+                  config()!.variant === "destructive"
+                    ? "destructive"
+                    : "default"
+                }
+                onClick={handleConfirm}
+              >
+                {config()!.confirmLabel || "Confirm"}
+              </Button>
+            </DialogFooter>
+          </Show>
+        </DialogContent>
+      </Dialog>
     </ConfirmationDialogContext.Provider>
   )
 }

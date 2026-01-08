@@ -7,6 +7,7 @@ import {
   Accessor,
   createContext,
   createEffect,
+  createMemo,
   createSignal,
   JSX,
   useContext,
@@ -45,7 +46,7 @@ interface ToolCallProgressData {
 }
 
 interface ConversationContextType {
-  messages: Memory[]
+  messages: Accessor<Memory[]>
   optimisticMessage: Accessor<OptimisticMemory | null>
   isLoading: InfiniteQueryResult["isLoading"]
   isFetchingNextPage: InfiniteQueryResult["isFetchingNextPage"]
@@ -83,14 +84,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const [optimisticMessage, setOptimisticMessage] =
     createSignal<OptimisticMemory | null>(null)
 
-  const {
-    data,
-    isLoading,
-    isFetchingNextPage,
-    hasNextPage,
-    fetchNextPage,
-    refetch,
-  } = useInfiniteQuery<ConversationResponse>(() => ({
+  // Don't destructure - keep as single object to maintain SolidJS store reactivity
+  const query = useInfiniteQuery<ConversationResponse>(() => ({
     queryKey: ["conversations", user()?.uid, tok()],
     queryFn: async ({ pageParam }) => {
       const token = tok()
@@ -123,7 +118,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     enabled: !!user()?.uid && !!tok(),
   }))
 
-  const messages = data?.pages.flatMap((page) => page.items) || []
+  // Access query.data inside createMemo to maintain reactivity
+  const messages = createMemo(() => query.data?.pages.flatMap((page) => page.items) || [])
 
   // Listen for memory updates (deletions) and invalidate conversation query
   createEffect(() => {
@@ -219,7 +215,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           }
         )
         setTimeout(() => {
-          refetch()
+          query.refetch()
         }, 1000)
         return prev
       }
@@ -705,11 +701,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const value = {
     messages,
     optimisticMessage,
-    isLoading,
-    isFetchingNextPage,
-    hasNextPage,
-    fetchNextPage,
-    refetch,
+    isLoading: query.isLoading,
+    isFetchingNextPage: query.isFetchingNextPage,
+    hasNextPage: query.hasNextPage,
+    fetchNextPage: query.fetchNextPage,
+    refetch: query.refetch,
     addOptimisticMessage,
     updateOptimisticResponse,
     finalizeOptimisticMessage,

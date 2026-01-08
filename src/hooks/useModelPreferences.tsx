@@ -41,11 +41,12 @@ function useModels() {
   const queryClient = useQueryClient()
 
   // Get user profile from API which includes preferences
-  const { data: userProfile, isLoading: isUserLoading } = useUser()
+  // Don't destructure - maintain SolidJS store reactivity
+  const userQuery = useUser()
 
   // Build model preferences from user profile data
   const preferences = useQuery(() => ({
-    queryKey: ["modelPreferences", user()?.uid, userProfile],
+    queryKey: ["modelPreferences", user()?.uid, userQuery.data],
     queryFn: () => {
       // Return default preferences if no user
       if (!user()?.uid) return DEFAULT_PREFERENCES
@@ -54,8 +55,8 @@ function useModels() {
       let modelPreferences = { ...DEFAULT_PREFERENCES }
 
       // Add API preferences if available
-      if (userProfile?.preferences) {
-        const prefs = userProfile.preferences
+      if (userQuery.data?.preferences) {
+        const prefs = userQuery.data.preferences
 
         if (prefs.preferredModels) {
           // Update main model
@@ -167,10 +168,17 @@ function useModels() {
     },
   }))
 
+  // Return accessors for reactive values to maintain SolidJS reactivity
   return {
-    preferences: preferences.data,
+    get preferences() {
+      return preferences.data
+    },
     updatePreferences: mutation.mutate,
-    isLoading: isUserLoading || preferences.isLoading,
-    isPending: mutation.isPending,
+    get isLoading() {
+      return userQuery.isLoading || preferences.isLoading
+    },
+    get isPending() {
+      return mutation.isPending
+    },
   }
 }
