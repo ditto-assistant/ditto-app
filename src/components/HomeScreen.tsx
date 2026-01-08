@@ -1,11 +1,10 @@
 import { useSearchParams } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, Suspense } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
 import CameraModal from "@/components/modals/CameraModal"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
-import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import WidescreenLayout from "@/components/WidescreenLayout"
 import { useAuth } from "@/hooks/useAuth"
@@ -131,26 +130,24 @@ export default function HomeScreen() {
 
   return (
     <>
-      <Suspense fallback={<FullScreenSpinner />}>
-        <WidescreenLayout
-          topBar={<TopBar />}
-          chatFeed={<ChatFeed />}
-          sendMessage={
-            /* Keep SendMessage mounted when camera is open to preserve attachment state */
-            <div style={{ display: isCameraOpen() ? "none" : "block" }}>
-              <SendMessage
-                onCameraOpen={handleCameraOpen}
-                onImageCapture={(handler) => {
-                  imageCaptureHandlerRef = handler
-                }}
-                onStop={() => {
-                  userQuery.refetch()
-                }}
-              />
-            </div>
-          }
-        />
-      </Suspense>
+      <WidescreenLayout
+        topBar={<TopBar />}
+        chatFeed={<ChatFeed />}
+        sendMessage={
+          /* Keep SendMessage mounted when camera is open to preserve attachment state */
+          <div style={{ display: isCameraOpen() ? "none" : "block" }}>
+            <SendMessage
+              onCameraOpen={handleCameraOpen}
+              onImageCapture={(handler) => {
+                imageCaptureHandlerRef = handler
+              }}
+              onStop={() => {
+                userQuery.refetch()
+              }}
+            />
+          </div>
+        }
+      />
 
       <CameraModal
         isOpen={isCameraOpen()}
