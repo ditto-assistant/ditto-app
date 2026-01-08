@@ -1,10 +1,25 @@
+/// <reference types="vitest/config" />
 import tailwindcss from "@tailwindcss/vite"
 import { resolve } from "path"
-import { defineConfig } from "vite"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "vite-plugin-solid"
+import { defineConfig } from "vitest/config"
 
 export default defineConfig({
+  test: {
+    environment: "jsdom",
+    globals: true,
+    setupFiles: ["./src/test-setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
+    // Ensure solid-js uses browser build
+    deps: {
+      optimizer: {
+        web: {
+          include: ["solid-js", "@solidjs/router"],
+        },
+      },
+    },
+  },
   plugins: [
     tailwindcss(),
     solidPlugin(),

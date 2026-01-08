@@ -5,8 +5,8 @@
  * The hook uses createRenderEffect which runs synchronously during render,
  * so no special effect flushing is needed.
  */
-import { beforeEach, describe, expect, it, mock } from "bun:test"
 import { renderHook } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useMediaQuery } from "./useMediaQuery"
 
 // ============================================================================
@@ -23,14 +23,14 @@ function createMockMatchMedia(initialMatches: boolean) {
     },
     media: "",
     onchange: null,
-    addListener: mock(() => {}), // deprecated but may be called
-    removeListener: mock(() => {}), // deprecated but may be called
-    addEventListener: mock((event: string, callback: () => void) => {
+    addListener: vi.fn(() => {}), // deprecated but may be called
+    removeListener: vi.fn(() => {}), // deprecated but may be called
+    addEventListener: vi.fn((event: string, callback: () => void) => {
       if (event === "change") {
         listeners.push(callback)
       }
     }),
-    removeEventListener: mock((event: string, callback: () => void) => {
+    removeEventListener: vi.fn((event: string, callback: () => void) => {
       if (event === "change") {
         const index = listeners.indexOf(callback)
         if (index > -1) {
@@ -38,7 +38,7 @@ function createMockMatchMedia(initialMatches: boolean) {
         }
       }
     }),
-    dispatchEvent: mock(() => true),
+    dispatchEvent: vi.fn(() => true),
     // Helper to trigger change events
     triggerChange: (newMatches: boolean) => {
       matches = newMatches
@@ -63,7 +63,7 @@ describe("useMediaQuery", () => {
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       configurable: true,
-      value: mock(() => mockMediaQuery as MediaQueryList),
+      value: vi.fn(() => mockMediaQuery as MediaQueryList),
     })
   }
 

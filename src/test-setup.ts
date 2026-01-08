@@ -1,74 +1,38 @@
 /**
- * Bun Test Setup
+ * Vitest Test Setup
  *
- * This file is preloaded before all tests via bunfig.toml.
+ * This file is loaded before all tests via vite.config.ts setupFiles.
  * It provides:
- * 1. DOM environment via happy-dom (required for SolidJS Testing Library)
+ * 1. DOM environment via jsdom (configured in vite.config.ts)
  * 2. Global mocks for Firebase and other external dependencies
- * 3. SolidJS effect flushing utilities for testing
- *
- * Note: happy-dom is the minimal DOM implementation needed for testing.
- * Bun provides native Web APIs (File, fetch, Request, Response) but not DOM.
+ * 3. jest-dom matchers for better assertions
  */
 
-import { mock } from "bun:test"
-import { GlobalRegistrator } from "@happy-dom/global-registrator"
-
-// Register happy-dom globals (document, window, etc.)
-GlobalRegistrator.register()
-
-// ============================================================================
-// SolidJS Testing Utilities
-// ============================================================================
-
-/**
- * Flush all pending microtasks to allow SolidJS effects to run.
- * SolidJS schedules effects via queueMicrotask, so we need to flush
- * the microtask queue to ensure effects have executed.
- */
-export async function flushEffects(): Promise<void> {
-  // Flush multiple rounds of microtasks to handle nested effects
-  for (let i = 0; i < 3; i++) {
-    await Promise.resolve()
-  }
-}
-// Make flushEffects available globally for tests
-;(globalThis as unknown as { flushEffects: typeof flushEffects }).flushEffects =
-  flushEffects
-
-// Ensure document.body exists for React Testing Library
-if (
-  typeof document !== "undefined" &&
-  document.documentElement &&
-  !document.body
-) {
-  const body = document.createElement("body")
-  document.documentElement.appendChild(body)
-}
+import "@testing-library/jest-dom/vitest"
+import { vi } from "vitest"
 
 // ============================================================================
 // Virtual Module Mocks
 // ============================================================================
 
-// Mock sonner-solid to avoid SolidJS module resolution issues in tests
-// This prevents the "Export named 'use' not found" error from solid-js/web/dist/server.js
-mock.module("sonner-solid", () => ({
+// Mock sonner-solid
+vi.mock("sonner-solid", () => ({
   toast: {
-    error: mock(() => {}),
-    success: mock(() => {}),
-    info: mock(() => {}),
-    warning: mock(() => {}),
+    error: vi.fn(),
+    success: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
   },
   Toaster: () => null,
 }))
 
 // Mock the virtual PWA register module (Vite plugin)
-mock.module("virtual:pwa-register", () => ({
-  registerSW: mock(() => ({
-    onNeedRefresh: mock(),
-    onOfflineReady: mock(),
-    onRegistered: mock(),
-    onRegisterError: mock(),
+vi.mock("virtual:pwa-register", () => ({
+  registerSW: vi.fn(() => ({
+    onNeedRefresh: vi.fn(),
+    onOfflineReady: vi.fn(),
+    onRegistered: vi.fn(),
+    onRegisterError: vi.fn(),
   })),
 }))
 
@@ -77,38 +41,36 @@ mock.module("virtual:pwa-register", () => ({
 // ============================================================================
 
 const mockAuth = {
-  onAuthStateChanged: mock(() => mock(() => {})), // Returns unsubscribe function
-  signOut: mock(() => Promise.resolve()),
+  onAuthStateChanged: vi.fn(() => vi.fn()), // Returns unsubscribe function
+  signOut: vi.fn(() => Promise.resolve()),
   currentUser: null,
 }
 
-// Mock Firebase at package level BEFORE any imports
-mock.module("firebase/app", () => ({
-  initializeApp: mock(() => ({
+vi.mock("firebase/app", () => ({
+  initializeApp: vi.fn(() => ({
     name: "[DEFAULT]",
     options: {},
     automaticDataCollectionEnabled: false,
   })),
-  getApps: mock(() => []),
-  getApp: mock(() => ({
+  getApps: vi.fn(() => []),
+  getApp: vi.fn(() => ({
     name: "[DEFAULT]",
     options: {},
   })),
 }))
 
-mock.module("firebase/auth", () => ({
-  getAuth: mock(() => mockAuth),
-  onAuthStateChanged: mock(() => mock(() => {})),
-  signOut: mock(() => Promise.resolve()),
-  connectAuthEmulator: mock(() => {}),
+vi.mock("firebase/auth", () => ({
+  getAuth: vi.fn(() => mockAuth),
+  onAuthStateChanged: vi.fn(() => vi.fn()),
+  signOut: vi.fn(() => Promise.resolve()),
+  connectAuthEmulator: vi.fn(),
 }))
 
-// Mock the wrapper modules
-mock.module("@/lib/firebase", () => ({
+vi.mock("@/lib/firebase", () => ({
   auth: mockAuth,
 }))
 
-mock.module("@/firebaseConfig", () => ({
+vi.mock("@/firebaseConfig", () => ({
   firebaseConfig: {
     apiKey: "test-key-for-testing-only-do-not-use-in-production",
     authDomain: "test.firebaseapp.com",
