@@ -173,6 +173,9 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
       audio.pause()
     }
 
+    // Clear transcript before setting new audio to avoid stale data during render
+    setTranscript(null)
+
     // Set current audio info and start loading
     setCurrentPairId(pairID)
     setCurrentTarget(target)
@@ -202,6 +205,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
       // Clear current audio info on error
       setCurrentPairId(null)
       setCurrentTarget(null)
+      setTranscript(null)
     } finally {
       setIsLoading(false)
     }

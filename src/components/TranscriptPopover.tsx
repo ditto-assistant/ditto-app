@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import {
   Popover,
   PopoverContent,
+  PopoverPortal,
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -26,16 +27,18 @@ const TranscriptPopover: Component<TranscriptPopoverProps> = (props) => {
           <FileText class="h-4 w-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent class="w-96 p-0" align="end">
-        <div class="p-4 border-b">
-          <h3 class="font-semibold text-sm">Transcript</h3>
-        </div>
-        <ScrollArea class="h-96 p-4">
-          <div class="text-sm text-foreground/90 whitespace-pre-wrap">
-            {props.transcript}
+      <PopoverPortal>
+        <PopoverContent class="w-96 p-0">
+          <div class="p-4 border-b">
+            <h3 class="font-semibold text-sm">Transcript</h3>
           </div>
-        </ScrollArea>
-      </PopoverContent>
+          <ScrollArea class="h-96 p-4">
+            <div class="text-sm text-foreground/90 whitespace-pre-wrap">
+              {props.transcript}
+            </div>
+          </ScrollArea>
+        </PopoverContent>
+      </PopoverPortal>
     </Popover>
   )
 }
