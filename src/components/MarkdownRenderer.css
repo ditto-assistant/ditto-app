@@ -337,20 +337,29 @@
   position: relative;
   margin: 12px 0;
   width: 100%;
+  max-width: 100%;
   display: block;
   border-radius: 6px;
   overflow: hidden;
   background-color: var(--more-muted);
+  /* Prevent content from breaking out */
+  box-sizing: border-box;
 }
 
 .code-container {
-  width: 100%;
   overflow-x: auto; /* Enable horizontal scrolling */
+  overflow-y: hidden;
   display: block !important; /* Override inline code display property */
   border-radius: 6px;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb-color) transparent;
   background-color: var(--more-muted);
+  box-sizing: border-box;
+  /* Enable smooth touch scrolling on mobile */
+  -webkit-overflow-scrolling: touch;
+  /* Critical: allow container to shrink and enable scroll */
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Fix for iOS code block font size */
@@ -404,19 +413,21 @@
   z-index: 10;
 }
 
-/* Override SyntaxHighlighter styles for horizontal scrolling */
+/* Override styles for horizontal scrolling */
 .code-container pre {
   white-space: pre !important; /* Ensure pre preserves whitespace */
-  overflow-x: visible !important; /* Let parent container handle scrolling */
-  min-width: min-content; /* Ensure content takes at least its minimum width */
+  overflow: visible; /* Let parent container handle scrolling */
   display: block !important;
+  margin: 0;
+  padding: 16px;
+  background: transparent !important;
+  width: max-content; /* Allow pre to expand for scroll */
+  min-width: 100%; /* But at least fill container */
 }
 
-/* SyntaxHighlighter renders multiple nested divs, ensure they don't interfere with scrolling */
-.code-container > div {
-  min-width: min-content !important; /* Ensure content doesn't shrink below its natural width */
-  max-width: none !important; /* Let parent container constrain width */
-  overflow: visible !important; /* Let the parent container handle scrolling */
+.code-container code {
+  white-space: pre;
+  display: block;
 }
 
 /* Ensure SyntaxHighlighter displays as block */
