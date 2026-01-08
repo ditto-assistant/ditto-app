@@ -101,11 +101,20 @@ export function createMemoriesSearch(
     gcTime: ONE_HOUR_MS,
   }))
 
+  // Use getters to preserve SolidJS reactivity
   return {
-    memories: query.data ?? [],
-    isLoading: query.isLoading,
-    isError: query.isError,
-    error: query.error?.message ?? null,
+    get memories() {
+      return query.data ?? []
+    },
+    get isLoading() {
+      return query.isLoading
+    },
+    get isError() {
+      return query.isError
+    },
+    get error() {
+      return query.error?.message ?? null
+    },
     refetch: query.refetch,
   }
 }
@@ -144,11 +153,20 @@ export function usePairDetails(pairIDs: string[]): UsePairDetailsResult {
     gcTime: ONE_HOUR_MS,
   }))
 
+  // Use getters to preserve SolidJS reactivity
   return {
-    pairDetails: query.data ?? {},
-    isLoading: query.isLoading,
-    isError: query.isError,
-    error: query.error?.message ?? null,
+    get pairDetails() {
+      return query.data ?? {}
+    },
+    get isLoading() {
+      return query.isLoading
+    },
+    get isError() {
+      return query.isError
+    },
+    get error() {
+      return query.error?.message ?? null
+    },
   }
 }
 
@@ -252,14 +270,25 @@ export function useSearchMemoriesWithDetails(
     setCurrentQuery(defaultQueries ?? [])
   }
 
+  // Use getters to preserve SolidJS reactivity
   return {
-    data: query.data ?? null,
-    isLoading: query.isLoading || query.isFetching,
-    isError: query.isError,
-    error: query.error?.message ?? null,
+    get data() {
+      return query.data ?? null
+    },
+    get isLoading() {
+      return query.isLoading || query.isFetching
+    },
+    get isError() {
+      return query.isError
+    },
+    get error() {
+      return query.error?.message ?? null
+    },
     search,
     reset,
-    searchTerm: searchTerm(),
+    get searchTerm() {
+      return searchTerm()
+    },
   }
 }
 
@@ -358,11 +387,20 @@ export function useTopSubjectsMemories(
     gcTime: ONE_HOUR_MS,
   }))
 
+  // Use getters to preserve SolidJS reactivity
   return {
-    data: query.data ?? null,
-    isLoading: query.isLoading,
-    isError: query.isError,
-    error: query.error?.message ?? null,
+    get data() {
+      return query.data ?? null
+    },
+    get isLoading() {
+      return query.isLoading
+    },
+    get isError() {
+      return query.isError
+    },
+    get error() {
+      return query.error?.message ?? null
+    },
     refetch: query.refetch,
   }
 }

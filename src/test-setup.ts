@@ -3,10 +3,11 @@
  *
  * This file is preloaded before all tests via bunfig.toml.
  * It provides:
- * 1. DOM environment via happy-dom (required for React Testing Library)
+ * 1. DOM environment via happy-dom (required for SolidJS Testing Library)
  * 2. Global mocks for Firebase and other external dependencies
+ * 3. SolidJS effect flushing utilities for testing
  *
- * Note: happy-dom is the minimal DOM implementation needed for React testing.
+ * Note: happy-dom is the minimal DOM implementation needed for testing.
  * Bun provides native Web APIs (File, fetch, Request, Response) but not DOM.
  */
 
@@ -15,6 +16,25 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator"
 
 // Register happy-dom globals (document, window, etc.)
 GlobalRegistrator.register()
+
+// ============================================================================
+// SolidJS Testing Utilities
+// ============================================================================
+
+/**
+ * Flush all pending microtasks to allow SolidJS effects to run.
+ * SolidJS schedules effects via queueMicrotask, so we need to flush
+ * the microtask queue to ensure effects have executed.
+ */
+export async function flushEffects(): Promise<void> {
+  // Flush multiple rounds of microtasks to handle nested effects
+  for (let i = 0; i < 3; i++) {
+    await Promise.resolve()
+  }
+}
+// Make flushEffects available globally for tests
+;(globalThis as unknown as { flushEffects: typeof flushEffects }).flushEffects =
+  flushEffects
 
 // Ensure document.body exists for React Testing Library
 if (
