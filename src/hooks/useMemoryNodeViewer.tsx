@@ -5,25 +5,30 @@ import {
   createEffect,
   createSignal,
   JSX,
-  onCleanup,
-  onMount,
   useContext,
 } from "solid-js"
+import { createStore } from "solid-js/store"
 import { Memory } from "@/api/getMemories"
 import { useModal } from "./useModal"
 
-// Global signal for memory link clicks from MarkdownRenderer
-// This allows MarkdownRenderer to trigger memory viewing without needing direct context access
-const [pendingMemoryFromMarkdown, setPendingMemoryFromMarkdown] = createSignal<{
-  memory: Memory
-  timestamp: number
-} | null>(null)
+// Store for memory link state - shared across components
+// Using a store instead of signals for cleaner state management
+interface MemoryLinkStore {
+  pendingMemory: Memory | null
+  nodeData: Memory | null
+}
 
-// Global signal for node data to be shown in the modal
-// This bypasses context timing issues with MemoryLinkHandler
-const [globalNodeData, setGlobalNodeData] = createSignal<Memory | null>(null)
+const [memoryLinkStore, setMemoryLinkStore] = createStore<MemoryLinkStore>({
+  pendingMemory: null,
+  nodeData: null,
+})
 
-export { setPendingMemoryFromMarkdown, globalNodeData, setGlobalNodeData }
+// Export store accessors for use in other components
+export const getMemoryLinkStore = () => memoryLinkStore
+export const setPendingMemory = (memory: Memory | null) =>
+  setMemoryLinkStore("pendingMemory", memory)
+export const setNodeData = (data: Memory | null) =>
+  setMemoryLinkStore("nodeData", data)
 
 interface MemoryNodeViewerContextType {
   nodeData: Accessor<Memory | null>
@@ -65,39 +70,22 @@ export function MemoryNodeViewerProvider({
 
 /**
  * Component that handles memory link clicks from MarkdownRenderer.
- * Must be rendered inside both MemoryNodeViewerProvider and ModalProvider.
+ * Must be rendered inside ModalProvider.
+ * Watches the memoryLinkStore for pending memories and opens the modal.
  */
 export const MemoryLinkHandler: Component = () => {
   const { createOpenHandler } = useModal()
   const openModal = createOpenHandler("memoryNodeViewer")
 
-  // Listen for custom event from MarkdownRenderer instead of relying on signal
-  // This avoids HMR issues with module-level signals
-  onMount(() => {
-    const handleMemoryLinkEvent = (event: CustomEvent<Memory>) => {
-      setGlobalNodeData(event.detail)
-      openModal()
-    }
-
-    window.addEventListener(
-      "memory-link-click",
-      handleMemoryLinkEvent as EventListener
-    )
-
-    onCleanup(() => {
-      window.removeEventListener(
-        "memory-link-click",
-        handleMemoryLinkEvent as EventListener
-      )
-    })
-  })
-
-  // Also keep signal-based approach as fallback for non-HMR scenarios
+  // Watch the store for pending memory and open modal when set
   createEffect(() => {
-    const pending = pendingMemoryFromMarkdown()
+    const pending = memoryLinkStore.pendingMemory
     if (pending) {
-      setPendingMemoryFromMarkdown(null)
-      setGlobalNodeData(pending.memory)
+      // Clear pending and set as current node data
+      setMemoryLinkStore({
+        pendingMemory: null,
+        nodeData: pending,
+      })
       openModal()
     }
   })

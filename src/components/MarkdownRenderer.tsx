@@ -3,6 +3,7 @@ import { createMemo, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import { useAuth } from "@/hooks/useAuth"
+import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import "./MarkdownRenderer.css"
 
 // Helper function to escape HTML in code content to prevent XSS
@@ -111,11 +112,8 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
         if ("err" in result) {
           toast.error(result.err)
         } else {
-          // Dispatch custom event to trigger memory viewer
-          // Using event instead of signal avoids HMR issues with module-level signals
-          window.dispatchEvent(
-            new CustomEvent("memory-link-click", { detail: result.ok })
-          )
+          // Set pending memory in store - MemoryLinkHandler will pick it up and open modal
+          setPendingMemory(result.ok)
         }
       } catch (error) {
         toast.error("Failed to load memory")

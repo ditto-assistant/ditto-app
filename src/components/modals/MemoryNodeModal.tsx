@@ -4,8 +4,8 @@ import { toast } from "sonner-solid"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import {
   createMemoryNodeViewer,
-  globalNodeData,
-  setGlobalNodeData,
+  getMemoryLinkStore,
+  setNodeData as setStoreNodeData,
 } from "@/hooks/useMemoryNodeViewer"
 import { useModal } from "@/hooks/useModal"
 import ChatMessage from "../chat-message/ChatMessage"
@@ -18,10 +18,11 @@ export default function MemoryNodeModal() {
   const { showMemoryNetwork } = useMemoryNetwork()
   const { createCloseHandler } = useModal()
   const closeModal = createCloseHandler("memoryNodeViewer")
+  const store = getMemoryLinkStore()
 
-  // Use context nodeData if available, otherwise fall back to global signal
-  // Global signal is used for memory links from MarkdownRenderer
-  const nodeData = createMemo(() => viewer.nodeData() || globalNodeData())
+  // Use context nodeData if available, otherwise fall back to store nodeData
+  // Store is used for memory links from MarkdownRenderer
+  const nodeData = createMemo(() => viewer.nodeData() || store.nodeData)
   const isRootNode = () => nodeData()?.depth === 0
 
   const handleDelete = () => {
@@ -31,9 +32,9 @@ export default function MemoryNodeModal() {
       if (data && typeof deleteCallback === "function") {
         deleteCallback(data)
       }
-      // Clear both context and global signal
+      // Clear both context and store
       viewer.hideMemoryNode()
-      setGlobalNodeData(null)
+      setStoreNodeData(null)
       closeModal()
     } catch (error) {
       console.error("Error deleting node:", error)
