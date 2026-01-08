@@ -1,6 +1,6 @@
 import { Route, Router } from "@solidjs/router"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Component, JSX, lazy, Suspense } from "solid-js"
+import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import ComposeModal from "@/components/modals/ComposeModal"
@@ -103,6 +103,39 @@ const ToasterWrapper = () => {
 }
 
 function App() {
+  // PWA viewport height fix - recalculate --vh CSS variable for Android PWA
+  // where 100dvh doesn't update correctly after app refresh/update
+  onMount(() => {
+    const updateHeight = () => {
+      const vh = window.innerHeight * 0.01
+      document.documentElement.style.setProperty("--vh", `${vh}px`)
+    }
+
+    // Initial calculation
+    updateHeight()
+
+    // After-update hack: recalculate after browser chrome settles
+    const timeoutId = setTimeout(updateHeight, 500)
+
+    // Event listeners for resize scenarios
+    window.addEventListener("resize", updateHeight)
+    window.addEventListener("orientationchange", updateHeight)
+
+    // VisualViewport API (better for mobile keyboard and chrome adjustments)
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", updateHeight)
+    }
+
+    onCleanup(() => {
+      clearTimeout(timeoutId)
+      window.removeEventListener("resize", updateHeight)
+      window.removeEventListener("orientationchange", updateHeight)
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener("resize", updateHeight)
+      }
+    })
+  })
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
