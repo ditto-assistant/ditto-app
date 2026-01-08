@@ -1,17 +1,31 @@
 /// <reference lib="dom" />
 /**
- * TODO: These tests are temporarily skipped during SolidJS migration.
+ * Tests for useMemoriesSearch hooks.
  *
- * The test environment needs to be configured to use SolidJS browser exports
- * instead of server exports. The error:
- *   "Export named 'use' not found in module 'solid-js/web/dist/server.js'"
+ * IMPORTANT: These tests are skipped due to SolidJS reactivity issues.
  *
- * indicates that bun test is using the server-side SolidJS module which
- * doesn't have all the same exports as the browser version.
+ * To run with browser conditions (required for SolidJS):
+ *   bun test --conditions=browser src/hooks/useMemoriesSearch.test.tsx
+ *
+ * Issues preventing these tests from working:
+ *
+ * 1. The hooks return plain objects instead of reactive getters, so properties
+ *    like `isLoading` are evaluated once at creation time and don't update.
+ *    In SolidJS, values from signals/stores need to be accessed via getters
+ *    or within reactive contexts to stay reactive.
+ *
+ * 2. Example of the issue in useMemoriesSearch.ts:
+ *    ```ts
+ *    // Current (not reactive):
+ *    return { isLoading: query.isLoading, ... }
+ *
+ *    // Should be (reactive):
+ *    return { get isLoading() { return query.isLoading }, ... }
+ *    ```
  *
  * To fix:
- * 1. Configure bunfig.toml or test-setup.ts to use browser conditions
- * 2. Or use vitest with proper solid-js configuration
+ * 1. Update hooks to return objects with getters that preserve reactivity
+ * 2. Or rewrite tests to access values within reactive contexts
  */
 import { beforeEach, describe, expect, it, mock } from "bun:test"
 import type { ComprehensivePairDetails } from "@/api/kg"
@@ -60,9 +74,9 @@ mock.module("./useAuth", () => ({
 // Imports (after mocks are registered)
 // ============================================================================
 
-import { renderHook, waitFor } from "@solidjs/testing-library"
+import { render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { JSX } from "solid-js"
+import { createComponent } from "solid-js"
 
 import {
   createMemoriesSearch,
@@ -75,8 +89,8 @@ import {
 // Test Utilities
 // ============================================================================
 
-function createWrapper() {
-  const queryClient = new QueryClient({
+function createQueryClient() {
+  return new QueryClient({
     defaultOptions: {
       queries: {
         retry: false,
@@ -84,11 +98,31 @@ function createWrapper() {
       },
     },
   })
+}
 
-  const TestWrapper = ({ children }: { children: JSX.Element }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+// Helper to render a hook with QueryClientProvider context
+// Note: @solidjs/testing-library's wrapper option has a bug where the wrapper
+// is called but its return value isn't rendered in a reactive context.
+// This helper works around that by using render() instead of renderHook().
+function renderHookWithQuery<T>(hookFn: () => T) {
+  const queryClient = createQueryClient()
+  let hookResult: T
+
+  const { unmount } = render(() =>
+    createComponent(QueryClientProvider, {
+      client: queryClient,
+      get children() {
+        hookResult = hookFn()
+        return null
+      },
+    })
   )
-  return TestWrapper
+
+  return {
+    result: hookResult!,
+    cleanup: unmount,
+    queryClient,
+  }
 }
 
 // ============================================================================
@@ -118,9 +152,9 @@ describe.skip("createMemoriesSearch", () => {
 
       mockSearchMemories.mockResolvedValueOnce({ ok: mockMemories })
 
-      const { result } = renderHook(() => createMemoriesSearch(["react"]), {
-        wrapper: createWrapper(),
-      })
+      const { result } = renderHookWithQuery(() =>
+        createMemoriesSearch(["react"])
+      )
 
       await waitFor(() => expect(result.isLoading).toBe(false))
 
@@ -135,9 +169,7 @@ describe.skip("createMemoriesSearch", () => {
     })
 
     it("handles empty query array", async () => {
-      const { result } = renderHook(() => createMemoriesSearch([]), {
-        wrapper: createWrapper(),
-      })
+      const { result } = renderHookWithQuery(() => createMemoriesSearch([]))
 
       await waitFor(() => expect(result.isLoading).toBe(false))
 
@@ -148,9 +180,9 @@ describe.skip("createMemoriesSearch", () => {
     it("does not search when user is not authenticated", async () => {
       currentMockUser = null
 
-      const { result } = renderHook(() => createMemoriesSearch(["test"]), {
-        wrapper: createWrapper(),
-      })
+      const { result } = renderHookWithQuery(() =>
+        createMemoriesSearch(["test"])
+      )
 
       await waitFor(() => expect(result.isLoading).toBe(false))
 
@@ -163,9 +195,8 @@ describe.skip("createMemoriesSearch", () => {
     it("passes stripImages option", async () => {
       mockSearchMemories.mockResolvedValueOnce({ ok: [] })
 
-      const { result } = renderHook(
-        () => createMemoriesSearch(["test"], { stripImages: true }),
-        { wrapper: createWrapper() }
+      const { result } = renderHookWithQuery(() =>
+        createMemoriesSearch(["test"], { stripImages: true })
       )
 
       await waitFor(() => expect(result.isLoading).toBe(false))
@@ -180,12 +211,10 @@ describe.skip("createMemoriesSearch", () => {
     it("passes alreadyFoundPairIDs option", async () => {
       mockSearchMemories.mockResolvedValueOnce({ ok: [] })
 
-      const { result } = renderHook(
-        () =>
-          createMemoriesSearch(["test"], {
-            alreadyFoundPairIDs: ["pair-1", "pair-2"],
-          }),
-        { wrapper: createWrapper() }
+      const { result } = renderHookWithQuery(() =>
+        createMemoriesSearch(["test"], {
+          alreadyFoundPairIDs: ["pair-1", "pair-2"],
+        })
       )
 
       await waitFor(() => expect(result.isLoading).toBe(false))
@@ -198,9 +227,8 @@ describe.skip("createMemoriesSearch", () => {
     })
 
     it("respects enabled option", async () => {
-      const { result } = renderHook(
-        () => createMemoriesSearch(["test"], { enabled: false }),
-        { wrapper: createWrapper() }
+      const { result } = renderHookWithQuery(() =>
+        createMemoriesSearch(["test"], { enabled: false })
       )
 
       await waitFor(() => expect(result.isLoading).toBe(false))
@@ -215,9 +243,9 @@ describe.skip("createMemoriesSearch", () => {
         err: "Network error occurred",
       } as { err: string })
 
-      const { result } = renderHook(() => createMemoriesSearch(["test"]), {
-        wrapper: createWrapper(),
-      })
+      const { result } = renderHookWithQuery(() =>
+        createMemoriesSearch(["test"])
+      )
 
       await waitFor(() => expect(result.isError).toBe(true))
 
@@ -230,9 +258,9 @@ describe.skip("createMemoriesSearch", () => {
     it("refetches when refetch is called", async () => {
       mockSearchMemories.mockResolvedValue({ ok: [] })
 
-      const { result } = renderHook(() => createMemoriesSearch(["test"]), {
-        wrapper: createWrapper(),
-      })
+      const { result } = renderHookWithQuery(() =>
+        createMemoriesSearch(["test"])
+      )
 
       await waitFor(() => expect(result.isLoading).toBe(false))
       expect(mockSearchMemories).toHaveBeenCalledTimes(1)
@@ -263,9 +291,9 @@ describe.skip("usePairDetails", () => {
 
     mockGetComprehensivePairDetails.mockResolvedValueOnce({ ok: mockDetails })
 
-    const { result } = renderHook(() => usePairDetails(["pair-1", "pair-2"]), {
-      wrapper: createWrapper(),
-    })
+    const { result } = renderHookWithQuery(() =>
+      usePairDetails(["pair-1", "pair-2"])
+    )
 
     await waitFor(() => expect(result.isLoading).toBe(false))
 
@@ -276,9 +304,7 @@ describe.skip("usePairDetails", () => {
   })
 
   it("returns empty object for empty pairIDs", async () => {
-    const { result } = renderHook(() => usePairDetails([]), {
-      wrapper: createWrapper(),
-    })
+    const { result } = renderHookWithQuery(() => usePairDetails([]))
 
     await waitFor(() => expect(result.isLoading).toBe(false))
 
@@ -291,6 +317,7 @@ describe.skip("useSearchMemoriesWithDetails", () => {
   beforeEach(() => {
     mockSearchMemories.mockClear()
     mockGetComprehensivePairDetails.mockClear()
+    currentMockUser = mockUser
   })
 
   it("searches memories and fetches their details", async () => {
@@ -320,9 +347,8 @@ describe.skip("useSearchMemoriesWithDetails", () => {
     mockSearchMemories.mockResolvedValueOnce({ ok: mockMemories })
     mockGetComprehensivePairDetails.mockResolvedValueOnce({ ok: mockDetails })
 
-    const { result } = renderHook(
-      () => useSearchMemoriesWithDetails(["test"]),
-      { wrapper: createWrapper() }
+    const { result } = renderHookWithQuery(() =>
+      useSearchMemoriesWithDetails(["test"])
     )
 
     await waitFor(() => expect(result.isLoading).toBe(false))
@@ -340,9 +366,7 @@ describe.skip("useSearchMemoriesWithDetails", () => {
   it("allows programmatic search", async () => {
     mockSearchMemories.mockResolvedValue({ ok: [] })
 
-    const { result } = renderHook(() => useSearchMemoriesWithDetails(), {
-      wrapper: createWrapper(),
-    })
+    const { result } = renderHookWithQuery(() => useSearchMemoriesWithDetails())
 
     expect(result.searchTerm).toBe("")
 
@@ -385,9 +409,8 @@ describe.skip("useSearchMemoriesWithDetails", () => {
       ok: {} as Record<string, ComprehensivePairDetails>,
     })
 
-    const { result } = renderHook(
-      () => useSearchMemoriesWithDetails(["test"]),
-      { wrapper: createWrapper() }
+    const { result } = renderHookWithQuery(() =>
+      useSearchMemoriesWithDetails(["test"])
     )
 
     await waitFor(() => expect(result.isLoading).toBe(false))
@@ -403,6 +426,7 @@ describe.skip("useTopSubjectsMemories", () => {
   beforeEach(() => {
     mockSearchMemories.mockClear()
     mockGetComprehensivePairDetails.mockClear()
+    currentMockUser = mockUser
   })
 
   it("batches searches for multiple subjects", async () => {
@@ -423,9 +447,8 @@ describe.skip("useTopSubjectsMemories", () => {
       ok: {} as Record<string, ComprehensivePairDetails>,
     })
 
-    const { result } = renderHook(
-      () => useTopSubjectsMemories(["subject1", "subject2", "subject3"]),
-      { wrapper: createWrapper() }
+    const { result } = renderHookWithQuery(() =>
+      useTopSubjectsMemories(["subject1", "subject2", "subject3"])
     )
 
     await waitFor(() => expect(result.isLoading).toBe(false))
@@ -470,13 +493,8 @@ describe.skip("useTopSubjectsMemories", () => {
       ok: {} as Record<string, ComprehensivePairDetails>,
     })
 
-    const { result } = renderHook(
-      () =>
-        useTopSubjectsMemories(
-          ["subject1"],
-          "fallback prompt for more results"
-        ),
-      { wrapper: createWrapper() }
+    const { result } = renderHookWithQuery(() =>
+      useTopSubjectsMemories(["subject1"], "fallback prompt for more results")
     )
 
     await waitFor(() => expect(result.isLoading).toBe(false))
