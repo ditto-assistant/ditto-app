@@ -71,32 +71,30 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
         // Horizontal Layout (Mobile)
         <div class="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-2 pb-4 mask-linear-x">
           <For each={providers}>
-            {(provider) => (
-              <Badge
-                variant={
-                  props.activeFilters.vendor === provider.id ||
-                  props.activeFilters.provider === provider.id
-                    ? "default"
-                    : "outline"
-                }
-                class={cn(
-                  "flex items-center gap-2 h-9 px-4 whitespace-nowrap cursor-pointer",
-                  !(
-                    props.activeFilters.vendor === provider.id ||
-                    props.activeFilters.provider === provider.id
-                  ) && "bg-transparent hover:bg-muted font-normal"
-                )}
-                onClick={() =>
-                  toggleFilter(
-                    props.filterType === "image" ? "provider" : "vendor",
-                    provider.id
-                  )
-                }
-              >
-                {provider.icon}
-                {provider.label}
-              </Badge>
-            )}
+            {(provider) => {
+              const isSelected = () =>
+                props.activeFilters.vendor === provider.id ||
+                props.activeFilters.provider === provider.id
+              return (
+                <button
+                  onClick={() =>
+                    toggleFilter(
+                      props.filterType === "image" ? "provider" : "vendor",
+                      provider.id
+                    )
+                  }
+                  data-selected={isSelected() ? "" : undefined}
+                  class={cn(
+                    "flex items-center gap-2 h-9 px-4 whitespace-nowrap cursor-pointer rounded-full border transition-colors",
+                    "text-muted-foreground hover:text-foreground hover:bg-muted/50 border-border",
+                    "data-[selected]:bg-primary data-[selected]:text-primary-foreground data-[selected]:border-primary"
+                  )}
+                >
+                  {provider.icon}
+                  {provider.label}
+                </button>
+              )
+            }}
           </For>
 
           <Show when={navItems.length > 0}>
