@@ -30,6 +30,18 @@ if (
 // Virtual Module Mocks
 // ============================================================================
 
+// Mock sonner-solid to avoid SolidJS module resolution issues in tests
+// This prevents the "Export named 'use' not found" error from solid-js/web/dist/server.js
+mock.module("sonner-solid", () => ({
+  toast: {
+    error: mock(() => {}),
+    success: mock(() => {}),
+    info: mock(() => {}),
+    warning: mock(() => {}),
+  },
+  Toaster: () => null,
+}))
+
 // Mock the virtual PWA register module (Vite plugin)
 mock.module("virtual:pwa-register", () => ({
   registerSW: mock(() => ({
