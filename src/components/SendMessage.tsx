@@ -792,6 +792,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleExpandClick = (e: MouseEvent) => {
+    e.preventDefault()
     e.stopPropagation()
     triggerHaptic(HapticPattern.Light)
     openComposeModal()
@@ -877,6 +878,7 @@ export default function SendMessage(props: SendMessageProps) {
             </CardContent>
             <CardFooter class="p-3 pt-0">
               <Button
+                type="button"
                 variant="default"
                 size="sm"
                 class="w-full justify-start"
@@ -969,6 +971,7 @@ export default function SendMessage(props: SendMessageProps) {
                     <TooltipTrigger asChild>
                       <DropdownMenuTrigger asChild>
                         <Button
+                          type="button"
                           variant="ghost"
                           size="icon"
                           disabled={isUploading()}
