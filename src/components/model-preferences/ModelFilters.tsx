@@ -129,26 +129,30 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
             Providers
           </h3>
           <For each={providers}>
-            {(provider) => (
-              <button
-                onClick={() =>
-                  toggleFilter(
-                    props.filterType === "image" ? "provider" : "vendor",
-                    provider.id
-                  )
-                }
-                class={cn(
-                  "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
-                  props.activeFilters.vendor === provider.id ||
-                    props.activeFilters.provider === provider.id
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
-                )}
-              >
-                {provider.icon}
-                {provider.label}
-              </button>
-            )}
+            {(provider) => {
+              const isSelected = () =>
+                props.activeFilters.vendor === provider.id ||
+                props.activeFilters.provider === provider.id
+              return (
+                <button
+                  onClick={() =>
+                    toggleFilter(
+                      props.filterType === "image" ? "provider" : "vendor",
+                      provider.id
+                    )
+                  }
+                  data-selected={isSelected() ? "" : undefined}
+                  class={cn(
+                    "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                    "text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                    "data-[selected]:bg-muted data-[selected]:text-foreground"
+                  )}
+                >
+                  {provider.icon}
+                  {provider.label}
+                </button>
+              )
+            }}
           </For>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { Component } from "solid-js"
-import { Switch } from "@/components/ui/switch"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 
 interface SubscriptionToggleProps {
@@ -11,29 +11,35 @@ interface SubscriptionToggleProps {
 const SubscriptionToggle: Component<SubscriptionToggleProps> = (props) => {
   // Access props directly to maintain SolidJS reactivity (don't destructure!)
   return (
-    <div class={cn("flex items-center justify-center space-x-4", props.class)}>
-      <span
-        class={cn("text-sm", !props.isYearly && "font-semibold text-primary")}
+    <div class={cn("flex items-center justify-center", props.class)}>
+      <Tabs
+        value={props.isYearly ? "yearly" : "monthly"}
+        onChange={(value) => props.onChange(value === "yearly")}
+        class="w-auto"
       >
-        Monthly
-      </span>
-
-      <div class="flex items-center space-x-2">
-        <Switch
-          checked={props.isYearly}
-          onChange={props.onChange}
-          id="subscription-toggle"
-        />
-        <label
-          for="subscription-toggle"
-          class={cn(
-            "text-sm cursor-pointer",
-            props.isYearly && "font-semibold text-primary"
-          )}
-        >
-          Annual (Save 20%)
-        </label>
-      </div>
+        <TabsList class="bg-muted/50 p-1 rounded-lg">
+          <TabsTrigger
+            value="monthly"
+            class={cn(
+              "px-4 py-2 text-sm rounded-md transition-all",
+              "data-[selected]:bg-background data-[selected]:text-primary data-[selected]:font-semibold data-[selected]:shadow-sm",
+              "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            Monthly
+          </TabsTrigger>
+          <TabsTrigger
+            value="yearly"
+            class={cn(
+              "px-4 py-2 text-sm rounded-md transition-all",
+              "data-[selected]:bg-background data-[selected]:text-primary data-[selected]:font-semibold data-[selected]:shadow-sm",
+              "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            Annual (Save 20%)
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
     </div>
   )
 }
