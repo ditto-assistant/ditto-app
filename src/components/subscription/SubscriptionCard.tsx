@@ -77,10 +77,26 @@ const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
             <form action={props.checkoutURL} method="post" class="w-full">
               <input type="hidden" name="user_id" value={props.userID} />
               <input type="hidden" name="email" value={props.email || ""} />
-              <input type="hidden" name="base_url" value={window.location.origin} />
-              <input type="hidden" name="lookup_key" value={priceValue().lookupKey} />
-              <input type="hidden" name="product_type" value="ditto_subscription" />
-              <input type="hidden" name="plan_tier" value={props.tier.planTier} />
+              <input
+                type="hidden"
+                name="base_url"
+                value={window.location.origin}
+              />
+              <input
+                type="hidden"
+                name="lookup_key"
+                value={priceValue().lookupKey}
+              />
+              <input
+                type="hidden"
+                name="product_type"
+                value="ditto_subscription"
+              />
+              <input
+                type="hidden"
+                name="plan_tier"
+                value={props.tier.planTier}
+              />
               <input
                 type="hidden"
                 name="authorization"

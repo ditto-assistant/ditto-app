@@ -119,84 +119,84 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
       modal
     >
       <DialogContent class="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
-          <DialogHeader>
-            <DialogTitle class="text-xl font-bold">
-              Terms of Service
-              {tos?.version && (
-                <span class="ml-2 text-sm font-normal text-muted-foreground">
-                  v{tos.version}
-                </span>
-              )}
-            </DialogTitle>
-          </DialogHeader>
+        <DialogHeader>
+          <DialogTitle class="text-xl font-bold">
+            Terms of Service
+            {tos?.version && (
+              <span class="ml-2 text-sm font-normal text-muted-foreground">
+                v{tos.version}
+              </span>
+            )}
+          </DialogTitle>
+        </DialogHeader>
 
-          {isLoading() ? (
-            <div class="flex items-center justify-center py-16">
-              <div class="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full"></div>
+        {isLoading() ? (
+          <div class="flex items-center justify-center py-16">
+            <div class="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full"></div>
+          </div>
+        ) : error ? (
+          <div class="p-4 text-destructive">
+            <p>
+              There was an error loading the Terms of Service. Please try again
+              later.
+            </p>
+            <p class="text-xs mt-2">{error}</p>
+          </div>
+        ) : (
+          // Use a native scrolling container
+          <div
+            class="flex-1 rounded border my-4 overflow-y-auto custom-scrollbar"
+            style={{
+              "-webkit-overflow-scrolling": "touch", // For smoother iOS scrolling
+            }}
+          >
+            <div class="p-4">
+              <MarkdownRenderer
+                class={cn(
+                  "prose prose-invert max-w-none",
+                  "prose-headings:text-primary prose-headings:font-semibold",
+                  "prose-h1:text-2xl prose-h2:text-xl prose-h3:text-lg",
+                  "prose-p:text-foreground/90 prose-p:my-3",
+                  "prose-strong:text-white prose-strong:font-semibold",
+                  "prose-a:text-primary prose-a:no-underline hover:prose-a:underline",
+                  "prose-li:text-foreground/90 prose-ul:my-3 prose-ol:my-3"
+                )}
+              >
+                {content()}
+              </MarkdownRenderer>
             </div>
-          ) : error ? (
-            <div class="p-4 text-destructive">
-              <p>
-                There was an error loading the Terms of Service. Please try
-                again later.
-              </p>
-              <p class="text-xs mt-2">{error}</p>
-            </div>
-          ) : (
-            // Use a native scrolling container
-            <div
-              class="flex-1 rounded border my-4 overflow-y-auto custom-scrollbar"
-              style={{
-                "-webkit-overflow-scrolling": "touch", // For smoother iOS scrolling
-              }}
-            >
-              <div class="p-4">
-                <MarkdownRenderer
-                  class={cn(
-                    "prose prose-invert max-w-none",
-                    "prose-headings:text-primary prose-headings:font-semibold",
-                    "prose-h1:text-2xl prose-h2:text-xl prose-h3:text-lg",
-                    "prose-p:text-foreground/90 prose-p:my-3",
-                    "prose-strong:text-white prose-strong:font-semibold",
-                    "prose-a:text-primary prose-a:no-underline hover:prose-a:underline",
-                    "prose-li:text-foreground/90 prose-ul:my-3 prose-ol:my-3"
-                  )}
-                >
-                  {content()}
-                </MarkdownRenderer>
-              </div>
-            </div>
-          )}
+          </div>
+        )}
 
-          <DialogFooter class="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
-            {props.isNewAccount ? (
-              <>
-                <Button
-                  variant="destructive"
-                  onClick={handleDecline}
-                  disabled={isLoading()}
-                >
-                  Decline
-                </Button>
-                <Button
-                  variant="default"
-                  onClick={handleAccept}
-                  disabled={isLoading() || !tos}
-                >
-                  Accept
-                </Button>
-              </>
-            ) : (
+        <DialogFooter class="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
+          {props.isNewAccount ? (
+            <>
               <Button
-                variant="default"
+                variant="destructive"
                 onClick={handleDecline}
                 disabled={isLoading()}
               >
-                Close
+                Decline
               </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              <Button
+                variant="default"
+                onClick={handleAccept}
+                disabled={isLoading() || !tos}
+              >
+                Accept
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="default"
+              onClick={handleDecline}
+              disabled={isLoading()}
+            >
+              Close
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

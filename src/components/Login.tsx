@@ -1,4 +1,3 @@
-import { SiGoogle } from "@/lib/brand-icons"
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
@@ -18,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
+import { SiGoogle } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
 
 const VERIFICATION_MESSAGES = {

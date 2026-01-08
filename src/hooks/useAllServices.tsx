@@ -114,14 +114,18 @@ export function useAllServices(): AllServicesData {
   })
 
   // Loading states - use createMemo for reactivity
-  const isLoadingPromptModels = createMemo(() =>
-    promptModels.isLoading ||
-    promptModels.isFetchingNextPage ||
-    !promptModels.data
+  const isLoadingPromptModels = createMemo(
+    () =>
+      promptModels.isLoading ||
+      promptModels.isFetchingNextPage ||
+      !promptModels.data
   )
 
-  const isLoadingImageModels = createMemo(() =>
-    imageModels.isLoading || imageModels.isFetchingNextPage || !imageModels.data
+  const isLoadingImageModels = createMemo(
+    () =>
+      imageModels.isLoading ||
+      imageModels.isFetchingNextPage ||
+      !imageModels.data
   )
 
   // Get all prompt models by flattening the pages
@@ -295,8 +299,7 @@ export function useAllServices(): AllServicesData {
 
     if (filters.dimensions) {
       filtered = filtered.filter(
-        (model) =>
-          model.imageOrientation.toLowerCase() === filters.dimensions
+        (model) => model.imageOrientation.toLowerCase() === filters.dimensions
       )
     }
 

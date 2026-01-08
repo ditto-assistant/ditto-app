@@ -69,11 +69,7 @@ function CardAction(props: ComponentProps<"div">) {
 function CardContent(props: ComponentProps<"div">) {
   const [local, rest] = splitProps(props, ["class"])
   return (
-    <div
-      data-slot="card-content"
-      class={cn("px-6", local.class)}
-      {...rest}
-    />
+    <div data-slot="card-content" class={cn("px-6", local.class)} {...rest} />
   )
 }
 

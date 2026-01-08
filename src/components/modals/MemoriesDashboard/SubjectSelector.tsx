@@ -1,11 +1,5 @@
 import { Check, Edit2, X } from "lucide-solid"
-import {
-  Component,
-  createSignal,
-  For,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { Component, createSignal, For, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { renameSubject } from "@/api/kg"
 import type { Subject } from "@/types/common"
@@ -130,13 +124,21 @@ const SubjectSelector: Component<SubjectSelectorProps> = (props) => {
         </div>
       </Show>
 
-      <Show when={!props.loading && props.subjects.length === 0 && props.searchQuery}>
+      <Show
+        when={
+          !props.loading && props.subjects.length === 0 && props.searchQuery
+        }
+      >
         <div class="text-sm text-muted-foreground text-center py-4">
           No subjects found related to &quot;{props.searchQuery}&quot;
         </div>
       </Show>
 
-      <Show when={!props.loading && props.subjects.length === 0 && !props.searchQuery}>
+      <Show
+        when={
+          !props.loading && props.subjects.length === 0 && !props.searchQuery
+        }
+      >
         <div class="text-sm text-muted-foreground text-center py-4">
           No subjects found
         </div>
@@ -232,7 +234,9 @@ const SubjectSelector: Component<SubjectSelectorProps> = (props) => {
               )}
             </For>
             {/* Show more button as a pill */}
-            <Show when={!props.isSearchMode && props.hasMore && props.onShowMore}>
+            <Show
+              when={!props.isSearchMode && props.hasMore && props.onShowMore}
+            >
               <button
                 type="button"
                 onClick={props.onShowMore}

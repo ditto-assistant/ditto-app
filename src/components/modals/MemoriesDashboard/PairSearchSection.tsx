@@ -73,10 +73,7 @@ export default function PairSearchSection(props: PairSearchSectionProps) {
                   disabled={props.isLoadingMorePairs}
                   class="px-6 py-2 rounded-md text-sm font-medium text-primary border border-primary/30 hover:bg-primary/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
-                  <Show
-                    when={props.isLoadingMorePairs}
-                    fallback="Load More"
-                  >
+                  <Show when={props.isLoadingMorePairs} fallback="Load More">
                     <span class="flex items-center gap-2">
                       <div class="w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
                       Loading older memories...
@@ -96,14 +93,16 @@ export default function PairSearchSection(props: PairSearchSectionProps) {
             </Show>
           </div>
         </Show>
-        <Show when={!props.pairsLoading && props.pairs.length === 0 && !props.pairsError}>
+        <Show
+          when={
+            !props.pairsLoading && props.pairs.length === 0 && !props.pairsError
+          }
+        >
           <div class="flex flex-col items-center justify-center flex-1 text-muted-foreground gap-3">
             <div class="w-12 h-12 rounded-full bg-muted flex items-center justify-center">
               <Info size={24} />
             </div>
-            <p class="text-center">
-              No memory pairs found for this subject.
-            </p>
+            <p class="text-center">No memory pairs found for this subject.</p>
           </div>
         </Show>
         <Show when={props.pairsLoading}>

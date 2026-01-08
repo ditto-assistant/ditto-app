@@ -1,7 +1,7 @@
-import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { Bolt, Brain, Microchip, Play, Zap } from "lucide-solid"
 import { Component, For, JSX, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
+import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
 import "./ModelCard.css"

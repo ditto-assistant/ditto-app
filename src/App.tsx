@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Route, Router } from "@solidjs/router"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Component, JSX, lazy, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"

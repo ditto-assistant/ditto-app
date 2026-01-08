@@ -60,7 +60,9 @@ function PaginationLink(props: PaginationLinkProps) {
   )
 }
 
-function PaginationPrevious(props: Omit<ComponentProps<typeof PaginationLink>, "size">) {
+function PaginationPrevious(
+  props: Omit<ComponentProps<typeof PaginationLink>, "size">
+) {
   const [local, rest] = splitProps(props, ["class"])
   return (
     <PaginationLink
@@ -75,7 +77,9 @@ function PaginationPrevious(props: Omit<ComponentProps<typeof PaginationLink>, "
   )
 }
 
-function PaginationNext(props: Omit<ComponentProps<typeof PaginationLink>, "size">) {
+function PaginationNext(
+  props: Omit<ComponentProps<typeof PaginationLink>, "size">
+) {
   const [local, rest] = splitProps(props, ["class"])
   return (
     <PaginationLink

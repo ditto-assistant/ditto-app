@@ -1,4 +1,10 @@
-import { Accessor, createContext, createSignal, JSX, useContext } from "solid-js"
+import {
+  Accessor,
+  createContext,
+  createSignal,
+  JSX,
+  useContext,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"

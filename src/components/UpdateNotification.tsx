@@ -59,7 +59,10 @@ const UpdateNotification = () => {
     // Store current version to show What's New after update completes
     const currentState = updateState()
     if (currentState.currentVersion) {
-      localStorage.setItem("show-whats-new-version", currentState.currentVersion)
+      localStorage.setItem(
+        "show-whats-new-version",
+        currentState.currentVersion
+      )
     }
     applyUpdate()
   }
@@ -99,11 +102,16 @@ const UpdateNotification = () => {
             : "bottom-4 right-4 bg-background"
         )}
         style={{
-          bottom: updateState().status === "outdated" ? `${bottomOffset}px` : undefined,
+          bottom:
+            updateState().status === "outdated"
+              ? `${bottomOffset}px`
+              : undefined,
         }}
       >
         <div class="flex items-center justify-between px-4 py-3 space-x-4">
-          <div class="text-xl">{updateState().status === "outdated" ? "⚠️" : "🔄"}</div>
+          <div class="text-xl">
+            {updateState().status === "outdated" ? "⚠️" : "🔄"}
+          </div>
           <div class="flex-1 text-sm">{getMessage()}</div>
           <div class="flex items-center space-x-2">
             <Button onClick={handleUpdate}>Update Now</Button>

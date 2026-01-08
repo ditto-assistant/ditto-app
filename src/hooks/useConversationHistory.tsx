@@ -119,7 +119,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }))
 
   // Access query.data inside createMemo to maintain reactivity
-  const messages = createMemo(() => query.data?.pages.flatMap((page) => page.items) || [])
+  const messages = createMemo(
+    () => query.data?.pages.flatMap((page) => page.items) || []
+  )
 
   // Listen for memory updates (deletions) and invalidate conversation query
   createEffect(() => {

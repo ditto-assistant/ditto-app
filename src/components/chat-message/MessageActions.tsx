@@ -35,7 +35,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           target={props.isUser ? "prompt" : "response"}
           size="md"
           variant="ghost"
-          className="h-8 w-8"
+          class="h-8 w-8"
         />
 
         <Button

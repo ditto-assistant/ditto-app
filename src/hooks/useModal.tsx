@@ -26,102 +26,10 @@ type ModalRegistration = {
 
 export type ModalRegistry = Partial<Record<ModalId, ModalRegistration>>
 
-interface ModalState {
-  modals: {
-    [key in ModalId]?: SingleModalState
-  }
-}
-
 export interface SingleModalState {
   zIndex: number
   component: () => JSX.Element
   initialTabId?: string
-}
-
-type ModalAction =
-  | {
-      type: "OPEN_MODAL"
-      id: ModalId
-      component: () => JSX.Element
-      initialTabId?: string
-    }
-  | { type: "CLOSE_MODAL"; id: ModalId }
-  | { type: "CLOSE_ALL" }
-  | { type: "BRING_TO_FRONT"; id: ModalId }
-
-const modalReducer = (state: ModalState, action: ModalAction): ModalState => {
-  switch (action.type) {
-    case "OPEN_MODAL": {
-      // Calculate the highest z-index among all modals
-      const maxZIndex = Object.values(state.modals)
-        .map((modal) => modal?.zIndex || 0)
-        .reduce((max, current) => Math.max(max, current), 0)
-
-      return {
-        ...state,
-        modals: {
-          ...state.modals,
-          [action.id]: {
-            component: action.component,
-            zIndex: maxZIndex + 1, // Set z-index higher than any existing modal
-            initialTabId: action.initialTabId,
-          },
-        },
-      }
-    }
-
-    case "CLOSE_MODAL":
-      if (!state.modals[action.id]) {
-        return state
-      }
-
-      const { [action.id]: _, ...remainingModals } = state.modals
-      return {
-        ...state,
-        modals: remainingModals,
-      }
-
-    case "CLOSE_ALL": {
-      // Only update if there are open modals
-      const hasOpenModals = Object.keys(state.modals).length > 0
-      if (!hasOpenModals) return state
-
-      return { ...state, modals: {} }
-    }
-
-    case "BRING_TO_FRONT": {
-      const currentModal = state.modals[action.id]
-      if (!currentModal) return state
-
-      // Find the highest z-index from other modals
-      const otherModals = Object.entries(state.modals)
-        .filter(([id]) => id !== action.id)
-        .map(([, modal]) => modal)
-
-      const maxZIndex = otherModals.reduce(
-        (max, modal) => Math.max(max, modal?.zIndex || 0),
-        0
-      )
-
-      // Only update if the modal's z-index isn't already higher than others
-      const currentZIndex = currentModal.zIndex || 0
-      if (currentZIndex >= maxZIndex) return state
-
-      return {
-        ...state,
-        modals: {
-          ...state.modals,
-          [action.id]: {
-            ...currentModal,
-            zIndex: maxZIndex + 1,
-          },
-        },
-      }
-    }
-
-    default:
-      return state
-  }
 }
 
 interface ModalContextType {

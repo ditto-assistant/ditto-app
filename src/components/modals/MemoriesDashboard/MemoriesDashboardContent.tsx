@@ -299,364 +299,370 @@ export default function MemoriesDashboardContent({
   return (
     <Show
       when={dashboardLayoutMode() === "compact"}
-      fallback={(
+      fallback={
         <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-      {/* Header with back button */}
-      <div class="flex items-center justify-between p-3 border-b border-border">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setDashboardLayoutMode("compact")
-            // Reset to graph view when going back to subjects
-            setViewMode("graph")
-          }}
-          class="gap-2"
-        >
-          <X class="h-4 w-4" />
-          Close Graph
-        </Button>
-        <h2 class="text-sm font-semibold text-muted-foreground">
-          Memory Network
-        </h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={resetToTopSubjects}
-          class="gap-2"
-          disabled={networkState().searchTerm === "Top Memory Subjects"}
-        >
-          <RotateCcw class="h-4 w-4" />
-          Reset
-        </Button>
-      </div>
-
-      {/* Network Visualization */}
-      <div class="flex-1 relative overflow-hidden">
-        <Show when={statsLoading || networkState().isInitialLoad}>
-          <div class="neural-dashboard-loading absolute inset-0 flex flex-col items-center justify-center z-30">
-            <div class="flex flex-col items-center gap-4 text-center max-w-md p-8">
-              <div class="relative">
-                <Brain class="h-16 w-16 text-primary neural-pulse" />
-                <div class="absolute inset-0 rounded-full border-2 border-primary/30 animate-ping" />
-                <div
-                  class="absolute inset-0 rounded-full border-2 border-secondary/20 animate-ping"
-                  style={{ "animation-delay": "0.5s" }}
-                />
-              </div>
-              <div class="space-y-2">
-                <h3 class="text-xl font-semibold text-foreground neural-glow">
-                  Initializing Memory Network
-                </h3>
-                <p class="text-muted-foreground">
-                  Loading your memory subjects and building the knowledge
-                  graph...
-                </p>
-                <div class="neural-connection" />
-              </div>
-              <LoadingSpinner size={24} inline={true} />
-            </div>
+          {/* Header with back button */}
+          <div class="flex items-center justify-between p-3 border-b border-border">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setDashboardLayoutMode("compact")
+                // Reset to graph view when going back to subjects
+                setViewMode("graph")
+              }}
+              class="gap-2"
+            >
+              <X class="h-4 w-4" />
+              Close Graph
+            </Button>
+            <h2 class="text-sm font-semibold text-muted-foreground">
+              Memory Network
+            </h2>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={resetToTopSubjects}
+              class="gap-2"
+              disabled={networkState().searchTerm === "Top Memory Subjects"}
+            >
+              <RotateCcw class="h-4 w-4" />
+              Reset
+            </Button>
           </div>
-        </Show>
-        <Show
-          when={
-            !statsLoading &&
-            !networkState().isInitialLoad &&
-            (statsError || networkState().error)
-          }
-        >
-          <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
-            <div class="max-w-md space-y-4">
-              <div class="w-16 h-16 rounded-full bg-destructive/20 flex items-center justify-center mx-auto neural-glow">
-                <Target class="h-8 w-8 text-destructive" />
-              </div>
-              <h3 class="text-xl font-semibold neural-glow">
-                Unable to Load Network
-              </h3>
-              <p class="text-muted-foreground">
-                {statsError || networkState().error}
-              </p>
-              <div class="neural-connection" />
-              <Button
-                onClick={resetToTopSubjects}
-                variant="outline"
-                class="neural-dashboard-button"
-              >
-                Try Again
-              </Button>
-            </div>
-          </div>
-        </Show>
-        <Show
-          when={
-            !statsLoading &&
-            !networkState().isInitialLoad &&
-            !statsError &&
-            !networkState().error &&
-            networkState().memories.length === 0 &&
-            !networkState().loading
-          }
-        >
-          <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
-            <div class="max-w-md space-y-4">
-              <Brain class="h-16 w-16 text-muted-foreground mx-auto neural-pulse" />
-              <h3 class="text-xl font-semibold neural-glow">
-                No Neural Pathways Found
-              </h3>
-              <p class="text-muted-foreground">
-                No memories match your search. Try a different term or return to
-                your top subjects.
-              </p>
-              <div class="neural-connection" />
-              <Button
-                onClick={resetToTopSubjects}
-                variant="outline"
-                class="neural-dashboard-button"
-              >
-                <RotateCcw class="h-4 w-4 mr-2" />
-                Reset to Top Subjects
-              </Button>
-            </div>
-          </div>
-        </Show>
-        <Show
-          when={
-            !statsLoading &&
-            !networkState().isInitialLoad &&
-            !statsError &&
-            !networkState().error &&
-            (networkState().memories.length > 0 || networkState().loading)
-          }
-        >
-          <>
-            {/* Loading overlay for searches */}
-            <Show when={networkState().loading}>
-              <div class="neural-dashboard-loading absolute inset-0 bg-background/80 backdrop-blur-sm z-30 flex items-center justify-center">
-                <div class="flex flex-col items-center gap-3">
-                  <Loader2 class="h-8 w-8 animate-spin text-primary neural-glow" />
-                  <p class="text-sm text-muted-foreground">
-                    {networkState().loadingType === "search"
-                      ? "Searching neural pathways..."
-                      : networkState().loadingType === "reset"
-                        ? "Loading top subjects..."
-                        : "Loading memory network..."}
-                  </p>
-                  <div class="neural-connection w-32" />
-                </div>
-              </div>
-            </Show>
 
-            {/* Network Graph with integrated controls - hidden during loading */}
-            <Show when={!networkState().loading}>
-              <MemoriesNetworkGraph
-                memories={networkState().memories}
-                rootNodeConfig={rootNodeConfig()}
-                pairDetails={networkState().pairDetails}
-                onRootNodeClick={handleRootNodeClick}
-                viewMode={viewMode()}
-                onViewModeChange={handleViewModeChange}
-                showCardViewControls={false}
-                context="widescreen"
-                onSearch={handleSearch}
-                onReset={resetToTopSubjects}
-                searchLoading={networkState().loading}
-                defaultShowLegend={false}
-                defaultShowNeuralActivity={false}
-              />
-            </Show>
-          </>
-        </Show>
-      </div>
-
-      {/* Top Subjects Modal */}
-      <Show when={showTopSubjectsModal() && topSubjects.length > 0}>
-        <>
-          {/* Backdrop */}
-          <div
-            class="fixed inset-0 z-[99] bg-black/30"
-            onClick={() => setShowTopSubjectsModal(false)}
-          />
-          <div
-            class="neural-dashboard-legend fixed z-[100] bg-background/95 border border-border/50 rounded-lg p-4 shadow-lg"
-            style={{
-              top: "50%",
-              left: "50%",
-              transform: "translate(-50%, -50%)",
-              position: "fixed",
-              width: "min(90vw, 420px)",
-              "max-width": "90vw",
-              "max-height": "80vh",
-              margin: 0,
-              visibility: "visible",
-              opacity: 1,
-              "margin-left": 0,
-              "margin-right": 0,
-              "box-sizing": "border-box",
-            }}
-          >
-            <div class="flex items-center justify-between mb-3">
-              <h4 class="font-semibold text-sm text-primary flex items-center gap-2 neural-glow">
-                <Brain class="h-4 w-4 neural-pulse" />
-                Top Neural Subjects
-              </h4>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowTopSubjectsModal(false)}
-                class="h-6 w-6 p-0 text-muted-foreground hover:text-foreground neural-glow"
-              >
-                ×
-              </Button>
-            </div>
-            <div class="space-y-2 max-h-60 overflow-y-auto">
-              <For each={topSubjects.slice(0, 8)}>
-                {(subject) => (
-                  <button
-                    onClick={() =>
-                      handleNeuralSubjectClick(subject.subject_text)
-                    }
-                    class="neural-dashboard-legend-item flex items-center justify-between text-xs bg-muted/50 rounded-md px-2 py-1.5 transition-all hover:bg-muted/70 hover:bg-primary/10 cursor-pointer w-full text-left border border-transparent hover:border-primary/30"
-                  >
-                    <span class="font-medium text-foreground truncate flex-1 mr-2">
-                      {subject.subject_text}
-                    </span>
-                    <span class="text-muted-foreground font-mono neural-glow">
-                      {subject.pair_count}
-                    </span>
-                  </button>
-                )}
-              </For>
-            </div>
-            <div class="neural-connection"></div>
-            <div class="mt-3 pt-3 border-t border-border/50 text-xs text-muted-foreground">
-              Neural pathways connecting{" "}
-              <span class="neural-glow font-medium">
-                {formatCount(totalMemoryCount)}
-              </span>{" "}
-              memories
-            </div>
-            <p class="text-xs text-muted-foreground/80 mt-2 italic">
-              Click any subject to explore its memories
-            </p>
-          </div>
-        </>
-      </Show>
-
-      {/* Search Query Modal */}
-      <Show when={showSearchQueryModal()}>
-        <>
-          {/* Backdrop */}
-          <div
-            class="fixed inset-0 z-[99] bg-black/30"
-            onClick={() => setShowSearchQueryModal(false)}
-          />
-          <div
-            class="neural-dashboard-legend fixed z-[100] bg-background/95 border border-border/50 rounded-lg p-4 shadow-lg"
-            style={{
-              top: "50%",
-              left: "50%",
-              transform: "translate(-50%, -50%)",
-              position: "fixed",
-              width: "min(90vw, 420px)",
-              "max-width": "90vw",
-              "max-height": "80vh",
-              margin: 0,
-              visibility: "visible",
-              opacity: 1,
-              "margin-left": 0,
-              "margin-right": 0,
-              "box-sizing": "border-box",
-            }}
-          >
-            <div class="flex items-center justify-between mb-3">
-              <h4 class="font-semibold text-sm text-primary flex items-center gap-2 neural-glow">
-                <Target class="h-4 w-4 neural-pulse" />
-                Search Query Details
-              </h4>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowSearchQueryModal(false)}
-                class="h-6 w-6 p-0 text-muted-foreground hover:text-foreground neural-glow"
-              >
-                ×
-              </Button>
-            </div>
-            <div class="space-y-3">
-              <div class="bg-primary/10 border border-primary/30 rounded-lg p-3">
-                <h5 class="font-medium text-primary mb-2">Search Query</h5>
-                <p class="text-sm text-foreground">
-                  &ldquo;{networkState().searchTerm}&rdquo;
-                </p>
-              </div>
-              <div class="grid grid-cols-2 gap-3 text-sm">
-                <div class="bg-muted/50 rounded-lg p-3">
-                  <span class="text-muted-foreground block">Results Found</span>
-                  <span class="font-semibold text-foreground">
-                    {networkState().memories.length} memories
-                  </span>
-                </div>
-                <div class="bg-muted/50 rounded-lg p-3">
-                  <span class="text-muted-foreground block">Search Time</span>
-                  <span class="font-semibold text-foreground">
-                    {new Date().toLocaleTimeString()}
-                  </span>
-                </div>
-              </div>
-              <Show when={networkState().memories.length > 0}>
-                <div class="bg-muted/50 rounded-lg p-3">
-                  <h5 class="font-medium text-foreground mb-2">
-                    Memory Types Found
-                  </h5>
-                  <div class="flex flex-wrap gap-2">
-                    {(() => {
-                      const types = new Map<string, number>()
-                      networkState().memories.forEach((memory) => {
-                        const prompt = memory.prompt?.toLowerCase() || ""
-                        let type = "thought"
-                        if (prompt.includes("?")) type = "question"
-                        else if (
-                          prompt.includes("create") ||
-                          prompt.includes("make") ||
-                          prompt.includes("generate")
-                        )
-                          type = "creative"
-                        else if (
-                          prompt.includes("remind") ||
-                          prompt.includes("remember")
-                        )
-                          type = "reminder"
-                        else if (
-                          prompt.includes("analyze") ||
-                          prompt.includes("think")
-                        )
-                          type = "analysis"
-
-                        types.set(type, (types.get(type) || 0) + 1)
-                      })
-                      return (
-                        <For each={Array.from(types.entries())}>
-                          {([type, count]) => (
-                            <span class="bg-primary/20 text-primary text-xs px-2 py-1 rounded-full border border-primary/30">
-                              {type} ({count})
-                            </span>
-                          )}
-                        </For>
-                      )
-                    })()}
+          {/* Network Visualization */}
+          <div class="flex-1 relative overflow-hidden">
+            <Show when={statsLoading || networkState().isInitialLoad}>
+              <div class="neural-dashboard-loading absolute inset-0 flex flex-col items-center justify-center z-30">
+                <div class="flex flex-col items-center gap-4 text-center max-w-md p-8">
+                  <div class="relative">
+                    <Brain class="h-16 w-16 text-primary neural-pulse" />
+                    <div class="absolute inset-0 rounded-full border-2 border-primary/30 animate-ping" />
+                    <div
+                      class="absolute inset-0 rounded-full border-2 border-secondary/20 animate-ping"
+                      style={{ "animation-delay": "0.5s" }}
+                    />
                   </div>
+                  <div class="space-y-2">
+                    <h3 class="text-xl font-semibold text-foreground neural-glow">
+                      Initializing Memory Network
+                    </h3>
+                    <p class="text-muted-foreground">
+                      Loading your memory subjects and building the knowledge
+                      graph...
+                    </p>
+                    <div class="neural-connection" />
+                  </div>
+                  <LoadingSpinner size={24} inline={true} />
                 </div>
-              </Show>
-            </div>
-            <div class="neural-connection"></div>
-            <div class="mt-3 pt-3 border-t border-border/50 text-xs text-muted-foreground">
-              This search explored your neural pathways for relevant memories
-            </div>
+              </div>
+            </Show>
+            <Show
+              when={
+                !statsLoading &&
+                !networkState().isInitialLoad &&
+                (statsError || networkState().error)
+              }
+            >
+              <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
+                <div class="max-w-md space-y-4">
+                  <div class="w-16 h-16 rounded-full bg-destructive/20 flex items-center justify-center mx-auto neural-glow">
+                    <Target class="h-8 w-8 text-destructive" />
+                  </div>
+                  <h3 class="text-xl font-semibold neural-glow">
+                    Unable to Load Network
+                  </h3>
+                  <p class="text-muted-foreground">
+                    {statsError || networkState().error}
+                  </p>
+                  <div class="neural-connection" />
+                  <Button
+                    onClick={resetToTopSubjects}
+                    variant="outline"
+                    class="neural-dashboard-button"
+                  >
+                    Try Again
+                  </Button>
+                </div>
+              </div>
+            </Show>
+            <Show
+              when={
+                !statsLoading &&
+                !networkState().isInitialLoad &&
+                !statsError &&
+                !networkState().error &&
+                networkState().memories.length === 0 &&
+                !networkState().loading
+              }
+            >
+              <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
+                <div class="max-w-md space-y-4">
+                  <Brain class="h-16 w-16 text-muted-foreground mx-auto neural-pulse" />
+                  <h3 class="text-xl font-semibold neural-glow">
+                    No Neural Pathways Found
+                  </h3>
+                  <p class="text-muted-foreground">
+                    No memories match your search. Try a different term or
+                    return to your top subjects.
+                  </p>
+                  <div class="neural-connection" />
+                  <Button
+                    onClick={resetToTopSubjects}
+                    variant="outline"
+                    class="neural-dashboard-button"
+                  >
+                    <RotateCcw class="h-4 w-4 mr-2" />
+                    Reset to Top Subjects
+                  </Button>
+                </div>
+              </div>
+            </Show>
+            <Show
+              when={
+                !statsLoading &&
+                !networkState().isInitialLoad &&
+                !statsError &&
+                !networkState().error &&
+                (networkState().memories.length > 0 || networkState().loading)
+              }
+            >
+              <>
+                {/* Loading overlay for searches */}
+                <Show when={networkState().loading}>
+                  <div class="neural-dashboard-loading absolute inset-0 bg-background/80 backdrop-blur-sm z-30 flex items-center justify-center">
+                    <div class="flex flex-col items-center gap-3">
+                      <Loader2 class="h-8 w-8 animate-spin text-primary neural-glow" />
+                      <p class="text-sm text-muted-foreground">
+                        {networkState().loadingType === "search"
+                          ? "Searching neural pathways..."
+                          : networkState().loadingType === "reset"
+                            ? "Loading top subjects..."
+                            : "Loading memory network..."}
+                      </p>
+                      <div class="neural-connection w-32" />
+                    </div>
+                  </div>
+                </Show>
+
+                {/* Network Graph with integrated controls - hidden during loading */}
+                <Show when={!networkState().loading}>
+                  <MemoriesNetworkGraph
+                    memories={networkState().memories}
+                    rootNodeConfig={rootNodeConfig()}
+                    pairDetails={networkState().pairDetails}
+                    onRootNodeClick={handleRootNodeClick}
+                    viewMode={viewMode()}
+                    onViewModeChange={handleViewModeChange}
+                    showCardViewControls={false}
+                    context="widescreen"
+                    onSearch={handleSearch}
+                    onReset={resetToTopSubjects}
+                    searchLoading={networkState().loading}
+                    defaultShowLegend={false}
+                    defaultShowNeuralActivity={false}
+                  />
+                </Show>
+              </>
+            </Show>
           </div>
-        </>
-      </Show>
-      </div>
-      )}>
+
+          {/* Top Subjects Modal */}
+          <Show when={showTopSubjectsModal() && topSubjects.length > 0}>
+            <>
+              {/* Backdrop */}
+              <div
+                class="fixed inset-0 z-[99] bg-black/30"
+                onClick={() => setShowTopSubjectsModal(false)}
+              />
+              <div
+                class="neural-dashboard-legend fixed z-[100] bg-background/95 border border-border/50 rounded-lg p-4 shadow-lg"
+                style={{
+                  top: "50%",
+                  left: "50%",
+                  transform: "translate(-50%, -50%)",
+                  position: "fixed",
+                  width: "min(90vw, 420px)",
+                  "max-width": "90vw",
+                  "max-height": "80vh",
+                  margin: 0,
+                  visibility: "visible",
+                  opacity: 1,
+                  "margin-left": 0,
+                  "margin-right": 0,
+                  "box-sizing": "border-box",
+                }}
+              >
+                <div class="flex items-center justify-between mb-3">
+                  <h4 class="font-semibold text-sm text-primary flex items-center gap-2 neural-glow">
+                    <Brain class="h-4 w-4 neural-pulse" />
+                    Top Neural Subjects
+                  </h4>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowTopSubjectsModal(false)}
+                    class="h-6 w-6 p-0 text-muted-foreground hover:text-foreground neural-glow"
+                  >
+                    ×
+                  </Button>
+                </div>
+                <div class="space-y-2 max-h-60 overflow-y-auto">
+                  <For each={topSubjects.slice(0, 8)}>
+                    {(subject) => (
+                      <button
+                        onClick={() =>
+                          handleNeuralSubjectClick(subject.subject_text)
+                        }
+                        class="neural-dashboard-legend-item flex items-center justify-between text-xs bg-muted/50 rounded-md px-2 py-1.5 transition-all hover:bg-muted/70 hover:bg-primary/10 cursor-pointer w-full text-left border border-transparent hover:border-primary/30"
+                      >
+                        <span class="font-medium text-foreground truncate flex-1 mr-2">
+                          {subject.subject_text}
+                        </span>
+                        <span class="text-muted-foreground font-mono neural-glow">
+                          {subject.pair_count}
+                        </span>
+                      </button>
+                    )}
+                  </For>
+                </div>
+                <div class="neural-connection"></div>
+                <div class="mt-3 pt-3 border-t border-border/50 text-xs text-muted-foreground">
+                  Neural pathways connecting{" "}
+                  <span class="neural-glow font-medium">
+                    {formatCount(totalMemoryCount)}
+                  </span>{" "}
+                  memories
+                </div>
+                <p class="text-xs text-muted-foreground/80 mt-2 italic">
+                  Click any subject to explore its memories
+                </p>
+              </div>
+            </>
+          </Show>
+
+          {/* Search Query Modal */}
+          <Show when={showSearchQueryModal()}>
+            <>
+              {/* Backdrop */}
+              <div
+                class="fixed inset-0 z-[99] bg-black/30"
+                onClick={() => setShowSearchQueryModal(false)}
+              />
+              <div
+                class="neural-dashboard-legend fixed z-[100] bg-background/95 border border-border/50 rounded-lg p-4 shadow-lg"
+                style={{
+                  top: "50%",
+                  left: "50%",
+                  transform: "translate(-50%, -50%)",
+                  position: "fixed",
+                  width: "min(90vw, 420px)",
+                  "max-width": "90vw",
+                  "max-height": "80vh",
+                  margin: 0,
+                  visibility: "visible",
+                  opacity: 1,
+                  "margin-left": 0,
+                  "margin-right": 0,
+                  "box-sizing": "border-box",
+                }}
+              >
+                <div class="flex items-center justify-between mb-3">
+                  <h4 class="font-semibold text-sm text-primary flex items-center gap-2 neural-glow">
+                    <Target class="h-4 w-4 neural-pulse" />
+                    Search Query Details
+                  </h4>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowSearchQueryModal(false)}
+                    class="h-6 w-6 p-0 text-muted-foreground hover:text-foreground neural-glow"
+                  >
+                    ×
+                  </Button>
+                </div>
+                <div class="space-y-3">
+                  <div class="bg-primary/10 border border-primary/30 rounded-lg p-3">
+                    <h5 class="font-medium text-primary mb-2">Search Query</h5>
+                    <p class="text-sm text-foreground">
+                      &ldquo;{networkState().searchTerm}&rdquo;
+                    </p>
+                  </div>
+                  <div class="grid grid-cols-2 gap-3 text-sm">
+                    <div class="bg-muted/50 rounded-lg p-3">
+                      <span class="text-muted-foreground block">
+                        Results Found
+                      </span>
+                      <span class="font-semibold text-foreground">
+                        {networkState().memories.length} memories
+                      </span>
+                    </div>
+                    <div class="bg-muted/50 rounded-lg p-3">
+                      <span class="text-muted-foreground block">
+                        Search Time
+                      </span>
+                      <span class="font-semibold text-foreground">
+                        {new Date().toLocaleTimeString()}
+                      </span>
+                    </div>
+                  </div>
+                  <Show when={networkState().memories.length > 0}>
+                    <div class="bg-muted/50 rounded-lg p-3">
+                      <h5 class="font-medium text-foreground mb-2">
+                        Memory Types Found
+                      </h5>
+                      <div class="flex flex-wrap gap-2">
+                        {(() => {
+                          const types = new Map<string, number>()
+                          networkState().memories.forEach((memory) => {
+                            const prompt = memory.prompt?.toLowerCase() || ""
+                            let type = "thought"
+                            if (prompt.includes("?")) type = "question"
+                            else if (
+                              prompt.includes("create") ||
+                              prompt.includes("make") ||
+                              prompt.includes("generate")
+                            )
+                              type = "creative"
+                            else if (
+                              prompt.includes("remind") ||
+                              prompt.includes("remember")
+                            )
+                              type = "reminder"
+                            else if (
+                              prompt.includes("analyze") ||
+                              prompt.includes("think")
+                            )
+                              type = "analysis"
+
+                            types.set(type, (types.get(type) || 0) + 1)
+                          })
+                          return (
+                            <For each={Array.from(types.entries())}>
+                              {([type, count]) => (
+                                <span class="bg-primary/20 text-primary text-xs px-2 py-1 rounded-full border border-primary/30">
+                                  {type} ({count})
+                                </span>
+                              )}
+                            </For>
+                          )
+                        })()}
+                      </div>
+                    </div>
+                  </Show>
+                </div>
+                <div class="neural-connection"></div>
+                <div class="mt-3 pt-3 border-t border-border/50 text-xs text-muted-foreground">
+                  This search explored your neural pathways for relevant
+                  memories
+                </div>
+              </div>
+            </>
+          </Show>
+        </div>
+      }
+    >
       {/* Compact mode: subjects management view with docked mini-map */}
       <div class="flex flex-col h-full bg-background relative memory-dashboard-with-minimap">
         {/* Subjects list - with padding to avoid minimap */}

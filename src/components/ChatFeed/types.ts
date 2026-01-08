@@ -58,12 +58,10 @@ export interface MessageMenuProps {
 
 // Hook return types for better type safety
 export interface ConversationHookResult {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   messages: any[] // Using any for now as the full Message type is complex
   isLoading: boolean
   isFetchingNextPage: boolean
   hasNextPage: boolean | undefined
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   fetchNextPage: () => Promise<any>
   refetch: () => void
 }

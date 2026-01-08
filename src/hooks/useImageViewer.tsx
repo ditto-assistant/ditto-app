@@ -1,4 +1,10 @@
-import { Accessor, createContext, createSignal, JSX, useContext } from "solid-js"
+import {
+  Accessor,
+  createContext,
+  createSignal,
+  JSX,
+  useContext,
+} from "solid-js"
 
 interface MediaViewerContextType {
   mediaUrl: Accessor<string>

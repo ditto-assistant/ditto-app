@@ -1028,7 +1028,9 @@ export default function SendMessage(props: SendMessageProps) {
                           type="submit"
                           disabled={showSalesPitch() || isUploading()}
                           aria-label={
-                            isUploading() ? "Uploading files..." : "Send message"
+                            isUploading()
+                              ? "Uploading files..."
+                              : "Send message"
                           }
                           class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
@@ -1093,9 +1095,7 @@ export default function SendMessage(props: SendMessageProps) {
         {/* Media previews */}
         <Show
           when={
-            images().length > 0 ||
-            documents().length > 0 ||
-            audios().length > 0
+            images().length > 0 || documents().length > 0 || audios().length > 0
           }
         >
           <div class="absolute bottom-full left-3 mb-3 flex gap-2 flex-wrap max-w-[calc(100vw-2rem)]">

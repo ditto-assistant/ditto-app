@@ -1,8 +1,8 @@
-import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { Bolt, Brain, Coins, Zap } from "lucide-solid"
 import { Component, createMemo, Show } from "solid-js"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
 import { Model, Vendor } from "@/types/llm"
 

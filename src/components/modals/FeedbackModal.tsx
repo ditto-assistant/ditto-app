@@ -146,7 +146,9 @@ export default function FeedbackModal() {
               <Textarea
                 id="feedback"
                 value={feedback()}
-                onInput={(e: InputEvent & { currentTarget: HTMLTextAreaElement }) => setFeedback(e.currentTarget.value)}
+                onInput={(
+                  e: InputEvent & { currentTarget: HTMLTextAreaElement }
+                ) => setFeedback(e.currentTarget.value)}
                 placeholder="Please share your thoughts, suggestions, or report any issues..."
                 required
                 class="min-h-[150px] bg-background/50 border-border/60 focus-visible:border-primary/50"

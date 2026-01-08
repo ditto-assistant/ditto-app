@@ -574,11 +574,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
         {/* Load More Button */}
         <Show when={!searchQuery() && hasMore() && !loading()}>
           <div class="p-4 border-t border-border">
-            <Button
-              variant="outline"
-              onClick={loadMoreSubjects}
-              class="w-full"
-            >
+            <Button variant="outline" onClick={loadMoreSubjects} class="w-full">
               Load More Subjects
             </Button>
           </div>

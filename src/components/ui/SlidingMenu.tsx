@@ -1,10 +1,10 @@
 import { Component, createEffect, For, onCleanup, Show } from "solid-js"
 import "./SlidingMenu.css"
 import { Crown } from "lucide-solid"
+import type { JSX } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
-import type { JSX } from "solid-js"
 
 interface MenuItem {
   icon: JSX.Element

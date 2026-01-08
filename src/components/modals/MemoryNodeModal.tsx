@@ -27,7 +27,10 @@ export default function MemoryNodeModal() {
   }
 
   return (
-    <Modal id="memoryNodeViewer" title={isRootNode() ? "Your Prompt" : "Memory"}>
+    <Modal
+      id="memoryNodeViewer"
+      title={isRootNode() ? "Your Prompt" : "Memory"}
+    >
       <div class="flex flex-col h-full w-full overflow-hidden relative">
         <Show when={nodeData()}>
           {(data) => (

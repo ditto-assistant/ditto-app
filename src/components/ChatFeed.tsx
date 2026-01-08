@@ -1,4 +1,4 @@
-import { createEffect, createSignal, type Component } from "solid-js"
+import { type Component, createEffect, createSignal } from "solid-js"
 import "./ChatFeed.css"
 import { ChevronDown } from "lucide-solid"
 import { toast } from "sonner-solid"
@@ -763,7 +763,6 @@ const ChatFeed: Component = () => {
         }
 
         // Update last seen message ID
-        // eslint-disable-next-line react-hooks/immutability
         lastAssistantMessageIdRef = newMessageId
       }
     }
@@ -795,7 +794,6 @@ const ChatFeed: Component = () => {
 
   const [messagesVisible, setMessagesVisible] = createSignal(false)
   const [shouldFetchNext, setShouldFetchNext] = createSignal(false)
-  let initialRenderRef = true
   let fetchingRef = false
   const detectScrollToTopRef = {
     current: null as ScrollDetectionFunction | null,
@@ -934,13 +932,11 @@ const ChatFeed: Component = () => {
           const timeout = setTimeout(() => {
             if (isMounted) {
               setMessagesVisible(true)
-              initialRenderRef = false
             }
           }, SCROLL_CONSTANTS.MOBILE_RENDER_DELAY)
           addTimeout(timeout)
         } else {
           setMessagesVisible(true)
-          initialRenderRef = false
         }
       })
     }
@@ -1037,7 +1033,7 @@ const ChatFeed: Component = () => {
         </div>
       ) : messages().length > 0 || optimisticMessage() ? (
         <CustomScrollToBottom
-          className="messages-container"
+          class="messages-container"
           scrollViewClassName="messages-scroll-view"
           initialScrollBehavior="auto"
           detectScrollToTop={handleScrollToTop}
@@ -1136,7 +1132,8 @@ const ChatFeed: Component = () => {
                 imagePartial={optimisticMessage()!.generatedImagePartial}
                 menuProps={{
                   id: optimisticMessage()!.id,
-                  onShowMemories: () => handleShowMemories(optimisticMessage()!),
+                  onShowMemories: () =>
+                    handleShowMemories(optimisticMessage()!),
                 }}
                 showSyncIndicator={false}
                 syncStage={1}

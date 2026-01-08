@@ -59,7 +59,12 @@ function DropdownMenuItem(
     variant?: "default" | "destructive"
   }
 ) {
-  const [local, rest] = splitProps(props, ["class", "inset", "variant", "children"])
+  const [local, rest] = splitProps(props, [
+    "class",
+    "inset",
+    "variant",
+    "children",
+  ])
   return (
     <DropdownMenuPrimitive.Item
       data-inset={local.inset}
@@ -135,7 +140,10 @@ function DropdownMenuLabel(
   return (
     <DropdownMenuPrimitive.GroupLabel
       data-inset={local.inset}
-      class={cn("px-2 py-1.5 text-sm font-medium data-[inset]:pl-8", local.class)}
+      class={cn(
+        "px-2 py-1.5 text-sm font-medium data-[inset]:pl-8",
+        local.class
+      )}
       {...rest}
     >
       {local.children}

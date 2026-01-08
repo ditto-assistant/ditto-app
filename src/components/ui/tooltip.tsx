@@ -10,9 +10,7 @@ function TooltipProvider(props: { children: JSX.Element }) {
 }
 
 function Tooltip(props: { children: JSX.Element }) {
-  return (
-    <TooltipPrimitive openDelay={0}>{props.children}</TooltipPrimitive>
-  )
+  return <TooltipPrimitive openDelay={0}>{props.children}</TooltipPrimitive>
 }
 
 function TooltipTrigger(
@@ -20,7 +18,9 @@ function TooltipTrigger(
 ) {
   const [local, rest] = splitProps(props, ["children"])
   return (
-    <TooltipPrimitive.Trigger {...rest}>{local.children}</TooltipPrimitive.Trigger>
+    <TooltipPrimitive.Trigger {...rest}>
+      {local.children}
+    </TooltipPrimitive.Trigger>
   )
 }
 

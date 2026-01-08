@@ -1,8 +1,4 @@
-import {
-  Component,
-  For,
-  Show,
-} from "solid-js"
+import { Component, For, Show } from "solid-js"
 import { Memory } from "@/api/getMemories"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import { Pair } from "@/types/common"
@@ -95,7 +91,8 @@ const MemoriesListView: Component<MemoriesListViewProps> = (props) => {
                 isUser={true}
                 menuProps={{
                   id: memory.id,
-                  onShowMemories: () => props.onShowMemories(pairToMemory(memory)),
+                  onShowMemories: () =>
+                    props.onShowMemories(pairToMemory(memory)),
                 }}
               />
 
@@ -106,7 +103,8 @@ const MemoriesListView: Component<MemoriesListViewProps> = (props) => {
                 isUser={false}
                 menuProps={{
                   id: memory.id,
-                  onShowMemories: () => props.onShowMemories(pairToMemory(memory)),
+                  onShowMemories: () =>
+                    props.onShowMemories(pairToMemory(memory)),
                 }}
               />
             </div>

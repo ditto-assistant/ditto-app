@@ -301,8 +301,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
           cleanPrompt = cleanPrompt.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️")
         }
         return (
-          cleanPrompt.substring(0, 30) +
-          (cleanPrompt.length > 30 ? "..." : "")
+          cleanPrompt.substring(0, 30) + (cleanPrompt.length > 30 ? "..." : "")
         )
       })(),
       title: (() => {

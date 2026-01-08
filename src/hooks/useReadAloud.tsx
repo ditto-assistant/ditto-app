@@ -1,4 +1,5 @@
 import {
+  Accessor,
   createContext,
   createEffect,
   createMemo,
@@ -6,7 +7,6 @@ import {
   JSX,
   onCleanup,
   useContext,
-  Accessor,
 } from "solid-js"
 import { ReadTarget, requestReadAloud } from "@/api/readAloud"
 import { useAuth } from "@/hooks/useAuth"

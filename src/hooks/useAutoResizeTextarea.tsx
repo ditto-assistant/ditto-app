@@ -16,10 +16,12 @@ export function useAutoResizeTextarea(
   textAreaRef: Accessor<HTMLTextAreaElement | null>,
   options: UseAutoResizeTextareaOptions
 ): void {
-  const { value, maxHeight = 200, debounceMs = 100, onScrollChange } = options
+  const { maxHeight = 200, debounceMs = 100, onScrollChange } = options
 
   createEffect(() => {
-    // value is intentionally tracked to trigger resize when content changes
+    // Access options.value to track changes and trigger resize when content changes
+    void options.value
+
     const autoResizeTextarea = () => {
       const element = textAreaRef()
       if (!element) return

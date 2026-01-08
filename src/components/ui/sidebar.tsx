@@ -208,7 +208,9 @@ function Sidebar(
             >
               <SheetHeader class="sr-only">
                 <SheetTitle>Sidebar</SheetTitle>
-                <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+                <SheetDescription>
+                  Displays the mobile sidebar.
+                </SheetDescription>
               </SheetHeader>
               <div class="flex h-full w-full flex-col">{local.children}</div>
             </SheetContent>
@@ -405,7 +407,9 @@ function SidebarGroup(props: ComponentProps<"div">) {
   )
 }
 
-function SidebarGroupLabel(props: ComponentProps<"div"> & { as?: Component<any> }) {
+function SidebarGroupLabel(
+  props: ComponentProps<"div"> & { as?: Component<any> }
+) {
   const [local, rest] = splitProps(props, ["class", "as"])
   return (
     <Polymorphic
@@ -422,7 +426,9 @@ function SidebarGroupLabel(props: ComponentProps<"div"> & { as?: Component<any> 
   )
 }
 
-function SidebarGroupAction(props: ComponentProps<"button"> & { as?: Component<any> }) {
+function SidebarGroupAction(
+  props: ComponentProps<"button"> & { as?: Component<any> }
+) {
   const [local, rest] = splitProps(props, ["class", "as"])
   return (
     <Polymorphic

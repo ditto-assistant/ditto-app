@@ -1,10 +1,10 @@
-import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { Layers } from "lucide-solid"
 import { Component, For, JSX, Show } from "solid-js"
+import { FilterValues } from "@/hooks/useAllServices"
+import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { Badge } from "../ui/badge"
-import { FilterValues } from "@/hooks/useAllServices"
 
 interface ModelFiltersProps {
   activeFilters: FilterValues

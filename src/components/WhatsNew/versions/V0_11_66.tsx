@@ -17,9 +17,7 @@ const sections: Section[] = [
 
 const V0_11_66 = () => (
   <div>
-    <For each={sections}>
-      {(section) => <VersionSection {...section} />}
-    </For>
+    <For each={sections}>{(section) => <VersionSection {...section} />}</For>
   </div>
 )
 

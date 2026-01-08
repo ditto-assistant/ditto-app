@@ -1,7 +1,7 @@
 import { Accessor, Component, createContext, JSX, useContext } from "solid-js"
+import { SyncStatus } from "@/api/sync"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { createMemorySync } from "@/hooks/useMemorySync"
-import { SyncStatus } from "@/api/sync"
 
 interface MemorySyncContextType {
   syncsInProgress: Accessor<Map<string, SyncStatus>>

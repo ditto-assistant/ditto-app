@@ -1,6 +1,6 @@
 import { JSX } from "solid-js"
-import { SiGithub, SiInstagram, SiX, SiYoutube } from "@/lib/brand-icons"
 import { Button } from "@/components/ui/button"
+import { SiGithub, SiInstagram, SiX, SiYoutube } from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
 
 interface SocialLinkProps {

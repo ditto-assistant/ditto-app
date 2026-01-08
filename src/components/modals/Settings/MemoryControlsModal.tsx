@@ -136,7 +136,7 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
               shortTermCount={preferences!.memory.shortTermMemoryCount}
               longTermLevel1={preferences!.memory.longTermMemoryChain[0] || 0}
               longTermLevel2={preferences!.memory.longTermMemoryChain[1] || 0}
-              className="w-full h-full"
+              class="w-full h-full"
             />
           </div>
         </div>

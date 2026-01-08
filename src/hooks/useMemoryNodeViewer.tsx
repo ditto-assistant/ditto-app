@@ -1,4 +1,10 @@
-import { Accessor, createContext, createSignal, JSX, useContext } from "solid-js"
+import {
+  Accessor,
+  createContext,
+  createSignal,
+  JSX,
+  useContext,
+} from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { useModal } from "./useModal"
 

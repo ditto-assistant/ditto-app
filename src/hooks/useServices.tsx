@@ -75,7 +75,9 @@ function useImageModelsQuery(userId: () => string | undefined) {
   }))
 }
 
-export function ServicesProvider(props: { children: import("solid-js").JSX.Element }) {
+export function ServicesProvider(props: {
+  children: import("solid-js").JSX.Element
+}) {
   const { user } = useAuth()
 
   const promptQuery = usePromptModelsQuery(() => user()?.uid)

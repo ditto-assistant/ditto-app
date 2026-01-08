@@ -13,8 +13,8 @@ const TestWhatsNew: Component = () => {
     <div style={{ padding: "20px" }}>
       <h2>Test What's New Dialog</h2>
       <p>
-        Click the buttons below to test different versions of the What's
-        New dialog
+        Click the buttons below to test different versions of the What's New
+        dialog
       </p>
 
       <div

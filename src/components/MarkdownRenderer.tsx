@@ -26,10 +26,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   if (!props.children || typeof props.children !== "string") return null
 
   return (
-    <div
-      class={`markdown-content ${cssClass()}`}
-      innerHTML={htmlContent()}
-    />
+    <div class={`markdown-content ${cssClass()}`} innerHTML={htmlContent()} />
   )
 }
 

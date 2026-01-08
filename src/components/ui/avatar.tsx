@@ -5,7 +5,9 @@ import { cn } from "@/lib/utils"
 
 // Avatar wraps Kobalte's Image which provides the context
 // Using splitProps to prevent class from being overwritten by spread
-function Avatar(props: ComponentProps<typeof ImagePrimitive> & { children?: JSX.Element }) {
+function Avatar(
+  props: ComponentProps<typeof ImagePrimitive> & { children?: JSX.Element }
+) {
   const [local, rest] = splitProps(props, ["class", "children"])
   return (
     <ImagePrimitive

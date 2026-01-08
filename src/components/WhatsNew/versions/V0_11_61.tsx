@@ -69,9 +69,7 @@ const sections: Section[] = [
 // Version details component for v0.11.61
 const V0_11_61 = () => (
   <div>
-    <For each={sections}>
-      {(section) => <VersionSection {...section} />}
-    </For>
+    <For each={sections}>{(section) => <VersionSection {...section} />}</For>
   </div>
 )
 

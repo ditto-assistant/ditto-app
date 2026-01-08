@@ -52,7 +52,9 @@ export default function ImageViewer() {
     return baseFilename
   })
 
-  return <MediaViewer url={mediaUrl()} type={mediaType()} filename={filename()} />
+  return (
+    <MediaViewer url={mediaUrl()} type={mediaType()} filename={filename()} />
+  )
 }
 
 function MediaViewer(props: MediaViewerProps) {
