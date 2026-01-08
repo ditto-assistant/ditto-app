@@ -125,3 +125,19 @@
     padding-bottom: env(safe-area-inset-bottom) !important;
   }
 }
+
+/* iOS keyboard open state - prevent viewport scrolling when keyboard appears */
+@supports (-webkit-touch-callout: none) {
+  body.ios-keyboard-open {
+    position: fixed;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body.ios-keyboard-open .app {
+    /* Reduce height by keyboard height to prevent scrollable overflow */
+    height: calc(100% - var(--ios-keyboard-height, 0px));
+    max-height: calc(100% - var(--ios-keyboard-height, 0px));
+  }
+}

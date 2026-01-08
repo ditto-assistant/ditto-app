@@ -329,12 +329,14 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
       when={isWidescreen()}
       fallback={
         // Standard mobile/tablet layout
-        <div class="app fixed inset-0 touch-pan-y flex flex-col h-svh">
-          <div class="flex flex-col h-full">
-            {props.topBar}
-            {props.chatFeed}
-            {props.sendMessage}
-          </div>
+        // TopBar is sticky to prevent ChatFeed layout shift when TopBar height changes
+        <div class="app fixed inset-0 touch-pan-y flex flex-col h-svh overflow-hidden">
+          {/* TopBar positioned sticky at top - height changes don't shift ChatFeed */}
+          <div class="sticky top-0 z-20 flex-shrink-0">{props.topBar}</div>
+          {/* ChatFeed fills remaining space with its own scroll */}
+          <div class="flex-1 min-h-0 overflow-hidden">{props.chatFeed}</div>
+          {/* SendMessage at bottom */}
+          <div class="flex-shrink-0">{props.sendMessage}</div>
         </div>
       }
     >

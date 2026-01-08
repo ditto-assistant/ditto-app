@@ -35,7 +35,7 @@
 }
 
 .chat-feed-container::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.3);
+  background-color: var(--scrollbar-thumb-color);
   border-radius: 6px;
 }
 
@@ -155,7 +155,7 @@
 
 .messages-scroll-view::-webkit-scrollbar-thumb,
 .custom-scroll-view::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.3);
+  background-color: var(--scrollbar-thumb-color);
   border-radius: 6px;
 }
 
@@ -198,7 +198,7 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--muted-foreground);
   text-align: center;
   padding: 20px;
   font-size: var(--font-size-default);

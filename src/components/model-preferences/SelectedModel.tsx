@@ -1,4 +1,4 @@
-import { Bolt, Brain, Coins, Zap } from "lucide-solid"
+import { Bolt, Brain, Coins, Loader2, Zap } from "lucide-solid"
 import { Component, createMemo, Show } from "solid-js"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
@@ -68,12 +68,24 @@ export const SelectedModel: Component = () => {
             </div>
           </div>
 
-          {/* Center: Controls / Context Usage (Placeholder for actual playback controls) */}
+          {/* Center: Controls / Status */}
           <div class="flex-1 flex flex-col items-center justify-center max-w-xl mx-auto gap-2">
-            <div class="flex items-center gap-4 text-muted-foreground">
-              <span class="text-xs font-medium uppercase tracking-widest opacity-70">
-                Active Model
-              </span>
+            <div class="flex items-center gap-2 text-muted-foreground">
+              <Show
+                when={!modelPrefs.isPending}
+                fallback={
+                  <>
+                    <Loader2 class="w-4 h-4 animate-spin" />
+                    <span class="text-xs font-medium uppercase tracking-widest opacity-70">
+                      Switching...
+                    </span>
+                  </>
+                }
+              >
+                <span class="text-xs font-medium uppercase tracking-widest opacity-70">
+                  Active Model
+                </span>
+              </Show>
             </div>
           </div>
 

@@ -83,31 +83,27 @@ export default function ComposeModal() {
         >
           {/* Accessibility additions */}
           <DialogHeader
-            class="border-b flex items-center justify-between p-3 select-none sticky top-0 z-10 bg-background"
+            class="border-b flex items-center justify-center p-4 select-none sticky top-0 z-10 bg-background"
             style={{ "padding-top": "env(safe-area-inset-top)" }}
           >
-            <div>
-              <Button
-                type="submit"
-                form="compose-form"
-                variant="default"
-                size="sm"
-                class={cn(
-                  "bg-gradient-to-r from-primary to-blue-400",
-                  "flex items-center gap-2",
-                  "mr-2 h-8"
-                )}
-                disabled={isWaitingForResponse() || !message().trim()}
-              >
-                <PlaneTakeoff class="h-4 w-4" />
-                <span>Send</span>
-                {!isMobile && (
-                  <span class="text-xs opacity-75">
-                    {isMac ? "⌘" : "Ctrl+"}↵
-                  </span>
-                )}
-              </Button>
-            </div>
+            <Button
+              type="submit"
+              form="compose-form"
+              variant="default"
+              size="default"
+              class={cn(
+                "bg-gradient-to-r from-primary to-blue-400",
+                "flex items-center gap-2",
+                "h-10 px-6"
+              )}
+              disabled={isWaitingForResponse() || !message().trim()}
+            >
+              <PlaneTakeoff class="h-5 w-5" />
+              <span>Send</span>
+              {!isMobile && (
+                <span class="text-xs opacity-75">{isMac ? "⌘" : "Ctrl+"}↵</span>
+              )}
+            </Button>
             <DialogTitle class="sr-only">Compose Message</DialogTitle>
             <DialogDescription class="sr-only">
               Type your message in the text area below and press Send.

@@ -1,4 +1,4 @@
-import { Bolt, Info, Microchip, ZapIcon } from "lucide-solid"
+import { Bolt, Info, Loader2, Microchip, ZapIcon } from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
@@ -44,6 +44,7 @@ const getVendorIcon = (vendor: Vendor) => {
 interface ModelRowProps {
   model: LLMModel | ImageModel
   isSelected: boolean
+  isPending?: boolean
   userTier: number
   onSelect: () => void
   onShowDetails: () => void
@@ -71,9 +72,9 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
       class={cn(
         "grid grid-cols-[1fr_90px_80px] md:grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-3 items-center min-h-14 border-b cursor-pointer transition-all",
         "hover:bg-muted/50",
-        props.isSelected &&
+        (props.isSelected || props.isPending) &&
           "bg-primary/15 border-l-4 border-l-primary pl-[calc(1rem-4px)]",
-        props.isSelected && "dark:bg-primary/25",
+        (props.isSelected || props.isPending) && "dark:bg-primary/25",
         !isAccessible() && "opacity-70"
       )}
       onClick={handleRowClick}
@@ -89,7 +90,12 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
                 "#999",
             }}
           >
-            {getVendorIcon(props.model.provider.toLowerCase() as Vendor)}
+            <Show
+              when={!props.isPending}
+              fallback={<Loader2 class="w-4 h-4 animate-spin text-white" />}
+            >
+              {getVendorIcon(props.model.provider.toLowerCase() as Vendor)}
+            </Show>
           </div>
           <div class="model-text">
             <div class="model-title">{props.model.displayName}</div>

@@ -1169,6 +1169,10 @@ export default function PersonalityAssessmentOverlay() {
                               variant="ghost"
                               size="sm"
                               class="text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-900/20 shrink-0 self-start sm:self-center"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setSelectedAssessment(assessment)
+                              }}
                             >
                               Explore More
                               <ChevronRight class="h-4 w-4 ml-1" />

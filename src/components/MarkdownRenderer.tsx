@@ -62,6 +62,20 @@ marked.use({
       const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
       return `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer"${escapedTitle}>${escapedText}</a>`
     },
+    image({
+      href,
+      title,
+      text,
+    }: {
+      href: string
+      title?: string | null
+      text: string
+    }) {
+      const escapedHref = href ? escapeHtml(href) : ""
+      const escapedAlt = text ? escapeHtml(text) : ""
+      const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
+      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" /></div>`
+    },
   },
 })
 

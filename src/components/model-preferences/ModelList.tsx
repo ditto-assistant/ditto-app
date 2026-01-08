@@ -173,6 +173,10 @@ export const ModelList = (props: ModelListProps) => {
                       <ModelRow
                         model={item}
                         isSelected={isModelSelected(item)}
+                        isPending={
+                          modelPrefs.isPending &&
+                          modelPrefs.pendingModel === item.name
+                        }
                         userTier={user()?.planTier || 0}
                         allModels={
                           isLLMGroup() ? (sortedModels() as LLMModel[]) : []
@@ -196,6 +200,10 @@ export const ModelList = (props: ModelListProps) => {
                       model={item}
                       isSelected={isModelSelected(item)}
                       isAccessible={item.minimumTier <= (user()?.planTier || 0)}
+                      isPending={
+                        modelPrefs.isPending &&
+                        modelPrefs.pendingModel === item.name
+                      }
                       onSelect={() => {
                         triggerHaptic(VibrationPatterns.Success)
                         modelPrefs.updatePreferences({ mainModel: item.name })

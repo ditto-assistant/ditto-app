@@ -1,4 +1,4 @@
-import { Bolt, Brain, Microchip, Play, Zap } from "lucide-solid"
+import { Bolt, Brain, Loader2, Microchip, Play, Zap } from "lucide-solid"
 import { Component, For, JSX, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
@@ -46,6 +46,7 @@ interface ModelCardProps {
   model: LLMModel | ImageModel
   isSelected: boolean
   isAccessible: boolean
+  isPending?: boolean
   onSelect: () => void
   onShowDetails: () => void
 }
@@ -78,24 +79,30 @@ export const ModelCard: Component<ModelCardProps> = (props) => {
         <div
           class={cn(
             "absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200",
-            props.isSelected && "opacity-100 bg-black/60"
+            (props.isSelected || props.isPending) && "opacity-100 bg-black/60"
           )}
         >
           <div
             class={cn(
               "rounded-full bg-primary text-primary-foreground p-3 transform scale-90 group-hover:scale-100 transition-transform shadow-lg",
-              props.isSelected && "bg-primary text-primary-foreground scale-100"
+              (props.isSelected || props.isPending) &&
+                "bg-primary text-primary-foreground scale-100"
             )}
           >
             <Show
-              when={props.isSelected}
-              fallback={<Play class="w-5 h-5 fill-current translate-x-0.5" />}
+              when={!props.isPending}
+              fallback={<Loader2 class="w-5 h-5 animate-spin" />}
             >
-              <div class="flex gap-0.5 h-5 items-end justify-center w-5">
-                <div class="w-1.5 bg-current rounded-sm h-3 animate-music-bar-1"></div>
-                <div class="w-1.5 bg-current rounded-sm h-5 animate-music-bar-2"></div>
-                <div class="w-1.5 bg-current rounded-sm h-2 animate-music-bar-3"></div>
-              </div>
+              <Show
+                when={props.isSelected}
+                fallback={<Play class="w-5 h-5 fill-current translate-x-0.5" />}
+              >
+                <div class="flex gap-0.5 h-5 items-end justify-center w-5">
+                  <div class="w-1.5 bg-current rounded-sm h-3 animate-music-bar-1"></div>
+                  <div class="w-1.5 bg-current rounded-sm h-5 animate-music-bar-2"></div>
+                  <div class="w-1.5 bg-current rounded-sm h-2 animate-music-bar-3"></div>
+                </div>
+              </Show>
             </Show>
           </div>
         </div>

@@ -136,6 +136,39 @@ function App() {
     })
   })
 
+  // iOS-specific keyboard handling - separate from Android --vh fix
+  // Detects keyboard open/close and adjusts layout to prevent viewport scrolling
+  onMount(() => {
+    const { isIOS } = getPlatformInfo()
+    if (!isIOS || !window.visualViewport) return
+
+    let initialHeight = window.visualViewport.height
+
+    const handleKeyboard = () => {
+      const vv = window.visualViewport
+      if (!vv) return
+
+      const keyboardHeight = initialHeight - vv.height
+      const isKeyboardOpen = keyboardHeight > 150 // MIN_KEYBOARD_HEIGHT threshold
+
+      // Set CSS variable for keyboard height
+      document.documentElement.style.setProperty(
+        "--ios-keyboard-height",
+        isKeyboardOpen ? `${keyboardHeight}px` : "0px"
+      )
+
+      // Toggle class for CSS targeting
+      document.body.classList.toggle("ios-keyboard-open", isKeyboardOpen)
+    }
+
+    window.visualViewport.addEventListener("resize", handleKeyboard)
+
+    onCleanup(() => {
+      window.visualViewport?.removeEventListener("resize", handleKeyboard)
+      document.body.classList.remove("ios-keyboard-open")
+    })
+  })
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>

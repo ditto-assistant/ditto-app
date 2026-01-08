@@ -60,8 +60,9 @@ const TopBar: Component = () => {
       class={cn(
         "top-bar w-full backdrop-blur-md border-b border-border/50",
         "px-4 flex items-center justify-between relative z-10",
+        "transition-all duration-300 ease-in-out",
         // Expand height when audio controls are shown
-        showAudioControls() ? "py-2" : "py-4"
+        showAudioControls() ? "py-3" : "py-4"
       )}
       style={{
         background:
@@ -135,22 +136,22 @@ const TopBarAudioControls: Component = () => {
   }
 
   return (
-    <div class="flex flex-col items-center gap-1 w-full max-w-md">
+    <div class="flex flex-col items-center gap-2 w-full max-w-lg">
       {/* Controls Row */}
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-2">
         {/* Rewind 15s */}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
               size="icon"
-              class="h-7 w-7 p-0 flex flex-col items-center justify-center gap-0"
+              class="h-9 w-9 p-0 flex flex-col items-center justify-center gap-0"
               onClick={() => rewind(15)}
               disabled={isLoading() || duration() === 0}
               aria-label="Rewind 15 seconds"
             >
-              <RotateCcw class="h-3.5 w-3.5 shrink-0" />
-              <span class="text-[7px] font-semibold leading-none">15</span>
+              <RotateCcw class="h-4 w-4 shrink-0" />
+              <span class="text-[8px] font-semibold leading-none">15</span>
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom">Rewind 15s</TooltipContent>
@@ -162,19 +163,19 @@ const TopBarAudioControls: Component = () => {
             <Button
               variant="ghost"
               size="icon"
-              class="h-8 w-8 p-0 rounded-full ring-1 ring-primary/50"
+              class="h-10 w-10 p-0 rounded-full ring-1 ring-primary/50"
               onClick={isPlaying() ? pause : resume}
               disabled={isLoading()}
               aria-label={isPlaying() ? "Pause" : "Play"}
             >
               <Show when={isLoading()}>
-                <div class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                <div class="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
               </Show>
               <Show when={!isLoading() && isPlaying()}>
-                <Pause class="h-4 w-4" />
+                <Pause class="h-5 w-5" />
               </Show>
               <Show when={!isLoading() && !isPlaying()}>
-                <Play class="h-4 w-4" />
+                <Play class="h-5 w-5" />
               </Show>
             </Button>
           </TooltipTrigger>
@@ -189,13 +190,13 @@ const TopBarAudioControls: Component = () => {
             <Button
               variant="ghost"
               size="icon"
-              class="h-7 w-7 p-0 flex flex-col items-center justify-center gap-0"
+              class="h-9 w-9 p-0 flex flex-col items-center justify-center gap-0"
               onClick={() => forward(15)}
               disabled={isLoading() || duration() === 0}
               aria-label="Forward 15 seconds"
             >
-              <RotateCw class="h-3.5 w-3.5 shrink-0" />
-              <span class="text-[7px] font-semibold leading-none">15</span>
+              <RotateCw class="h-4 w-4 shrink-0" />
+              <span class="text-[8px] font-semibold leading-none">15</span>
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom">Forward 15s</TooltipContent>
@@ -208,11 +209,11 @@ const TopBarAudioControls: Component = () => {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 p-0"
+                class="h-8 w-8 p-0"
                 aria-label="Show transcript"
                 title="Show transcript"
               >
-                <FileText class="h-3.5 w-3.5" />
+                <FileText class="h-4 w-4" />
               </Button>
             </PopoverTrigger>
             <PopoverPortal>
@@ -239,11 +240,11 @@ const TopBarAudioControls: Component = () => {
             <Button
               variant="ghost"
               size="icon"
-              class="h-7 w-7 p-0"
+              class="h-8 w-8 p-0"
               onClick={stop}
               aria-label="Stop audio"
             >
-              <X class="h-3.5 w-3.5" />
+              <X class="h-4 w-4" />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom">Stop</TooltipContent>

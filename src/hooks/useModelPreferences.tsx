@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createContext, useContext } from "solid-js"
-import { toast } from "sonner-solid"
 import { User } from "@/api/getUser"
 import {
   UserPreferencesUpdate,
@@ -94,13 +93,10 @@ function useModels() {
     placeholderData: (prev) => prev as ModelPreferences | undefined,
   }))
 
-  // Update preferences mutation
+  // Update preferences mutation with optimistic updates
   const mutation = useMutation(() => ({
     mutationFn: async (newPreferences: Partial<ModelPreferences>) => {
       if (!user()?.uid) throw new Error("No user")
-
-      // For debugging
-      console.log("Updating preferences:", newPreferences)
 
       // Get current preferences
       const currentPrefs = preferences.data || DEFAULT_PREFERENCES
@@ -114,9 +110,6 @@ function useModels() {
           ...(newPreferences.memory || {}),
         },
       }
-
-      // For debugging
-      console.log("Merged preferences:", updatedPreferences)
 
       // Create update for API with the new format
       const userPreferencesUpdate: UserPreferencesUpdate = {}
@@ -133,8 +126,6 @@ function useModels() {
         userPreferencesUpdate.memory = newPreferences.memory
       }
 
-      console.log("API update payload:", userPreferencesUpdate)
-
       // Update backend if there's anything to update
       let updatedUser: User | null = null
       if (Object.keys(userPreferencesUpdate).length > 0) {
@@ -146,25 +137,55 @@ function useModels() {
           throw result
         }
         updatedUser = result
-        console.log("Updated user from API:", updatedUser)
       }
 
       return { updatedPreferences, updatedUser }
     },
+    onMutate: async (newPreferences) => {
+      // Cancel any outgoing refetches
+      await queryClient.cancelQueries({
+        queryKey: ["modelPreferences", user()?.uid],
+      })
+
+      // Snapshot current preferences for rollback
+      const previousPreferences = preferences.data
+
+      // Optimistically update the cache
+      if (newPreferences.mainModel) {
+        queryClient.setQueryData(
+          [
+            "modelPreferences",
+            user()?.uid,
+            queryClient.getQueryData(["user", user()?.uid]),
+          ],
+          (old: ModelPreferences | undefined) => ({
+            ...(old || DEFAULT_PREFERENCES),
+            ...newPreferences,
+          })
+        )
+      }
+
+      return { previousPreferences }
+    },
     onSuccess: (data) => {
       // Update user data directly if we got it from the API
       if (data.updatedUser) {
-        console.log("Updating user cache with:", data.updatedUser)
         queryClient.setQueryData(["user", user()?.uid], data.updatedUser)
       }
     },
-    onError: (error) => {
-      console.error("Preference update error:", error)
-      if (error instanceof Error) {
-        toast.error(`Failed to update preferences: ${error.message}`)
-      } else {
-        toast.error("Failed to update preferences")
+    onError: (error, _newPreferences, context) => {
+      // Rollback to previous preferences on error
+      if (context?.previousPreferences) {
+        queryClient.setQueryData(
+          [
+            "modelPreferences",
+            user()?.uid,
+            queryClient.getQueryData(["user", user()?.uid]),
+          ],
+          context.previousPreferences
+        )
       }
+      console.error("Preference update error:", error)
     },
   }))
 
@@ -179,6 +200,10 @@ function useModels() {
     },
     get isPending() {
       return mutation.isPending
+    },
+    get pendingModel() {
+      // Return the model being changed to (for optimistic UI indicators)
+      return mutation.variables?.mainModel
     },
   }
 }

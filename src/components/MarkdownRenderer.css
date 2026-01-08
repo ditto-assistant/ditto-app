@@ -311,17 +311,33 @@
 
 .markdown-image {
   max-width: 100%;
-  max-height: 300px;
-  border-radius: 4px;
+  width: auto;
+  height: auto;
+  max-height: 50vh; /* Use viewport height for responsive sizing */
+  border-radius: 8px;
   cursor: pointer;
   transition: transform 0.2s ease;
   display: block; /* Prevents inline spacing issues */
+  object-fit: contain;
 
   /* Add GPU acceleration and rendering optimizations */
   transform: translateZ(0);
   -webkit-transform: translateZ(0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+}
+
+/* Responsive breakpoints for image sizing */
+@media (max-width: 768px) {
+  .markdown-image {
+    max-height: 40vh;
+  }
+}
+
+@media (max-width: 480px) {
+  .markdown-image {
+    max-height: 35vh;
+  }
 }
 
 /* Simpler iOS fixes that don't break interactivity */
@@ -332,11 +348,13 @@
     transform: translateZ(0);
     /* Make images more responsive to taps */
     -webkit-tap-highlight-color: transparent;
+    /* iOS-specific max-height */
+    max-height: 35vh;
   }
 
   /* Ensure image container is stable */
   .image-container {
-    min-height: 100px; /* Simple minimum height */
+    min-height: 50px; /* Reduced minimum height */
   }
 }
 
