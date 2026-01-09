@@ -71,11 +71,11 @@ const { mocks, queryState } = vi.hoisted(() => {
 })
 
 vi.mock("@/api/memories", () => ({
-  searchMemories: mocks.searchMemories,
+  searchMemoriesV4: mocks.searchMemories,
 }))
 
 vi.mock("@/api/kg", () => ({
-  getComprehensivePairDetails: mocks.getComprehensivePairDetails,
+  getComprehensivePairDetailsV1: mocks.getComprehensivePairDetails,
 }))
 
 vi.mock("./useAuth", () => ({
@@ -255,6 +255,7 @@ describe("createMemoriesSearch", () => {
 describe("usePairDetails", () => {
   beforeEach(() => {
     mocks.getComprehensivePairDetails.mockClear()
+    mocks.useAuth.mockReturnValue({ user: () => mockUser })
     queryState.lastConfig = null
     queryState.data = null
     queryState.loading = false
@@ -285,6 +286,7 @@ describe("usePairDetails", () => {
     await queryState.lastConfig!.queryFn()
 
     expect(mocks.getComprehensivePairDetails).toHaveBeenCalledWith({
+      userID: "test-user-123",
       pairIDs: ["pair-1", "pair-2"],
     })
   })
@@ -344,21 +346,30 @@ describe("useTopSubjectsMemories", () => {
   })
 
   it("configures query with subject texts", () => {
-    useTopSubjectsMemories(["subject1", "subject2"])
+    useTopSubjectsMemories(
+      () => ["subject1", "subject2"],
+      () => undefined
+    )
 
     expect(queryState.lastConfig).not.toBeNull()
     expect(queryState.lastConfig!.enabled).toBe(true)
   })
 
   it("disables query when subjects are empty", () => {
-    useTopSubjectsMemories([])
+    useTopSubjectsMemories(
+      () => [],
+      () => undefined
+    )
 
     expect(queryState.lastConfig).not.toBeNull()
     expect(queryState.lastConfig!.enabled).toBe(false)
   })
 
   it("configures query with fallback prompt parameter", () => {
-    useTopSubjectsMemories(["subject1"], "fallback prompt")
+    useTopSubjectsMemories(
+      () => ["subject1"],
+      () => "fallback prompt"
+    )
 
     expect(queryState.lastConfig).not.toBeNull()
     expect(queryState.lastConfig!.enabled).toBe(true)
@@ -366,7 +377,10 @@ describe("useTopSubjectsMemories", () => {
   })
 
   it("configures query without fallback prompt", () => {
-    useTopSubjectsMemories(["subject1"])
+    useTopSubjectsMemories(
+      () => ["subject1"],
+      () => undefined
+    )
 
     expect(queryState.lastConfig).not.toBeNull()
     expect(queryState.lastConfig!.enabled).toBe(true)
