@@ -2,7 +2,7 @@
 
 **Author**: Peyton-Spencer\
 **Date**: 2026-01-09\
-**Topics Covered**: Frontend Performance, SolidJS Migration, Browser Metrics, Memory Usage, DOM Efficiency
+**Topics Covered**: Frontend Performance, SolidJS Migration, Browser Metrics, Memory Usage, DOM Efficiency, Accessibility
 
 ---
 
@@ -15,6 +15,7 @@
 - [Challenges & Solutions](#challenges--solutions)
 - [Decisions Made](#decisions-made)
 - [Testing & Iteration](#testing--iteration)
+- [Known Issues](#known-issues)
 - [Next Steps](#next-steps)
 
 ---
@@ -24,6 +25,17 @@
 A comprehensive performance comparison was conducted between the SolidJS migration (PR #641) and the current React production build of HeyDitto. Using Chrome browser automation tools, both applications were tested side-by-side with hard refreshes, identical prompts, and visibility-controlled measurements to ensure accurate FCP (First Contentful Paint) metrics.
 
 **The SolidJS migration demonstrates significant performance improvements across all measured categories**, with memory usage reduced by up to 49%, FCP improved by 42%, DOM element count reduced by 28%, and network transfer size reduced by 45%.
+
+### Migration Context
+
+- **Motivation**: Proactive architectural decision enabled by Claude Code Max plan
+- **Mobile Feedback**: Qualitative testing shows phone doesn't heat up during use (unlike React version)
+- **Migration Complexity**: Complete rewrite, but straightforward overall
+- **Key SolidJS Gotchas**:
+  - Cannot destructure props (breaks reactivity)
+  - Different data fetching patterns
+  - Suspense works differently - cannot return early with JSX because you're building a render graph
+- **Target Release**: Weekend deployment (last stages of testing)
 
 [back to top](#table-of-contents)
 
@@ -36,6 +48,8 @@ A comprehensive performance comparison was conducted between the SolidJS migrati
 - Verified functional parity by sending identical prompts to both applications
 - Documented clear performance wins for the SolidJS migration
 - Identified that the single consolidated bundle approach (1,335 KB) performs better than React's code-split approach
+- Ran stress tests with multiple interactions to verify memory stability
+- Performed accessibility audit on both versions
 
 [back to top](#table-of-contents)
 
@@ -74,6 +88,30 @@ A comprehensive performance comparison was conducted between the SolidJS migrati
 | **Transfer Size** | **376 KB** | 683 KB | **45% smaller** |
 | **Long Tasks** | 0 | 0 | Tie |
 
+### Deep Metrics Analysis
+
+| Metric | SolidJS (PR) | React (Prod) | Notes |
+|--------|-------------|--------------|-------|
+| **Layout Shifts (CLS)** | 0 | 0 | Both excellent |
+| **Long Animation Frames** | 1 | 2 | SolidJS better |
+| **Max DOM Depth** | 23 | 23 | Same |
+| **Total CSS Rules** | 881 | 823 | Similar |
+| **Total Script Duration** | **145ms** | 1,105ms | **7.6x faster** |
+| **Elements with Inline Style** | **13** | 55 | **76% fewer** |
+| **Button Count** | 107 | 92 | More in SolidJS |
+
+### Memory Stress Test (3 Interactions)
+
+| Interaction | SolidJS Memory | React Memory |
+|-------------|---------------|--------------|
+| Baseline | 32 MB | 38 MB |
+| After 1st message | 32 MB | 40 MB |
+| After 2nd message | 32 MB | 41 MB |
+| After 3rd message | 33 MB | 38 MB (GC) |
+| **Total Growth** | **+1 MB** | **+0 MB** (after GC) |
+
+Both apps show stable memory with no leaks. SolidJS maintains consistently lower baseline.
+
 ### Bundle Analysis
 
 **SolidJS (PR Build):**
@@ -90,6 +128,24 @@ A comprehensive performance comparison was conducted between the SolidJS migrati
 - `ChatMessage`: 37 KB
 - Plus 20+ smaller chunks
 - **Total: ~1,850+ KB** (more fragmented)
+
+### Accessibility Audit
+
+| Metric | SolidJS (PR) | React (Prod) |
+|--------|-------------|--------------|
+| Images without alt | 0 | 0 |
+| Buttons without label | 8 | 0 |
+| Inputs without label | 3 | 3 |
+| Links without href | 0 | 0 |
+| Has `<header>` | Yes | Yes |
+| Has `<main>` | No | No |
+| Has `<nav>` | No | No |
+| Heading count | 2 | 2 |
+| ARIA labels | 97 | 109 |
+| ARIA hidden elements | 0 | 200 |
+| Role attributes | 19 | 21 |
+
+**Note**: SolidJS has 8 buttons without labels that should be addressed before release.
 
 [back to top](#table-of-contents)
 
@@ -125,6 +181,15 @@ A comprehensive performance comparison was conducted between the SolidJS migrati
 
 **Solution**: Conducted multiple test runs and documented the ranges. Variability likely due to code-splitting causing additional network requests.
 
+### Challenge 4: SolidJS Reactivity Patterns
+
+**Problem**: React patterns like prop destructuring and early returns break SolidJS reactivity.
+
+**Solution**: Rewrote components to:
+- Access props directly without destructuring
+- Use SolidJS-specific data fetching patterns
+- Understand that JSX in SolidJS builds a render graph (no early returns)
+
 [back to top](#table-of-contents)
 
 ---
@@ -136,6 +201,8 @@ A comprehensive performance comparison was conducted between the SolidJS migrati
 2. **No Modal Code Splitting (Yet)**: Decision to defer modal code splitting since the 1,335 KB bundle is already showing excellent performance. Optional optimization for future.
 
 3. **Framework Validation**: The performance data validates the decision to migrate from React to SolidJS, showing clear wins in memory efficiency and rendering speed.
+
+4. **Proactive Migration**: Migration was a proactive architectural decision, not reactive to specific performance issues. Claude Code Max plan enabled efficient rewrite.
 
 [back to top](#table-of-contents)
 
@@ -160,6 +227,21 @@ A comprehensive performance comparison was conducted between the SolidJS migrati
 - **DOM Element Count**: Measured total elements rendered
   - Result: SolidJS 995-1,037 vs React 1,384-1,426 ✅
 
+- **Memory Stress Test**: Sent 3 consecutive messages to each app
+  - Result: Both apps stable, no memory leaks detected ✅
+
+- **Deep Metrics Test**: Layout shifts, CSS rules, script duration, inline styles
+  - Result: SolidJS script duration 7.6x faster (145ms vs 1,105ms) ✅
+
+- **Accessibility Audit**: Checked labels, ARIA attributes, semantic HTML
+  - Result: 8 unlabeled buttons in SolidJS need attention ⚠️
+
+- **Scroll Performance Test**: Measured repaint times
+  - Result: Both apps excellent (<0.2ms repaint) ✅
+
+- **Mobile Qualitative Test**: User tested on phone
+  - Result: SolidJS version doesn't heat up phone, React version does ✅
+
 ### Iteration Cycles
 
 | Iteration | Focus | Changes | Result |
@@ -167,12 +249,31 @@ A comprehensive performance comparison was conducted between the SolidJS migrati
 | 1 | Initial metrics collection | Tabs hidden, FCP not recorded | Invalid FCP data |
 | 2 | Tab visibility fix | User kept tabs visible | Valid FCP: SolidJS 140ms |
 | 3 | Full comparison | Both tabs side-by-side, hard refresh | Complete metrics captured |
+| 4 | Stress testing | Multiple messages, memory tracking | Memory stability confirmed |
+| 5 | Deep analysis | Script duration, accessibility, DOM depth | Found 7.6x script speedup |
 
 ### Testing Coverage
 
-- **Metrics tested**: FCP, FP, LCP, DOM Content Loaded, Load Complete, TTFB, Memory (used/total), DOM Elements, Resource Count, Script Count, Transfer Size, Long Tasks
+- **Metrics tested**: FCP, FP, LCP, DOM Content Loaded, Load Complete, TTFB, Memory (used/total), DOM Elements, Resource Count, Script Count, Transfer Size, Long Tasks, Layout Shifts, Long Animation Frames, CSS Rules, Script Duration, Inline Styles, Accessibility (ARIA, labels, semantic HTML)
 - **Browsers**: Chrome (via Claude-in-Chrome MCP)
 - **Test URLs**: Firebase preview (PR) and production CDN
+- **Interactions**: 5+ messages sent to each app during testing
+
+[back to top](#table-of-contents)
+
+---
+
+## Known Issues
+
+### SolidJS Version (PR #641)
+
+1. **Settings > Memory Sliders Bug**: Memory sliders in Settings are bugged and need fixing before release
+
+2. **8 Buttons Without Labels**: Accessibility audit found 8 buttons without proper aria-labels or text content
+
+### React Version (Production)
+
+- No new issues identified (baseline for comparison)
 
 [back to top](#table-of-contents)
 
@@ -180,16 +281,42 @@ A comprehensive performance comparison was conducted between the SolidJS migrati
 
 ## Next Steps
 
-1. **Optional: Code Split Modals** - Could reduce initial bundle size further by lazy-loading modal components, though current performance is already excellent
+### Before Weekend Release
 
-2. **Production Deployment** - Consider merging PR #641 based on these performance results
+1. **Fix Memory Sliders Bug** - Settings > Memory sliders need to be fixed
+2. **Add Missing Button Labels** - 8 buttons need aria-labels for accessibility
 
-3. **Mobile Performance Testing** - The reduced memory and DOM size should show even more significant improvements on mobile devices
+### Post-Release
 
-4. **Lighthouse Audit** - Run full Lighthouse audit on both versions for additional metrics (accessibility, SEO, PWA)
+3. **Real User Monitoring** - After deployment, compare RUM metrics between React and SolidJS versions
 
-5. **Real User Monitoring** - After deployment, compare RUM metrics between React and SolidJS versions
+4. **Long Session Testing** - Test memory growth over extended usage sessions (memory leaks, garbage collection)
 
-6. **Long Session Testing** - Test memory growth over extended usage sessions (memory leaks, garbage collection)
+5. **Optional: Code Split Modals** - Could reduce initial bundle size further by lazy-loading modal components, though current performance is already excellent
+
+### Future Optimizations
+
+6. **Add `<main>` and `<nav>` Elements** - Improve semantic HTML structure
+
+7. **Reduce Inline Styles** - SolidJS has only 13 inline styles (vs React's 55), but could potentially eliminate more
+
+[back to top](#table-of-contents)
+
+---
+
+## Performance Summary
+
+| Category | Winner | Improvement |
+|----------|--------|-------------|
+| **FCP** | SolidJS | 42% faster |
+| **Memory** | SolidJS | 28-49% less |
+| **DOM Size** | SolidJS | 27-28% smaller |
+| **Bundle Size** | SolidJS | 45% smaller transfer |
+| **Script Count** | SolidJS | 83% fewer (consolidated) |
+| **Script Duration** | SolidJS | **7.6x faster** |
+| **Inline Styles** | SolidJS | 76% fewer |
+| **Mobile Heat** | SolidJS | Phone stays cool |
+
+**Verdict**: The SolidJS migration is ready for production pending the memory slider bug fix and button label additions.
 
 [back to top](#table-of-contents)
