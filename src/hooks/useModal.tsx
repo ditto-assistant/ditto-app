@@ -1,12 +1,4 @@
-import {
-  createContext,
-  createSignal,
-  For,
-  JSX,
-  Suspense,
-  useContext,
-} from "solid-js"
-import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+import { createContext, createSignal, For, JSX, useContext } from "solid-js"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 export type ModalId =
@@ -161,10 +153,9 @@ export function ModalProvider(props: ModalProviderProps) {
   return (
     <ModalContext.Provider value={contextValue}>
       {props.children}
+      {/* Render modals without Suspense - each modal handles its own loading states */}
       <For each={Object.entries(modals())}>
-        {([id, modal]) => (
-          <Suspense fallback={<LoadingSpinner />}>{modal.component()}</Suspense>
-        )}
+        {([id, modal]) => modal.component()}
       </For>
     </ModalContext.Provider>
   )

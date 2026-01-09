@@ -67,12 +67,8 @@ export default function MemoriesDashboardContent({
   })
 
   // Use cached hook for top subjects memories (persisted in IndexedDB)
-  const {
-    data: topSubjectsData,
-    isLoading: topSubjectsLoading,
-    isError: topSubjectsError,
-    error: topSubjectsErrorMsg,
-  } = useTopSubjectsMemories(subjectTexts(), fallbackPrompt())
+  // IMPORTANT: Don't destructure - access properties directly to maintain reactivity
+  const topSubjectsResult = useTopSubjectsMemories(subjectTexts, fallbackPrompt)
 
   // Search state for manual searches
   const [searchState, setSearchState] = createSignal<{
@@ -114,14 +110,15 @@ export default function MemoriesDashboardContent({
     }
 
     // Otherwise show top subjects data from cached hook
+    // IMPORTANT: Access properties directly (not destructured) to maintain SolidJS reactivity
     return {
-      memories: topSubjectsData?.memories ?? [],
-      loading: topSubjectsLoading || statsLoading,
-      loadingType: topSubjectsLoading ? ("initial" as const) : null,
-      error: topSubjectsError ? topSubjectsErrorMsg : statsError,
+      memories: topSubjectsResult.data?.memories ?? [],
+      loading: topSubjectsResult.isLoading || statsLoading,
+      loadingType: topSubjectsResult.isLoading ? ("initial" as const) : null,
+      error: topSubjectsResult.isError ? topSubjectsResult.error : statsError,
       searchTerm: "Top Memory Subjects",
-      isInitialLoad: topSubjectsLoading && !topSubjectsData,
-      pairDetails: topSubjectsData?.pairDetails ?? {},
+      isInitialLoad: topSubjectsResult.isLoading && !topSubjectsResult.data,
+      pairDetails: topSubjectsResult.data?.pairDetails ?? {},
       showTopSubjectsModal: showTopSubjectsModal(),
       showSearchQueryModal: showSearchQueryModal(),
     }

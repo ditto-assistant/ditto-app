@@ -309,83 +309,92 @@ interface UseTopSubjectsMemoriesResult {
  * Hook to load memories for top subjects with caching.
  * This consolidates the batch load for the Memories Dashboard.
  *
- * @param subjectTexts - Array of subject texts to search for
- * @param fallbackPrompt - Optional fallback prompt for embedding search
+ * IMPORTANT: Pass accessor functions (memos/signals), NOT destructured values.
+ * This ensures reactivity when the underlying data changes.
+ *
+ * @param subjectTextsAccessor - Accessor function returning array of subject texts
+ * @param fallbackPromptAccessor - Accessor function returning optional fallback prompt
  */
 export function useTopSubjectsMemories(
-  subjectTexts: string[],
-  fallbackPrompt?: string
+  subjectTextsAccessor: () => string[],
+  fallbackPromptAccessor: () => string | undefined
 ): UseTopSubjectsMemoriesResult {
   const { user } = useAuth()
 
-  const query = useQuery(() => ({
-    queryKey: memoriesKeys.topSubjectsMemories(
-      user()?.uid ?? "",
-      subjectTexts,
-      fallbackPrompt
-    ),
-    queryFn: async (): Promise<TopSubjectsMemoriesData> => {
-      if (!user()?.uid || subjectTexts.length === 0) {
-        return { memories: [], pairDetails: {} }
-      }
+  const query = useQuery(() => {
+    // Access values inside the reactive context so changes are tracked
+    const subjectTexts = subjectTextsAccessor()
+    const fallbackPrompt = fallbackPromptAccessor()
 
-      // Batch search for all subjects
-      const memoriesResult = await searchMemories(user()!.uid, subjectTexts, {
-        stripImages: false,
-      })
-
-      let allMemories: Memory[] = []
-      if (memoriesResult.ok) {
-        allMemories = memoriesResult.ok
-      } else if (memoriesResult.err) {
-        console.warn("Failed to load memories:", memoriesResult.err)
-      }
-
-      // Fallback search if not enough results
-      if (allMemories.length < 5 && fallbackPrompt) {
-        const fallbackResult = await searchMemories(
-          user()!.uid,
-          [fallbackPrompt],
-          {
-            stripImages: false,
-            alreadyFoundPairIDs: allMemories.map((m) => m.id),
-          }
-        )
-
-        if (fallbackResult.ok) {
-          allMemories = [...allMemories, ...fallbackResult.ok]
+    return {
+      queryKey: memoriesKeys.topSubjectsMemories(
+        user()?.uid ?? "",
+        subjectTexts,
+        fallbackPrompt
+      ),
+      queryFn: async (): Promise<TopSubjectsMemoriesData> => {
+        if (!user()?.uid || subjectTexts.length === 0) {
+          return { memories: [], pairDetails: {} }
         }
-      }
 
-      // Collect all pair IDs for details fetch
-      const collectPairIds = (memories: Memory[]): string[] => {
-        const ids = new Set<string>()
-        const collect = (memory: Memory) => {
-          ids.add(memory.id)
-          memory.children?.forEach(collect)
-        }
-        memories.forEach(collect)
-        return Array.from(ids)
-      }
-
-      const allPairIds = collectPairIds(allMemories)
-      let pairDetails: Record<string, ComprehensivePairDetails> = {}
-
-      if (allPairIds.length > 0) {
-        const detailsResult = await getComprehensivePairDetails({
-          pairIDs: allPairIds,
+        // Batch search for all subjects
+        const memoriesResult = await searchMemories(user()!.uid, subjectTexts, {
+          stripImages: false,
         })
-        if (detailsResult.ok) {
-          pairDetails = detailsResult.ok
-        }
-      }
 
-      return { memories: allMemories, pairDetails }
-    },
-    enabled: !!user()?.uid && subjectTexts.length > 0,
-    staleTime: ONE_HOUR_MS,
-    gcTime: ONE_HOUR_MS,
-  }))
+        let allMemories: Memory[] = []
+        if (memoriesResult.ok) {
+          allMemories = memoriesResult.ok
+        } else if (memoriesResult.err) {
+          console.warn("Failed to load memories:", memoriesResult.err)
+        }
+
+        // Fallback search if not enough results
+        if (allMemories.length < 5 && fallbackPrompt) {
+          const fallbackResult = await searchMemories(
+            user()!.uid,
+            [fallbackPrompt],
+            {
+              stripImages: false,
+              alreadyFoundPairIDs: allMemories.map((m) => m.id),
+            }
+          )
+
+          if (fallbackResult.ok) {
+            allMemories = [...allMemories, ...fallbackResult.ok]
+          }
+        }
+
+        // Collect all pair IDs for details fetch
+        const collectPairIds = (memories: Memory[]): string[] => {
+          const ids = new Set<string>()
+          const collect = (memory: Memory) => {
+            ids.add(memory.id)
+            memory.children?.forEach(collect)
+          }
+          memories.forEach(collect)
+          return Array.from(ids)
+        }
+
+        const allPairIds = collectPairIds(allMemories)
+        let pairDetails: Record<string, ComprehensivePairDetails> = {}
+
+        if (allPairIds.length > 0) {
+          const detailsResult = await getComprehensivePairDetails({
+            pairIDs: allPairIds,
+          })
+          if (detailsResult.ok) {
+            pairDetails = detailsResult.ok
+          }
+        }
+
+        return { memories: allMemories, pairDetails }
+      },
+      enabled: !!user()?.uid && subjectTexts.length > 0,
+      staleTime: ONE_HOUR_MS,
+      gcTime: ONE_HOUR_MS,
+    }
+  })
 
   // Use getters to preserve SolidJS reactivity
   return {
