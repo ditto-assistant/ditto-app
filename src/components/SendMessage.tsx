@@ -53,6 +53,7 @@ import { useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { PersonalityStorage } from "@/lib/personalityStorage"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
@@ -538,6 +539,9 @@ export default function SendMessage(props: SendMessageProps) {
 
       // Immediately reset waiting state when prompt completes
       setIsWaitingForResponse(false)
+
+      // Invalidate conversation count so frontend stays in sync
+      dispatchMemoryUpdated({ action: "created" })
     } catch (error) {
       if (error === ErrorPaymentRequired) {
         toast.error("Please upgrade to a paid plan to continue")
