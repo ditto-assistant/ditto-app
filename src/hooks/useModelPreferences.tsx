@@ -44,8 +44,10 @@ function useModels() {
   const userQuery = useUser()
 
   // Build model preferences from user profile data
+  // NOTE: Do NOT include userQuery.data in the queryKey - it causes race conditions
+  // with optimistic updates (changing user data changes the key, losing optimistic state)
   const preferences = useQuery(() => ({
-    queryKey: ["modelPreferences", user()?.uid, userQuery.data],
+    queryKey: ["modelPreferences", user()?.uid],
     queryFn: () => {
       // Return default preferences if no user
       if (!user()?.uid) return DEFAULT_PREFERENCES
@@ -86,10 +88,9 @@ function useModels() {
         }
       }
 
-      console.log("Built preferences from user profile:", modelPreferences)
       return modelPreferences
     },
-    enabled: !!user(),
+    enabled: !!user() && !!userQuery.data,
     placeholderData: (prev) => prev as ModelPreferences | undefined,
   }))
 
@@ -150,38 +151,33 @@ function useModels() {
       // Snapshot current preferences for rollback
       const previousPreferences = preferences.data
 
-      // Optimistically update the cache
-      if (newPreferences.mainModel) {
-        queryClient.setQueryData(
-          [
-            "modelPreferences",
-            user()?.uid,
-            queryClient.getQueryData(["user", user()?.uid]),
-          ],
-          (old: ModelPreferences | undefined) => ({
-            ...(old || DEFAULT_PREFERENCES),
-            ...newPreferences,
-          })
-        )
-      }
+      // Optimistically update the preferences cache
+      queryClient.setQueryData(
+        ["modelPreferences", user()?.uid],
+        (old: ModelPreferences | undefined) => ({
+          ...(old || DEFAULT_PREFERENCES),
+          ...newPreferences,
+        })
+      )
 
       return { previousPreferences }
     },
     onSuccess: (data) => {
-      // Update user data directly if we got it from the API
+      // Update both caches to ensure consistency
       if (data.updatedUser) {
         queryClient.setQueryData(["user", user()?.uid], data.updatedUser)
       }
+      // Explicitly set the final preferences to avoid any race conditions
+      queryClient.setQueryData(
+        ["modelPreferences", user()?.uid],
+        data.updatedPreferences
+      )
     },
     onError: (error, _newPreferences, context) => {
       // Rollback to previous preferences on error
       if (context?.previousPreferences) {
         queryClient.setQueryData(
-          [
-            "modelPreferences",
-            user()?.uid,
-            queryClient.getQueryData(["user", user()?.uid]),
-          ],
+          ["modelPreferences", user()?.uid],
           context.previousPreferences
         )
       }
