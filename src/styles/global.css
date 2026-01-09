@@ -86,6 +86,29 @@ body {
   height: calc(var(--vh, 1vh) * 100);
 }
 
+/*
+ * Platform-specific viewport height handling
+ * - iOS Safari/Chrome: dvh works best, adjusts dynamically for keyboard
+ * - Android PWA: vh + JS --vh variable works best, dvh is buggy
+ */
+
+/* iOS: Use dvh which properly adjusts for keyboard */
+body.platform-ios .app {
+  height: 100dvh;
+  height: 100svh; /* Fallback for older iOS */
+}
+
+/* Android: Use vh with JS-calculated fallback - dvh is unreliable on Android */
+body.platform-android .app {
+  height: 100vh;
+  height: calc(var(--vh, 1vh) * 100);
+}
+
+/* Android PWA specifically needs the JS-calculated height */
+body.platform-android.platform-pwa .app {
+  height: calc(var(--vh, 1vh) * 100);
+}
+
 code {
   font-family:
     source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;

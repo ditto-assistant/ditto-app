@@ -333,7 +333,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
         // TopBar has fixed height (no more audio controls in it to cause layout shift)
         // Audio controls now render via AudioControlsOverlay portal
         <>
-          <div class="app fixed inset-0 touch-pan-y flex flex-col h-svh">
+          <div class="app fixed inset-0 touch-pan-y flex flex-col">
             {/* TopBar - fixed height, no longer expands */}
             <div class="flex-shrink-0">{props.topBar}</div>
             {/* ChatFeed fills remaining space with its own scroll */}

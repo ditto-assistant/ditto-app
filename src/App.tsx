@@ -35,7 +35,7 @@ import { ModelPreferencesProvider } from "@/hooks/useModelPreferences"
 import { PromptStorageProvider } from "@/hooks/usePromptStorage"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { ServicesProvider } from "@/hooks/useServices"
-import { getPlatformInfo } from "@/lib/platform"
+import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import Layout from "./components/ui/Layout"
 import { ConversationProvider } from "./hooks/useConversationHistory"
@@ -106,6 +106,9 @@ function App() {
   // PWA viewport height fix - recalculate --vh CSS variable for Android PWA
   // where 100dvh doesn't update correctly after app refresh/update
   onMount(() => {
+    // Apply platform-specific classes for CSS targeting (iOS vs Android viewport units)
+    applyPlatformClasses()
+
     const updateHeight = () => {
       const vh = window.innerHeight * 0.01
       document.documentElement.style.setProperty("--vh", `${vh}px`)

@@ -7,6 +7,7 @@
 export interface PlatformInfo {
   isMobile: boolean
   isIOS: boolean
+  isAndroid: boolean
   isMac: boolean
   isPWA: boolean
   safeAreaBottom: number
@@ -55,6 +56,9 @@ function calculatePlatformInfo(): PlatformInfo {
     /iPad|iPhone|iPod/.test(userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
 
+  // Android detection
+  const isAndroid = /android/i.test(userAgent)
+
   // macOS detection (includes iOS for Cmd key support)
   const isMac = navigator.platform.startsWith("Mac") || isIOS
 
@@ -68,6 +72,7 @@ function calculatePlatformInfo(): PlatformInfo {
   return {
     isMobile,
     isIOS,
+    isAndroid,
     isMac,
     isPWA,
     safeAreaBottom,
@@ -83,4 +88,36 @@ export function getPlatformInfo(): PlatformInfo {
 
 export function getPlatformString(): "pwa" | "web" {
   return getPlatformInfo().isPWA ? "pwa" : "web"
+}
+
+/**
+ * Apply platform-specific classes to the document body
+ * This enables CSS to target different platforms with different viewport units
+ * - iOS: uses dvh (dynamic viewport height) which adjusts for keyboard
+ * - Android: uses vh which works better for Android PWA
+ */
+export function applyPlatformClasses(): void {
+  const { isIOS, isAndroid, isPWA, isMobile } = getPlatformInfo()
+  const body = document.body
+
+  // Remove any existing platform classes first
+  body.classList.remove(
+    "platform-ios",
+    "platform-android",
+    "platform-pwa",
+    "platform-mobile"
+  )
+
+  if (isIOS) {
+    body.classList.add("platform-ios")
+  }
+  if (isAndroid) {
+    body.classList.add("platform-android")
+  }
+  if (isPWA) {
+    body.classList.add("platform-pwa")
+  }
+  if (isMobile) {
+    body.classList.add("platform-mobile")
+  }
 }
