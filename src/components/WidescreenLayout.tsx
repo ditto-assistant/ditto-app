@@ -7,6 +7,7 @@ import {
 } from "lucide-solid"
 import { createEffect, createSignal, JSX, Show } from "solid-js"
 import { Memory } from "@/api/memories"
+import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import MemoriesDashboardContent from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import { useTheme } from "@/components/theme-provider"
@@ -328,16 +329,21 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     <Show
       when={isWidescreen()}
       fallback={
-        // Standard mobile/tablet layout
-        // TopBar is sticky to prevent ChatFeed layout shift when TopBar height changes
-        <div class="app fixed inset-0 touch-pan-y flex flex-col h-svh overflow-hidden">
-          {/* TopBar positioned sticky at top - height changes don't shift ChatFeed */}
-          <div class="sticky top-0 z-20 flex-shrink-0">{props.topBar}</div>
-          {/* ChatFeed fills remaining space with its own scroll */}
-          <div class="flex-1 min-h-0 overflow-hidden">{props.chatFeed}</div>
-          {/* SendMessage at bottom */}
-          <div class="flex-shrink-0">{props.sendMessage}</div>
-        </div>
+        // Standard mobile/tablet layout - simple flex column
+        // TopBar has fixed height (no more audio controls in it to cause layout shift)
+        // Audio controls now render via AudioControlsOverlay portal
+        <>
+          <div class="app fixed inset-0 touch-pan-y flex flex-col h-svh">
+            {/* TopBar - fixed height, no longer expands */}
+            <div class="flex-shrink-0">{props.topBar}</div>
+            {/* ChatFeed fills remaining space with its own scroll */}
+            <div class="flex-1 min-h-0">{props.chatFeed}</div>
+            {/* SendMessage at bottom */}
+            <div class="flex-shrink-0">{props.sendMessage}</div>
+          </div>
+          {/* Audio controls overlay - rendered via portal, doesn't affect layout */}
+          <AudioControlsOverlay />
+        </>
       }
     >
       {/* Widescreen layout with memory network sidebar attached to chat */}
@@ -513,6 +519,8 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
             </Show>
           </div>
         </div>
+        {/* Audio controls overlay - rendered via portal, doesn't affect layout */}
+        <AudioControlsOverlay />
       </div>
     </Show>
   )

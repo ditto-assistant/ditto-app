@@ -602,21 +602,6 @@ export default function PersonalityAssessmentOverlay() {
     }
   }
 
-  // If viewing a specific assessment, show its results
-  const currentSelectedAssessment = selectedAssessment()
-  if (currentSelectedAssessment) {
-    return (
-      <Modal
-        id="personalityAssessments"
-        title={getFriendlyAssessmentName(
-          currentSelectedAssessment.assessment_id
-        )}
-      >
-        {renderAssessmentResults(currentSelectedAssessment)}
-      </Modal>
-    )
-  }
-
   // Info Modal Component - rendered as an overlay
   const InfoModal = () => (
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
@@ -762,437 +747,461 @@ export default function PersonalityAssessmentOverlay() {
     })
   })
 
+  // Use Show for reactive conditional rendering (not early return which breaks SolidJS)
   return (
-    <>
-      <Modal id="personalityAssessments" title="Ditto's Personality">
-        <div class="flex flex-col h-full bg-background text-foreground">
-          <div class="flex-1 overflow-y-auto p-4 sm:p-6">
-            {/* Header with Info Button */}
-            <div class="flex items-start justify-between mb-4 sm:mb-6 gap-3">
-              <div class="min-w-0 flex-1">
-                <h2 class="text-xl sm:text-2xl font-bold text-foreground">
-                  How Well Does Ditto Know You?
-                </h2>
-                <p class="text-muted-foreground mt-1 text-sm sm:text-base">
-                  Based on your conversations and shared experiences
-                </p>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowInfoModal(true)}
-                class="text-muted-foreground hover:text-foreground shrink-0"
-              >
-                <Info class="h-4 w-4 sm:h-5 sm:w-5" />
-              </Button>
-            </div>
-
-            {/* Loading State */}
-            <Show
-              when={loading() || memoryCountLoading || lastSyncQuery.isLoading}
-            >
-              <div class="flex items-center justify-center h-64">
-                <div class="flex flex-col items-center gap-4">
-                  <div class="relative">
-                    <div class="w-16 h-16 border-4 border-muted border-t-primary rounded-full animate-spin"></div>
-                    <Sparkles class="absolute inset-0 m-auto h-6 w-6 text-primary" />
+    <Show
+      when={selectedAssessment()}
+      fallback={
+        <>
+          <Modal id="personalityAssessments" title="Ditto's Personality">
+            <div class="flex flex-col h-full bg-background text-foreground">
+              <div class="flex-1 overflow-y-auto p-4 sm:p-6">
+                {/* Header with Info Button */}
+                <div class="flex items-start justify-between mb-4 sm:mb-6 gap-3">
+                  <div class="min-w-0 flex-1">
+                    <h2 class="text-xl sm:text-2xl font-bold text-foreground">
+                      How Well Does Ditto Know You?
+                    </h2>
+                    <p class="text-muted-foreground mt-1 text-sm sm:text-base">
+                      Based on your conversations and shared experiences
+                    </p>
                   </div>
-                  <p class="text-muted-foreground font-medium">
-                    Loading Ditto&apos;s understanding of you...
-                  </p>
-                </div>
-              </div>
-            </Show>
-
-            {/* Error State */}
-            <Show
-              when={
-                !loading() &&
-                !memoryCountLoading &&
-                !lastSyncQuery.isLoading &&
-                error()
-              }
-            >
-              <div class="flex flex-col items-center justify-center h-64">
-                <div class="text-center max-w-md">
-                  <div class="w-16 h-16 bg-red-100 dark:bg-red-900/20 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <AlertCircle class="h-8 w-8 text-red-500" />
-                  </div>
-                  <h3 class="text-lg font-semibold text-foreground mb-2">
-                    Couldn&apos;t load personality insights
-                  </h3>
-                  <p class="text-muted-foreground mb-4">{error()}</p>
                   <Button
-                    onClick={handleRefresh}
-                    class="bg-primary hover:bg-primary/90"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowInfoModal(true)}
+                    class="text-muted-foreground hover:text-foreground shrink-0"
                   >
-                    <RefreshCw class="h-4 w-4 mr-2" />
-                    Try Again
+                    <Info class="h-4 w-4 sm:h-5 sm:w-5" />
                   </Button>
                 </div>
-              </div>
-            </Show>
 
-            {/* Ditto Getting to Know You */}
-            <Show when={isSyncing()}>
-              <div class="mb-6">
-                <Card class="border-border bg-linear-to-r from-purple-500/10 to-pink-500/10 shadow-lg">
-                  <CardContent class="p-6">
-                    <div class="flex items-center gap-4">
-                      <div class="relative">
-                        <div class="w-12 h-12 border-4 border-muted border-t-primary rounded-full animate-spin"></div>
-                        <Brain class="absolute inset-0 m-auto h-6 w-6 text-primary" />
-                      </div>
-                      <div class="flex-1">
-                        <h3 class="font-semibold text-lg text-foreground mb-1">
-                          Ditto is Getting to Know You Better
-                        </h3>
-                        <p class="text-purple-600 dark:text-purple-400 font-medium">
-                          {syncStatus() ||
-                            "Analyzing your conversations and shared experiences..."}
-                        </p>
-                        <p class="text-sm text-muted-foreground mt-2">
-                          This typically takes 3-5 minutes. Feel free to close
-                          the app and check back later - Ditto keeps learning in
-                          the background!
-                        </p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-            </Show>
-
-            {/* First Time - No Personality Insights Yet */}
-            <Show
-              when={
-                !loading() &&
-                !memoryCountLoading &&
-                !lastSyncQuery.isLoading &&
-                !error() &&
-                assessments().length === 0 &&
-                !isSyncing()
-              }
-            >
-              <div class="text-center max-w-lg mx-auto">
-                <div class="mb-8">
-                  <div class="w-24 h-24 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg">
-                    <Brain class="h-12 w-12 text-white" />
-                  </div>
-                  <h3 class="text-2xl font-bold text-foreground mb-2">
-                    Help Ditto Understand You Better
-                  </h3>
-                  <p class="text-muted-foreground mb-8">
-                    The more you share about yourself, the better Ditto can
-                    understand your personality and provide personalized
-                    insights
-                  </p>
-                </div>
-
-                {/* Requirements Card */}
-                <Card class="border-border shadow-lg mb-6">
-                  <CardContent class="p-6">
-                    <div class="flex items-center gap-3 mb-4">
-                      <div class="p-2 rounded-lg bg-blue-100 dark:bg-blue-900/20">
-                        <MessageSquare class="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                      </div>
-                      <h4 class="font-semibold text-foreground">
-                        Building Your Connection with Ditto
-                      </h4>
-                    </div>
-
-                    <div class="space-y-3">
-                      <div class="flex items-center justify-between p-3 bg-muted rounded-lg">
-                        <span class="text-foreground">
-                          Conversations shared
-                        </span>
-                        <div class="flex items-center gap-2">
-                          <Badge
-                            variant={
-                              hasEnoughMessages() ? "default" : "secondary"
-                            }
-                            class={
-                              hasEnoughMessages()
-                                ? "bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-300"
-                                : ""
-                            }
-                          >
-                            {messageCount} / 30
-                          </Badge>
-                          <Show when={hasEnoughMessages()}>
-                            <CheckCircle class="h-4 w-4 text-green-600 dark:text-green-400" />
-                          </Show>
-                        </div>
-                      </div>
-
-                      <div class="flex items-center justify-between p-3 bg-muted rounded-lg">
-                        <span class="text-foreground">Update frequency</span>
-                        <Badge variant="outline" class="border-border">
-                          <Clock class="h-3 w-3 mr-1" />
-                          Once per day
-                        </Badge>
-                      </div>
-
-                      <Show when={lastSyncStatus()?.last_sync_time}>
-                        <div class="flex items-center justify-between p-3 bg-muted rounded-lg">
-                          <span class="text-foreground">
-                            Last understanding update
-                          </span>
-                          <span class="text-sm text-muted-foreground">
-                            {formatLastSyncTime(
-                              lastSyncStatus()!.last_sync_time
-                            )}
-                          </span>
-                        </div>
-                      </Show>
-                    </div>
-
-                    <Show when={!hasEnoughMessages()}>
-                      <div class="mt-4 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg">
-                        <div class="flex items-center gap-2 mb-2">
-                          <AlertCircle class="h-5 w-5 text-amber-600 dark:text-amber-400" />
-                          <span class="font-medium text-amber-800 dark:text-amber-200">
-                            Share {30 - messageCount} more conversations
-                          </span>
-                        </div>
-                        <p class="text-sm text-amber-700 dark:text-amber-300">
-                          Keep talking with Ditto about your life, goals,
-                          thoughts, and experiences. The more you share, the
-                          better they understand you!
-                        </p>
-                      </div>
-                    </Show>
-
-                    <Show
-                      when={lastSyncStatus() && !lastSyncStatus()!.can_sync}
-                    >
-                      <div class="mt-4 p-4 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-700 rounded-lg">
-                        <div class="flex items-center gap-2 mb-2">
-                          <Timer class="h-5 w-5 text-orange-600 dark:text-orange-400" />
-                          <span class="font-medium text-orange-800 dark:text-orange-200">
-                            Next update available in{" "}
-                            {lastSyncStatus()!.hours_until_next_sync.toFixed(1)}{" "}
-                            hours
-                          </span>
-                        </div>
-                        <p class="text-sm text-orange-700 dark:text-orange-300">
-                          Ditto can update their understanding once per day.
-                          Come back later for fresh insights!
-                        </p>
-                      </div>
-                    </Show>
-                  </CardContent>
-                </Card>
-
-                {/* Update Button */}
-                <Button
-                  onClick={handleStartAssessment}
-                  disabled={!canSync()}
-                  size="lg"
-                  class={cn(
-                    "w-full h-14 text-lg font-semibold shadow-lg transition-all duration-200",
-                    canSync()
-                      ? "bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shadow-purple-500/25"
-                      : "bg-muted text-muted-foreground cursor-not-allowed"
-                  )}
+                {/* Loading State */}
+                <Show
+                  when={
+                    loading() || memoryCountLoading || lastSyncQuery.isLoading
+                  }
                 >
-                  <Sparkles class="h-5 w-5 mr-2" />
-                  Update Ditto&apos;s Understanding
-                </Button>
-              </div>
-            </Show>
+                  <div class="flex items-center justify-center h-64">
+                    <div class="flex flex-col items-center gap-4">
+                      <div class="relative">
+                        <div class="w-16 h-16 border-4 border-muted border-t-primary rounded-full animate-spin"></div>
+                        <Sparkles class="absolute inset-0 m-auto h-6 w-6 text-primary" />
+                      </div>
+                      <p class="text-muted-foreground font-medium">
+                        Loading Ditto&apos;s understanding of you...
+                      </p>
+                    </div>
+                  </div>
+                </Show>
 
-            {/* Existing Personality Insights */}
-            <Show
-              when={
-                !loading() &&
-                !memoryCountLoading &&
-                !lastSyncQuery.isLoading &&
-                !error() &&
-                assessments().length > 0
-              }
-            >
-              <div class="space-y-6">
-                {/* Update Button for existing users */}
-                <Show when={hasEnoughMessages()}>
-                  <Card class="border-2 border-dashed border-border bg-linear-to-r from-purple-500/10 to-pink-500/10 hover:shadow-lg transition-shadow">
-                    <CardContent class="p-4 sm:p-6">
-                      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div class="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                          <div class="p-2 sm:p-3 rounded-xl bg-linear-to-r from-purple-500 to-pink-500 shadow-lg shrink-0">
-                            <Sparkles class="h-5 w-5 sm:h-6 sm:w-6 text-white" />
+                {/* Error State */}
+                <Show
+                  when={
+                    !loading() &&
+                    !memoryCountLoading &&
+                    !lastSyncQuery.isLoading &&
+                    error()
+                  }
+                >
+                  <div class="flex flex-col items-center justify-center h-64">
+                    <div class="text-center max-w-md">
+                      <div class="w-16 h-16 bg-red-100 dark:bg-red-900/20 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <AlertCircle class="h-8 w-8 text-red-500" />
+                      </div>
+                      <h3 class="text-lg font-semibold text-foreground mb-2">
+                        Couldn&apos;t load personality insights
+                      </h3>
+                      <p class="text-muted-foreground mb-4">{error()}</p>
+                      <Button
+                        onClick={handleRefresh}
+                        class="bg-primary hover:bg-primary/90"
+                      >
+                        <RefreshCw class="h-4 w-4 mr-2" />
+                        Try Again
+                      </Button>
+                    </div>
+                  </div>
+                </Show>
+
+                {/* Ditto Getting to Know You */}
+                <Show when={isSyncing()}>
+                  <div class="mb-6">
+                    <Card class="border-border bg-linear-to-r from-purple-500/10 to-pink-500/10 shadow-lg">
+                      <CardContent class="p-6">
+                        <div class="flex items-center gap-4">
+                          <div class="relative">
+                            <div class="w-12 h-12 border-4 border-muted border-t-primary rounded-full animate-spin"></div>
+                            <Brain class="absolute inset-0 m-auto h-6 w-6 text-primary" />
                           </div>
-                          <div class="min-w-0 flex-1">
-                            <h3 class="font-semibold text-base sm:text-lg text-foreground">
-                              Update Ditto&apos;s Understanding
+                          <div class="flex-1">
+                            <h3 class="font-semibold text-lg text-foreground mb-1">
+                              Ditto is Getting to Know You Better
                             </h3>
-                            <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 text-xs sm:text-sm text-muted-foreground">
-                              <span>
-                                Refresh insights based on recent conversations
-                              </span>
-                              <Show when={lastSyncStatus()?.last_sync_time}>
-                                <span class="text-xs">
-                                  Last update:{" "}
-                                  {formatLastSyncTime(
-                                    lastSyncStatus()!.last_sync_time
-                                  )}
-                                </span>
+                            <p class="text-purple-600 dark:text-purple-400 font-medium">
+                              {syncStatus() ||
+                                "Analyzing your conversations and shared experiences..."}
+                            </p>
+                            <p class="text-sm text-muted-foreground mt-2">
+                              This typically takes 3-5 minutes. Feel free to
+                              close the app and check back later - Ditto keeps
+                              learning in the background!
+                            </p>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+                </Show>
+
+                {/* First Time - No Personality Insights Yet */}
+                <Show
+                  when={
+                    !loading() &&
+                    !memoryCountLoading &&
+                    !lastSyncQuery.isLoading &&
+                    !error() &&
+                    assessments().length === 0 &&
+                    !isSyncing()
+                  }
+                >
+                  <div class="text-center max-w-lg mx-auto">
+                    <div class="mb-8">
+                      <div class="w-24 h-24 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg">
+                        <Brain class="h-12 w-12 text-white" />
+                      </div>
+                      <h3 class="text-2xl font-bold text-foreground mb-2">
+                        Help Ditto Understand You Better
+                      </h3>
+                      <p class="text-muted-foreground mb-8">
+                        The more you share about yourself, the better Ditto can
+                        understand your personality and provide personalized
+                        insights
+                      </p>
+                    </div>
+
+                    {/* Requirements Card */}
+                    <Card class="border-border shadow-lg mb-6">
+                      <CardContent class="p-6">
+                        <div class="flex items-center gap-3 mb-4">
+                          <div class="p-2 rounded-lg bg-blue-100 dark:bg-blue-900/20">
+                            <MessageSquare class="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                          </div>
+                          <h4 class="font-semibold text-foreground">
+                            Building Your Connection with Ditto
+                          </h4>
+                        </div>
+
+                        <div class="space-y-3">
+                          <div class="flex items-center justify-between p-3 bg-muted rounded-lg">
+                            <span class="text-foreground">
+                              Conversations shared
+                            </span>
+                            <div class="flex items-center gap-2">
+                              <Badge
+                                variant={
+                                  hasEnoughMessages() ? "default" : "secondary"
+                                }
+                                class={
+                                  hasEnoughMessages()
+                                    ? "bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-300"
+                                    : ""
+                                }
+                              >
+                                {messageCount} / 30
+                              </Badge>
+                              <Show when={hasEnoughMessages()}>
+                                <CheckCircle class="h-4 w-4 text-green-600 dark:text-green-400" />
                               </Show>
                             </div>
                           </div>
-                        </div>
-                        <div class="flex flex-col items-end gap-2 shrink-0">
-                          <Show
-                            when={
-                              lastSyncStatus() && !lastSyncStatus()!.can_sync
-                            }
-                          >
-                            <Badge
-                              variant="outline"
-                              class="text-orange-600 dark:text-orange-400 border-orange-300 dark:border-orange-700 text-xs"
-                            >
-                              <Timer class="h-3 w-3 mr-1" />
-                              {lastSyncStatus()!.hours_until_next_sync.toFixed(
-                                1
-                              )}
-                              h remaining
+
+                          <div class="flex items-center justify-between p-3 bg-muted rounded-lg">
+                            <span class="text-foreground">
+                              Update frequency
+                            </span>
+                            <Badge variant="outline" class="border-border">
+                              <Clock class="h-3 w-3 mr-1" />
+                              Once per day
                             </Badge>
+                          </div>
+
+                          <Show when={lastSyncStatus()?.last_sync_time}>
+                            <div class="flex items-center justify-between p-3 bg-muted rounded-lg">
+                              <span class="text-foreground">
+                                Last understanding update
+                              </span>
+                              <span class="text-sm text-muted-foreground">
+                                {formatLastSyncTime(
+                                  lastSyncStatus()!.last_sync_time
+                                )}
+                              </span>
+                            </div>
                           </Show>
-                          <Button
-                            onClick={handleStartAssessment}
-                            disabled={!canSync()}
-                            size="sm"
-                            class={cn(
-                              "shadow-lg transition-all duration-200",
-                              canSync()
-                                ? "bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
-                                : "bg-muted text-muted-foreground cursor-not-allowed"
-                            )}
-                          >
-                            <Show
-                              when={isSyncing()}
-                              fallback={
-                                <>
-                                  <Zap class="h-4 w-4 mr-2" />
-                                  Update Now
-                                </>
-                              }
-                            >
-                              <Loader2 class="h-4 w-4 mr-2 animate-spin" />
-                              Updating...
-                            </Show>
-                          </Button>
                         </div>
-                      </div>
-                    </CardContent>
-                  </Card>
+
+                        <Show when={!hasEnoughMessages()}>
+                          <div class="mt-4 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg">
+                            <div class="flex items-center gap-2 mb-2">
+                              <AlertCircle class="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                              <span class="font-medium text-amber-800 dark:text-amber-200">
+                                Share {30 - messageCount} more conversations
+                              </span>
+                            </div>
+                            <p class="text-sm text-amber-700 dark:text-amber-300">
+                              Keep talking with Ditto about your life, goals,
+                              thoughts, and experiences. The more you share, the
+                              better they understand you!
+                            </p>
+                          </div>
+                        </Show>
+
+                        <Show
+                          when={lastSyncStatus() && !lastSyncStatus()!.can_sync}
+                        >
+                          <div class="mt-4 p-4 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-700 rounded-lg">
+                            <div class="flex items-center gap-2 mb-2">
+                              <Timer class="h-5 w-5 text-orange-600 dark:text-orange-400" />
+                              <span class="font-medium text-orange-800 dark:text-orange-200">
+                                Next update available in{" "}
+                                {lastSyncStatus()!.hours_until_next_sync.toFixed(
+                                  1
+                                )}{" "}
+                                hours
+                              </span>
+                            </div>
+                            <p class="text-sm text-orange-700 dark:text-orange-300">
+                              Ditto can update their understanding once per day.
+                              Come back later for fresh insights!
+                            </p>
+                          </div>
+                        </Show>
+                      </CardContent>
+                    </Card>
+
+                    {/* Update Button */}
+                    <Button
+                      onClick={handleStartAssessment}
+                      disabled={!canSync()}
+                      size="lg"
+                      class={cn(
+                        "w-full h-14 text-lg font-semibold shadow-lg transition-all duration-200",
+                        canSync()
+                          ? "bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shadow-purple-500/25"
+                          : "bg-muted text-muted-foreground cursor-not-allowed"
+                      )}
+                    >
+                      <Sparkles class="h-5 w-5 mr-2" />
+                      Update Ditto&apos;s Understanding
+                    </Button>
+                  </div>
                 </Show>
 
-                {/* Personality Insight Cards */}
-                <div class="grid gap-6">
-                  <For each={sortedAssessments()}>
-                    {(assessment) => (
-                      <Card
-                        class="group cursor-pointer hover:shadow-xl transition-all duration-200 border-0 shadow-lg hover:scale-[1.02] bg-card pt-0 pb-4 sm:pb-6 min-w-0"
-                        onClick={() => setSelectedAssessment(assessment)}
-                      >
-                        <div
-                          class={cn(
-                            "h-2 rounded-t-lg bg-linear-to-r",
-                            getAssessmentGradient(assessment.assessment_id)
-                          )}
-                        />
-                        <CardHeader class="pb-4">
-                          <div class="flex items-start justify-between gap-3">
+                {/* Existing Personality Insights */}
+                <Show
+                  when={
+                    !loading() &&
+                    !memoryCountLoading &&
+                    !lastSyncQuery.isLoading &&
+                    !error() &&
+                    assessments().length > 0
+                  }
+                >
+                  <div class="space-y-6">
+                    {/* Update Button for existing users */}
+                    <Show when={hasEnoughMessages()}>
+                      <Card class="border-2 border-dashed border-border bg-linear-to-r from-purple-500/10 to-pink-500/10 hover:shadow-lg transition-shadow">
+                        <CardContent class="p-4 sm:p-6">
+                          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                             <div class="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                              <div
-                                class={cn(
-                                  "p-2 sm:p-3 rounded-xl bg-linear-to-r text-white shadow-lg shrink-0",
-                                  getAssessmentGradient(
-                                    assessment.assessment_id
-                                  )
-                                )}
-                              >
-                                {getInsightIcon(assessment.assessment_id)}
+                              <div class="p-2 sm:p-3 rounded-xl bg-linear-to-r from-purple-500 to-pink-500 shadow-lg shrink-0">
+                                <Sparkles class="h-5 w-5 sm:h-6 sm:w-6 text-white" />
                               </div>
-                              <div class="flex-1 min-w-0">
-                                <CardTitle class="text-lg sm:text-xl font-bold text-foreground">
-                                  {getFriendlyAssessmentName(
-                                    assessment.assessment_id
-                                  )}
-                                </CardTitle>
-                                <p class="text-muted-foreground mt-1 text-xs sm:text-sm">
-                                  {getFriendlyDescription(
-                                    assessment.assessment_id
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-                            <div class="flex items-center gap-1 sm:gap-2 shrink-0">
-                              <div class="hidden sm:flex items-center gap-1 px-2 py-1 bg-muted/50 rounded-full">
-                                <Sparkles class="h-3 w-3 text-primary" />
-                                <span class="text-xs font-medium text-muted-foreground">
-                                  Insights
-                                </span>
-                              </div>
-                              <ChevronRight class="h-4 w-4 sm:h-5 sm:w-5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                            </div>
-                          </div>
-                        </CardHeader>
-                        <CardContent class="pt-0 space-y-3 sm:space-y-4 px-4 sm:px-6">
-                          {/* Key Results Preview */}
-                          <div class="bg-muted/30 rounded-lg p-3 sm:p-4">
-                            {renderInlineResults(assessment)}
-                          </div>
-
-                          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-                            <div class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 text-sm text-muted-foreground">
-                              <div class="flex items-center gap-2 px-3 py-2 bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-lg border border-blue-200 dark:border-blue-800 w-fit">
-                                <div class="text-center">
-                                  <div class="text-lg font-bold text-blue-600 dark:text-blue-400">
-                                    {getUniqueMetric(assessment).value}
-                                  </div>
-                                  <div class="text-xs text-blue-500 dark:text-blue-400 font-medium">
-                                    {getUniqueMetric(assessment).label}
-                                  </div>
+                              <div class="min-w-0 flex-1">
+                                <h3 class="font-semibold text-base sm:text-lg text-foreground">
+                                  Update Ditto&apos;s Understanding
+                                </h3>
+                                <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 text-xs sm:text-sm text-muted-foreground">
+                                  <span>
+                                    Refresh insights based on recent
+                                    conversations
+                                  </span>
+                                  <Show when={lastSyncStatus()?.last_sync_time}>
+                                    <span class="text-xs">
+                                      Last update:{" "}
+                                      {formatLastSyncTime(
+                                        lastSyncStatus()!.last_sync_time
+                                      )}
+                                    </span>
+                                  </Show>
                                 </div>
                               </div>
-                              <div class="flex items-center gap-1">
-                                <Sparkles class="h-4 w-4 text-purple-500 shrink-0" />
-                                <span class="text-xs sm:text-sm">
-                                  Discovered{" "}
-                                  {formatDate(assessment.completed_at)}
-                                </span>
-                              </div>
                             </div>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              class="text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-900/20 shrink-0 self-start sm:self-center"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setSelectedAssessment(assessment)
-                              }}
-                            >
-                              Explore More
-                              <ChevronRight class="h-4 w-4 ml-1" />
-                            </Button>
+                            <div class="flex flex-col items-end gap-2 shrink-0">
+                              <Show
+                                when={
+                                  lastSyncStatus() &&
+                                  !lastSyncStatus()!.can_sync
+                                }
+                              >
+                                <Badge
+                                  variant="outline"
+                                  class="text-orange-600 dark:text-orange-400 border-orange-300 dark:border-orange-700 text-xs"
+                                >
+                                  <Timer class="h-3 w-3 mr-1" />
+                                  {lastSyncStatus()!.hours_until_next_sync.toFixed(
+                                    1
+                                  )}
+                                  h remaining
+                                </Badge>
+                              </Show>
+                              <Button
+                                onClick={handleStartAssessment}
+                                disabled={!canSync()}
+                                size="sm"
+                                class={cn(
+                                  "shadow-lg transition-all duration-200",
+                                  canSync()
+                                    ? "bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
+                                    : "bg-muted text-muted-foreground cursor-not-allowed"
+                                )}
+                              >
+                                <Show
+                                  when={isSyncing()}
+                                  fallback={
+                                    <>
+                                      <Zap class="h-4 w-4 mr-2" />
+                                      Update Now
+                                    </>
+                                  }
+                                >
+                                  <Loader2 class="h-4 w-4 mr-2 animate-spin" />
+                                  Updating...
+                                </Show>
+                              </Button>
+                            </div>
                           </div>
                         </CardContent>
                       </Card>
-                    )}
-                  </For>
-                </div>
-              </div>
-            </Show>
-          </div>
-        </div>
-      </Modal>
+                    </Show>
 
-      {/* Info Modal */}
-      <Show when={showInfoModal()}>
-        <InfoModal />
-      </Show>
-    </>
+                    {/* Personality Insight Cards */}
+                    <div class="grid gap-6">
+                      <For each={sortedAssessments()}>
+                        {(assessment) => (
+                          <Card
+                            class="group cursor-pointer hover:shadow-xl transition-all duration-200 border-0 shadow-lg hover:scale-[1.02] bg-card pt-0 pb-4 sm:pb-6 min-w-0"
+                            onClick={() => setSelectedAssessment(assessment)}
+                          >
+                            <div
+                              class={cn(
+                                "h-2 rounded-t-lg bg-linear-to-r",
+                                getAssessmentGradient(assessment.assessment_id)
+                              )}
+                            />
+                            <CardHeader class="pb-4">
+                              <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+                                  <div
+                                    class={cn(
+                                      "p-2 sm:p-3 rounded-xl bg-linear-to-r text-white shadow-lg shrink-0",
+                                      getAssessmentGradient(
+                                        assessment.assessment_id
+                                      )
+                                    )}
+                                  >
+                                    {getInsightIcon(assessment.assessment_id)}
+                                  </div>
+                                  <div class="flex-1 min-w-0">
+                                    <CardTitle class="text-lg sm:text-xl font-bold text-foreground">
+                                      {getFriendlyAssessmentName(
+                                        assessment.assessment_id
+                                      )}
+                                    </CardTitle>
+                                    <p class="text-muted-foreground mt-1 text-xs sm:text-sm">
+                                      {getFriendlyDescription(
+                                        assessment.assessment_id
+                                      )}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+                                  <div class="hidden sm:flex items-center gap-1 px-2 py-1 bg-muted/50 rounded-full">
+                                    <Sparkles class="h-3 w-3 text-primary" />
+                                    <span class="text-xs font-medium text-muted-foreground">
+                                      Insights
+                                    </span>
+                                  </div>
+                                  <ChevronRight class="h-4 w-4 sm:h-5 sm:w-5 text-muted-foreground group-hover:text-foreground transition-colors" />
+                                </div>
+                              </div>
+                            </CardHeader>
+                            <CardContent class="pt-0 space-y-3 sm:space-y-4 px-4 sm:px-6">
+                              {/* Key Results Preview */}
+                              <div class="bg-muted/30 rounded-lg p-3 sm:p-4">
+                                {renderInlineResults(assessment)}
+                              </div>
+
+                              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+                                <div class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 text-sm text-muted-foreground">
+                                  <div class="flex items-center gap-2 px-3 py-2 bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-lg border border-blue-200 dark:border-blue-800 w-fit">
+                                    <div class="text-center">
+                                      <div class="text-lg font-bold text-blue-600 dark:text-blue-400">
+                                        {getUniqueMetric(assessment).value}
+                                      </div>
+                                      <div class="text-xs text-blue-500 dark:text-blue-400 font-medium">
+                                        {getUniqueMetric(assessment).label}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div class="flex items-center gap-1">
+                                    <Sparkles class="h-4 w-4 text-purple-500 shrink-0" />
+                                    <span class="text-xs sm:text-sm">
+                                      Discovered{" "}
+                                      {formatDate(assessment.completed_at)}
+                                    </span>
+                                  </div>
+                                </div>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  class="text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-900/20 shrink-0 self-start sm:self-center"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setSelectedAssessment(assessment)
+                                  }}
+                                >
+                                  Explore More
+                                  <ChevronRight class="h-4 w-4 ml-1" />
+                                </Button>
+                              </div>
+                            </CardContent>
+                          </Card>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                </Show>
+              </div>
+            </div>
+          </Modal>
+
+          {/* Info Modal */}
+          <Show when={showInfoModal()}>
+            <InfoModal />
+          </Show>
+        </>
+      }
+    >
+      {/* Detail view when an assessment is selected - uses callback form for typed accessor */}
+      {(assessment) => (
+        <Modal
+          id="personalityAssessments"
+          title={getFriendlyAssessmentName(assessment().assessment_id)}
+        >
+          {renderAssessmentResults(assessment())}
+        </Modal>
+      )}
+    </Show>
   )
 }
