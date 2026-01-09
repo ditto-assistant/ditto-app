@@ -337,7 +337,8 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
             {/* TopBar - fixed height, no longer expands */}
             <div class="flex-shrink-0">{props.topBar}</div>
             {/* ChatFeed fills remaining space with its own scroll */}
-            <div class="flex-1 min-h-0">{props.chatFeed}</div>
+            {/* overflow-hidden is CRITICAL to constrain child height for scrolling */}
+            <div class="flex-1 min-h-0 overflow-hidden">{props.chatFeed}</div>
             {/* SendMessage at bottom */}
             <div class="flex-shrink-0">{props.sendMessage}</div>
           </div>

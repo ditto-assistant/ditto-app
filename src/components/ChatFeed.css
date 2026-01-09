@@ -5,6 +5,8 @@
   display: flex;
   flex-direction: column;
   flex: 1;
+  height: 100%; /* CRITICAL: Must be constrained to parent height for scrolling to work */
+  max-height: 100%; /* Prevent overflow beyond parent */
   overflow-y: hidden;
   overflow-x: hidden;
   position: relative;
