@@ -164,9 +164,9 @@
   }
 
   body.ios-keyboard-open .app {
-    /* Reduce height by keyboard height to prevent scrollable overflow */
-    height: calc(100% - var(--ios-keyboard-height, 0px));
-    max-height: calc(100% - var(--ios-keyboard-height, 0px));
+    /* DON'T subtract keyboard height - 100dvh already handles this!
+       Subtracting creates a double reduction and extra scrollable space.
+       See global.css: body.platform-ios .app { height: 100dvh; } */
     overscroll-behavior: none;
   }
 
