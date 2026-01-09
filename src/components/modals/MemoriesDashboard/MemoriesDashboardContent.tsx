@@ -1,8 +1,11 @@
 import { Brain, Loader2, Maximize2, RotateCcw, Target, X } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
-import { Memory, searchMemories } from "@/api/memories"
+import {
+  ComprehensivePairDetails,
+  getComprehensivePairDetailsV1,
+} from "@/api/kg"
+import { Memory, searchMemoriesV4 } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
@@ -168,8 +171,8 @@ export default function MemoriesDashboardContent({
         error: null,
       }))
 
-      // Fetch memories (cached by React Query)
-      const memoriesResponse = await searchMemories(user()!.uid, [term], {
+      // Fetch memories (cached by React Query via GET)
+      const memoriesResponse = await searchMemoriesV4(user()!.uid, [term], {
         stripImages: false,
       })
 
@@ -179,12 +182,13 @@ export default function MemoriesDashboardContent({
 
       const memories = memoriesResponse.ok || []
 
-      // Fetch pair details (cached by React Query)
+      // Fetch pair details (cached by React Query via GET)
       const allPairIds = collectPairIds(memories)
       let pairDetails: Record<string, ComprehensivePairDetails> = {}
 
       if (allPairIds.length > 0) {
-        const detailsResp = await getComprehensivePairDetails({
+        const detailsResp = await getComprehensivePairDetailsV1({
+          userID: user()!.uid,
           pairIDs: allPairIds,
         })
         if (detailsResp.ok) {

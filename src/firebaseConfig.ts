@@ -70,6 +70,8 @@ export const routes = {
 
   // Personality Assessment Endpoints (PG Vector API)
   pairDetails: PG_VECTOR_API_URL + "/pairs/details",
+  pairDetailsV1: (userId: string) =>
+    `${PG_VECTOR_API_URL}/api/v1/users/${userId}/pairs/details`,
   pairSubjects: PG_VECTOR_API_URL + "/pairs/subjects",
   personalityAssessmentStart: PG_VECTOR_API_URL + "/personality-assessment",
   personalityAssessments: PG_VECTOR_API_URL + "/personality/assessments",

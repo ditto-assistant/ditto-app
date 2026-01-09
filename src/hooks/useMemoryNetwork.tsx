@@ -7,7 +7,10 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
-import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
+import {
+  ComprehensivePairDetails,
+  getComprehensivePairDetailsV1,
+} from "@/api/kg"
 import { getMemoryById } from "@/api/memories"
 import { waitForAuthReady } from "@/lib/fetch"
 import { useModal } from "./useModal"
@@ -103,7 +106,8 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
 
             const allPairIds = collectPairIds(memory, fetched)
             if (allPairIds.length > 0) {
-              const detailsResp = await getComprehensivePairDetails({
+              const detailsResp = await getComprehensivePairDetailsV1({
+                userID: user.uid,
                 pairIDs: allPairIds,
               })
               if (detailsResp.err) throw new Error(detailsResp.err)

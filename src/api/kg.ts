@@ -684,3 +684,66 @@ export async function getComprehensivePairDetails({
     return { err: `Unable to get comprehensive pair details. Error: ${error}` }
   }
 }
+
+/**
+ * Get comprehensive pair details using GET request for HTTP caching.
+ * Pair IDs are sorted alphabetically to ensure consistent cache keys.
+ *
+ * @param userID - The user ID
+ * @param pairIDs - Array of pair IDs to fetch details for
+ * @returns Result containing pair details keyed by pair ID
+ */
+export async function getComprehensivePairDetailsV1({
+  userID,
+  pairIDs,
+}: {
+  userID: string
+  pairIDs: string[]
+}): Promise<Result<ComprehensivePairDetailsResponse>> {
+  if (pairIDs.length === 0) {
+    return { ok: {} }
+  }
+
+  try {
+    const url = new URL(routes.pairDetailsV1(userID))
+    // Sort pair IDs alphabetically for consistent cache keys
+    const sortedPairIDs = [...pairIDs].sort()
+    url.searchParams.set("pairIds", sortedPairIDs.join(","))
+
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
+    if (response.status === 403) {
+      return { err: "Cannot access another user's data" }
+    }
+
+    if (response.status === 400) {
+      const errorData = await response.json()
+      return { err: errorData.error || "Bad request" }
+    }
+
+    if (response.ok) {
+      const rawData: unknown = await response.json()
+      const validatedData =
+        ComprehensivePairDetailsResponseSchema.safeParse(rawData)
+      if (!validatedData.success) {
+        return {
+          err: `getComprehensivePairDetailsV1: Invalid response data: ${validatedData.error}`,
+        }
+      }
+      return { ok: validatedData.data }
+    } else {
+      return {
+        err: `Unable to get comprehensive pair details. Error: ${response.status}`,
+      }
+    }
+  } catch (error) {
+    return { err: `Unable to get comprehensive pair details. Error: ${error}` }
+  }
+}

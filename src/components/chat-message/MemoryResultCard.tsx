@@ -1,12 +1,10 @@
 import { ExternalLink, Eye, FileText } from "lucide-solid"
 import { createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import { Memory } from "@/api/getMemories"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { useAuth } from "@/hooks/useAuth"
-import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
-import { createMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
+import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 
 interface MemoryResultCardProps {
   result: {
@@ -24,17 +22,9 @@ interface MemoryResultCardProps {
 }
 
 export function MemoryResultCard(props: MemoryResultCardProps) {
-  // Use optional: true to gracefully handle cases where provider isn't available
-  const memoryNodeViewer = createMemoryNodeViewer({ optional: true })
   const { user } = useAuth()
-  const { confirmMemoryDeletion } = createMemoryDeletion()
   const [isLoading, setIsLoading] = createSignal(false)
   const [isExpanded, setIsExpanded] = createSignal(false)
-
-  const handleDelete = async (memory: Memory) => {
-    if (!memory) return
-    confirmMemoryDeletion(memory.id, { isMessage: false })
-  }
 
   const handleViewMemory = async () => {
     const currentUser = user()
@@ -54,7 +44,7 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
       }
 
       if (memoryResult.ok) {
-        memoryNodeViewer.showMemoryNode(memoryResult.ok, handleDelete)
+        setPendingMemory(memoryResult.ok)
       }
     } catch (error) {
       console.error("Error fetching memory:", error)

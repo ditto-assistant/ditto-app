@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
-import { Memory, searchMemories } from "@/api/memories"
+import {
+  ComprehensivePairDetails,
+  getComprehensivePairDetailsV1,
+} from "@/api/kg"
+import { Memory, searchMemoriesV4 } from "@/api/memories"
 import { useAuth } from "./useAuth"
 
 // Query keys for consistent caching
@@ -85,7 +88,7 @@ export function createMemoriesSearch(
         return []
       }
 
-      const result = await searchMemories(user()!.uid, queries, {
+      const result = await searchMemoriesV4(user()!.uid, queries, {
         stripImages,
         alreadyFoundPairIDs,
       })
@@ -129,18 +132,24 @@ interface UsePairDetailsResult {
 /**
  * Hook to fetch comprehensive pair details with React Query caching.
  * Results are cached for 1 hour in IndexedDB.
+ * Uses GET endpoint for HTTP caching.
  *
  * @param pairIDs - Array of pair IDs to fetch details for
  */
 export function usePairDetails(pairIDs: string[]): UsePairDetailsResult {
+  const { user } = useAuth()
+
   const query = useQuery(() => ({
     queryKey: memoriesKeys.pairDetails(pairIDs),
     queryFn: async () => {
-      if (pairIDs.length === 0) {
+      if (!user()?.uid || pairIDs.length === 0) {
         return {}
       }
 
-      const result = await getComprehensivePairDetails({ pairIDs })
+      const result = await getComprehensivePairDetailsV1({
+        userID: user()!.uid,
+        pairIDs,
+      })
 
       if (result.err) {
         throw new Error(result.err)
@@ -148,7 +157,7 @@ export function usePairDetails(pairIDs: string[]): UsePairDetailsResult {
 
       return result.ok ?? {}
     },
-    enabled: pairIDs.length > 0,
+    enabled: !!user()?.uid && pairIDs.length > 0,
     staleTime: ONE_HOUR_MS,
     gcTime: ONE_HOUR_MS,
   }))
@@ -213,9 +222,13 @@ export function useSearchMemoriesWithDetails(
         return { memories: [], pairDetails: {} }
       }
 
-      const memoriesResult = await searchMemories(user()!.uid, currentQuery(), {
-        stripImages: false,
-      })
+      const memoriesResult = await searchMemoriesV4(
+        user()!.uid,
+        currentQuery(),
+        {
+          stripImages: false,
+        }
+      )
 
       let allMemories: Memory[] = []
       if (memoriesResult.ok) {
@@ -239,7 +252,8 @@ export function useSearchMemoriesWithDetails(
       let pairDetails: Record<string, ComprehensivePairDetails> = {}
 
       if (allPairIds.length > 0) {
-        const detailsResult = await getComprehensivePairDetails({
+        const detailsResult = await getComprehensivePairDetailsV1({
+          userID: user()!.uid,
           pairIDs: allPairIds,
         })
         if (detailsResult.ok) {
@@ -338,9 +352,13 @@ export function useTopSubjectsMemories(
         }
 
         // Batch search for all subjects
-        const memoriesResult = await searchMemories(user()!.uid, subjectTexts, {
-          stripImages: false,
-        })
+        const memoriesResult = await searchMemoriesV4(
+          user()!.uid,
+          subjectTexts,
+          {
+            stripImages: false,
+          }
+        )
 
         let allMemories: Memory[] = []
         if (memoriesResult.ok) {
@@ -351,7 +369,7 @@ export function useTopSubjectsMemories(
 
         // Fallback search if not enough results
         if (allMemories.length < 5 && fallbackPrompt) {
-          const fallbackResult = await searchMemories(
+          const fallbackResult = await searchMemoriesV4(
             user()!.uid,
             [fallbackPrompt],
             {
@@ -380,7 +398,8 @@ export function useTopSubjectsMemories(
         let pairDetails: Record<string, ComprehensivePairDetails> = {}
 
         if (allPairIds.length > 0) {
-          const detailsResult = await getComprehensivePairDetails({
+          const detailsResult = await getComprehensivePairDetailsV1({
+            userID: user()!.uid,
             pairIDs: allPairIds,
           })
           if (detailsResult.ok) {

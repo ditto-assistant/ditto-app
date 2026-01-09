@@ -231,3 +231,78 @@ export async function searchMemories(
     }
   }
 }
+
+/**
+ * Batch search memories using text queries (GET version for HTTP caching).
+ * Query params are sorted alphabetically to ensure consistent cache keys.
+ *
+ * @example
+ * const result = await searchMemoriesV4("userId", ["cooking recipes", "travel plans"])
+ */
+export async function searchMemoriesV4(
+  userID: string,
+  queries: string[],
+  options: {
+    stripImages?: boolean
+    alreadyFoundPairIDs?: string[]
+  } = {}
+): Promise<Result<Memory[]>> {
+  if (!queries || queries.length === 0) {
+    return { err: "At least one query is required" }
+  }
+
+  try {
+    const url = new URL(`${BASE_URL}/api/v4/users/${userID}/memories/search`)
+    // Sort queries alphabetically for consistent cache keys
+    const sortedQueries = [...queries].sort()
+    url.searchParams.set("queries", sortedQueries.join(","))
+
+    if (options.stripImages) {
+      url.searchParams.set("stripImages", "true")
+    }
+
+    if (options.alreadyFoundPairIDs && options.alreadyFoundPairIDs.length > 0) {
+      // Sort pair IDs alphabetically for consistent cache keys
+      const sortedPairIDs = [...options.alreadyFoundPairIDs].sort()
+      url.searchParams.set("alreadyFoundPairIDs", sortedPairIDs.join(","))
+    }
+
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
+    if (response.status === 403) {
+      return { err: "Cannot access another user's data" }
+    }
+
+    if (response.status === 400) {
+      const errorData = await response.json()
+      return { err: errorData.error || "Bad request" }
+    }
+
+    if (response.ok) {
+      const data = await response.json()
+      const validated = MemoriesResponseSchema.safeParse(data)
+      if (!validated.success) {
+        console.error("Validation error:", validated.error)
+        return { err: "Invalid response from server" }
+      }
+      return { ok: validated.data.memories ?? [] }
+    } else {
+      const errorText = await response.text()
+      return {
+        err: `Unable to search memories. Error: ${response.status} - ${errorText}`,
+      }
+    }
+  } catch (error) {
+    console.error("Error searching memories:", error)
+    return {
+      err: `Unable to search memories. Error: ${error instanceof Error ? error.message : error}`,
+    }
+  }
+}
