@@ -12,7 +12,7 @@ flows:
 # Environment variables (can be overridden)
 env:
   # Local dev server - change this to your deployed URL for CI
-  APP_URL: "http://localhost:5173"
+  APP_URL: "http://localhost:3000"
   # Or use your deployed staging URL:
   # APP_URL: "https://staging.heyditto.com"
 

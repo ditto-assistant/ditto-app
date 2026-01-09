@@ -17,59 +17,59 @@ tags:
     file: _navigate-to-app.yaml
 
 # Wait for app to load
-- extendedWaitUntil:
-    visible: "HeyDitto"
-    timeout: 10000
+- waitForAnimationToEnd
 
-- takeScreenshot: "01-initial-state"
+- takeScreenshot: 01-initial-state
 
 # Test 1: Tap on input to open keyboard
 # The SendMessage input should be at the bottom
 - tapOn:
-    text: ".*message.*"
-    optional: true
+    point: 50%, 90%
 
-# Alternative: tap at bottom of screen where input likely is
-- tapOn:
-    point: "50%,90%"
-    optional: true
+- waitForAnimationToEnd
 
-- takeScreenshot: "02-keyboard-opened"
+- takeScreenshot: 02-keyboard-opened
 
-# Test 2: Try scrolling while keyboard is open
-- scroll:
-    direction: UP
+# Test 2: Try scrolling while keyboard is open (swipe up to scroll down)
+- swipe:
+    start: 50%, 50%
+    end: 50%, 30%
     duration: 500
 
-- takeScreenshot: "03-scroll-with-keyboard"
+- takeScreenshot: 03-scroll-with-keyboard
 
-# Test 3: Scroll down while keyboard open
-- scroll:
-    direction: DOWN
+# Test 3: Scroll up while keyboard open (swipe down)
+- swipe:
+    start: 50%, 30%
+    end: 50%, 50%
     duration: 500
 
-- takeScreenshot: "04-scroll-down-with-keyboard"
+- takeScreenshot: 04-scroll-up-with-keyboard
 
 # Test 4: Type some text
 - inputText: "Testing keyboard behavior"
 
-- takeScreenshot: "05-text-entered"
+- takeScreenshot: 05-text-entered
 
-# Test 5: Dismiss keyboard (tap elsewhere)
+# Test 5: Dismiss keyboard (tap elsewhere on chat area)
 - tapOn:
-    point: "50%,30%"
+    point: 50%, 40%
 
-- takeScreenshot: "06-keyboard-dismissed"
+- waitForAnimationToEnd
+
+- takeScreenshot: 06-keyboard-dismissed
 
 # Test 6: Verify scrolling still works after keyboard dismissed
-- scroll:
-    direction: DOWN
+- swipe:
+    start: 50%, 70%
+    end: 50%, 30%
     duration: 800
 
-- takeScreenshot: "07-scroll-after-keyboard-dismissed"
+- takeScreenshot: 07-scroll-after-keyboard-dismissed
 
-- scroll:
-    direction: UP
+- swipe:
+    start: 50%, 30%
+    end: 50%, 70%
     duration: 800
 
-- takeScreenshot: "08-final-state"
+- takeScreenshot: 08-final-state

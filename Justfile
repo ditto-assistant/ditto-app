@@ -156,3 +156,41 @@ dev-setup: check-gcloud setup-dev-env
 
 depcheck:
     bun run depcheck
+
+# ================================
+# Maestro UI Tests (iOS Simulator)
+# ================================
+
+# Run all Maestro UI tests
+maestro-test:
+    ./scripts/tests/maestro-runner.sh
+
+# Run Maestro smoke test
+maestro-smoke:
+    ./scripts/tests/maestro-runner.sh smoke-test
+alias ms := maestro-smoke
+
+# Run Maestro scroll tests
+maestro-scroll:
+    ./scripts/tests/maestro-runner.sh chatfeed-scroll
+
+# Run Maestro keyboard test
+maestro-keyboard:
+    ./scripts/tests/maestro-runner.sh keyboard-scroll
+
+# Run Maestro with custom URL (e.g., staging)
+maestro-url url:
+    ./scripts/tests/maestro-runner.sh --url {{url}}
+
+# Boot iOS Simulator for testing
+sim-boot:
+    xcrun simctl boot "iPhone 15 Pro" 2>/dev/null || true
+    open -a Simulator
+
+# Shutdown iOS Simulator
+sim-shutdown:
+    xcrun simctl shutdown all
+
+# Open Maestro Studio (interactive test builder)
+maestro-studio:
+    export PATH="$$PATH:$$HOME/.maestro/bin" && maestro studio

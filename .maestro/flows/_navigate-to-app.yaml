@@ -1,29 +1,17 @@
 # Helper flow: Navigate to app URL in Safari
-# This is a reusable flow included by other tests
-#
-# Requires: APP_URL environment variable
+# Uses openLink command which properly opens URLs
 
 appId: com.apple.mobilesafari
 
 ---
 
-# Tap the URL bar
-- tapOn:
-    text: "Search or enter website name"
-    optional: true
-
-# Alternative: tap on address bar area (top of screen)
-- tapOn:
-    point: "50%,5%"
-    optional: true
-
-# Clear any existing text and enter our URL
-- inputText: ${APP_URL}
-
-# Press Go/Enter to navigate
-- pressKey: Enter
+# Open the URL directly - this properly navigates instead of searching
+- openLink: http://localhost:3000
 
 # Wait for page to load
+- waitForAnimationToEnd
+
+# Give it extra time to fully load
 - extendedWaitUntil:
     visible:
       text: ".*"

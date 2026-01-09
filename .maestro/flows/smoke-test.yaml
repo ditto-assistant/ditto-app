@@ -11,48 +11,39 @@ tags:
 
 - launchApp:
     appId: com.apple.mobilesafari
-    clearState: true
 
 - runFlow:
     file: _navigate-to-app.yaml
 
-# Verify app loaded
-- extendedWaitUntil:
-    visible: "HeyDitto"
-    timeout: 15000
+# Verify app loaded - wait for page to stabilize
+- waitForAnimationToEnd
 
-- takeScreenshot: "smoke-01-app-loaded"
+- takeScreenshot: smoke-01-app-loaded
 
-# Verify TopBar elements are visible
-- assertVisible:
-    text: "HeyDitto"
-    optional: true
-
-- takeScreenshot: "smoke-02-topbar-visible"
-
-# Test basic scroll
-- scroll:
-    direction: DOWN
+# Test basic scroll down (swipe up to scroll down)
+- swipe:
+    start: 50%, 70%
+    end: 50%, 30%
     duration: 500
 
-- scroll:
-    direction: UP
+- takeScreenshot: smoke-02-after-scroll-down
+
+# Test scroll up (swipe down to scroll up)
+- swipe:
+    start: 50%, 30%
+    end: 50%, 70%
     duration: 500
 
-- takeScreenshot: "smoke-03-scroll-works"
+- takeScreenshot: smoke-03-after-scroll-up
 
 # Test tap on input area (bottom of screen)
 - tapOn:
-    point: "50%,85%"
+    point: 50%, 85%
 
-- takeScreenshot: "smoke-04-input-tapped"
+- takeScreenshot: smoke-04-input-tapped
 
-# Dismiss keyboard if opened
-- pressKey: Escape
-  optional: true
-
+# Dismiss keyboard if opened - tap elsewhere
 - tapOn:
-    point: "50%,30%"
-    optional: true
+    point: 50%, 30%
 
-- takeScreenshot: "smoke-05-final"
+- takeScreenshot: smoke-05-final

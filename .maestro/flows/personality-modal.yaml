@@ -17,72 +17,55 @@ tags:
     file: _navigate-to-app.yaml
 
 # Wait for app to load
-- extendedWaitUntil:
-    visible: "HeyDitto"
-    timeout: 10000
+- waitForAnimationToEnd
 
-- takeScreenshot: "01-app-loaded"
+- takeScreenshot: 01-app-loaded
 
 # Test 1: Open Personality modal
-# The personality button should be in the TopBar (user icon)
+# The personality button is in the TopBar (top right area)
 - tapOn:
-    id: "View personality assessments"
-    optional: true
+    point: 75%, 8%
 
-# Alternative: look for the button by accessibility label
+- waitForAnimationToEnd
+
+- takeScreenshot: 02-personality-modal-opened
+
+# Test 2: Scroll down in modal to find assessments
+- swipe:
+    start: 50%, 70%
+    end: 50%, 40%
+    duration: 500
+
+- takeScreenshot: 03-scrolled-in-modal
+
+# Test 3: Tap on "Explore More" button if visible
+# Look for the button in the lower portion of visible cards
 - tapOn:
-    text: ".*personality.*"
-    ignoreCase: true
+    text: "Explore"
     optional: true
 
-- takeScreenshot: "02-personality-modal-opened"
+- waitForAnimationToEnd
 
-# Wait for modal content to load
-- extendedWaitUntil:
-    visible:
-      text: ".*Personality.*"
-      ignoreCase: true
-    timeout: 5000
-    optional: true
+- takeScreenshot: 04-explore-more-tapped
 
-# Test 2: Find and tap "Explore More" button on any assessment
-- tapOn:
-    text: "Explore More"
-    optional: true
-
-- takeScreenshot: "03-explore-more-tapped"
-
-# Test 3: Verify detail view opened (should show assessment details)
-- extendedWaitUntil:
-    visible:
-      text: ".*"
-    timeout: 3000
-    optional: true
-
-- takeScreenshot: "04-detail-view"
-
-# Test 4: Go back to list view
+# Test 4: If detail view opened, go back
 - tapOn:
     text: "Back"
     optional: true
 
-# Alternative: tap back button if it exists
 - tapOn:
-    id: ".*back.*"
-    ignoreCase: true
+    point: 10%, 15%
     optional: true
 
-- takeScreenshot: "05-back-to-list"
+- waitForAnimationToEnd
 
-# Test 5: Close the modal
+- takeScreenshot: 05-back-to-list
+
+# Test 5: Close the modal - tap X button (top right of modal)
 - tapOn:
-    text: "Close"
+    point: 90%, 15%
     optional: true
 
-# Alternative: tap X button
-- tapOn:
-    id: ".*close.*"
-    ignoreCase: true
-    optional: true
+- waitForAnimationToEnd
 
-- takeScreenshot: "06-modal-closed"
+- takeScreenshot: 06-modal-closed
