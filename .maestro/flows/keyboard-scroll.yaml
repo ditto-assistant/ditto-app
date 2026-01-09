@@ -16,8 +16,15 @@ tags:
 - runFlow:
     file: _navigate-to-app.yaml
 
-# Wait for app to load
-- waitForAnimationToEnd
+# Login to the app
+- runFlow:
+    file: _login.yaml
+
+# Extra delay for app to fully load after login
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 3000
 
 - takeScreenshot: 01-initial-state
 
@@ -28,6 +35,12 @@ tags:
 
 - waitForAnimationToEnd
 
+# Extra delay for keyboard animation
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 1000
+
 - takeScreenshot: 02-keyboard-opened
 
 # Test 2: Try scrolling while keyboard is open (swipe up to scroll down)
@@ -36,6 +49,8 @@ tags:
     end: 50%, 30%
     duration: 500
 
+- waitForAnimationToEnd
+
 - takeScreenshot: 03-scroll-with-keyboard
 
 # Test 3: Scroll up while keyboard open (swipe down)
@@ -43,6 +58,8 @@ tags:
     start: 50%, 30%
     end: 50%, 50%
     duration: 500
+
+- waitForAnimationToEnd
 
 - takeScreenshot: 04-scroll-up-with-keyboard
 
@@ -57,6 +74,12 @@ tags:
 
 - waitForAnimationToEnd
 
+# Extra delay for keyboard dismiss animation
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 1000
+
 - takeScreenshot: 06-keyboard-dismissed
 
 # Test 6: Verify scrolling still works after keyboard dismissed
@@ -65,11 +88,15 @@ tags:
     end: 50%, 30%
     duration: 800
 
+- waitForAnimationToEnd
+
 - takeScreenshot: 07-scroll-after-keyboard-dismissed
 
 - swipe:
     start: 50%, 30%
     end: 50%, 70%
     duration: 800
+
+- waitForAnimationToEnd
 
 - takeScreenshot: 08-final-state

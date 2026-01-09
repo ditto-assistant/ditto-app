@@ -16,8 +16,15 @@ tags:
 - runFlow:
     file: _navigate-to-app.yaml
 
-# Wait for app to load
-- waitForAnimationToEnd
+# Login to the app
+- runFlow:
+    file: _login.yaml
+
+# Extra delay for app to fully load after login
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 3000
 
 - takeScreenshot: 01-app-loaded
 
@@ -28,6 +35,12 @@ tags:
 
 - waitForAnimationToEnd
 
+# Extra delay for modal animation
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 1500
+
 - takeScreenshot: 02-personality-modal-opened
 
 # Test 2: Scroll down in modal to find assessments
@@ -35,6 +48,8 @@ tags:
     start: 50%, 70%
     end: 50%, 40%
     duration: 500
+
+- waitForAnimationToEnd
 
 - takeScreenshot: 03-scrolled-in-modal
 
@@ -45,6 +60,12 @@ tags:
     optional: true
 
 - waitForAnimationToEnd
+
+# Extra delay for view transition
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 1500
 
 - takeScreenshot: 04-explore-more-tapped
 

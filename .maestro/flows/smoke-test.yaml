@@ -15,8 +15,15 @@ tags:
 - runFlow:
     file: _navigate-to-app.yaml
 
-# Verify app loaded - wait for page to stabilize
-- waitForAnimationToEnd
+# Login to the app
+- runFlow:
+    file: _login.yaml
+
+# Extra delay for app to fully load after login
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 2000
 
 - takeScreenshot: smoke-01-app-loaded
 
@@ -24,7 +31,9 @@ tags:
 - swipe:
     start: 50%, 70%
     end: 50%, 30%
-    duration: 500
+    duration: 800
+
+- waitForAnimationToEnd
 
 - takeScreenshot: smoke-02-after-scroll-down
 
@@ -32,7 +41,9 @@ tags:
 - swipe:
     start: 50%, 30%
     end: 50%, 70%
-    duration: 500
+    duration: 800
+
+- waitForAnimationToEnd
 
 - takeScreenshot: smoke-03-after-scroll-up
 
@@ -40,10 +51,14 @@ tags:
 - tapOn:
     point: 50%, 85%
 
+- waitForAnimationToEnd
+
 - takeScreenshot: smoke-04-input-tapped
 
 # Dismiss keyboard if opened - tap elsewhere
 - tapOn:
     point: 50%, 30%
+
+- waitForAnimationToEnd
 
 - takeScreenshot: smoke-05-final

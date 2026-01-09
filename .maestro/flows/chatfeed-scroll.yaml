@@ -2,11 +2,6 @@
 # Tests that the ChatFeed scrolls correctly on iOS
 #
 # Run: maestro test .maestro/flows/chatfeed-scroll.yaml
-#
-# Prerequisites:
-# - iOS Simulator running
-# - Dev server running (bun run start)
-# - App URL accessible from simulator
 
 appId: com.apple.mobilesafari
 tags:
@@ -22,8 +17,15 @@ tags:
 - runFlow:
     file: _navigate-to-app.yaml
 
-# Wait for app to load
-- waitForAnimationToEnd
+# Login to the app
+- runFlow:
+    file: _login.yaml
+
+# Extra delay for app to fully load after login
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 3000
 
 # Take initial screenshot
 - takeScreenshot: 01-app-loaded
@@ -34,6 +36,8 @@ tags:
     end: 50%, 30%
     duration: 800
 
+- waitForAnimationToEnd
+
 - takeScreenshot: 02-after-scroll-down
 
 # Test 2: Scroll ChatFeed up (swipe down)
@@ -41,6 +45,8 @@ tags:
     start: 50%, 30%
     end: 50%, 70%
     duration: 800
+
+- waitForAnimationToEnd
 
 - takeScreenshot: 03-after-scroll-up
 
@@ -60,6 +66,8 @@ tags:
     end: 50%, 20%
     duration: 300
 
+- waitForAnimationToEnd
+
 - takeScreenshot: 04-after-rapid-scroll
 
 # Test 4: Scroll back to top
@@ -77,6 +85,8 @@ tags:
     start: 50%, 20%
     end: 50%, 80%
     duration: 300
+
+- waitForAnimationToEnd
 
 - takeScreenshot: 05-scrolled-to-top
 

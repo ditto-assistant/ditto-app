@@ -9,12 +9,13 @@ appId: com.apple.mobilesafari
 flows:
   - flows/
 
-# Environment variables (can be overridden)
+# Environment variables (can be overridden via CLI or CI secrets)
 env:
   # Local dev server - change this to your deployed URL for CI
   APP_URL: "http://localhost:3000"
-  # Or use your deployed staging URL:
-  # APP_URL: "https://staging.heyditto.com"
+  # Test account credentials (set via CI secrets in production)
+  DITTO_TEST_EMAIL: "futuretreesmusic@gmail.com"
+  DITTO_TEST_PASSWORD: "djedjegordon"
 
 # Test execution settings
 executionOrder:
