@@ -76,16 +76,14 @@ export default function ComposeModal() {
               : "h-[80vh] max-h-[80vh] w-[90vw] max-w-4xl border rounded-lg shadow-lg mx-auto"
           )}
           style={{
+            "padding-top": "env(safe-area-inset-top)",
             "padding-bottom": "env(safe-area-inset-bottom)",
             "padding-left": "env(safe-area-inset-left)",
             "padding-right": "env(safe-area-inset-right)",
           }}
         >
           {/* Accessibility additions */}
-          <DialogHeader
-            class="border-b flex flex-row items-center justify-center p-4 select-none sticky top-0 z-10 bg-background"
-            style={{ "padding-top": "env(safe-area-inset-top)" }}
-          >
+          <DialogHeader class="border-b flex flex-row items-center justify-center p-4 select-none sticky top-0 z-10 bg-background">
             <Button
               type="submit"
               form="compose-form"
