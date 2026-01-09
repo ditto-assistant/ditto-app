@@ -73,7 +73,7 @@ export default function SendMessage(props: SendMessageProps) {
   let blobUrlsRef: Map<File, string> = new Map()
   const preferences = useModelPreferences()
   const { setMediaUrl } = useMediaViewer()
-  const { theme } = useTheme()
+  const { effectiveTheme } = useTheme()
   const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
   const {
     addOptimisticMessage,
@@ -834,7 +834,7 @@ export default function SendMessage(props: SendMessageProps) {
       class="w-full z-200 backdrop-blur-md border-t border-border"
       style={{
         background:
-          theme() === "light"
+          effectiveTheme() === "light"
             ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
             : "rgba(18, 18, 18, 0.9)",
         "padding-bottom":
@@ -909,7 +909,7 @@ export default function SendMessage(props: SendMessageProps) {
                 class={textareaClass()}
                 style={{
                   "background-color":
-                    theme() === "light" ? "#ffffff" : undefined,
+                    effectiveTheme() === "light" ? "#ffffff" : undefined,
                   opacity: isUploading()
                     ? 0.6
                     : isWaitingForResponse()

@@ -19,11 +19,13 @@ type ThemeProviderProps = {
 
 type ThemeProviderState = {
   theme: () => Theme
+  effectiveTheme: () => "dark" | "light" // Resolved theme (never "system")
   setTheme: (theme: Theme) => void
 }
 
 const initialState: ThemeProviderState = {
   theme: () => "system",
+  effectiveTheme: () => "light",
   setTheme: () => null,
 }
 
@@ -46,6 +48,17 @@ export function ThemeProvider(props: ThemeProviderProps) {
   const theme = createMemo(
     () => userData.data?.preferences?.theme || localTheme()
   )
+
+  // Resolve "system" to actual light/dark value
+  const effectiveTheme = createMemo(() => {
+    const currentTheme = theme()
+    if (currentTheme === "system") {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+    }
+    return currentTheme
+  })
 
   // Apply theme class to document
   createEffect(() => {
@@ -87,6 +100,7 @@ export function ThemeProvider(props: ThemeProviderProps) {
 
   const value: ThemeProviderState = {
     theme,
+    effectiveTheme,
     setTheme: (newTheme: Theme) => {
       // Update local state for immediate feedback
       setLocalTheme(newTheme)
