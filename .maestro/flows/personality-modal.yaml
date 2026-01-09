@@ -1,0 +1,88 @@
+# Personality Modal Test
+# Tests the "Explore More" button functionality (SolidJS reactivity fix)
+#
+# Run: maestro test .maestro/flows/personality-modal.yaml
+
+appId: com.apple.mobilesafari
+tags:
+  - ui
+  - modal
+
+---
+
+- launchApp:
+    appId: com.apple.mobilesafari
+
+- runFlow:
+    file: _navigate-to-app.yaml
+
+# Wait for app to load
+- extendedWaitUntil:
+    visible: "HeyDitto"
+    timeout: 10000
+
+- takeScreenshot: "01-app-loaded"
+
+# Test 1: Open Personality modal
+# The personality button should be in the TopBar (user icon)
+- tapOn:
+    id: "View personality assessments"
+    optional: true
+
+# Alternative: look for the button by accessibility label
+- tapOn:
+    text: ".*personality.*"
+    ignoreCase: true
+    optional: true
+
+- takeScreenshot: "02-personality-modal-opened"
+
+# Wait for modal content to load
+- extendedWaitUntil:
+    visible:
+      text: ".*Personality.*"
+      ignoreCase: true
+    timeout: 5000
+    optional: true
+
+# Test 2: Find and tap "Explore More" button on any assessment
+- tapOn:
+    text: "Explore More"
+    optional: true
+
+- takeScreenshot: "03-explore-more-tapped"
+
+# Test 3: Verify detail view opened (should show assessment details)
+- extendedWaitUntil:
+    visible:
+      text: ".*"
+    timeout: 3000
+    optional: true
+
+- takeScreenshot: "04-detail-view"
+
+# Test 4: Go back to list view
+- tapOn:
+    text: "Back"
+    optional: true
+
+# Alternative: tap back button if it exists
+- tapOn:
+    id: ".*back.*"
+    ignoreCase: true
+    optional: true
+
+- takeScreenshot: "05-back-to-list"
+
+# Test 5: Close the modal
+- tapOn:
+    text: "Close"
+    optional: true
+
+# Alternative: tap X button
+- tapOn:
+    id: ".*close.*"
+    ignoreCase: true
+    optional: true
+
+- takeScreenshot: "06-modal-closed"

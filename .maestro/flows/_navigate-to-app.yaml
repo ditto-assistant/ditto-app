@@ -1,0 +1,30 @@
+# Helper flow: Navigate to app URL in Safari
+# This is a reusable flow included by other tests
+#
+# Requires: APP_URL environment variable
+
+appId: com.apple.mobilesafari
+
+---
+
+# Tap the URL bar
+- tapOn:
+    text: "Search or enter website name"
+    optional: true
+
+# Alternative: tap on address bar area (top of screen)
+- tapOn:
+    point: "50%,5%"
+    optional: true
+
+# Clear any existing text and enter our URL
+- inputText: ${APP_URL}
+
+# Press Go/Enter to navigate
+- pressKey: Enter
+
+# Wait for page to load
+- extendedWaitUntil:
+    visible:
+      text: ".*"
+    timeout: 15000

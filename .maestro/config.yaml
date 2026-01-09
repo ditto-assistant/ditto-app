@@ -1,0 +1,32 @@
+# Maestro Configuration for HeyDitto
+# https://maestro.mobile.dev/
+
+# App configuration
+# For PWA testing on iOS Simulator, we use Safari
+appId: com.apple.mobilesafari
+
+# Default flows directory
+flows:
+  - flows/
+
+# Environment variables (can be overridden)
+env:
+  # Local dev server - change this to your deployed URL for CI
+  APP_URL: "http://localhost:5173"
+  # Or use your deployed staging URL:
+  # APP_URL: "https://staging.heyditto.com"
+
+# Test execution settings
+executionOrder:
+  continueOnFailure: false
+
+# Screenshots on failure
+onFlowComplete:
+  takeScreenshot: ALWAYS
+
+# Tags for filtering tests
+tags:
+  smoke: "Quick smoke tests for CI"
+  scroll: "Scrolling behavior tests"
+  keyboard: "Keyboard interaction tests"
+  ui: "General UI tests"

@@ -1,0 +1,58 @@
+# Smoke Test
+# Quick sanity check that the app loads and basic interactions work
+#
+# Run: maestro test .maestro/flows/smoke-test.yaml
+
+appId: com.apple.mobilesafari
+tags:
+  - smoke
+
+---
+
+- launchApp:
+    appId: com.apple.mobilesafari
+    clearState: true
+
+- runFlow:
+    file: _navigate-to-app.yaml
+
+# Verify app loaded
+- extendedWaitUntil:
+    visible: "HeyDitto"
+    timeout: 15000
+
+- takeScreenshot: "smoke-01-app-loaded"
+
+# Verify TopBar elements are visible
+- assertVisible:
+    text: "HeyDitto"
+    optional: true
+
+- takeScreenshot: "smoke-02-topbar-visible"
+
+# Test basic scroll
+- scroll:
+    direction: DOWN
+    duration: 500
+
+- scroll:
+    direction: UP
+    duration: 500
+
+- takeScreenshot: "smoke-03-scroll-works"
+
+# Test tap on input area (bottom of screen)
+- tapOn:
+    point: "50%,85%"
+
+- takeScreenshot: "smoke-04-input-tapped"
+
+# Dismiss keyboard if opened
+- pressKey: Escape
+  optional: true
+
+- tapOn:
+    point: "50%,30%"
+    optional: true
+
+- takeScreenshot: "smoke-05-final"

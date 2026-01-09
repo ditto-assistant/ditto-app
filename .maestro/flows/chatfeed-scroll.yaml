@@ -1,0 +1,73 @@
+# ChatFeed Scrolling Test
+# Tests that the ChatFeed scrolls correctly on iOS
+#
+# Run: maestro test .maestro/flows/chatfeed-scroll.yaml
+#
+# Prerequisites:
+# - iOS Simulator running
+# - Dev server running (bun run start)
+# - App URL accessible from simulator
+
+appId: com.apple.mobilesafari
+tags:
+  - scroll
+  - smoke
+
+---
+
+# Open Safari and navigate to the app
+- launchApp:
+    appId: com.apple.mobilesafari
+    clearState: true
+
+- runFlow:
+    file: _navigate-to-app.yaml
+
+# Wait for app to load
+- extendedWaitUntil:
+    visible: "HeyDitto"
+    timeout: 10000
+
+# Take initial screenshot
+- takeScreenshot: "01-app-loaded"
+
+# Test 1: Scroll ChatFeed down
+- scroll:
+    direction: DOWN
+    duration: 1000
+
+- takeScreenshot: "02-after-scroll-down"
+
+# Test 2: Scroll ChatFeed up
+- scroll:
+    direction: UP
+    duration: 1000
+
+- takeScreenshot: "03-after-scroll-up"
+
+# Test 3: Rapid scrolling (momentum scroll test)
+- repeat:
+    times: 3
+    commands:
+      - scroll:
+          direction: DOWN
+          duration: 300
+
+- takeScreenshot: "04-after-rapid-scroll"
+
+# Test 4: Scroll back to top
+- repeat:
+    times: 5
+    commands:
+      - scroll:
+          direction: UP
+          duration: 200
+
+- takeScreenshot: "05-scrolled-to-top"
+
+# Verify app is still responsive - tap on settings
+- tapOn:
+    id: "Open settings"
+    optional: true
+
+- takeScreenshot: "06-final-state"

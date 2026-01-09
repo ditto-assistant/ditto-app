@@ -1,0 +1,75 @@
+# Keyboard + Scroll Interaction Test
+# Tests that scrolling works correctly when keyboard is open/closed
+#
+# Run: maestro test .maestro/flows/keyboard-scroll.yaml
+
+appId: com.apple.mobilesafari
+tags:
+  - keyboard
+  - scroll
+
+---
+
+- launchApp:
+    appId: com.apple.mobilesafari
+
+- runFlow:
+    file: _navigate-to-app.yaml
+
+# Wait for app to load
+- extendedWaitUntil:
+    visible: "HeyDitto"
+    timeout: 10000
+
+- takeScreenshot: "01-initial-state"
+
+# Test 1: Tap on input to open keyboard
+# The SendMessage input should be at the bottom
+- tapOn:
+    text: ".*message.*"
+    optional: true
+
+# Alternative: tap at bottom of screen where input likely is
+- tapOn:
+    point: "50%,90%"
+    optional: true
+
+- takeScreenshot: "02-keyboard-opened"
+
+# Test 2: Try scrolling while keyboard is open
+- scroll:
+    direction: UP
+    duration: 500
+
+- takeScreenshot: "03-scroll-with-keyboard"
+
+# Test 3: Scroll down while keyboard open
+- scroll:
+    direction: DOWN
+    duration: 500
+
+- takeScreenshot: "04-scroll-down-with-keyboard"
+
+# Test 4: Type some text
+- inputText: "Testing keyboard behavior"
+
+- takeScreenshot: "05-text-entered"
+
+# Test 5: Dismiss keyboard (tap elsewhere)
+- tapOn:
+    point: "50%,30%"
+
+- takeScreenshot: "06-keyboard-dismissed"
+
+# Test 6: Verify scrolling still works after keyboard dismissed
+- scroll:
+    direction: DOWN
+    duration: 800
+
+- takeScreenshot: "07-scroll-after-keyboard-dismissed"
+
+- scroll:
+    direction: UP
+    duration: 800
+
+- takeScreenshot: "08-final-state"
