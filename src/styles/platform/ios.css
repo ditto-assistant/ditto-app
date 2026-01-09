@@ -21,11 +21,37 @@
     padding-bottom: env(safe-area-inset-bottom, 0px);
     padding-left: env(safe-area-inset-left, 0px);
     padding-right: env(safe-area-inset-right, 0px);
+    /* Allow child scrollers to work - don't block touch events */
+    touch-action: pan-y;
+    /* Don't scroll the app itself, only children */
+    overflow: hidden;
   }
 
   /* Input field adjustments */
   .form {
     margin-bottom: 0px;
+  }
+
+  /* CRITICAL: Enable iOS momentum scrolling for scroll containers */
+  /* This must be set ALWAYS, not just when keyboard is open */
+  .custom-scroll-view,
+  .messages-scroll-view {
+    -webkit-overflow-scrolling: touch;
+    overflow-y: auto !important;
+    touch-action: pan-y;
+  }
+
+  /* Ensure chat-feed-container allows scroll events to reach children */
+  .chat-feed-container {
+    touch-action: pan-y;
+  }
+
+  /* IMPORTANT: messages-container is the OUTER wrapper - it should NOT scroll
+     Only the INNER .messages-scroll-view should scroll to avoid nested scroll issues on iOS */
+  .messages-container {
+    overflow-y: visible !important;
+    overflow-x: visible !important;
+    touch-action: pan-y;
   }
 
   /* Fix for follow button and bottom spacer in chat feed */
