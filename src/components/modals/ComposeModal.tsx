@@ -83,7 +83,7 @@ export default function ComposeModal() {
         >
           {/* Accessibility additions */}
           <DialogHeader
-            class="border-b flex items-center justify-center p-4 select-none sticky top-0 z-10 bg-background"
+            class="border-b flex flex-row items-center justify-center p-4 select-none sticky top-0 z-10 bg-background"
             style={{ "padding-top": "env(safe-area-inset-top)" }}
           >
             <Button
