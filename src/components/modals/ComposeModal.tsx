@@ -1,8 +1,9 @@
-import { PlaneTakeoff } from "lucide-solid"
+import { PlaneTakeoff, X } from "lucide-solid"
 import { createEffect, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -69,6 +70,7 @@ export default function ComposeModal() {
     <Show when={isOpen()}>
       <Dialog open={isOpen()} onOpenChange={setIsOpen}>
         <DialogContent
+          hideCloseButton
           class={cn(
             "bg-background flex flex-col overflow-hidden gap-0",
             isMobile
@@ -83,7 +85,16 @@ export default function ComposeModal() {
           }}
         >
           {/* Accessibility additions */}
-          <DialogHeader class="border-b flex flex-row items-center justify-center p-4 select-none sticky top-0 z-10 bg-background">
+          <DialogHeader class="border-b flex flex-row items-center justify-center gap-3 p-4 select-none sticky top-0 z-10 bg-background">
+            <DialogClose
+              as={Button}
+              variant="outline"
+              size="default"
+              class="h-10 px-4 flex items-center gap-2"
+            >
+              <X class="h-5 w-5" />
+              <span>Close</span>
+            </DialogClose>
             <Button
               type="submit"
               form="compose-form"
