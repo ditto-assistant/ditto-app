@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/solid-query"
-import { getTopSubjects } from "@/api/kg"
+import { getTopSubjectsV1 } from "@/api/kg"
 import { Subject } from "@/types/common"
 import { useAuth } from "./useAuth"
 
@@ -27,7 +27,8 @@ export function useMemoryStats(limit: number = 15): MemoryStats {
         return { topSubjects: [] }
       }
 
-      const topSubjectsResult = await getTopSubjects({
+      // Use V1 GET endpoint for HTTP caching support
+      const topSubjectsResult = await getTopSubjectsV1({
         userID: user()!.uid,
         limit,
       })
@@ -46,10 +47,17 @@ export function useMemoryStats(limit: number = 15): MemoryStats {
     },
   }))
 
+  // Use getters to preserve SolidJS reactivity - NEVER destructure this return value
   return {
-    topSubjects: query.data?.topSubjects ?? [],
-    loading: query.isLoading,
-    error: query.error ? query.error.message : null,
+    get topSubjects() {
+      return query.data?.topSubjects ?? []
+    },
+    get loading() {
+      return query.isLoading
+    },
+    get error() {
+      return query.error ? query.error.message : null
+    },
   }
 }
 

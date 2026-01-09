@@ -34,11 +34,8 @@ export default function MemoriesDashboardContent({
   onClose: _onClose,
 }: MemoriesDashboardContentProps) {
   const { user } = useAuth()
-  const {
-    topSubjects,
-    loading: statsLoading,
-    error: statsError,
-  } = createMemoryStats(15)
+  // IMPORTANT: Don't destructure - access properties directly to maintain reactivity
+  const memoryStats = createMemoryStats(15)
   const { count: totalMemoryCount } = createMemoryCount()
 
   // Dashboard layout mode: 'compact' (subjects with mini-map) or 'fullscreen' (graph)
@@ -50,13 +47,13 @@ export default function MemoriesDashboardContent({
 
   // Extract subject texts for the cached hook
   const subjectTexts = createMemo(() =>
-    topSubjects.slice(0, 10).map((s) => s.subject_text)
+    memoryStats.topSubjects.slice(0, 10).map((s) => s.subject_text)
   )
 
   // Build fallback prompt for embedding search if not enough results
   const fallbackPrompt = createMemo(() => {
-    if (topSubjects.length === 0) return undefined
-    const subjectsList = topSubjects
+    if (memoryStats.topSubjects.length === 0) return undefined
+    const subjectsList = memoryStats.topSubjects
       .slice(0, 10)
       .map(
         (subject) =>
@@ -113,9 +110,11 @@ export default function MemoriesDashboardContent({
     // IMPORTANT: Access properties directly (not destructured) to maintain SolidJS reactivity
     return {
       memories: topSubjectsResult.data?.memories ?? [],
-      loading: topSubjectsResult.isLoading || statsLoading,
+      loading: topSubjectsResult.isLoading || memoryStats.loading,
       loadingType: topSubjectsResult.isLoading ? ("initial" as const) : null,
-      error: topSubjectsResult.isError ? topSubjectsResult.error : statsError,
+      error: topSubjectsResult.isError
+        ? topSubjectsResult.error
+        : memoryStats.error,
       searchTerm: "Top Memory Subjects",
       isInitialLoad: topSubjectsResult.isLoading && !topSubjectsResult.data,
       pairDetails: topSubjectsResult.data?.pairDetails ?? {},
@@ -330,7 +329,7 @@ export default function MemoriesDashboardContent({
 
           {/* Network Visualization */}
           <div class="flex-1 relative overflow-hidden">
-            <Show when={statsLoading || networkState().isInitialLoad}>
+            <Show when={memoryStats.loading || networkState().isInitialLoad}>
               <div class="neural-dashboard-loading absolute inset-0 flex flex-col items-center justify-center z-30">
                 <div class="flex flex-col items-center gap-4 text-center max-w-md p-8">
                   <div class="relative">
@@ -357,9 +356,9 @@ export default function MemoriesDashboardContent({
             </Show>
             <Show
               when={
-                !statsLoading &&
+                !memoryStats.loading &&
                 !networkState().isInitialLoad &&
-                (statsError || networkState().error)
+                (memoryStats.error || networkState().error)
               }
             >
               <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
@@ -371,7 +370,7 @@ export default function MemoriesDashboardContent({
                     Unable to Load Network
                   </h3>
                   <p class="text-muted-foreground">
-                    {statsError || networkState().error}
+                    {memoryStats.error || networkState().error}
                   </p>
                   <div class="neural-connection" />
                   <Button
@@ -386,9 +385,9 @@ export default function MemoriesDashboardContent({
             </Show>
             <Show
               when={
-                !statsLoading &&
+                !memoryStats.loading &&
                 !networkState().isInitialLoad &&
-                !statsError &&
+                !memoryStats.error &&
                 !networkState().error &&
                 networkState().memories.length === 0 &&
                 !networkState().loading
@@ -418,9 +417,9 @@ export default function MemoriesDashboardContent({
             </Show>
             <Show
               when={
-                !statsLoading &&
+                !memoryStats.loading &&
                 !networkState().isInitialLoad &&
-                !statsError &&
+                !memoryStats.error &&
                 !networkState().error &&
                 (networkState().memories.length > 0 || networkState().loading)
               }
@@ -466,7 +465,9 @@ export default function MemoriesDashboardContent({
           </div>
 
           {/* Top Subjects Modal */}
-          <Show when={showTopSubjectsModal() && topSubjects.length > 0}>
+          <Show
+            when={showTopSubjectsModal() && memoryStats.topSubjects.length > 0}
+          >
             <>
               {/* Backdrop */}
               <div
@@ -506,7 +507,7 @@ export default function MemoriesDashboardContent({
                   </Button>
                 </div>
                 <div class="space-y-2 max-h-60 overflow-y-auto">
-                  <For each={topSubjects.slice(0, 8)}>
+                  <For each={memoryStats.topSubjects.slice(0, 8)}>
                     {(subject) => (
                       <button
                         onClick={() =>

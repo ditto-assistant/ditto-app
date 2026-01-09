@@ -55,6 +55,8 @@ export const routes = {
   kgSubjectPairsRecent: PG_VECTOR_API_URL + "/kg/subjects/pairs/recent",
   kgSubjectsSearch: PG_VECTOR_API_URL + "/kg/subjects/search",
   kgTopSubjects: PG_VECTOR_API_URL + "/kg/subjects/top",
+  kgTopSubjectsV1: (userId: string) =>
+    `${PG_VECTOR_API_URL}/api/v1/users/${userId}/kg/subjects/top`,
   kgTopSubjectsWithPairs:
     PG_VECTOR_API_URL + "/kg/subjects/top-with-recent-pairs",
 

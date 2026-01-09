@@ -1,4 +1,4 @@
-import { getTopSubjects } from "@/api/kg"
+import { getTopSubjectsV1 } from "@/api/kg"
 import { getConversationCount } from "@/api/userContent"
 import { Subject } from "@/types/common"
 
@@ -21,7 +21,7 @@ export async function fetchMemoryStats(
     // Fetch both total memory count and top subjects in parallel
     const [memoryCountResult, topSubjectsResult] = await Promise.all([
       getConversationCount(),
-      getTopSubjects({ userID, limit }),
+      getTopSubjectsV1({ userID, limit }),
     ])
 
     // Handle memory count result

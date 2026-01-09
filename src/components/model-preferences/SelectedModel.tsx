@@ -38,7 +38,6 @@ export const SelectedModel: Component = () => {
   const modelQuery = useLLMModelDetails(selectedModelId)
 
   const selectedModel = () => modelQuery.data
-  const isLoading = () => modelQuery.isLoading
 
   const provider = () => {
     const model = selectedModel()
@@ -47,8 +46,43 @@ export const SelectedModel: Component = () => {
       : ("openai" as Vendor)
   }
 
+  // Loading skeleton for the "now playing" bar
+  const LoadingSkeleton = () => (
+    <div class="w-full h-[80px] bg-background border-t flex items-center px-4 shadow-2xl z-50 relative animate-pulse">
+      {/* Left: Model Info skeleton */}
+      <div class="flex items-center gap-3 w-1/3 min-w-[180px]">
+        <div class="w-12 h-12 rounded bg-muted" />
+        <div class="flex flex-col gap-2 overflow-hidden">
+          <div class="h-4 w-24 bg-muted rounded" />
+          <div class="h-3 w-32 bg-muted rounded" />
+        </div>
+      </div>
+
+      {/* Center: Status skeleton */}
+      <div class="flex-1 flex flex-col items-center justify-center max-w-xl mx-auto gap-2">
+        <div class="h-3 w-20 bg-muted rounded" />
+      </div>
+
+      {/* Right: Stats skeleton */}
+      <div class="w-1/3 min-w-[180px] flex justify-end items-center gap-4 pr-2">
+        <div class="flex flex-col items-end gap-1">
+          <div class="w-4 h-4 bg-muted rounded" />
+          <div class="h-2 w-12 bg-muted rounded" />
+        </div>
+        <div class="flex flex-col items-end gap-1">
+          <div class="w-4 h-4 bg-muted rounded" />
+          <div class="h-2 w-12 bg-muted rounded" />
+        </div>
+        <div class="flex flex-col items-end gap-1">
+          <div class="w-4 h-4 bg-muted rounded" />
+          <div class="h-2 w-12 bg-muted rounded" />
+        </div>
+      </div>
+    </div>
+  )
+
   return (
-    <Show when={!isLoading() && selectedModel()}>
+    <Show when={selectedModel()} fallback={<LoadingSkeleton />}>
       {(model) => (
         <div class="w-full h-[80px] bg-background border-t flex items-center px-4 shadow-2xl z-50 relative">
           {/* Left: Model Info ("Now Playing") */}

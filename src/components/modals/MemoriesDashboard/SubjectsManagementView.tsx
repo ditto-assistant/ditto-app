@@ -11,7 +11,7 @@ import {
 import { Component, createEffect, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
-  getTopSubjects,
+  getTopSubjectsV1,
   renameSubject,
   searchSubjects,
   updateSubjectDescription,
@@ -60,7 +60,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
     setLoading(true)
     try {
-      const result = await getTopSubjects({
+      const result = await getTopSubjectsV1({
         userID: user()!.uid,
         limit,
         offset: 0,
@@ -90,7 +90,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
     setLoading(true)
     try {
-      const result = await getTopSubjects({
+      const result = await getTopSubjectsV1({
         userID: user()!.uid,
         limit,
         offset: offset() + limit,

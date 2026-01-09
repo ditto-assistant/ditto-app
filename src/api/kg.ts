@@ -371,6 +371,63 @@ export async function getTopSubjects({
   }
 }
 
+/**
+ * GET endpoint for top subjects - enables HTTP caching.
+ * Uses the new V1 API with user ID in path for proper browser caching.
+ */
+export async function getTopSubjectsV1({
+  userID,
+  limit = 15,
+  offset = 0,
+}: {
+  userID: string
+  limit?: number
+  offset?: number
+}): Promise<
+  Result<{ results: Subject[]; metadata: { limit: number; offset: number } }>
+> {
+  try {
+    const url = new URL(routes.kgTopSubjectsV1(userID))
+    url.searchParams.set("limit", String(limit))
+    url.searchParams.set("offset", String(offset))
+
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+      },
+    })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
+    if (response.status === 403) {
+      return { err: "Cannot access another user's data" }
+    }
+
+    if (response.status === 400) {
+      const errorData = await response.json()
+      return { err: errorData.error || "Invalid request parameters" }
+    }
+
+    if (response.ok) {
+      const rawData: unknown = await response.json()
+      const validatedResponse = GetTopSubjectsResponseSchema.safeParse(rawData)
+      if (!validatedResponse.success) {
+        return {
+          err: `getTopSubjectsV1: Invalid response data: ${validatedResponse.error.flatten()}`,
+        }
+      }
+      return { ok: validatedResponse.data }
+    } else {
+      return { err: `Unable to get top subjects. Error: ${response.status}` }
+    }
+  } catch (error) {
+    return { err: `Unable to get top subjects. Error: ${error}` }
+  }
+}
+
 export async function getSubjectPairsRecent({
   userID,
   userEmail,
