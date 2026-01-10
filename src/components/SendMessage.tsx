@@ -845,349 +845,360 @@ export default function SendMessage(props: SendMessageProps) {
           effectiveTheme() === "light"
             ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
             : "rgba(18, 18, 18, 0.9)",
-        "padding-bottom":
-          isPWA || isIOS
-            ? `${safeAreaBottom}px`
-            : "env(safe-area-inset-bottom)",
       }}
     >
-      {/* Audio controls - attached above SendMessage form */}
-      <Show when={showAudioControls()}>
-        <AudioControlsOverlay />
-      </Show>
-
-      <form
-        class="px-3 py-2 relative w-full"
-        onSubmit={handleSubmit}
-        onPaste={handlePaste}
+      {/* Inner wrapper with safe area padding - gradient extends behind this */}
+      <div
+        style={{
+          "padding-bottom":
+            isPWA || isIOS
+              ? `${safeAreaBottom}px`
+              : "env(safe-area-inset-bottom)",
+        }}
       >
-        {showSalesPitch() ? (
-          <Card class="w-full border-none shadow-none bg-transparent">
-            <CardHeader class="p-3 pb-1">
-              <CardTitle class="text-base font-semibold">
-                Out of Ditto Tokens
-              </CardTitle>
-            </CardHeader>
-            <CardContent class="p-3 pt-1 pb-2 text-sm">
-              {(user?.data?.planTier ?? 0) > 0 ? (
-                <>
-                  You&apos;ve run out of tokens. Upgrade your plan to keep using{" "}
-                  <Badge variant="outline" class="font-medium ml-1">
-                    {preferences.preferences?.mainModel || ""}
-                  </Badge>
-                </>
-              ) : (
-                <>
-                  Subscribe to keep using{" "}
-                  <Badge variant="outline" class="font-medium ml-1">
-                    {preferences.preferences?.mainModel || ""}
-                  </Badge>
-                </>
-              )}
-            </CardContent>
-            <CardFooter class="p-3 pt-0">
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                class="w-full justify-start"
-                onClick={openSubscriptionsTab}
-              >
-                <Crown class="mr-2 h-4 w-4" />
-                {(user?.data?.planTier ?? 0) > 0
-                  ? "Manage Subscription"
-                  : "Subscribe to a Plan"}
-              </Button>
-            </CardFooter>
-          </Card>
-        ) : (
-          // Regular send message UI
-          <>
-            <div class="relative w-full mb-2">
-              <Textarea
-                ref={textAreaRef}
-                onKeyDown={handleKeyDown}
-                value={message()}
-                onInput={handleTextareaChange}
-                placeholder={
-                  isWaitingForResponse()
-                    ? "Ditto is responding..."
-                    : "Message Ditto"
-                }
-                disabled={isUploading()}
-                class={textareaClass()}
-                style={{
-                  "background-color":
-                    effectiveTheme() === "light" ? "#ffffff" : undefined,
-                  opacity: isUploading()
-                    ? 0.6
-                    : isWaitingForResponse()
-                      ? 0.85
-                      : 1,
-                  cursor: isUploading() ? "not-allowed" : "text",
-                }}
-              />
-            </div>
+        {/* Audio controls - attached above SendMessage form */}
+        <Show when={showAudioControls()}>
+          <AudioControlsOverlay />
+        </Show>
 
-            <div class="flex items-center justify-between w-full relative">
-              <div class="flex items-center gap-1.5">
-                {/* Expand button */}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={handleExpandClick}
-                      disabled={isUploading()}
-                      aria-label="Expand message"
-                      class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                    >
-                      <Expand class="h-5 w-5" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {isUploading() ? "Uploading files..." : "Expand editor"}
-                  </TooltipContent>
-                </Tooltip>
+        <form
+          class="px-3 py-2 relative w-full"
+          onSubmit={handleSubmit}
+          onPaste={handlePaste}
+        >
+          {showSalesPitch() ? (
+            <Card class="w-full border-none shadow-none bg-transparent">
+              <CardHeader class="p-3 pb-1">
+                <CardTitle class="text-base font-semibold">
+                  Out of Ditto Tokens
+                </CardTitle>
+              </CardHeader>
+              <CardContent class="p-3 pt-1 pb-2 text-sm">
+                {(user?.data?.planTier ?? 0) > 0 ? (
+                  <>
+                    You&apos;ve run out of tokens. Upgrade your plan to keep
+                    using{" "}
+                    <Badge variant="outline" class="font-medium ml-1">
+                      {preferences.preferences?.mainModel || ""}
+                    </Badge>
+                  </>
+                ) : (
+                  <>
+                    Subscribe to keep using{" "}
+                    <Badge variant="outline" class="font-medium ml-1">
+                      {preferences.preferences?.mainModel || ""}
+                    </Badge>
+                  </>
+                )}
+              </CardContent>
+              <CardFooter class="p-3 pt-0">
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  class="w-full justify-start"
+                  onClick={openSubscriptionsTab}
+                >
+                  <Crown class="mr-2 h-4 w-4" />
+                  {(user?.data?.planTier ?? 0) > 0
+                    ? "Manage Subscription"
+                    : "Subscribe to a Plan"}
+                </Button>
+              </CardFooter>
+            </Card>
+          ) : (
+            // Regular send message UI
+            <>
+              <div class="relative w-full mb-2">
+                <Textarea
+                  ref={textAreaRef}
+                  onKeyDown={handleKeyDown}
+                  value={message()}
+                  onInput={handleTextareaChange}
+                  placeholder={
+                    isWaitingForResponse()
+                      ? "Ditto is responding..."
+                      : "Message Ditto"
+                  }
+                  disabled={isUploading()}
+                  class={textareaClass()}
+                  style={{
+                    "background-color":
+                      effectiveTheme() === "light" ? "#ffffff" : undefined,
+                    opacity: isUploading()
+                      ? 0.6
+                      : isWaitingForResponse()
+                        ? 0.85
+                        : 1,
+                    cursor: isUploading() ? "not-allowed" : "text",
+                  }}
+                />
+              </div>
 
-                {/* Camera button - only shown if camera is available */}
-                {hasCamera() && (
+              <div class="flex items-center justify-between w-full relative">
+                <div class="flex items-center gap-1.5">
+                  {/* Expand button */}
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        onClick={props.onCameraOpen}
+                        onClick={handleExpandClick}
                         disabled={isUploading()}
-                        aria-label="Open camera"
+                        aria-label="Expand message"
                         class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                        onPointerDown={vibrateLight}
                       >
-                        <Camera class="h-5 w-5" />
+                        <Expand class="h-5 w-5" />
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {isUploading() ? "Uploading files..." : "Camera"}
+                      {isUploading() ? "Uploading files..." : "Expand editor"}
                     </TooltipContent>
                   </Tooltip>
-                )}
 
-                {/* Media dropdown menu */}
-                <DropdownMenu>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <DropdownMenuTrigger asChild>
+                  {/* Camera button - only shown if camera is available */}
+                  {hasCamera() && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
+                          onClick={props.onCameraOpen}
                           disabled={isUploading()}
-                          aria-label="Add media"
+                          aria-label="Open camera"
                           class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
-                          <Paperclip class="h-5 w-5" />
+                          <Camera class="h-5 w-5" />
                         </Button>
-                      </DropdownMenuTrigger>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {isUploading() ? "Uploading files..." : "Add media"}
-                    </TooltipContent>
-                  </Tooltip>
-                  <DropdownMenuContent align="start">
-                    <DropdownMenuItem
-                      onClick={handleGalleryClick}
-                      onPointerDown={vibrateLight}
-                      class="h-12"
-                    >
-                      <Image class="mr-2 h-4 w-4" />
-                      <span>Photo</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={handlePDFClick}
-                      onPointerDown={vibrateLight}
-                      class="h-12"
-                    >
-                      <FileText class="mr-2 h-4 w-4" />
-                      <span>PDF</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={handleAudioClick}
-                      onPointerDown={vibrateLight}
-                      class="h-12"
-                    >
-                      <AudioLines class="mr-2 h-4 w-4" />
-                      <span>Audio</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isUploading() ? "Uploading files..." : "Camera"}
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
 
-              {/* Removed bottom-center Live Mode button */}
+                  {/* Media dropdown menu */}
+                  <DropdownMenu>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={isUploading()}
+                            aria-label="Add media"
+                            class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={vibrateLight}
+                          >
+                            <Paperclip class="h-5 w-5" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isUploading() ? "Uploading files..." : "Add media"}
+                      </TooltipContent>
+                    </Tooltip>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuItem
+                        onClick={handleGalleryClick}
+                        onPointerDown={vibrateLight}
+                        class="h-12"
+                      >
+                        <Image class="mr-2 h-4 w-4" />
+                        <span>Photo</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={handlePDFClick}
+                        onPointerDown={vibrateLight}
+                        class="h-12"
+                      >
+                        <FileText class="mr-2 h-4 w-4" />
+                        <span>PDF</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={handleAudioClick}
+                        onPointerDown={vibrateLight}
+                        class="h-12"
+                      >
+                        <AudioLines class="mr-2 h-4 w-4" />
+                        <span>Audio</span>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
 
-              <div class="flex items-center gap-1.5">
-                {/* Send/Stop button */}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Show
-                      when={isWaitingForResponse()}
-                      fallback={
+                {/* Removed bottom-center Live Mode button */}
+
+                <div class="flex items-center gap-1.5">
+                  {/* Send/Stop button */}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Show
+                        when={isWaitingForResponse()}
+                        fallback={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            type="submit"
+                            disabled={showSalesPitch() || isUploading()}
+                            aria-label={
+                              isUploading()
+                                ? "Uploading files..."
+                                : "Send message"
+                            }
+                            class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={vibrateLight}
+                          >
+                            <SendHorizonal class="h-5 w-5" />
+                          </Button>
+                        }
+                      >
                         <Button
-                          variant="ghost"
+                          variant="destructive"
                           size="icon"
-                          type="submit"
-                          disabled={showSalesPitch() || isUploading()}
-                          aria-label={
-                            isUploading()
-                              ? "Uploading files..."
-                              : "Send message"
-                          }
-                          class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          type="button"
+                          onClick={handleStopGeneration}
+                          aria-label="Stop generation"
+                          class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
                           onPointerDown={vibrateLight}
                         >
-                          <SendHorizonal class="h-5 w-5" />
+                          <Square class="h-5 w-5" />
                         </Button>
-                      }
+                      </Show>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {showSalesPitch()
+                        ? "You need tokens to use this model"
+                        : isUploading()
+                          ? "Uploading files..."
+                          : isWaitingForResponse()
+                            ? "Stop generation"
+                            : "Send message"}
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+              </div>
+
+              <input
+                id="image-upload"
+                type="file"
+                multiple
+                accept="image/*"
+                style={{ display: "none" }}
+                onInput={handleImageUpload}
+                aria-label="Upload image"
+              />
+              <input
+                id="pdf-upload"
+                type="file"
+                multiple
+                accept="application/pdf"
+                style={{ display: "none" }}
+                onInput={handlePDFUpload}
+                aria-label="Upload PDF"
+              />
+              <input
+                id="audio-upload"
+                type="file"
+                multiple
+                accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mp4, audio/x-m4a"
+                style={{ display: "none" }}
+                onInput={handleAudioUpload}
+                aria-label="Upload audio"
+              />
+            </>
+          )}
+
+          {/* Media previews */}
+          <Show
+            when={
+              images().length > 0 ||
+              documents().length > 0 ||
+              audios().length > 0
+            }
+          >
+            <div class="absolute bottom-full left-3 mb-3 flex gap-2 flex-wrap max-w-[calc(100vw-2rem)]">
+              {/* Image previews */}
+              <For each={images()}>
+                {(img, idx) => {
+                  const imageUrl = () => imageUrls()[idx()]
+                  return (
+                    <div
+                      class="bg-background/85 backdrop-blur-md rounded-md flex items-center shadow-md border border-border overflow-hidden cursor-pointer relative"
+                      onClick={() => handleImagePreviewClick(imageUrl())}
                     >
+                      <img
+                        src={imageUrl()}
+                        alt="Preview"
+                        class="w-12 h-12 object-cover"
+                      />
                       <Button
-                        variant="destructive"
+                        variant="ghost"
                         size="icon"
                         type="button"
-                        onClick={handleStopGeneration}
-                        aria-label="Stop generation"
-                        class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
-                        onPointerDown={vibrateLight}
+                        class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
+                        onClick={createImageClearHandler(idx())}
                       >
-                        <Square class="h-5 w-5" />
+                        <X class="h-3 w-3" />
                       </Button>
-                    </Show>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {showSalesPitch()
-                      ? "You need tokens to use this model"
-                      : isUploading()
-                        ? "Uploading files..."
-                        : isWaitingForResponse()
-                          ? "Stop generation"
-                          : "Send message"}
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-            </div>
+                    </div>
+                  )
+                }}
+              </For>
 
-            <input
-              id="image-upload"
-              type="file"
-              multiple
-              accept="image/*"
-              style={{ display: "none" }}
-              onInput={handleImageUpload}
-              aria-label="Upload image"
-            />
-            <input
-              id="pdf-upload"
-              type="file"
-              multiple
-              accept="application/pdf"
-              style={{ display: "none" }}
-              onInput={handlePDFUpload}
-              aria-label="Upload PDF"
-            />
-            <input
-              id="audio-upload"
-              type="file"
-              multiple
-              accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mp4, audio/x-m4a"
-              style={{ display: "none" }}
-              onInput={handleAudioUpload}
-              aria-label="Upload audio"
-            />
-          </>
-        )}
-
-        {/* Media previews */}
-        <Show
-          when={
-            images().length > 0 || documents().length > 0 || audios().length > 0
-          }
-        >
-          <div class="absolute bottom-full left-3 mb-3 flex gap-2 flex-wrap max-w-[calc(100vw-2rem)]">
-            {/* Image previews */}
-            <For each={images()}>
-              {(img, idx) => {
-                const imageUrl = () => imageUrls()[idx()]
-                return (
-                  <div
-                    class="bg-background/85 backdrop-blur-md rounded-md flex items-center shadow-md border border-border overflow-hidden cursor-pointer relative"
-                    onClick={() => handleImagePreviewClick(imageUrl())}
-                  >
-                    <img
-                      src={imageUrl()}
-                      alt="Preview"
-                      class="w-12 h-12 object-cover"
-                    />
+              {/* PDF previews */}
+              <For each={documents()}>
+                {(doc, idx) => (
+                  <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
+                    <FileText class="w-6 h-6 text-muted-foreground" />
                     <Button
                       variant="ghost"
                       size="icon"
                       type="button"
                       class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                      onClick={createImageClearHandler(idx())}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setDocuments((prev) =>
+                          prev.filter((_, i) => i !== idx())
+                        )
+                      }}
                     >
                       <X class="h-3 w-3" />
                     </Button>
                   </div>
-                )
-              }}
-            </For>
+                )}
+              </For>
 
-            {/* PDF previews */}
-            <For each={documents()}>
-              {(doc, idx) => (
-                <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
-                  <FileText class="w-6 h-6 text-muted-foreground" />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    type="button"
-                    class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      setDocuments((prev) => prev.filter((_, i) => i !== idx()))
-                    }}
-                  >
-                    <X class="h-3 w-3" />
-                  </Button>
-                </div>
-              )}
-            </For>
-
-            {/* Audio previews */}
-            <For each={audios()}>
-              {(audio, idx) => (
-                <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
-                  <AudioLines class="w-6 h-6 text-muted-foreground" />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    type="button"
-                    class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      setAudios((prev) => prev.filter((_, i) => i !== idx()))
-                    }}
-                  >
-                    <X class="h-3 w-3" />
-                  </Button>
-                </div>
-              )}
-            </For>
-          </div>
-        </Show>
-      </form>
+              {/* Audio previews */}
+              <For each={audios()}>
+                {(audio, idx) => (
+                  <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
+                    <AudioLines class="w-6 h-6 text-muted-foreground" />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      type="button"
+                      class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
+                      onClick={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setAudios((prev) => prev.filter((_, i) => i !== idx()))
+                      }}
+                    >
+                      <X class="h-3 w-3" />
+                    </Button>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
+        </form>
+      </div>
     </div>
   )
 }
