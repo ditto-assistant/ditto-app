@@ -65,8 +65,7 @@ body {
 
 /* iOS safe area background - match header/footer gradient in light mode */
 /* This ensures the area behind the status bar and home indicator matches the app's chrome */
-/* min-height extends the background into the safe area on iOS PWA */
-/* background-attachment: fixed keeps the background stationary */
+/* background-attachment: fixed keeps the background stationary and extends into safe area */
 html:not(.dark),
 html:not(.dark) body {
   background:
@@ -77,7 +76,6 @@ html:not(.dark) body {
       rgba(200, 160, 50, 0.08) 100%
     ),
     rgba(255, 255, 255, 1);
-  min-height: calc(100% + env(safe-area-inset-top));
   background-attachment: fixed;
 }
 
@@ -85,8 +83,16 @@ html:not(.dark) body {
 html.dark,
 html.dark body {
   background: #121212;
-  min-height: calc(100% + env(safe-area-inset-top));
   background-attachment: fixed;
+}
+
+/* iOS PWA: Extend background into safe area without causing scroll */
+/* Only apply to html element, and use overflow:hidden to prevent phantom scrollbar */
+@supports (-webkit-touch-callout: none) {
+  html {
+    min-height: calc(100% + env(safe-area-inset-top));
+    overflow: hidden;
+  }
 }
 
 #root {
