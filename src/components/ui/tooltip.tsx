@@ -9,11 +9,14 @@ function TooltipProvider(props: { children: JSX.Element }) {
 
 function Tooltip(props: { children: JSX.Element }) {
   // Disable tooltips on mobile - they linger after taps and are annoying
+  // Use open={false} instead of early return to keep component tree intact
+  // (TooltipTrigger/TooltipContent children need Tooltip context)
   const { isMobile } = getPlatformInfo()
-  if (isMobile) {
-    return <>{props.children}</>
-  }
-  return <TooltipPrimitive openDelay={0}>{props.children}</TooltipPrimitive>
+  return (
+    <TooltipPrimitive openDelay={0} open={isMobile ? false : undefined}>
+      {props.children}
+    </TooltipPrimitive>
+  )
 }
 
 function TooltipTrigger(

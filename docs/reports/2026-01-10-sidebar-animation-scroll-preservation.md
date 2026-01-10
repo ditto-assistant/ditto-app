@@ -100,18 +100,25 @@ const toggleCollapse = () => {
 
   setIsCollapsed((prev) => !prev)
 
-  // Restore scroll position after DOM updates
-  requestAnimationFrame(() => {
-    if (scrollContainer) {
-      const newMaxScroll =
-        scrollContainer.scrollHeight - scrollContainer.clientHeight
-      scrollContainer.scrollTop = scrollRatio * newMaxScroll
+  // Restore scroll position after layout settles
+  // Use setTimeout instead of RAF - layout needs more time to settle after instant snap
+  // Also re-query the scroll container in case it was replaced
+  setTimeout(() => {
+    const container = document.querySelector(
+      ".messages-scroll-view"
+    ) as HTMLElement | null
+    if (container) {
+      const newMaxScroll = container.scrollHeight - container.clientHeight
+      container.scrollTop = scrollRatio * newMaxScroll
     }
-  })
+  }, 50)
 }
 ```
 
-**Key insight**: Using scroll ratio (percentage) instead of absolute scrollTop ensures the user sees the same relative position even when the container width changes and text reflows.
+**Key insights**:
+1. Using scroll ratio (percentage) instead of absolute scrollTop ensures the user sees the same relative position even when the container width changes and text reflows.
+2. `requestAnimationFrame` wasn't enough - layout needs ~50ms to settle after instant snap.
+3. Re-query the scroll container after toggle in case DOM was replaced.
 
 ### Sheet Component Animation Override
 
@@ -148,20 +155,25 @@ Added multiple layers of animation disabling for the Sheet (mobile sidebar):
 
 ### Tooltip Mobile Disable
 
-Modified `tooltip.tsx` to skip tooltip rendering on mobile:
+Modified `tooltip.tsx` to use controlled `open` prop on mobile:
 
 ```tsx
 import { getPlatformInfo } from "@/lib/platform"
 
 function Tooltip(props: { children: JSX.Element }) {
   // Disable tooltips on mobile - they linger after taps and are annoying
+  // Use open={false} instead of early return to keep component tree intact
+  // (TooltipTrigger/TooltipContent children need Tooltip context)
   const { isMobile } = getPlatformInfo()
-  if (isMobile) {
-    return <>{props.children}</>
-  }
-  return <TooltipPrimitive openDelay={0}>{props.children}</TooltipPrimitive>
+  return (
+    <TooltipPrimitive openDelay={0} open={isMobile ? false : undefined}>
+      {props.children}
+    </TooltipPrimitive>
+  )
 }
 ```
+
+**Key insight**: Early return (`if (isMobile) return children`) breaks the component tree because `TooltipTrigger` and `TooltipContent` expect to be rendered within a `Tooltip` context. Using `open={false}` keeps the context intact but prevents the tooltip from ever opening on mobile.
 
 [back to top](#table-of-contents)
 
@@ -226,7 +238,21 @@ function Tooltip(props: { children: JSX.Element }) {
 
 **Root Cause**: Touch events trigger both hover and click states. Tooltips designed for mouse hover don't work well with touch interaction.
 
-**Solution**: Check `isMobile` from platform detection and simply render children without tooltip wrapper on mobile devices.
+**Initial Solution (Broken)**: Early return to render children without tooltip wrapper on mobile:
+```tsx
+if (isMobile) return <>{props.children}</>
+```
+
+**Why it failed**: `TooltipTrigger` and `TooltipContent` use Kobalte's context system. They call `useTooltipContext()` which throws if not rendered within a `Tooltip` component. The early return removed the context provider.
+
+**Final Solution**: Use Kobalte's controlled `open` prop to keep tooltip always closed on mobile:
+```tsx
+<TooltipPrimitive openDelay={0} open={isMobile ? false : undefined}>
+  {props.children}
+</TooltipPrimitive>
+```
+
+This keeps the full component tree intact (children have their context) but prevents the tooltip from ever showing on mobile.
 
 [back to top](#table-of-contents)
 
@@ -239,9 +265,9 @@ function Tooltip(props: { children: JSX.Element }) {
 | Remove all sidebar animations | User explicitly wanted "instant snap" - animations felt slow/janky |
 | Use scroll ratio vs absolute position | Ratio preservation works correctly even when container resizes and content reflows |
 | Use CSS !important for sheet overrides | tw-animate-css applies styles via data attributes; only way to override is with !important |
-| Disable tooltips entirely on mobile | No good way to make hover tooltips work on touch; they linger and obstruct |
+| Disable tooltips via `open={false}` | Early return breaks context; controlled prop keeps tree intact but prevents showing |
 | Wrap button in span for TooltipTrigger | Cleanest solution to prevent prop merging issues with asChild |
-| Use requestAnimationFrame for scroll restore | Ensures DOM has updated before calculating new scroll position |
+| Use setTimeout(50) for scroll restore | RAF wasn't enough - layout needs more time to settle after instant snap |
 
 [back to top](#table-of-contents)
 
@@ -267,7 +293,10 @@ function Tooltip(props: { children: JSX.Element }) {
 | 5 | Investigation | Found tw-animate-css as culprit | Root cause identified |
 | 6 | Sheet animation - CSS override | Added !important rules + inline styles | Animation disabled |
 | 7 | Widescreen sidebar | Removed CSS transitions from WidescreenLayout.css | Instant snap achieved |
-| 8 | Scroll preservation | Added ratio-based scroll save/restore | Scroll position preserved |
+| 8 | Scroll preservation | Added ratio-based scroll save/restore with RAF | Still teleported to top! |
+| 9 | Scroll preservation fix | Changed RAF to setTimeout(50), re-query container | Scroll preserved ✅ |
+| 10 | Tooltip early return | Used `if (isMobile) return children` | Broke mobile - context error |
+| 11 | Tooltip controlled state | Used `open={false}` on mobile | Tooltips disabled without breaking context ✅ |
 
 ### Testing Coverage
 
@@ -305,7 +334,8 @@ function Tooltip(props: { children: JSX.Element }) {
 **Best Practice**:
 1. Calculate scroll ratio: `scrollTop / (scrollHeight - clientHeight)`
 2. Apply state change
-3. After DOM update (via RAF), restore: `newScrollTop = ratio * (newScrollHeight - newClientHeight)`
+3. After layout settles (via `setTimeout(50)`), re-query container and restore: `newScrollTop = ratio * (newScrollHeight - newClientHeight)`
+4. Re-query the container in case DOM was replaced during state change
 
 ### 4. CSS Specificity Wars with UI Libraries
 
@@ -315,6 +345,29 @@ function Tooltip(props: { children: JSX.Element }) {
 2. If that fails: Use inline styles (higher specificity than classes)
 3. If that fails: Use `!important` in a stylesheet
 4. Nuclear option: Patch the library or remove it
+
+### 5. Kobalte Context and Controlled Components
+
+**Key Insight**: Kobalte components use React/SolidJS context extensively. Children like `TooltipTrigger` and `TooltipContent` expect their parent context to exist. Early returning to skip the parent component breaks this contract.
+
+**Best Practice**: Use controlled props (`open`, `value`, etc.) to modify behavior instead of conditionally rendering the component tree:
+```tsx
+// BAD - breaks context
+if (shouldDisable) return <>{children}</>
+return <TooltipPrimitive>{children}</TooltipPrimitive>
+
+// GOOD - keeps context intact
+<TooltipPrimitive open={shouldDisable ? false : undefined}>
+  {children}
+</TooltipPrimitive>
+```
+
+### 6. setTimeout vs requestAnimationFrame for Layout Changes
+
+**Key Insight**: `requestAnimationFrame` only waits for the next paint, but layout calculations may not be complete. For instant layout changes (no transitions), a small `setTimeout` delay (~50ms) gives the browser time to:
+1. Complete layout recalculation
+2. Update scroll container dimensions
+3. Settle any cascading style changes
 
 [back to top](#table-of-contents)
 

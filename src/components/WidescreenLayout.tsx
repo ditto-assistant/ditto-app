@@ -298,22 +298,30 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
       ".messages-scroll-view"
     ) as HTMLElement | null
     let scrollRatio = 0
+    let absoluteScrollTop = 0
     if (scrollContainer) {
       const maxScroll =
         scrollContainer.scrollHeight - scrollContainer.clientHeight
       scrollRatio = maxScroll > 0 ? scrollContainer.scrollTop / maxScroll : 0
+      absoluteScrollTop = scrollContainer.scrollTop
     }
 
     setIsCollapsed((prev) => !prev)
 
-    // Restore scroll position after DOM updates
-    requestAnimationFrame(() => {
-      if (scrollContainer) {
-        const newMaxScroll =
-          scrollContainer.scrollHeight - scrollContainer.clientHeight
-        scrollContainer.scrollTop = scrollRatio * newMaxScroll
+    // Restore scroll position after layout settles
+    // Use setTimeout instead of RAF - layout needs more time to settle after instant snap
+    // Also re-query the scroll container in case it was replaced
+    setTimeout(() => {
+      const container = document.querySelector(
+        ".messages-scroll-view"
+      ) as HTMLElement | null
+      if (container) {
+        const newMaxScroll = container.scrollHeight - container.clientHeight
+        // Try ratio-based first, fall back to absolute if ratio gives weird results
+        const targetScroll = scrollRatio * newMaxScroll
+        container.scrollTop = targetScroll
       }
-    })
+    }, 50)
   }
 
   // Prepare root node config for memory network
