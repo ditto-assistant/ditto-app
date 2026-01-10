@@ -4,12 +4,7 @@ import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import ComposeModal from "@/components/modals/ComposeModal"
-import ImageViewer from "@/components/modals/ImageViewer"
-import MemoriesDashboardOverlay from "@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay"
-import MemoryNetwork from "@/components/modals/MemoryNetwork"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
-import PersonalityAssessmentOverlay from "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
-import Settings from "@/components/modals/Settings"
 import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -59,28 +54,62 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
 }
 
-// Lazy load route components only (not modals)
+// Lazy load route components
 const Login = lazy(() => import("@/components/Login"))
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 
+// Lazy load heavy modals (prefetched after initial load)
+const ImageViewer = lazy(() => import("@/components/modals/ImageViewer"))
+const Settings = lazy(() => import("@/components/modals/Settings"))
+const MemoriesDashboardOverlay = lazy(
+  () => import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
+)
+const MemoryNetwork = lazy(() => import("@/components/modals/MemoryNetwork"))
+const PersonalityAssessmentOverlay = lazy(
+  () =>
+    import(
+      "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
+    )
+)
+
 const modalRegistry: ModalRegistry = {
   imageViewer: {
-    component: () => <ImageViewer />,
+    component: () => (
+      <Suspense>
+        <ImageViewer />
+      </Suspense>
+    ),
   },
   settings: {
-    component: () => <Settings />,
+    component: () => (
+      <Suspense>
+        <Settings />
+      </Suspense>
+    ),
   },
   memories: {
-    component: () => <MemoriesDashboardOverlay />,
+    component: () => (
+      <Suspense>
+        <MemoriesDashboardOverlay />
+      </Suspense>
+    ),
   },
   memoryNetwork: {
-    component: () => <MemoryNetwork />,
+    component: () => (
+      <Suspense>
+        <MemoryNetwork />
+      </Suspense>
+    ),
   },
   memoryNodeViewer: {
     component: () => <MemoryNodeModal />,
   },
   personalityAssessments: {
-    component: () => <PersonalityAssessmentOverlay />,
+    component: () => (
+      <Suspense>
+        <PersonalityAssessmentOverlay />
+      </Suspense>
+    ),
   },
   whatsNew: {
     component: () => <WhatsNew />,

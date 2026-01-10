@@ -12,6 +12,7 @@ import { usePersonalityPreload } from "@/hooks/usePersonalityPreload"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
+import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
@@ -29,6 +30,9 @@ export default function HomeScreen() {
   // Removed Live Mode modal state
 
   usePersonalityPreload(() => user()?.uid)
+
+  // Prefetch lazy-loaded modal chunks after app is interactive
+  onMount(() => prefetchModals())
 
   // Handle URL parameters for opening modals - runs once on mount
   // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues
