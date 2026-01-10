@@ -1937,6 +1937,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                       setCurrentCardIndex(parseInt(e.currentTarget.value))
                     }
                     class="w-full slider"
+                    aria-label="Navigate memory cards"
                   />
                 </div>
 

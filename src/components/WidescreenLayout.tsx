@@ -46,7 +46,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   const [sidebarWidth, setSidebarWidth] = createSignal(600)
   const [isCollapsed, setIsCollapsed] = createSignal(false)
   const [isResizing, setIsResizing] = createSignal(false)
-  let sidebarRef!: HTMLDivElement
+  let sidebarRef!: HTMLElement
   let resizeHandleRef!: HTMLDivElement
 
   // Track whether to show dashboard or individual message network
@@ -337,7 +337,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
             <div class="flex-shrink-0">{props.topBar}</div>
             {/* ChatFeed fills remaining space with its own scroll */}
             {/* overflow-hidden is CRITICAL to constrain child height for scrolling */}
-            <div class="flex-1 min-h-0 overflow-hidden">{props.chatFeed}</div>
+            <main class="flex-1 min-h-0 overflow-hidden">{props.chatFeed}</main>
             {/* SendMessage at bottom */}
             <div class="flex-shrink-0">{props.sendMessage}</div>
           </div>
@@ -352,11 +352,11 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
         {/* Main content area - fullscreen */}
         <div class="widescreen-main flex-1 min-w-0">
           <div class="widescreen-chat-container">
-            <div class="widescreen-chat-content">
+            <main class="widescreen-chat-content">
               {props.topBar}
               {props.chatFeed}
               {props.sendMessage}
-            </div>
+            </main>
 
             {/* Memory Network Sidebar - Attached to chat feed */}
             {/* Resize Handle with centered collapse button */}
@@ -389,8 +389,9 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
             </Show>
 
             {/* Sidebar */}
-            <div
+            <nav
               ref={sidebarRef}
+              aria-label="Memory navigation"
               class={cn(
                 "widescreen-sidebar",
                 isCollapsed() && "widescreen-sidebar-collapsed"
@@ -498,7 +499,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                   </Show>
                 </Show>
               </div>
-            </div>
+            </nav>
 
             {/* Expand button when collapsed - positioned on chat edge */}
             <Show when={isCollapsed()}>

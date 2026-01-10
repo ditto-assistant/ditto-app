@@ -197,6 +197,7 @@ const AudioControlsOverlay: Component = () => {
                 value={progressPercent()}
                 onInput={handleProgressChange}
                 disabled={isLoading() || duration() === 0}
+                aria-label="Audio progress"
                 class={cn(
                   "h-2 w-full cursor-pointer rounded-full appearance-none transition-opacity",
                   "bg-muted",

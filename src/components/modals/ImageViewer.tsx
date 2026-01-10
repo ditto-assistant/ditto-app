@@ -314,6 +314,7 @@ function MediaViewer(props: MediaViewerProps) {
                   handlePlayPause()
                 }}
                 title={isPlaying() ? "Pause" : "Play"}
+                aria-label={isPlaying() ? "Pause" : "Play"}
               >
                 <Show when={isPlaying()} fallback={<Play size={24} />}>
                   <Pause size={24} />
@@ -329,6 +330,7 @@ function MediaViewer(props: MediaViewerProps) {
                   value={duration() ? (currentTime() / duration()) * 100 : 0}
                   onInput={handleSeek}
                   class="audio-progress"
+                  aria-label="Audio progress"
                 />
                 <span class="audio-time">{formatTime(duration())}</span>
               </div>
@@ -378,6 +380,7 @@ function MediaViewer(props: MediaViewerProps) {
                     handleZoomIn()
                   }}
                   title="Zoom In"
+                  aria-label="Zoom in"
                 >
                   <ZoomIn size={18} />
                 </button>
@@ -389,6 +392,7 @@ function MediaViewer(props: MediaViewerProps) {
                     handleZoomOut()
                   }}
                   title="Zoom Out"
+                  aria-label="Zoom out"
                 >
                   <ZoomOut size={18} />
                 </button>
@@ -400,6 +404,7 @@ function MediaViewer(props: MediaViewerProps) {
                     handleReset()
                   }}
                   title="Reset View"
+                  aria-label="Reset view"
                 >
                   <RotateCcw size={18} />
                 </button>
@@ -454,6 +459,7 @@ function MediaViewer(props: MediaViewerProps) {
                 handleZoomIn()
               }}
               title="Zoom In"
+              aria-label="Zoom in"
             >
               <ZoomIn size={18} />
             </button>
@@ -465,6 +471,7 @@ function MediaViewer(props: MediaViewerProps) {
                 handleZoomOut()
               }}
               title="Zoom Out"
+              aria-label="Zoom out"
             >
               <ZoomOut size={18} />
             </button>
@@ -476,6 +483,7 @@ function MediaViewer(props: MediaViewerProps) {
                 handleReset()
               }}
               title="Reset View"
+              aria-label="Reset view"
             >
               <RotateCcw size={18} />
             </button>

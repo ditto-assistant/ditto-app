@@ -44,6 +44,7 @@ export default function SelectedSubjectBar(props: SelectedSubjectBarProps) {
               class="text-sm bg-background border border-border rounded px-2 py-1 flex-1 max-w-[200px]"
               autofocus
               disabled={props.savingEdit}
+              aria-label="Edit subject name"
             />
             <button
               onClick={props.onSaveEdit}
@@ -77,6 +78,7 @@ export default function SelectedSubjectBar(props: SelectedSubjectBarProps) {
             type="button"
             class="text-xs px-2 py-1 rounded bg-background border border-border hover:bg-muted transition-colors"
             onClick={props.onClearSubject}
+            aria-label="Clear selected subject"
           >
             Clear
           </button>

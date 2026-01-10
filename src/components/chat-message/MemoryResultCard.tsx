@@ -71,6 +71,7 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
             onClick={handleViewMemory}
             disabled={isLoading()}
             class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
+            aria-label="View memory details"
           >
             <Eye size={14} />
             {isLoading() ? "Loading..." : "View"}
@@ -119,6 +120,8 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
             <button
               onClick={() => setIsExpanded(!isExpanded())}
               class="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 flex-shrink-0"
+              aria-label={isExpanded() ? "Hide content" : "View content"}
+              aria-expanded={isExpanded()}
             >
               <FileText size={12} />
               {isExpanded() ? "Hide" : "View"} Content

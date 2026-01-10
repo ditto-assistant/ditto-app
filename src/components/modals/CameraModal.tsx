@@ -1,6 +1,11 @@
 import { AlertCircle, FlipVertical, X } from "lucide-solid"
 import { createEffect, createMemo, createSignal, Show } from "solid-js"
-import { useCameraAvailability } from "@/hooks/useCameraAvailability"
+import {
+  findDeviceByFacingMode,
+  getCameraPreference,
+  setCameraPreference,
+  useCameraAvailability,
+} from "@/hooks/useCameraAvailability"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 
 interface CameraModalProps {
@@ -43,8 +48,8 @@ export default function CameraModal(props: CameraModalProps) {
       video: deviceId
         ? { deviceId: { exact: deviceId } }
         : {
-            // Fallback to facingMode if no deviceId
-            facingMode: "user",
+            // Fallback to facingMode if no deviceId - default to back camera
+            facingMode: getCameraPreference(),
             width: { ideal: 1920 },
             height: { ideal: 1080 },
           },
@@ -70,6 +75,8 @@ export default function CameraModal(props: CameraModalProps) {
           const settings = videoTrack.getSettings()
           if (settings.facingMode) {
             setDetectedFacingMode(settings.facingMode)
+            // Persist the preference for next time
+            setCameraPreference(settings.facingMode as "user" | "environment")
           } else {
             // Fallback to null if facingMode not available
             setDetectedFacingMode(null)
@@ -119,17 +126,23 @@ export default function CameraModal(props: CameraModalProps) {
       // Only start camera if device enumeration is complete
       // Prevents double initialization race condition
       if (!isLoadingDevices()) {
-        const deviceId = availableDevices()[currentDeviceIndex()]?.deviceId
+        const devices = availableDevices()
+        // Find device matching saved preference, or use first device
+        const preferredIndex = findDeviceByFacingMode(
+          devices,
+          getCameraPreference()
+        )
+        setCurrentDeviceIndex(preferredIndex)
+        const deviceId = devices[preferredIndex]?.deviceId
         startCamera(deviceId)
       }
       // Prevent body scroll when camera is open
       document.body.style.overflow = "hidden"
     } else {
-      // Modal closed - clean up camera and reset state
+      // Modal closed - clean up camera and reset transient state
       stopCameraFeed()
       document.body.style.overflow = ""
-      // Reset all state for next open
-      setCurrentDeviceIndex(0)
+      // Reset transient state but preserve camera preference
       setDetectedFacingMode(null)
       setError(null)
     }

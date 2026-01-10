@@ -137,6 +137,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               value={duration() ? (currentTime() / duration()) * 100 : 0}
               onInput={handleSeek}
               class="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer slider"
+              aria-label="Audio progress"
             />
             <span class="text-xs text-muted-foreground w-10">
               {formatTime(duration())}

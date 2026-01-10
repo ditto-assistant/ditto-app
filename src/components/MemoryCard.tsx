@@ -60,6 +60,7 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
             onClick={() => props.onShowChatMessage(props.memory)}
             class="p-2 hover:bg-white/10 rounded-lg transition-colors"
             title="Show Full Thread"
+            aria-label="Show full thread"
           >
             <MessageCircle size={16} class="text-blue-400" />
           </button>
@@ -68,6 +69,7 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
               onClick={props.onClose}
               class="p-2 hover:bg-white/10 rounded-lg transition-colors"
               title="Close"
+              aria-label="Close memory card"
             >
               <X size={16} class="text-white/60" />
             </button>
@@ -122,6 +124,8 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
           <button
             onClick={() => setSubjectsCollapsed(!subjectsCollapsed())}
             class="subjects-toggle flex items-center justify-between w-full text-sm font-medium text-white/80 mb-2 hover:text-white/90 transition-colors"
+            aria-label="Toggle related subjects"
+            aria-expanded={!subjectsCollapsed()}
           >
             <span>Related Subjects ({props.details!.subjects.length})</span>
             <ChevronDown

@@ -61,6 +61,10 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
               <button
                 onClick={() => props.onToggleExpansion(props.pairID)}
                 class="text-muted-foreground hover:text-foreground"
+                aria-label={
+                  isNodeExpanded() ? "Collapse children" : "Expand children"
+                }
+                aria-expanded={isNodeExpanded()}
               >
                 <Show
                   when={isNodeExpanded()}
@@ -74,6 +78,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
               onClick={() => props.onViewMemory(props.pairID)}
               disabled={isLoading()}
               class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-1 text-left min-w-0"
+              aria-label="View memory details"
             >
               <Eye size={14} class="shrink-0" />
               <div class="flex-1 min-w-0 flex flex-col gap-0.5">

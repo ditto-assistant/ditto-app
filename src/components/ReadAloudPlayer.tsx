@@ -206,6 +206,7 @@ const ReadAloudPlayer: Component<ReadAloudPlayerProps> = (props) => {
               onTouchStart={handleProgressMouseDown}
               onTouchEnd={handleProgressMouseUp}
               disabled={!isThisAudioLoaded()}
+              aria-label="Audio progress"
               class={cn(
                 "h-1 w-full cursor-pointer rounded-full appearance-none transition-opacity",
                 "bg-muted",

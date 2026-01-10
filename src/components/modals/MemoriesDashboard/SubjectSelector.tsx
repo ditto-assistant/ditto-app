@@ -209,6 +209,7 @@ const SubjectSelector: Component<SubjectSelectorProps> = (props) => {
                         class="text-sm font-medium bg-transparent border-none outline-none min-w-[100px] max-w-[200px]"
                         autofocus
                         disabled={saving()}
+                        aria-label="Edit subject name"
                       />
                       <button
                         onClick={saveEdit}

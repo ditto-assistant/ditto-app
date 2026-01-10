@@ -1088,6 +1088,7 @@ export default function SendMessage(props: SendMessageProps) {
               accept="image/*"
               style={{ display: "none" }}
               onInput={handleImageUpload}
+              aria-label="Upload image"
             />
             <input
               id="pdf-upload"
@@ -1096,6 +1097,7 @@ export default function SendMessage(props: SendMessageProps) {
               accept="application/pdf"
               style={{ display: "none" }}
               onInput={handlePDFUpload}
+              aria-label="Upload PDF"
             />
             <input
               id="audio-upload"
@@ -1104,6 +1106,7 @@ export default function SendMessage(props: SendMessageProps) {
               accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mp4, audio/x-m4a"
               style={{ display: "none" }}
               onInput={handleAudioUpload}
+              aria-label="Upload audio"
             />
           </>
         )}
