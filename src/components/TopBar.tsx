@@ -29,7 +29,7 @@ const TopBar: Component = () => {
       role="banner"
       class={cn(
         "top-bar w-full backdrop-blur-md border-b border-border/50",
-        "px-4 py-4 flex items-center justify-between relative z-10"
+        "px-4 py-4 relative z-10"
         // No transition or height changes - fixed height to prevent layout shift
       )}
       style={{
@@ -39,39 +39,44 @@ const TopBar: Component = () => {
             : "rgba(18, 18, 18, 0.9)",
       }}
     >
-      {/* Left side - Memories button */}
-      <TopBarButtonGroup>
-        <TopBarIconButton
-          icon={Brain}
-          tooltip="Memories"
-          onClick={modal.createOpenHandler("memories")}
-          ariaLabel="Open memories dashboard"
-          iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
-        />
-      </TopBarButtonGroup>
+      <nav
+        aria-label="Main navigation"
+        class="flex items-center justify-between w-full"
+      >
+        {/* Left side - Memories button */}
+        <TopBarButtonGroup>
+          <TopBarIconButton
+            icon={Brain}
+            tooltip="Memories"
+            onClick={modal.createOpenHandler("memories")}
+            ariaLabel="Open memories dashboard"
+            iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
+          />
+        </TopBarButtonGroup>
 
-      {/* Center - Logo (always visible, audio controls moved to bottom overlay) */}
-      <div class="flex-1 flex items-center justify-center min-w-0 px-4">
-        <TopBarLogo />
-      </div>
+        {/* Center - Logo (always visible, audio controls moved to bottom overlay) */}
+        <div class="flex-1 flex items-center justify-center min-w-0 px-4">
+          <TopBarLogo />
+        </div>
 
-      {/* Right - Personality and Settings buttons */}
-      <TopBarButtonGroup>
-        <TopBarIconButton
-          icon={UserCheck}
-          tooltip="My Personality"
-          onClick={modal.createOpenHandler("personalityAssessments")}
-          ariaLabel="View personality assessments"
-          iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
-        />
-        <TopBarIconButton
-          icon={Settings}
-          tooltip="Settings"
-          onClick={modal.createOpenHandler("settings")}
-          ariaLabel="Open settings"
-          iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
-        />
-      </TopBarButtonGroup>
+        {/* Right - Personality and Settings buttons */}
+        <TopBarButtonGroup>
+          <TopBarIconButton
+            icon={UserCheck}
+            tooltip="My Personality"
+            onClick={modal.createOpenHandler("personalityAssessments")}
+            ariaLabel="View personality assessments"
+            iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
+          />
+          <TopBarIconButton
+            icon={Settings}
+            tooltip="Settings"
+            onClick={modal.createOpenHandler("settings")}
+            ariaLabel="Open settings"
+            iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
+          />
+        </TopBarButtonGroup>
+      </nav>
     </header>
   )
 }

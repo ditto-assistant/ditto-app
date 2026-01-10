@@ -1,9 +1,12 @@
-import { AlertCircle, FlipVertical, X } from "lucide-solid"
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import { AlertCircle, RefreshCw, X } from "lucide-solid"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import {
-  findDeviceByFacingMode,
-  getCameraPreference,
-  setCameraPreference,
+  type CameraType,
+  type CategorizedCamera,
+  getCameraGroup,
+  getPreferredBackLens,
+  setCameraGroup,
+  setPreferredBackLens,
   useCameraAvailability,
 } from "@/hooks/useCameraAvailability"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
@@ -15,20 +18,59 @@ interface CameraModalProps {
 }
 
 export default function CameraModal(props: CameraModalProps) {
-  const [currentDeviceIndex, setCurrentDeviceIndex] = createSignal(0)
+  const [activeCameraGroup, setActiveCameraGroup] = createSignal<
+    "front" | "back"
+  >(getCameraGroup())
+  const [activeBackLens, setActiveBackLens] = createSignal<CameraType>(
+    getPreferredBackLens()
+  )
+  const [error, setError] = createSignal<string | null>(null)
   const [detectedFacingMode, setDetectedFacingMode] = createSignal<
     string | null
   >(null)
-  const [error, setError] = createSignal<string | null>(null)
+
   let videoRef!: HTMLVideoElement
   let canvasRef!: HTMLCanvasElement
   let streamRef: MediaStream | null = null
   let isMountedRef: boolean = true
-  const { info: cameraInfo } = useCameraAvailability()
-  // Access camera info reactively
-  const hasMultipleCameras = () => cameraInfo().hasMultipleCameras
-  const availableDevices = () => cameraInfo().devices
+
+  const { info: cameraInfo, refresh: refreshDevices } = useCameraAvailability()
+
+  // Derived values from camera info
+  const categorized = () => cameraInfo().categorized
+  const frontCameras = () => categorized().frontCameras
+  const backCameras = () => categorized().backCameras
   const isLoadingDevices = () => cameraInfo().isLoading
+  const hasMultipleBackCameras = () => backCameras().length > 1
+  const hasFrontCamera = () => frontCameras().length > 0
+  const hasBackCamera = () => backCameras().length > 0
+  const canFlip = () => hasFrontCamera() && hasBackCamera()
+
+  // Find camera by type from the appropriate group
+  const findCamera = (
+    group: "front" | "back",
+    lensType?: CameraType
+  ): CategorizedCamera | undefined => {
+    if (group === "front") {
+      return frontCameras()[0]
+    }
+    // For back cameras, find the specific lens type or fall back to wide
+    const cameras = backCameras()
+    if (lensType) {
+      const found = cameras.find((c) => c.type === lensType)
+      if (found) return found
+    }
+    // Fall back to wide lens or first available
+    return cameras.find((c) => c.type === "back-wide") || cameras[0]
+  }
+
+  // Get currently active camera
+  const activeCamera = createMemo(() => {
+    if (activeCameraGroup() === "front") {
+      return findCamera("front")
+    }
+    return findCamera("back", activeBackLens())
+  })
 
   const startCamera = (deviceId?: string) => {
     // Stop existing stream first
@@ -48,8 +90,8 @@ export default function CameraModal(props: CameraModalProps) {
       video: deviceId
         ? { deviceId: { exact: deviceId } }
         : {
-            // Fallback to facingMode if no deviceId - default to back camera
-            facingMode: getCameraPreference(),
+            facingMode:
+              activeCameraGroup() === "front" ? "user" : "environment",
             width: { ideal: 1920 },
             height: { ideal: 1080 },
           },
@@ -58,9 +100,7 @@ export default function CameraModal(props: CameraModalProps) {
     navigator.mediaDevices
       .getUserMedia(constraints)
       .then((stream) => {
-        // Only update refs if component is still mounted
         if (!isMountedRef) {
-          // Component unmounted, clean up the stream
           stream.getTracks().forEach((track) => track.stop())
           return
         }
@@ -75,22 +115,19 @@ export default function CameraModal(props: CameraModalProps) {
           const settings = videoTrack.getSettings()
           if (settings.facingMode) {
             setDetectedFacingMode(settings.facingMode)
-            // Persist the preference for next time
-            setCameraPreference(settings.facingMode as "user" | "environment")
           } else {
-            // Fallback to null if facingMode not available
             setDetectedFacingMode(null)
           }
         }
 
-        // Camera initialized successfully
+        // Refresh devices to get updated labels (after permission granted)
+        refreshDevices()
+
         setError(null)
-        // Note: Don't call refreshDevices() here - it causes infinite loops in SolidJS
       })
       .catch((err) => {
         console.error("Error accessing the camera: ", err)
 
-        // Provide user-friendly error messages
         if (err.name === "NotAllowedError") {
           setError("Camera access denied. Please grant camera permissions.")
         } else if (err.name === "NotFoundError") {
@@ -114,8 +151,7 @@ export default function CameraModal(props: CameraModalProps) {
     }
   }
 
-  // Track component mount status to prevent memory leaks
-  // SolidJS: Use onCleanup for cleanup, not return in createEffect
+  // Track component mount status
   createEffect(() => {
     isMountedRef = true
   })
@@ -123,26 +159,20 @@ export default function CameraModal(props: CameraModalProps) {
   // Handle camera lifecycle based on modal open state
   createEffect(() => {
     if (props.isOpen) {
-      // Only start camera if device enumeration is complete
-      // Prevents double initialization race condition
       if (!isLoadingDevices()) {
-        const devices = availableDevices()
-        // Find device matching saved preference, or use first device
-        const preferredIndex = findDeviceByFacingMode(
-          devices,
-          getCameraPreference()
-        )
-        setCurrentDeviceIndex(preferredIndex)
-        const deviceId = devices[preferredIndex]?.deviceId
-        startCamera(deviceId)
+        // Start with the preferred camera
+        const camera = activeCamera()
+        if (camera) {
+          startCamera(camera.device.deviceId)
+        } else {
+          // No categorized camera found, start with defaults
+          startCamera()
+        }
       }
-      // Prevent body scroll when camera is open
       document.body.style.overflow = "hidden"
     } else {
-      // Modal closed - clean up camera and reset transient state
       stopCameraFeed()
       document.body.style.overflow = ""
-      // Reset transient state but preserve camera preference
       setDetectedFacingMode(null)
       setError(null)
     }
@@ -155,7 +185,6 @@ export default function CameraModal(props: CameraModalProps) {
       if (context) {
         canvasRef.width = videoRef.videoWidth
         canvasRef.height = videoRef.videoHeight
-        // Draw the video feed directly (non-mirrored) to match native camera saved images
         context.drawImage(videoRef, 0, 0)
         const imageDataURL = canvasRef.toDataURL("image/png")
         props.onCapture(imageDataURL)
@@ -164,42 +193,42 @@ export default function CameraModal(props: CameraModalProps) {
     }
   }
 
-  const toggleCamera = () => {
-    const devices = availableDevices()
-    if (devices.length <= 1) return
+  // Flip between front and back camera groups
+  const flipCamera = () => {
+    if (!canFlip()) return
 
     triggerHaptic(HapticPattern.Medium)
-    // Cycle to next camera device
-    const nextIndex = (currentDeviceIndex() + 1) % devices.length
-    setCurrentDeviceIndex(nextIndex)
-    // Actually switch to the new camera
-    const deviceId = devices[nextIndex]?.deviceId
-    if (deviceId) {
-      startCamera(deviceId)
+    const newGroup = activeCameraGroup() === "front" ? "back" : "front"
+    setActiveCameraGroup(newGroup)
+    setCameraGroup(newGroup)
+
+    // Start the appropriate camera
+    const camera = findCamera(
+      newGroup,
+      newGroup === "back" ? activeBackLens() : undefined
+    )
+    if (camera) {
+      startCamera(camera.device.deviceId)
     }
   }
 
+  // Select a specific back lens
+  const selectBackLens = (camera: CategorizedCamera) => {
+    if (camera.type === "front") return
+
+    triggerHaptic(HapticPattern.Light)
+    setActiveBackLens(camera.type)
+    setPreferredBackLens(camera.type)
+    startCamera(camera.device.deviceId)
+  }
+
   // Determine if current camera is front-facing (for mirroring preview)
-  // SolidJS: createMemo auto-tracks reactive dependencies, no deps array needed
   const isFrontCamera = createMemo(() => {
-    // First priority: Use actual detected facing mode from stream settings
     const facingMode = detectedFacingMode()
     if (facingMode) {
       return facingMode === "user"
     }
-
-    // Fallback: Use device label heuristics
-    const deviceIndex = currentDeviceIndex()
-    const devices = availableDevices()
-    if (devices.length === 0 || deviceIndex >= devices.length) {
-      return true // Default to front camera behavior when no devices available
-    }
-
-    const label = devices[deviceIndex]?.label?.toLowerCase() || ""
-
-    // Check for common front camera label patterns
-    // Note: Removed unreliable currentDeviceIndex === 0 assumption
-    return label.includes("front") || label.includes("user")
+    return activeCameraGroup() === "front"
   })
 
   const handleClose = () => {
@@ -259,46 +288,78 @@ export default function CameraModal(props: CameraModalProps) {
 
         {/* Bottom controls */}
         <div
-          class="absolute bottom-0 left-0 right-0 flex justify-around items-center p-6 z-10 bg-linear-to-t from-black/80 via-black/40 to-transparent"
+          class="absolute bottom-0 left-0 right-0 flex flex-col items-center gap-4 p-6 z-10 bg-linear-to-t from-black/80 via-black/40 to-transparent"
           style={{
             "padding-bottom": `calc(1.5rem + env(safe-area-inset-bottom, 0px))`,
           }}
         >
-          {/* Flip camera button - only show if multiple cameras */}
-          <Show when={hasMultipleCameras()}>
+          {/* Lens selector - only show when using back cameras and multiple lenses available */}
+          <Show
+            when={activeCameraGroup() === "back" && hasMultipleBackCameras()}
+          >
+            <div class="flex items-center justify-center gap-2 mb-2">
+              <For each={backCameras()}>
+                {(camera) => (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      selectBackLens(camera)
+                    }}
+                    class={`px-4 py-2 rounded-full text-sm font-medium transition-all ${
+                      activeBackLens() === camera.type
+                        ? "bg-yellow-500 text-black"
+                        : "bg-black/50 backdrop-blur-sm text-white hover:bg-black/70"
+                    }`}
+                    aria-label={`Switch to ${camera.displayName} camera`}
+                  >
+                    {camera.zoomLabel || camera.displayName}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+
+          {/* Main controls row */}
+          <div class="flex justify-around items-center w-full max-w-md">
+            {/* Flip camera button */}
+            <Show when={canFlip()} fallback={<div class="w-16" />}>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  flipCamera()
+                }}
+                class="p-4 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
+                aria-label={
+                  activeCameraGroup() === "front"
+                    ? "Switch to back camera"
+                    : "Switch to front camera"
+                }
+              >
+                <RefreshCw class="h-6 w-6" />
+              </button>
+            </Show>
+
+            {/* Snap button */}
             <button
               onClick={(e) => {
                 e.stopPropagation()
-                triggerHaptic(HapticPattern.Medium)
-                toggleCamera()
+                triggerHaptic(VibrationPatterns.Success)
+                handleSnap()
               }}
-              class="p-4 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
-              aria-label="Flip camera"
+              class="w-20 h-20 rounded-full bg-white border-4 border-white/20 shadow-lg hover:scale-105 transition-transform"
+              aria-label="Take photo"
             >
-              <FlipVertical class="h-6 w-6" />
+              <div class="w-full h-full rounded-full bg-white" />
             </button>
-          </Show>
 
-          {/* Snap button */}
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
-              triggerHaptic(VibrationPatterns.Success)
-              handleSnap()
-            }}
-            class="w-20 h-20 rounded-full bg-white border-4 border-white/20 shadow-lg hover:scale-105 transition-transform"
-            aria-label="Take photo"
-          >
-            <div class="w-full h-full rounded-full bg-white"></div>
-          </button>
-
-          {/* Spacer to balance layout - only if flip button is shown */}
-          <Show when={hasMultipleCameras()} fallback={<div class="w-20" />}>
-            <div class="w-16" />
-          </Show>
+            {/* Spacer to balance layout */}
+            <Show when={canFlip()} fallback={<div class="w-16" />}>
+              <div class="w-16" />
+            </Show>
+          </div>
         </div>
 
-        <canvas ref={canvasRef} class="hidden"></canvas>
+        <canvas ref={canvasRef} class="hidden" />
       </div>
     </Show>
   )

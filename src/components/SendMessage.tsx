@@ -965,7 +965,11 @@ export default function SendMessage(props: SendMessageProps) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          onClick={props.onCameraOpen}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            e.preventDefault()
+                            props.onCameraOpen()
+                          }}
                           disabled={isUploading()}
                           aria-label="Open camera"
                           class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
@@ -1140,6 +1144,7 @@ export default function SendMessage(props: SendMessageProps) {
                         variant="ghost"
                         size="icon"
                         type="button"
+                        aria-label="Remove image"
                         class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                         onClick={createImageClearHandler(idx())}
                       >
@@ -1159,6 +1164,7 @@ export default function SendMessage(props: SendMessageProps) {
                       variant="ghost"
                       size="icon"
                       type="button"
+                      aria-label="Remove document"
                       class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                       onClick={(e) => {
                         e.preventDefault()
@@ -1183,6 +1189,7 @@ export default function SendMessage(props: SendMessageProps) {
                       variant="ghost"
                       size="icon"
                       type="button"
+                      aria-label="Remove audio"
                       class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                       onClick={(e) => {
                         e.preventDefault()

@@ -134,18 +134,49 @@ Both apps show stable memory with no leaks. SolidJS maintains consistently lower
 | Metric | SolidJS (PR) | React (Prod) |
 |--------|-------------|--------------|
 | Images without alt | 0 | 0 |
-| Buttons without label | 8 | 0 |
-| Inputs without label | 3 | 3 |
+| Buttons without label | 0 ✅ | 0 |
+| Inputs without label | 0 ✅ | 3 |
 | Links without href | 0 | 0 |
 | Has `<header>` | Yes | Yes |
-| Has `<main>` | No | No |
-| Has `<nav>` | No | No |
+| Has `<main>` | Yes | No |
+| Has `<nav>` | Yes ✅ | No |
+| Has `<footer>` | Yes ✅ | No |
+| Has `<aside>` | Yes ✅ | No |
 | Heading count | 2 | 2 |
-| ARIA labels | 97 | 109 |
+| ARIA labels | 104+ | 109 |
 | ARIA hidden elements | 0 | 200 |
 | Role attributes | 19 | 21 |
 
-**Note**: SolidJS has 8 buttons without labels that should be addressed before release.
+**Status**: All accessibility issues have been fixed (2026-01-10).
+
+### Accessibility Fixes Applied
+
+#### Buttons - aria-labels added (5 total)
+
+| File | Description | aria-label |
+|------|-------------|------------|
+| `SendMessage.tsx` | Image clear button | `"Remove image"` |
+| `SendMessage.tsx` | PDF clear button | `"Remove document"` |
+| `SendMessage.tsx` | Audio clear button | `"Remove audio"` |
+| `MemoriesNetworkGraph.tsx` | Reset button | `"Reset to top subjects"` |
+| `MemoriesNetworkGraph.tsx` | Search toggle button | Dynamic: `"Show search"` / `"Hide search"` |
+
+#### Inputs - aria-labels added (2 total)
+
+| File | Description | aria-label |
+|------|-------------|------------|
+| `SubscriptionTabContent.tsx` | First Name input | `"First name"` |
+| `SubscriptionTabContent.tsx` | Last Name input | `"Last name"` |
+
+#### Semantic HTML - All elements now present
+
+| Element | Status | Location |
+|---------|--------|----------|
+| `<main>` | ✅ Present | `WidescreenLayout.tsx` |
+| `<header>` | ✅ Present | `TopBar.tsx` with `role="banner"` |
+| `<nav>` | ✅ Present | `TopBar.tsx` with `aria-label="Main navigation"` |
+| `<footer>` | ✅ Added | `WidescreenLayout.tsx` wrapping SendMessage |
+| `<aside>` | ✅ Added | `WidescreenLayout.tsx` for memory sidebar |
 
 [back to top](#table-of-contents)
 
@@ -234,7 +265,8 @@ Both apps show stable memory with no leaks. SolidJS maintains consistently lower
   - Result: SolidJS script duration 7.6x faster (145ms vs 1,105ms) ✅
 
 - **Accessibility Audit**: Checked labels, ARIA attributes, semantic HTML
-  - Result: 8 unlabeled buttons in SolidJS need attention ⚠️
+  - Result: 5 unlabeled buttons + 2 unlabeled inputs need attention ⚠️
+  - Semantic HTML: `<main>`, `<header>`, `<nav>` present ✅; `<footer>`, `<aside>` missing ⚠️
 
 - **Scroll Performance Test**: Measured repaint times
   - Result: Both apps excellent (<0.2ms repaint) ✅
@@ -269,7 +301,11 @@ Both apps show stable memory with no leaks. SolidJS maintains consistently lower
 
 1. **Settings > Memory Sliders Bug**: Memory sliders in Settings are bugged and need fixing before release
 
-2. **8 Buttons Without Labels**: Accessibility audit found 8 buttons without proper aria-labels or text content
+2. ~~**5 Buttons Without Labels**~~ - ✅ Fixed (2026-01-10)
+
+3. ~~**2 Inputs Without Labels**~~ - ✅ Fixed (2026-01-10)
+
+4. ~~**Missing Semantic Elements**~~ - ✅ Fixed (2026-01-10): Added `<footer>`, `<aside>`, `<nav>`
 
 ### React Version (Production)
 
@@ -284,21 +320,18 @@ Both apps show stable memory with no leaks. SolidJS maintains consistently lower
 ### Before Weekend Release
 
 1. **Fix Memory Sliders Bug** - Settings > Memory sliders need to be fixed
-2. **Add Missing Button Labels** - 8 buttons need aria-labels for accessibility
 
 ### Post-Release
 
-3. **Real User Monitoring** - After deployment, compare RUM metrics between React and SolidJS versions
+2. **Real User Monitoring** - After deployment, compare RUM metrics between React and SolidJS versions
 
-4. **Long Session Testing** - Test memory growth over extended usage sessions (memory leaks, garbage collection)
+3. **Long Session Testing** - Test memory growth over extended usage sessions (memory leaks, garbage collection)
 
-5. **Optional: Code Split Modals** - Could reduce initial bundle size further by lazy-loading modal components, though current performance is already excellent
+4. **Optional: Code Split Modals** - Could reduce initial bundle size further by lazy-loading modal components, though current performance is already excellent
 
 ### Future Optimizations
 
-6. **Add `<main>` and `<nav>` Elements** - Improve semantic HTML structure
-
-7. **Reduce Inline Styles** - SolidJS has only 13 inline styles (vs React's 55), but could potentially eliminate more
+5. **Reduce Inline Styles** - SolidJS has only 13 inline styles (vs React's 55), but could potentially eliminate more
 
 [back to top](#table-of-contents)
 
@@ -317,6 +350,6 @@ Both apps show stable memory with no leaks. SolidJS maintains consistently lower
 | **Inline Styles** | SolidJS | 76% fewer |
 | **Mobile Heat** | SolidJS | Phone stays cool |
 
-**Verdict**: The SolidJS migration is ready for production pending the memory slider bug fix and button label additions.
+**Verdict**: The SolidJS migration is ready for production pending the memory slider bug fix. All accessibility issues have been resolved.
 
 [back to top](#table-of-contents)

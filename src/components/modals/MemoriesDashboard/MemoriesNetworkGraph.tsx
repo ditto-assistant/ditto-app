@@ -1311,6 +1311,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     onClick={handleReset}
                     class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
                     title="Reset to Top Subjects"
+                    aria-label="Reset to top subjects"
                   >
                     <RotateCcw class="h-5 w-5 text-black dark:text-muted-foreground" />
                   </Button>
@@ -1322,6 +1323,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     onClick={() => setSearchExpanded(!searchExpanded())}
                     class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
                     title={searchExpanded() ? "Hide Search" : "Show Search"}
+                    aria-label={
+                      searchExpanded() ? "Hide search" : "Show search"
+                    }
                   >
                     <Show
                       when={searchExpanded()}

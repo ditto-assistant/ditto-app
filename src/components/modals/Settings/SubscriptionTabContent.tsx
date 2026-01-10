@@ -78,6 +78,7 @@ const NameEditForm: Component<{
         <Input
           name="firstName"
           placeholder="First Name"
+          aria-label="First name"
           value={currentFirstName}
           required
           class="h-9"
@@ -85,6 +86,7 @@ const NameEditForm: Component<{
         <Input
           name="lastName"
           placeholder="Last Name"
+          aria-label="Last name"
           value={currentLastName}
           required
           class="h-9"

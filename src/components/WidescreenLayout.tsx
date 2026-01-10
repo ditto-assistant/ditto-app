@@ -339,7 +339,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
             {/* overflow-hidden is CRITICAL to constrain child height for scrolling */}
             <main class="flex-1 min-h-0 overflow-hidden">{props.chatFeed}</main>
             {/* SendMessage at bottom */}
-            <div class="flex-shrink-0">{props.sendMessage}</div>
+            <footer class="flex-shrink-0">{props.sendMessage}</footer>
           </div>
         </>
       }
@@ -355,7 +355,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
             <main class="widescreen-chat-content">
               {props.topBar}
               {props.chatFeed}
-              {props.sendMessage}
+              <footer>{props.sendMessage}</footer>
             </main>
 
             {/* Memory Network Sidebar - Attached to chat feed */}
@@ -389,9 +389,9 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
             </Show>
 
             {/* Sidebar */}
-            <nav
+            <aside
               ref={sidebarRef}
-              aria-label="Memory navigation"
+              aria-label="Memory network"
               class={cn(
                 "widescreen-sidebar",
                 isCollapsed() && "widescreen-sidebar-collapsed"
@@ -499,7 +499,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                   </Show>
                 </Show>
               </div>
-            </nav>
+            </aside>
 
             {/* Expand button when collapsed - positioned on chat edge */}
             <Show when={isCollapsed()}>

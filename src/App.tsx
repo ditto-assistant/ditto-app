@@ -124,7 +124,7 @@ const ToasterWrapper = () => {
   const { isPWA } = getPlatformInfo()
   const isSmallScreen = window.innerHeight < 700
   // PWA needs more offset to clear iOS safe area (status bar/notch)
-  const offset = isPWA ? (isSmallScreen ? 100 : 120) : isSmallScreen ? 50 : 50
+  const offset = isPWA ? (isSmallScreen ? 120 : 120) : isSmallScreen ? 50 : 50
 
   return (
     <Portal mount={document.getElementById("toast-root")!}>
