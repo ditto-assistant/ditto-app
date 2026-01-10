@@ -94,7 +94,8 @@ const modalRegistry: ModalRegistry = {
 const ToasterWrapper = () => {
   const { isPWA } = getPlatformInfo()
   const isSmallScreen = window.innerHeight < 700
-  const offset = isPWA ? (isSmallScreen ? 80 : 120) : isSmallScreen ? 50 : 50
+  // PWA needs more offset to clear iOS safe area (status bar/notch)
+  const offset = isPWA ? (isSmallScreen ? 100 : 120) : isSmallScreen ? 50 : 50
 
   return (
     <Portal mount={document.getElementById("toast-root")!}>

@@ -30,7 +30,8 @@ export default defineConfig({
         name: "Ditto",
         short_name: "Ditto",
         description: "Hey Ditto!",
-        theme_color: "#000000",
+        theme_color: "#121212",
+        background_color: "#ffffff",
         icons: [
           {
             src: "icons/round/favicon-16x16.png",

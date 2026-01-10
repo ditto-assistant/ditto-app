@@ -80,11 +80,12 @@ export function ThemeProvider(props: ThemeProviderProps) {
     // Update theme-color meta tag for iOS safe area
     const themeColorMeta = document.querySelector('meta[name="theme-color"]')
     if (themeColorMeta) {
-      // Light mode: off-white to match header/footer gradient
+      // Light mode: pure white to match the gradient's base color
       // Dark mode: dark background
+      // This affects the iOS status bar and home indicator safe area colors
       themeColorMeta.setAttribute(
         "content",
-        resolvedTheme === "light" ? "#f8f9fa" : "#121212"
+        resolvedTheme === "light" ? "#ffffff" : "#121212"
       )
     }
   })

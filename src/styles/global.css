@@ -65,6 +65,8 @@ body {
 
 /* iOS safe area background - match header/footer gradient in light mode */
 /* This ensures the area behind the status bar and home indicator matches the app's chrome */
+/* min-height extends the background into the safe area on iOS PWA */
+/* background-attachment: fixed keeps the background stationary */
 html:not(.dark),
 html:not(.dark) body {
   background:
@@ -75,12 +77,16 @@ html:not(.dark) body {
       rgba(200, 160, 50, 0.08) 100%
     ),
     rgba(255, 255, 255, 1);
+  min-height: calc(100% + env(safe-area-inset-top));
+  background-attachment: fixed;
 }
 
 /* Dark mode uses the standard dark background */
 html.dark,
 html.dark body {
   background: #121212;
+  min-height: calc(100% + env(safe-area-inset-top));
+  background-attachment: fixed;
 }
 
 #root {
