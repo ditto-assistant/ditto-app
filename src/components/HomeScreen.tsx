@@ -1,6 +1,5 @@
-import { useSearchParams } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal } from "solid-js"
+import { createEffect, createSignal, onMount } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
 import CameraModal from "@/components/modals/CameraModal"
 import SendMessage from "@/components/SendMessage"
@@ -19,7 +18,6 @@ export default function HomeScreen() {
   const userQuery = useUser()
   const modal = useModal()
   const { showTOS, setShowTOS } = useTOSCheck()
-  const [searchParams, setSearchParams] = useSearchParams()
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -32,38 +30,41 @@ export default function HomeScreen() {
 
   usePersonalityPreload(() => user()?.uid)
 
-  // Handle URL parameters for opening modals
-  createEffect(() => {
-    // SolidJS router: searchParams is a reactive object, access properties directly
-    const openModal = searchParams.openModal as ModalId
-    const openTab = searchParams.openTab
-    const tokenSuccess = searchParams.tokenSuccess
-    const subStatus = searchParams.sub_status
-    const portalReturn = searchParams.portalReturn
+  // Handle URL parameters for opening modals - runs once on mount
+  // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues
+  onMount(() => {
+    // Read directly from browser URL to avoid router timing issues in dev mode
+    const urlParams = new URLSearchParams(window.location.search)
+    const openModal = urlParams.get("openModal") as ModalId
+    const openTab = urlParams.get("openTab")
+    const tokenSuccess = urlParams.get("tokenSuccess")
+    const portalReturn = urlParams.get("portalReturn")
 
-    // Clean up URL parameters immediately to prevent reopening on refresh
-    // Using setSearchParams instead of window.history.replaceState to avoid conflicts
-    if (openModal || tokenSuccess || subStatus || portalReturn) {
-      setSearchParams({}, { replace: true })
+    // Exit early if no params to process
+    if (!openModal && !tokenSuccess && !portalReturn) {
+      return
     }
 
-    // Invalidate user cache after subscription checkout to show updated subscription status
-    if (subStatus) {
+    // Clear URL parameters using non-reactive history API
+    window.history.replaceState({}, document.title, window.location.pathname)
+
+    // Invalidate user cache after returning from billing portal to show updated subscription status
+    if (portalReturn) {
       queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
     }
 
+    // Handle token success redirect
     if (tokenSuccess === "true") {
       const openTokenModal = modal.createOpenHandler("tokenCheckout")
       openTokenModal()
-
-      // This will be detected in the TokenModal component via initialSuccess prop
       window.sessionStorage.setItem("token_success", "true")
-    } else if (openModal) {
-      // Use the enhanced createOpenHandler with the tab ID
-      // SolidJS router params can be string | string[] - use first value if array
-      const tabId = Array.isArray(openTab) ? openTab[0] : openTab
-      if (openModal === "settings" && tabId) {
-        const openSettingsWithTab = modal.createOpenHandler("settings", tabId)
+      return
+    }
+
+    // Handle modal opening from URL params
+    if (openModal) {
+      if (openModal === "settings" && openTab) {
+        const openSettingsWithTab = modal.createOpenHandler("settings", openTab)
         openSettingsWithTab()
       } else {
         const openModalHandler = modal.createOpenHandler(openModal)
