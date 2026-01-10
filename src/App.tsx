@@ -94,7 +94,7 @@ const modalRegistry: ModalRegistry = {
 const ToasterWrapper = () => {
   const { isPWA } = getPlatformInfo()
   const isSmallScreen = window.innerHeight < 700
-  const offset = isPWA ? (isSmallScreen ? 80 : 120) : isSmallScreen ? 50 : 80
+  const offset = isPWA ? (isSmallScreen ? 80 : 120) : isSmallScreen ? 50 : 50
 
   return (
     <Portal mount={document.getElementById("toast-root")!}>
