@@ -5,6 +5,9 @@
   html,
   body {
     height: -webkit-fill-available;
+    /* Prevent phantom scrollbar caused by min-height extending into safe area */
+    /* Internal scrolling (ChatFeed) still works via overflow on child elements */
+    overflow: hidden;
   }
 
   #root {
