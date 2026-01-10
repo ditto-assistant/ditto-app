@@ -37,6 +37,7 @@ Background prefetching was added to ensure modal chunks are loaded during idle t
 - Deferred vis-network library (558 KB) to on-demand loading
 - Implemented lazy loading for 5 heavy modal components
 - Added background prefetching using `requestIdleCallback` for smooth UX
+- Added loading spinners on TopBar buttons while lazy chunks load
 - Maintained sub-1 second FCP while reducing initial parse/execute time
 
 [back to top](#table-of-contents)
@@ -112,6 +113,7 @@ Created `prefetchModals.ts` utility that loads modal chunks during browser idle 
 ```ts
 export function prefetchModals() {
   const prefetch = () => {
+    // Settings first (most commonly accessed)
     import("@/components/modals/Settings")
     import("@/components/modals/ImageViewer")
     import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
@@ -122,13 +124,38 @@ export function prefetchModals() {
   if ("requestIdleCallback" in window) {
     requestIdleCallback(prefetch)
   } else {
-    // Fallback for Safari
-    setTimeout(prefetch, 2000)
+    // Fallback for Safari: 100ms delay
+    setTimeout(prefetch, 100)
   }
 }
 ```
 
 Called in HomeScreen on mount to prefetch after app is interactive.
+
+### Button Loading States
+
+TopBar buttons show a loading spinner when opening lazy-loaded modals:
+
+```tsx
+// Map of modal IDs to their lazy import functions
+const lazyModalImports: Partial<Record<ModalId, () => Promise<unknown>>> = {
+  settings: () => import("@/components/modals/Settings"),
+  memories: () => import("@/components/modals/MemoriesDashboard/..."),
+  personalityAssessments: () => import("@/components/modals/PersonalityAssessments/..."),
+}
+
+// In button click handler:
+const handleClick = async () => {
+  const lazyImport = lazyModalImports[props.modalId]
+  if (lazyImport) {
+    setIsLoading(true)
+    try { await lazyImport() } finally { setIsLoading(false) }
+  }
+  modal.createOpenHandler(props.modalId)()
+}
+```
+
+This provides visual feedback if user clicks before prefetch completes, while being instant if prefetch already loaded the chunk.
 
 [back to top](#table-of-contents)
 
@@ -139,6 +166,7 @@ Called in HomeScreen on mount to prefetch after app is interactive.
 - [`src/App.tsx`](../../src/App.tsx) - Converted modal imports to lazy(), wrapped in Suspense
 - [`src/lib/prefetchModals.ts`](../../src/lib/prefetchModals.ts) - **New file** for background prefetching
 - [`src/components/HomeScreen.tsx`](../../src/components/HomeScreen.tsx) - Added prefetch call on mount
+- [`src/components/TopBar.tsx`](../../src/components/TopBar.tsx) - Added loading spinners on lazy modal buttons
 
 [back to top](#table-of-contents)
 
@@ -162,7 +190,15 @@ Called in HomeScreen on mount to prefetch after app is interactive.
 
 **Problem**: Safari doesn't support `requestIdleCallback`, which could leave modals un-prefetched.
 
-**Solution**: Added a 2-second timeout fallback for browsers without `requestIdleCallback` support.
+**Solution**: Added a 100ms timeout fallback for browsers without `requestIdleCallback` support. Fast enough to prefetch before user interaction, but after initial render completes.
+
+### Challenge 4: Settings Not a Separate Chunk
+
+**Problem**: Settings modal didn't appear as its own chunk in the build output despite being lazy loaded.
+
+**Investigation**: Settings ended up in a shared `index-*.js` chunk (72 KB) that Vite created for code shared between main and lazy components. This is because Settings depends on shared hooks and Firebase auth which are also used elsewhere.
+
+**Resolution**: This is acceptable - the shared chunk approach is a Vite optimization. The main win was deferring vis-network (558 KB), and the total initial bundle (591 KB + 72 KB shared = 663 KB) is still far smaller than the original 1,335 KB.
 
 [back to top](#table-of-contents)
 
@@ -208,13 +244,14 @@ Called in HomeScreen on mount to prefetch after app is interactive.
 |-----------|-------|---------|--------|
 | 1 | Initial lazy loading | Converted 4 modals to lazy() | Main: 1,335 KB → 1,156 KB (13% reduction) |
 | 2 | vis-network isolation | Added MemoryNetwork to lazy modals | Main: 1,156 KB → 591 KB (56% total reduction) |
+| 3 | UX improvements | Added button loading states, reduced prefetch delay | Better feedback for users |
 
 ### Testing Coverage
 
 - Build output verified with file size analysis
 - Chunk dependency chains verified with grep
 - Linting passed for all modified files
-- **Gap**: Runtime testing of lazy loading behavior not performed (manual testing recommended)
+- Runtime tested: app loads fast, modals work correctly
 
 [back to top](#table-of-contents)
 
@@ -222,11 +259,10 @@ Called in HomeScreen on mount to prefetch after app is interactive.
 
 ## Next Steps
 
-1. **Runtime Testing**: Manually test modal opening behavior on slow 3G to verify acceptable UX
+1. **Sentry Integration**: Plan for setting up Sentry to track lazy chunk load times and failures in production
 2. **FCP Verification**: Run side-by-side FCP comparison with pre-splitting build
 3. **Memory Testing**: Verify initial memory usage improved with deferred vis-network
-4. **Settings Chunk Investigation**: Settings module not appearing as separate chunk - may be inlined or shared
-5. **Consider Additional Optimizations**:
+4. **Consider Additional Optimizations**:
    - Lazy load WhatsNew component (has multiple version files)
    - Consider code splitting WidescreenLayout for mobile-only users
 

@@ -1,11 +1,13 @@
 /**
  * Prefetch lazy-loaded modal chunks after initial app load.
  * Uses requestIdleCallback to avoid competing with critical resources.
+ * Settings is prioritized as it's accessed most frequently.
  */
 export function prefetchModals() {
   const prefetch = () => {
-    // Prefetch heavy modal chunks in background
+    // Prefetch Settings first (most commonly accessed)
     import("@/components/modals/Settings")
+    // Then other modals in order of likely usage
     import("@/components/modals/ImageViewer")
     import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
     import("@/components/modals/MemoryNetwork")
@@ -17,7 +19,7 @@ export function prefetchModals() {
   if ("requestIdleCallback" in window) {
     requestIdleCallback(prefetch)
   } else {
-    // Fallback for Safari: prefetch after 2 seconds
-    setTimeout(prefetch, 2000)
+    // Fallback for Safari: prefetch quickly after initial render
+    setTimeout(prefetch, 100)
   }
 }
