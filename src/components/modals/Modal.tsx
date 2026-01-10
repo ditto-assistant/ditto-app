@@ -386,7 +386,10 @@ export default function Modal({
             onChange={handleTabChange}
             class="flex flex-col flex-1 overflow-hidden"
           >
-            <div class="overflow-x-auto scrollbar-thin">
+            <div
+              class="overflow-x-auto overflow-y-hidden scrollbar-thin"
+              style={{ "touch-action": "pan-x" }}
+            >
               <TabsList
                 class="h-12 w-max min-w-full bg-transparent justify-start px-2 rounded-none border-b border-border flex-nowrap"
                 ref={tabsContainerRef}

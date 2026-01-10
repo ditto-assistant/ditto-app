@@ -90,10 +90,11 @@ const modalRegistry: ModalRegistry = {
   },
 }
 
-// Component to handle dynamic toast offset based on PWA vs web
+// Component to handle dynamic toast offset based on PWA vs web and screen size
 const ToasterWrapper = () => {
   const { isPWA } = getPlatformInfo()
-  const offset = isPWA ? 120 : 80
+  const isSmallScreen = window.innerHeight < 700
+  const offset = isPWA ? (isSmallScreen ? 80 : 120) : isSmallScreen ? 50 : 80
 
   return (
     <Portal mount={document.getElementById("toast-root")!}>

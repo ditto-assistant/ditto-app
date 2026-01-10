@@ -203,7 +203,7 @@ const SubscriptionTabContent: Component = () => {
                   <CardTitle>Profile</CardTitle>
                 </CardHeader>
                 <CardContent class="space-y-4">
-                  <div class="flex items-center justify-between">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
                     <div class="flex items-center gap-3">
                       <img
                         src={userAvatar || undefined}
@@ -356,7 +356,7 @@ const SubscriptionTabContent: Component = () => {
                   <CardTitle>Billing & Payments</CardTitle>
                 </CardHeader>
                 <CardContent class="space-y-4">
-                  <div class="flex items-center justify-between">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
                     <div class="flex items-center gap-2">
                       <CreditCard class="h-5 w-5 text-muted-foreground" />
                       <span class="font-medium">Balance:</span>
