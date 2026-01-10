@@ -146,6 +146,19 @@ code {
     source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;
 }
 
+/* Force disable all sheet/sidebar animations - instant snap open/close */
+[data-slot="sheet-overlay"],
+[data-slot="sheet-content"],
+[data-slot="sheet-overlay"][data-closed],
+[data-slot="sheet-content"][data-closed],
+[data-slot="sheet-overlay"][data-expanded],
+[data-slot="sheet-content"][data-expanded] {
+  animation: none !important;
+  transition: none !important;
+  animation-duration: 0s !important;
+  transition-duration: 0s !important;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

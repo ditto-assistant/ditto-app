@@ -4,11 +4,8 @@ import { ComponentProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
-function Sheet({
-  forceMount = true,
-  ...props
-}: ComponentProps<typeof SheetPrimitive> & { forceMount?: boolean }) {
-  return <SheetPrimitive data-slot="sheet" forceMount={forceMount} {...props} />
+function Sheet({ ...props }: ComponentProps<typeof SheetPrimitive>) {
+  return <SheetPrimitive data-slot="sheet" {...props} />
 }
 
 function SheetTrigger({
@@ -36,12 +33,8 @@ function SheetOverlay({
   return (
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
-      class={cn(
-        "fixed inset-0 z-50 bg-black/50",
-        "transition-opacity duration-300 ease-in-out",
-        "opacity-0 pointer-events-none data-[expanded]:opacity-100 data-[expanded]:pointer-events-auto",
-        className
-      )}
+      class={cn("fixed inset-0 z-50 bg-black/50", className)}
+      style={{ animation: "none", transition: "none" }}
       {...props}
     />
   )
@@ -63,22 +56,19 @@ function SheetContent({
         data-side={side}
         class={cn(
           "bg-background fixed z-50 flex flex-col gap-4 shadow-lg",
-          "transition-transform duration-300 ease-in-out",
-          "pointer-events-none data-[expanded]:pointer-events-auto",
           side === "right" &&
-            "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm translate-x-full data-[expanded]:translate-x-0",
+            "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm",
           side === "left" &&
-            "inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm -translate-x-full data-[expanded]:translate-x-0",
-          side === "top" &&
-            "inset-x-0 top-0 h-auto border-b -translate-y-full data-[expanded]:translate-y-0",
-          side === "bottom" &&
-            "inset-x-0 bottom-0 h-auto border-t translate-y-full data-[expanded]:translate-y-0",
+            "inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm",
+          side === "top" && "inset-x-0 top-0 h-auto border-b",
+          side === "bottom" && "inset-x-0 bottom-0 h-auto border-t",
           className
         )}
+        style={{ animation: "none", transition: "none" }}
         {...props}
       >
         {children}
-        <SheetPrimitive.CloseButton class="ring-offset-background focus:ring-ring data-[expanded]:bg-secondary absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
+        <SheetPrimitive.CloseButton class="ring-offset-background focus:ring-ring absolute top-4 right-4 rounded-xs opacity-70 hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">
           <XIcon class="size-4" />
           <span class="sr-only">Close</span>
         </SheetPrimitive.CloseButton>

@@ -291,9 +291,29 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     }
   })
 
-  // Toggle collapse
+  // Toggle collapse with scroll position preservation
   const toggleCollapse = () => {
+    // Save scroll position before toggle
+    const scrollContainer = document.querySelector(
+      ".messages-scroll-view"
+    ) as HTMLElement | null
+    let scrollRatio = 0
+    if (scrollContainer) {
+      const maxScroll =
+        scrollContainer.scrollHeight - scrollContainer.clientHeight
+      scrollRatio = maxScroll > 0 ? scrollContainer.scrollTop / maxScroll : 0
+    }
+
     setIsCollapsed((prev) => !prev)
+
+    // Restore scroll position after DOM updates
+    requestAnimationFrame(() => {
+      if (scrollContainer) {
+        const newMaxScroll =
+          scrollContainer.scrollHeight - scrollContainer.clientHeight
+        scrollContainer.scrollTop = scrollRatio * newMaxScroll
+      }
+    })
   }
 
   // Prepare root node config for memory network

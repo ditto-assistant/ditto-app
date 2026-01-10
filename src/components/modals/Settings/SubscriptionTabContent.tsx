@@ -255,6 +255,41 @@ const SubscriptionTabContent: Component = () => {
                 </CardContent>
               </Card>
 
+              {/* Display Section */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Display</CardTitle>
+                </CardHeader>
+                <CardContent class="space-y-6">
+                  <div class="flex items-center justify-between">
+                    <span class="font-medium">Theme</span>
+                    <ModeToggle />
+                  </div>
+                  <div class="flex flex-col gap-2">
+                    <span class="font-medium">Font Size</span>
+                    <div class="flex gap-2">
+                      <For each={FONT_SIZE_OPTIONS}>
+                        {(size) => (
+                          <button
+                            onClick={() =>
+                              setFontSize(size as "small" | "medium" | "large")
+                            }
+                            aria-pressed={fontSize() === size}
+                            class={`px-3 py-1.5 rounded-md text-sm transition-colors ${
+                              fontSize() === size
+                                ? "bg-(--font-size-selector-selected) text-(--font-size-selector-selected-text) hover:opacity-90"
+                                : "bg-(--font-size-selector-unselected) text-(--font-size-selector-unselected-text) hover:bg-(--font-size-selector-unselected-hover)"
+                            }`}
+                          >
+                            {size.charAt(0).toUpperCase() + size.slice(1)}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
               {/* Subscription Section */}
               <Card>
                 <CardHeader>
@@ -376,41 +411,6 @@ const SubscriptionTabContent: Component = () => {
                     >
                       Buy Tokens
                     </Button>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Display Section */}
-              <Card>
-                <CardHeader>
-                  <CardTitle>Display</CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-6">
-                  <div class="flex items-center justify-between">
-                    <span class="font-medium">Theme</span>
-                    <ModeToggle />
-                  </div>
-                  <div class="flex flex-col gap-2">
-                    <span class="font-medium">Font Size</span>
-                    <div class="flex gap-2">
-                      <For each={FONT_SIZE_OPTIONS}>
-                        {(size) => (
-                          <button
-                            onClick={() =>
-                              setFontSize(size as "small" | "medium" | "large")
-                            }
-                            aria-pressed={fontSize() === size}
-                            class={`px-3 py-1.5 rounded-md text-sm transition-colors ${
-                              fontSize() === size
-                                ? "bg-(--font-size-selector-selected) text-(--font-size-selector-selected-text) hover:opacity-90"
-                                : "bg-(--font-size-selector-unselected) text-(--font-size-selector-unselected-text) hover:bg-(--font-size-selector-unselected-hover)"
-                            }`}
-                          >
-                            {size.charAt(0).toUpperCase() + size.slice(1)}
-                          </button>
-                        )}
-                      </For>
-                    </div>
                   </div>
                 </CardContent>
               </Card>

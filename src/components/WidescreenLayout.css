@@ -211,10 +211,7 @@
   position: relative;
   z-index: 2;
   padding: 0;
-  transition:
-    width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-    min-width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 0.2s ease;
+  /* No transitions - instant snap open/close */
   overflow: hidden;
 }
 
@@ -319,18 +316,18 @@
 
 /* Removed - let neural-dashboard-container handle its own styling */
 
-/* Smooth transitions */
+/* No transitions - instant snap open/close */
 .widescreen-layout,
 .widescreen-chat-container {
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* transition removed for instant snap */
 }
 
 .widescreen-chat-content {
-  transition: border-radius 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* transition removed for instant snap */
 }
 
 .widescreen-sidebar-content {
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* transition removed for instant snap */
 }
 
 /* Ensure TopBar adapts to rounded container */

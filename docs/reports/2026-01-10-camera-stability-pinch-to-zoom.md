@@ -231,8 +231,9 @@ After testing the implementation, the following feedback was collected:
 
 ### Issues Fixed After Feedback
 
-- **Camera button propagation**: Re-added `stopPropagation()` to camera button onClick handler
+- **Camera button propagation**: Re-added `stopPropagation()` to camera button onClick handler, then wrapped Button in `<span>` to isolate from TooltipTrigger's `asChild` prop merging
 - **ESC key support**: Added keyboard event listener to close camera modal on Escape key press (desktop)
+- **Tooltips on mobile**: Disabled tooltips on mobile devices - they linger after taps and are annoying UX. Modified `tooltip.tsx` to check `isMobile` and skip tooltip wrapper on mobile.
 
 [back to top](#table-of-contents)
 
