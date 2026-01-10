@@ -215,13 +215,66 @@ Removed redundant `stopPropagation()` and `preventDefault()` calls from camera a
 
 ---
 
-## Next Steps
+## User Feedback
 
-1. **Device Testing**: Test on physical iOS and Android devices to verify camera stability
-2. **Zoom Gesture Refinement**: Consider adding double-tap to reset zoom to 1x
-3. **Zoom Persistence**: Optionally persist zoom level between photo captures (currently resets on camera flip)
-4. **Accessibility**: Add voiceover announcements for zoom level changes
-5. **Performance**: Profile pinch-to-zoom on lower-end Android devices
-6. **Future Enhancement**: If lens switching is desired later, implement proper label detection after camera permission granted (when labels become available)
+After testing the implementation, the following feedback was collected:
+
+| Question | Response |
+|----------|----------|
+| Camera stability on iOS/Android? | Resolved - works well, pinch-to-zoom feels good |
+| Zoom range (1x-5x)? | Good range |
+| Zoom indicator timing (1.5s)? | Good, though users will need to discover pinch gesture on their own |
+| Flip button hidden on single camera? | Correct behavior |
+| Button propagation fixed? | **NO** - Camera button still propagated! Attachment button was fine. Also need ESC key to close on desktop |
+| Remember zoom level? | No - reset is correct behavior |
+| Additional features? | Flash toggle would be cool - front camera flashes screen white, back camera uses actual flash |
+
+### Issues Fixed After Feedback
+
+- **Camera button propagation**: Re-added `stopPropagation()` to camera button onClick handler
+- **ESC key support**: Added keyboard event listener to close camera modal on Escape key press (desktop)
+
+[back to top](#table-of-contents)
+
+---
+
+## Outstanding Issues & Next Session Plan
+
+The following items should be addressed in the next session:
+
+### 1. Flash Toggle Feature
+
+**Requirements:**
+- Add flash button to camera controls
+- **Front camera**: Flash screen white briefly before capture (simulates flash)
+- **Back camera**: Use device's actual flash/torch via MediaTrack capabilities
+
+**Implementation approach:**
+```typescript
+// Check if torch is available
+const videoTrack = stream.getVideoTracks()[0]
+const capabilities = videoTrack.getCapabilities()
+const hasTorch = capabilities.torch === true
+
+// Toggle torch for back camera
+await videoTrack.applyConstraints({ advanced: [{ torch: true }] })
+
+// Front camera: flash screen white
+<div class="absolute inset-0 bg-white animate-flash" />
+```
+
+### 2. Pinch-to-Zoom Discoverability
+
+- Users won't know pinch-to-zoom exists without being told
+- Consider: subtle hint text on first use, or onboarding tooltip
+- Low priority - power users will discover naturally
+
+### 3. Verification Checklist for Next Session
+
+- [ ] Test flash toggle on iOS (front + back)
+- [ ] Test flash toggle on Android (front + back)
+- [ ] Verify torch API availability detection works correctly
+- [ ] Ensure flash doesn't fire during preview, only on capture
+- [ ] Test ESC key closes camera on desktop browsers
 
 [back to top](#table-of-contents)

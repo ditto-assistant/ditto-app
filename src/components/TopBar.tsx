@@ -1,5 +1,11 @@
-import { Brain, LucideIcon, Settings, UserCheck } from "lucide-solid"
-import { Component, createMemo, JSX } from "solid-js"
+import {
+  Brain,
+  ChevronRight,
+  LucideIcon,
+  Settings,
+  UserCheck,
+} from "lucide-solid"
+import { Component, createMemo, JSX, Show } from "solid-js"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
@@ -7,12 +13,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { cn } from "@/lib/utils"
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
   const { theme } = useTheme()
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
   // Calculate effective theme
   const effectiveTheme = createMemo(() =>
@@ -42,14 +50,14 @@ const TopBar: Component = () => {
         aria-label="Main navigation"
         class="flex items-center justify-between w-full"
       >
-        {/* Left side - Memories button */}
+        {/* Left side - Settings button */}
         <TopBarButtonGroup>
           <TopBarIconButton
-            icon={Brain}
-            tooltip="Memories"
-            modalId="memories"
-            ariaLabel="Open memories dashboard"
-            iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
+            icon={Settings}
+            tooltip="Settings"
+            modalId="settings"
+            ariaLabel="Open settings"
+            iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
           />
         </TopBarButtonGroup>
 
@@ -58,7 +66,7 @@ const TopBar: Component = () => {
           <TopBarLogo />
         </div>
 
-        {/* Right - Personality and Settings buttons */}
+        {/* Right - Personality and Memories buttons */}
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={UserCheck}
@@ -67,12 +75,14 @@ const TopBar: Component = () => {
             ariaLabel="View personality assessments"
             iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
           />
+          {/* Brain button - with chevron indicator in widescreen to show it controls sidebar */}
           <TopBarIconButton
-            icon={Settings}
-            tooltip="Settings"
-            modalId="settings"
-            ariaLabel="Open settings"
-            iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
+            icon={Brain}
+            tooltip="Memories"
+            modalId="memories"
+            ariaLabel="Open memories dashboard"
+            iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
+            showChevron={isWidescreen()}
           />
         </TopBarButtonGroup>
       </nav>
@@ -89,6 +99,7 @@ interface TopBarIconButtonProps {
   iconClass?: string
   modalId: ModalId
   initialTabId?: string
+  showChevron?: boolean // Show chevron indicator (for widescreen sidebar toggle)
 }
 
 const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
@@ -107,13 +118,20 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
           onClick={modal.createOpenHandler(props.modalId, props.initialTabId)}
           aria-label={props.ariaLabel}
           class={cn(
-            "h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
+            "h-10 p-0 border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
             "hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80",
             "transition-all group",
-            "bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
+            "bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent",
+            // Widescreen sidebar toggle: wider button with chevron
+            props.showChevron
+              ? "w-14 rounded-l-full rounded-r-lg gap-0.5"
+              : "w-10 rounded-full"
           )}
         >
           <Icon class={iconClass()} />
+          <Show when={props.showChevron}>
+            <ChevronRight class="h-3 w-3 -ml-0.5 text-black/60 dark:text-cyan-400/70 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors" />
+          </Show>
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom">{props.tooltip}</TooltipContent>

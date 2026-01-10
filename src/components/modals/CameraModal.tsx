@@ -161,6 +161,19 @@ export default function CameraModal(props: CameraModalProps) {
     if (props.isOpen) {
       startCamera()
       document.body.style.overflow = "hidden"
+
+      // ESC key handler for desktop
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault()
+          props.onClose()
+        }
+      }
+      document.addEventListener("keydown", handleKeyDown)
+
+      return () => {
+        document.removeEventListener("keydown", handleKeyDown)
+      }
     } else {
       stopCameraFeed()
       document.body.style.overflow = ""
