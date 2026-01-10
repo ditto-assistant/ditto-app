@@ -165,11 +165,18 @@ export default function CameraModal(props: CameraModalProps) {
   }
 
   const toggleCamera = () => {
-    if (availableDevices().length <= 1) return
+    const devices = availableDevices()
+    if (devices.length <= 1) return
 
     triggerHaptic(HapticPattern.Medium)
     // Cycle to next camera device
-    setCurrentDeviceIndex((prev) => (prev + 1) % availableDevices().length)
+    const nextIndex = (currentDeviceIndex() + 1) % devices.length
+    setCurrentDeviceIndex(nextIndex)
+    // Actually switch to the new camera
+    const deviceId = devices[nextIndex]?.deviceId
+    if (deviceId) {
+      startCamera(deviceId)
+    }
   }
 
   // Determine if current camera is front-facing (for mirroring preview)
