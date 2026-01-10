@@ -1,14 +1,7 @@
+import { Slider as SliderPrimitive } from "@kobalte/core/slider"
 import { Info, Zap } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createSignal,
-  For,
-  Index,
-  Show,
-} from "solid-js"
+import { Component, createEffect, createSignal, Index, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
-import { Slider } from "@/components/ui/slider"
 import { useUser } from "@/hooks/useUser"
 import { cn } from "@/lib/utils"
 
@@ -19,43 +12,18 @@ interface MemorySliderProps {
   min?: number
   max?: number
   step?: number
-  debounceMs?: number
   onInfoClick?: () => void
   showLongTermLevels?: boolean
   minimumTier?: number
-}
-
-function useDebounce<T>(
-  callback: (...args: T[]) => void,
-  delay: number
-): [(...args: T[]) => void, () => boolean] {
-  let timeoutRef: ReturnType<typeof setTimeout> | null = null
-  const [isSaving, setIsSaving] = createSignal(false)
-
-  const debouncedCallback = (...args: T[]) => {
-    if (timeoutRef) {
-      clearTimeout(timeoutRef)
-    }
-    setIsSaving(true)
-    timeoutRef = setTimeout(() => {
-      callback(...args)
-      setIsSaving(false)
-      console.log("debouncedCallback", args)
-    }, delay)
-  }
-
-  return [debouncedCallback, isSaving]
+  disabled?: boolean
 }
 
 export const MemorySlider: Component<MemorySliderProps> = (props) => {
+  const min = props.min ?? 0
+  const max = props.max ?? 10
+  const step = props.step ?? 1
   const userQuery = useUser()
   const [localValues, setLocalValues] = createSignal<number[]>(props.values)
-
-  // Debounced callback to avoid spamming the API. Only called on *commit*.
-  const [debouncedOnChange] = useDebounce(
-    props.onChange,
-    props.debounceMs ?? 500
-  )
 
   // Keep local state in sync if parent props change (e.g. external reset)
   createEffect(() => {
@@ -66,34 +34,19 @@ export const MemorySlider: Component<MemorySliderProps> = (props) => {
     props.minimumTier !== undefined &&
     (userQuery.data?.planTier || 0) < props.minimumTier!
 
-  /**
-   * Fires on every slide movement -- updates local UI only.
-   * We purposefully do *not* call the debounced API hook here to
-   * keep the component snappy while dragging.
-   */
-  const handleSlideChange = (index: number) => (newValue: number[]) => {
-    const value = newValue[0]
-    // Functional update to avoid stale closures
-    setLocalValues((prev) => {
-      const next = [...prev]
-      next[index] = value
-      return next
-    })
-  }
+  const isDisabled = () => isLocked() || props.disabled
 
   /**
-   * Fires once the user releases the thumb. This is the place to
-   * propagate the change upstream (debounced).
+   * Fires once the user releases the thumb (pure uncontrolled pattern).
+   * No state updates during drag - slider manages its own internal state.
    */
   const handleSlideCommit = (index: number) => (newValue: number[]) => {
+    navigator.vibrate?.(10)
     const value = newValue[0]
-    setLocalValues((prev) => {
-      const next = [...prev]
-      next[index] = value
-      // Debounce API call on commit only
-      debouncedOnChange(next)
-      return next
-    })
+    const next = [...localValues()]
+    next[index] = value
+    setLocalValues(next)
+    props.onChange(next)
   }
 
   // Ensure we always have exactly 2 values for long-term memory
@@ -103,10 +56,6 @@ export const MemorySlider: Component<MemorySliderProps> = (props) => {
       ? [...vals.slice(0, 2), ...(vals.length < 2 ? [0] : [])]
       : vals
   }
-
-  const min = () => props.min ?? 0
-  const max = () => props.max ?? 10
-  const step = () => props.step ?? 1
 
   return (
     <div
@@ -145,20 +94,24 @@ export const MemorySlider: Component<MemorySliderProps> = (props) => {
               </Show>
               <div class="flex-1 flex items-center gap-2">
                 <span class="text-xs text-muted-foreground w-4 text-center">
-                  {min()}
+                  {min}
                 </span>
-                <Slider
+                <SliderPrimitive
                   defaultValue={[value()]}
-                  onValueChange={handleSlideChange(index)}
-                  onValueCommit={handleSlideCommit(index)}
-                  min={min()}
-                  max={max()}
-                  step={step()}
-                  disabled={isLocked()}
-                  class="flex-1"
-                />
+                  onChangeEnd={handleSlideCommit(index)}
+                  minValue={min}
+                  maxValue={max}
+                  step={step}
+                  disabled={isDisabled()}
+                  class="relative flex w-full touch-none items-center select-none flex-1 data-[disabled]:opacity-50"
+                >
+                  <SliderPrimitive.Track class="bg-muted relative grow overflow-hidden rounded-full h-1.5 w-full">
+                    <SliderPrimitive.Fill class="bg-primary absolute h-full" />
+                  </SliderPrimitive.Track>
+                  <SliderPrimitive.Thumb class="border-primary bg-background ring-ring/50 block size-4 shrink-0 rounded-full border shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50" />
+                </SliderPrimitive>
                 <span class="text-xs text-muted-foreground w-4 text-center">
-                  {max()}
+                  {max}
                 </span>
               </div>
             </div>

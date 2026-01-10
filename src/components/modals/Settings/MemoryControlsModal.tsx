@@ -2,7 +2,7 @@ import { X, Zap } from "lucide-solid"
 import { Component, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { MemorySlider } from "@/components/ui/sliders/MemorySlider"
-import { MEMORY_CONFIG } from "@/constants"
+import { DEFAULT_PREFERENCES, MEMORY_CONFIG } from "@/constants"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { MemoryVisualization } from "./MemoryVisualization"
@@ -33,7 +33,7 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
     if (!modelPrefs.preferences) return
     updatePreferences({
       memory: {
-        ...modelPrefs.modelPrefs.preferences!.memory,
+        ...modelPrefs.preferences!.memory,
         shortTermMemoryCount: newValues[0],
       },
     })
@@ -48,7 +48,7 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
     }
     updatePreferences({
       memory: {
-        ...modelPrefs.modelPrefs.preferences!.memory,
+        ...modelPrefs.preferences!.memory,
         longTermMemoryChain: finalValues,
       },
     })
@@ -70,6 +70,7 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
             step={MEMORY_CONFIG.shortTerm.step}
             onInfoClick={() => setShowShortTermInfo(true)}
             minimumTier={minimumTier()}
+            disabled={modelPrefs.isPending}
           />
           <Show when={showShortTermInfo()}>
             <div class="absolute top-0 left-0 right-0 bg-background border rounded-lg p-4 shadow-lg z-10">
@@ -108,6 +109,7 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
             onInfoClick={() => setShowLongTermInfo(true)}
             showLongTermLevels
             minimumTier={minimumTier()}
+            disabled={modelPrefs.isPending}
           />
           <Show when={showLongTermInfo()}>
             <div class="absolute top-0 left-0 right-0 bg-background border rounded-lg p-4 shadow-lg z-10">
@@ -140,14 +142,18 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
           <div class="h-64">
             <MemoryVisualization
               shortTermCount={
-                modelPrefs.preferences!.memory.shortTermMemoryCount
+                modelPrefs.preferences?.memory?.shortTermMemoryCount ??
+                DEFAULT_PREFERENCES.memory.shortTermMemoryCount
               }
               longTermLevel1={
-                modelPrefs.preferences!.memory.longTermMemoryChain[0] || 0
+                modelPrefs.preferences?.memory?.longTermMemoryChain?.[0] ??
+                DEFAULT_PREFERENCES.memory.longTermMemoryChain[0]
               }
               longTermLevel2={
-                modelPrefs.preferences!.memory.longTermMemoryChain[1] || 0
+                modelPrefs.preferences?.memory?.longTermMemoryChain?.[1] ??
+                DEFAULT_PREFERENCES.memory.longTermMemoryChain[1]
               }
+              isPending={modelPrefs.isPending}
               class="w-full h-full"
             />
           </div>
