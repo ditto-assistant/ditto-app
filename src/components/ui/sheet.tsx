@@ -56,15 +56,17 @@ function SheetContent({
       <SheetPrimitive.Content
         data-slot="sheet-content"
         class={cn(
-          "bg-background data-[expanded]:animate-in data-[closed]:animate-out fixed z-50 flex flex-col gap-4 shadow-lg transition ease-in-out data-[closed]:duration-300 data-[expanded]:duration-500",
+          "bg-background fixed z-50 flex flex-col gap-4 shadow-lg",
+          "data-[expanded]:animate-in data-[closed]:animate-out",
+          "data-[expanded]:duration-300 data-[closed]:duration-300",
           side === "right" &&
-            "data-[closed]:slide-out-to-right data-[expanded]:slide-in-from-right inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm",
+            "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm data-[expanded]:slide-in-from-right data-[closed]:slide-out-to-right",
           side === "left" &&
-            "data-[closed]:slide-out-to-left data-[expanded]:slide-in-from-left inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm",
+            "inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm data-[expanded]:slide-in-from-left data-[closed]:slide-out-to-left",
           side === "top" &&
-            "data-[closed]:slide-out-to-top data-[expanded]:slide-in-from-top inset-x-0 top-0 h-auto border-b",
+            "inset-x-0 top-0 h-auto border-b data-[expanded]:slide-in-from-top data-[closed]:slide-out-to-top",
           side === "bottom" &&
-            "data-[closed]:slide-out-to-bottom data-[expanded]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t",
+            "inset-x-0 bottom-0 h-auto border-t data-[expanded]:slide-in-from-bottom data-[closed]:slide-out-to-bottom",
           className
         )}
         {...props}
