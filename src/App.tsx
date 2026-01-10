@@ -145,20 +145,27 @@ const modalRegistry: ModalRegistry = {
     ),
   },
   memories: {
-    // Memories - instant modal shell with detailed skeleton, lazy content
-    // Uses createResource with suspense:false so skeleton only shows during chunk load
+    // Memories - use LazyShow since MemoriesDashboardOverlay renders its own Modal
+    // with lifted state for layout mode and header buttons
     component: () => (
-      <LazyModal
-        id="memories"
-        title="Neural Memory Network"
-        icon={<Brain class="h-5 w-5 text-cyan-500" />}
-        skeleton={<MemoriesSkeleton />}
+      <LazyShow
         load={() =>
           import(
-            "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
+            "@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay"
           )
         }
-      />
+        fallback={
+          <Modal
+            id="memories"
+            title="Neural Memory Network"
+            icon={<Brain class="h-5 w-5 text-cyan-500" />}
+          >
+            <MemoriesSkeleton />
+          </Modal>
+        }
+      >
+        {(MemoriesOverlay) => <MemoriesOverlay />}
+      </LazyShow>
     ),
   },
   memoryNetwork: {

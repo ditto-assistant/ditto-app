@@ -377,14 +377,10 @@
 
 .neural-dashboard-header {
   backdrop-filter: blur(20px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(0, 0, 0, 0.4);
   min-height: 0;
   transition: all 0.3s ease;
+  /* Background and border set via Tailwind in component for theme support */
 }
-
-/* Light mode header - now uses dark theme styling for consistency */
-/* Background is set via Tailwind class in component */
 
 .neural-dashboard-search-input {
   background: rgba(255, 255, 255, 0.1);

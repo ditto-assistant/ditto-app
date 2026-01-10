@@ -1,7 +1,8 @@
-import { RotateCcw, X } from "lucide-solid"
-import { createSignal, Show } from "solid-js"
+import { ArrowLeft, RotateCcw } from "lucide-solid"
+import { createSignal } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import MemoriesDashboardContent from "./MemoriesDashboardContent"
 import "@/components/modals/MemoryNetwork.css"
 
@@ -25,46 +26,44 @@ export default function MemoriesDashboardOverlay() {
     setDashboardLayoutMode("compact")
   }
 
-  // Back button for closing graph view (shown only in fullscreen mode)
-  const backButton = () => (
-    <Show when={dashboardLayoutMode() === "fullscreen"}>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleCloseGraph}
-        class="gap-1.5 text-muted-foreground hover:text-foreground"
-      >
-        <X class="h-4 w-4" />
-        <span class="hidden sm:inline">Close Graph</span>
-      </Button>
-    </Show>
-  )
-
-  // Reset button (shown only in fullscreen mode, disabled when already on top subjects)
-  const resetButton = () => (
-    <Show when={dashboardLayoutMode() === "fullscreen"}>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleReset}
-        class="gap-1.5 text-muted-foreground hover:text-foreground"
-        disabled={isTopSubjects()}
-      >
-        <RotateCcw class="h-4 w-4" />
-        <span class="hidden sm:inline">Reset</span>
-      </Button>
-    </Show>
-  )
-
   return (
     <Modal
       id="memories"
       title="Neural Memory Network"
-      headerLeftContent={backButton()}
-      headerRightContent={resetButton()}
+      headerLeftContent={
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={handleCloseGraph}
+          class={cn(
+            "gap-1.5 text-muted-foreground hover:text-foreground transition-opacity",
+            dashboardLayoutMode() !== "fullscreen" &&
+              "opacity-0 pointer-events-none w-0 overflow-hidden"
+          )}
+        >
+          <ArrowLeft class="h-4 w-4" />
+          <span class="hidden sm:inline">Back</span>
+        </Button>
+      }
+      headerRightContent={
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={handleReset}
+          class={cn(
+            "gap-1.5 text-muted-foreground hover:text-foreground transition-opacity",
+            dashboardLayoutMode() !== "fullscreen" &&
+              "opacity-0 pointer-events-none w-0 overflow-hidden"
+          )}
+          disabled={isTopSubjects()}
+        >
+          <RotateCcw class="h-4 w-4" />
+          <span class="hidden sm:inline">Reset</span>
+        </Button>
+      }
     >
       <MemoriesDashboardContent
-        dashboardLayoutMode={dashboardLayoutMode()}
+        getDashboardLayoutMode={dashboardLayoutMode}
         setDashboardLayoutMode={setDashboardLayoutMode}
         onTopSubjectsChange={setIsTopSubjects}
         onResetReady={(resetFn) => {

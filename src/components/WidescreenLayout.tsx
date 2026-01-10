@@ -52,6 +52,11 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   // Track whether to show dashboard or individual message network
   const [showDashboard, setShowDashboard] = createSignal(true)
 
+  // Dashboard layout mode for MemoriesDashboardContent
+  const [dashboardLayoutMode, setDashboardLayoutMode] = createSignal<
+    "compact" | "fullscreen"
+  >("compact")
+
   // Calculate effective theme
   const effectiveTheme = () => {
     const currentTheme = theme()
@@ -495,7 +500,10 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                       </Show>
                     }
                   >
-                    <MemoriesDashboardContent />
+                    <MemoriesDashboardContent
+                      getDashboardLayoutMode={dashboardLayoutMode}
+                      setDashboardLayoutMode={setDashboardLayoutMode}
+                    />
                   </Show>
                 </Show>
               </div>

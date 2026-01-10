@@ -1,4 +1,4 @@
-import { Brain, Loader2, Maximize2, Target } from "lucide-solid"
+import { Brain, Loader2, Maximize2, RotateCcw, Target } from "lucide-solid"
 import {
   createEffect,
   createMemo,
@@ -38,7 +38,7 @@ interface NetworkState {
 }
 
 interface MemoriesDashboardContentProps {
-  dashboardLayoutMode: "compact" | "fullscreen"
+  getDashboardLayoutMode: () => "compact" | "fullscreen"
   setDashboardLayoutMode: Setter<"compact" | "fullscreen">
   onTopSubjectsChange?: (isTopSubjects: boolean) => void
   onResetReady?: (resetFn: () => void) => void
@@ -141,7 +141,7 @@ export default function MemoriesDashboardContent(
 
   // Handle view mode change - if switching to cards and not in fullscreen, go fullscreen first
   const handleViewModeChange = (mode: "cards" | "graph") => {
-    if (mode === "cards" && props.dashboardLayoutMode !== "fullscreen") {
+    if (mode === "cards" && props.getDashboardLayoutMode() !== "fullscreen") {
       // Switch to fullscreen first, then set cards mode
       props.setDashboardLayoutMode("fullscreen")
       // Use setTimeout to ensure fullscreen mode is set before switching view mode
@@ -312,10 +312,15 @@ export default function MemoriesDashboardContent(
     }
   })
 
+  // Create reactive accessor for layout mode comparison
+  const isCompactMode = createMemo(
+    () => props.getDashboardLayoutMode() === "compact"
+  )
+
   // Use Show for reactive rendering based on layout mode
   return (
     <Show
-      when={props.dashboardLayoutMode === "compact"}
+      when={isCompactMode()}
       fallback={
         <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
           {/* Network Visualization */}

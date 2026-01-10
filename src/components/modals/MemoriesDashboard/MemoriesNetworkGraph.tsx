@@ -177,7 +177,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
   >("graph")
 
   // Use external viewMode if provided, otherwise use internal state
-  const viewMode = () => props.viewMode ?? internalViewMode()
+  // Use createMemo to ensure proper reactivity when props.viewMode changes
+  const viewMode = createMemo(() => props.viewMode ?? internalViewMode())
   const setViewMode = (mode: "cards" | "graph") => {
     if (props.onViewModeChange) {
       props.onViewModeChange(mode)
@@ -1247,7 +1248,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       >
         {/* Unified Header Controls - now part of the graph component - hidden for minimap */}
         <Show when={context() !== "minimap"}>
-          <div class="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border/50 bg-[rgba(18,18,18,0.9)]">
+          <div class="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border bg-background/95">
             {/* Top Row - Compact Controls */}
             <div class="flex items-center justify-between p-3">
               {/* Left Side - View Toggle */}
