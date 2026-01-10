@@ -108,6 +108,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   // Don't render memory network for optimistic messages - wait for complete response
 
   // Listen for memories modal opening in widescreen mode
+  // Toggle sidebar: if dashboard is showing and expanded, collapse; otherwise expand and show dashboard
   // SolidJS: createEffect auto-tracks reactive dependencies
   createEffect(() => {
     if (!isWidescreen()) return
@@ -115,11 +116,17 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     const checkModalState = () => {
       const modalState = modal.getModalState("memories")
       if (modalState) {
-        // Modal is open, show dashboard in sidebar instead
-        setShowDashboard(true)
-        setIsCollapsed(false)
-        // Close the modal since we're showing it in sidebar
+        // Close the modal since we're handling it in sidebar
         modal.createCloseHandler("memories")()
+
+        // Toggle behavior: if dashboard is already showing and sidebar is open, collapse it
+        if (showDashboard() && !isCollapsed()) {
+          setIsCollapsed(true)
+        } else {
+          // Otherwise, show dashboard and expand sidebar
+          setShowDashboard(true)
+          setIsCollapsed(false)
+        }
       }
     }
 
