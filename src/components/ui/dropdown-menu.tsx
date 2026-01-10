@@ -4,8 +4,12 @@ import { ComponentProps, JSX, splitProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
-function DropdownMenu(props: { children: JSX.Element }) {
-  return <DropdownMenuPrimitive>{props.children}</DropdownMenuPrimitive>
+function DropdownMenu(props: { children: JSX.Element; modal?: boolean }) {
+  return (
+    <DropdownMenuPrimitive modal={props.modal}>
+      {props.children}
+    </DropdownMenuPrimitive>
+  )
 }
 
 function DropdownMenuPortal(

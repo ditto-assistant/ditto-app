@@ -60,23 +60,33 @@ export function ThemeProvider(props: ThemeProviderProps) {
     return currentTheme
   })
 
-  // Apply theme class to document
+  // Apply theme class to document and update theme-color meta tag
   createEffect(() => {
     const root = window.document.documentElement
 
     root.classList.remove("light", "dark")
 
+    let resolvedTheme: "light" | "dark"
     if (theme() === "system") {
-      const systemTheme = window.matchMedia("(prefers-color-scheme: dark)")
-        .matches
+      resolvedTheme = window.matchMedia("(prefers-color-scheme: dark)").matches
         ? "dark"
         : "light"
-
-      root.classList.add(systemTheme)
-      return
+    } else {
+      resolvedTheme = theme() as "light" | "dark"
     }
 
-    root.classList.add(theme())
+    root.classList.add(resolvedTheme)
+
+    // Update theme-color meta tag for iOS safe area
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]')
+    if (themeColorMeta) {
+      // Light mode: off-white to match header/footer gradient
+      // Dark mode: dark background
+      themeColorMeta.setAttribute(
+        "content",
+        resolvedTheme === "light" ? "#f8f9fa" : "#121212"
+      )
+    }
   })
 
   // Initialize font size from local storage
