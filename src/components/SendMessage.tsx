@@ -846,13 +846,9 @@ export default function SendMessage(props: SendMessageProps) {
             ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
             : "rgba(18, 18, 18, 0.9)",
         "padding-bottom":
-          isIOS && isPWA
-            ? `0px`
-            : isPWA && !isIOS
-              ? `${safeAreaBottom}px`
-              : isIOS
-                ? `${safeAreaBottom}px`
-                : "env(safe-area-inset-bottom)",
+          isPWA || isIOS
+            ? `${safeAreaBottom}px`
+            : "env(safe-area-inset-bottom)",
       }}
     >
       {/* Audio controls - attached above SendMessage form */}
