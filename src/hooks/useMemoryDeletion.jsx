@@ -89,7 +89,7 @@ export const createMemoryDeletion = () => {
       ),
       confirmLabel: "Delete",
       cancelLabel: "Cancel",
-      variant: "danger",
+      variant: "destructive",
       onConfirm: () => deleteMemory(docId, options),
     })
   }
