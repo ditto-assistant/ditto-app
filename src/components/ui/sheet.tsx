@@ -4,8 +4,11 @@ import { ComponentProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
-function Sheet({ ...props }: ComponentProps<typeof SheetPrimitive>) {
-  return <SheetPrimitive data-slot="sheet" {...props} />
+function Sheet({
+  forceMount = true,
+  ...props
+}: ComponentProps<typeof SheetPrimitive> & { forceMount?: boolean }) {
+  return <SheetPrimitive data-slot="sheet" forceMount={forceMount} {...props} />
 }
 
 function SheetTrigger({
@@ -34,7 +37,9 @@ function SheetOverlay({
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
       class={cn(
-        "data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-black/50",
+        "fixed inset-0 z-50 bg-black/50",
+        "transition-opacity duration-300 ease-in-out",
+        "opacity-0 pointer-events-none data-[expanded]:opacity-100 data-[expanded]:pointer-events-auto",
         className
       )}
       {...props}
@@ -55,18 +60,19 @@ function SheetContent({
       <SheetOverlay />
       <SheetPrimitive.Content
         data-slot="sheet-content"
+        data-side={side}
         class={cn(
           "bg-background fixed z-50 flex flex-col gap-4 shadow-lg",
-          "data-[expanded]:animate-in data-[closed]:animate-out",
-          "data-[expanded]:duration-300 data-[closed]:duration-300",
+          "transition-transform duration-300 ease-in-out",
+          "pointer-events-none data-[expanded]:pointer-events-auto",
           side === "right" &&
-            "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm data-[expanded]:slide-in-from-right data-[closed]:slide-out-to-right",
+            "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm translate-x-full data-[expanded]:translate-x-0",
           side === "left" &&
-            "inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm data-[expanded]:slide-in-from-left data-[closed]:slide-out-to-left",
+            "inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm -translate-x-full data-[expanded]:translate-x-0",
           side === "top" &&
-            "inset-x-0 top-0 h-auto border-b data-[expanded]:slide-in-from-top data-[closed]:slide-out-to-top",
+            "inset-x-0 top-0 h-auto border-b -translate-y-full data-[expanded]:translate-y-0",
           side === "bottom" &&
-            "inset-x-0 bottom-0 h-auto border-t data-[expanded]:slide-in-from-bottom data-[closed]:slide-out-to-bottom",
+            "inset-x-0 bottom-0 h-auto border-t translate-y-full data-[expanded]:translate-y-0",
           className
         )}
         {...props}
