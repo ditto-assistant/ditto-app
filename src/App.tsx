@@ -18,6 +18,7 @@ import LazyModal from "@/components/modals/LazyModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
 import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
+import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -73,15 +74,10 @@ const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 
 // Lazy load heavy modal CONTENT components (prefetched after initial load)
 // Modal shells appear instantly with skeletons, content loads lazily
-// Note: Settings and MemoriesDashboardContent are loaded via LazyShow/LazyModal load props
+// Note: Settings, MemoriesDashboardContent, and PersonalityAssessmentOverlay
+// are loaded via LazyShow/LazyModal load props for instant skeleton display
 const ImageViewer = lazy(() => import("@/components/modals/ImageViewer"))
 const MemoryNetwork = lazy(() => import("@/components/modals/MemoryNetwork"))
-const PersonalityAssessmentOverlay = lazy(
-  () =>
-    import(
-      "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
-    )
-)
 
 // Simple inline skeleton content - subtle opacity animation, no scaling
 const SimpleSkeleton = () => (
@@ -100,6 +96,13 @@ const SimpleSkeleton = () => (
 const SettingsSkeletonModal = () => (
   <Modal id="settings" title="Settings">
     <SimpleSkeleton />
+  </Modal>
+)
+
+// Full skeleton modal for Personality which renders its own Modal internally
+const PersonalitySkeletonModal = () => (
+  <Modal id="personalityAssessments" title="How Well Does Ditto Know You?">
+    <PersonalitySkeleton />
   </Modal>
 )
 
@@ -169,11 +172,18 @@ const modalRegistry: ModalRegistry = {
     component: () => <MemoryNodeModal />,
   },
   personalityAssessments: {
-    // Personality has nice internal loading states - let it handle its own loading
+    // Personality - use LazyShow so only chunk load shows skeleton, not internal data fetches
     component: () => (
-      <Suspense>
-        <PersonalityAssessmentOverlay />
-      </Suspense>
+      <LazyShow
+        load={() =>
+          import(
+            "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
+          )
+        }
+        fallback={<PersonalitySkeletonModal />}
+      >
+        {(PersonalityOverlay) => <PersonalityOverlay />}
+      </LazyShow>
     ),
   },
   whatsNew: {
