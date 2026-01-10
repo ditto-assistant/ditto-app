@@ -7,7 +7,6 @@ import {
 } from "lucide-solid"
 import { createEffect, createSignal, JSX, Show } from "solid-js"
 import { Memory } from "@/api/memories"
-import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import MemoriesDashboardContent from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import { useTheme } from "@/components/theme-provider"
@@ -342,8 +341,6 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
             {/* SendMessage at bottom */}
             <div class="flex-shrink-0">{props.sendMessage}</div>
           </div>
-          {/* Audio controls overlay - rendered via portal, doesn't affect layout */}
-          <AudioControlsOverlay />
         </>
       }
     >
@@ -520,8 +517,6 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
             </Show>
           </div>
         </div>
-        {/* Audio controls overlay - rendered via portal, doesn't affect layout */}
-        <AudioControlsOverlay />
       </div>
     </Show>
   )

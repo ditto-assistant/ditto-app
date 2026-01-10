@@ -19,6 +19,7 @@ import {
   prompt,
 } from "@/api/LLM"
 import { uploadFile, uploadImage } from "@/api/userContent"
+import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -51,6 +52,7 @@ import { useMediaViewer } from "@/hooks/useImageViewer"
 import { createMemoryStats, stringifyTopSubjects } from "@/hooks/useMemoryStats"
 import { useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
@@ -110,6 +112,8 @@ export default function SendMessage(props: SendMessageProps) {
   const [autoScroll, setAutoScroll] = createSignal(false)
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
+  const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
+  const showAudioControls = () => isReadAloudSupported() && currentPairId()
   const showSalesPitch = createMemo(
     () => paymentError() || (user.data?.balance ?? 1_000_000_000) <= 0
   )
@@ -851,6 +855,11 @@ export default function SendMessage(props: SendMessageProps) {
                 : "env(safe-area-inset-bottom)",
       }}
     >
+      {/* Audio controls - attached above SendMessage form */}
+      <Show when={showAudioControls()}>
+        <AudioControlsOverlay />
+      </Show>
+
       <form
         class="px-3 py-2 relative w-full"
         onSubmit={handleSubmit}
