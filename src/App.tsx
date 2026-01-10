@@ -332,17 +332,13 @@ function App() {
                                             <Route
                                               path="/"
                                               component={() => (
-                                                <Suspense
-                                                  fallback={
-                                                    <FullScreenSpinner />
-                                                  }
-                                                >
-                                                  <AuthenticatedRoute>
-                                                    <Layout class="main-layout">
+                                                <AuthenticatedRoute>
+                                                  <Layout class="main-layout">
+                                                    <Suspense fallback={null}>
                                                       <HomeScreen />
-                                                    </Layout>
-                                                  </AuthenticatedRoute>
-                                                </Suspense>
+                                                    </Suspense>
+                                                  </Layout>
+                                                </AuthenticatedRoute>
                                               )}
                                             />
                                           </Route>

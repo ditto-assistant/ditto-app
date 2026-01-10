@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { createMemorySyncContext } from "@/contexts/MemorySyncContext"
+import { useAuth } from "@/hooks/useAuth"
 import {
   OptimisticMemory,
   useConversationHistory,
@@ -710,6 +711,7 @@ const ChatFeed: Component = () => {
   const { syncsInProgress, checkStatuses, isStreaming } =
     createMemorySyncContext()
   const { isWaitingForResponse } = useComposeContext()
+  const { isLoading: isAuthLoading } = useAuth()
 
   // Initialize last assistant message ID on mount or when messages first load
   createEffect(() => {
@@ -1037,10 +1039,15 @@ const ChatFeed: Component = () => {
         </div>
       )}
 
-      {conversationHistory.isLoading ? (
+      {isAuthLoading() ? (
         <div class="empty-chat-message">
           <div class="loading-spinner"></div>
-          <p>Loading conversation...</p>
+          <p>Signing in...</p>
+        </div>
+      ) : conversationHistory.isLoading ? (
+        <div class="empty-chat-message">
+          <div class="loading-spinner"></div>
+          <p>Loading your conversations...</p>
         </div>
       ) : messages().length > 0 || optimisticMessage() ? (
         <CustomScrollToBottom

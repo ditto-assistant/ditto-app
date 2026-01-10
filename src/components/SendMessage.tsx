@@ -105,7 +105,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { triggerSync } = createMemorySyncContext()
   const modal = useModal()
   const openSubscriptionsTab = modal.createOpenHandler("settings", "general")
-  const { user: authUser } = useAuth()
+  const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const memoryStats = createMemoryStats()
   const [paymentError, setPaymentError] = createSignal(false)
@@ -861,11 +861,7 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <form
-          class="px-3 py-2 relative w-full"
-          onSubmit={handleSubmit}
-          onPaste={handlePaste}
-        >
+        <div class="px-3 py-2 relative w-full" onPaste={handlePaste}>
           {showSalesPitch() ? (
             <Card class="w-full border-none shadow-none bg-transparent">
               <CardHeader class="p-3 pb-1">
@@ -916,21 +912,25 @@ export default function SendMessage(props: SendMessageProps) {
                   value={message()}
                   onInput={handleTextareaChange}
                   placeholder={
-                    isWaitingForResponse()
-                      ? "Ditto is responding..."
-                      : "Message Ditto"
+                    isAuthLoading()
+                      ? "Signing in..."
+                      : isWaitingForResponse()
+                        ? "Ditto is responding..."
+                        : "Message Ditto"
                   }
-                  disabled={isUploading()}
+                  disabled={isUploading() || isAuthLoading()}
                   class={textareaClass()}
                   style={{
                     "background-color":
                       effectiveTheme() === "light" ? "#ffffff" : undefined,
-                    opacity: isUploading()
-                      ? 0.6
-                      : isWaitingForResponse()
-                        ? 0.85
-                        : 1,
-                    cursor: isUploading() ? "not-allowed" : "text",
+                    opacity:
+                      isUploading() || isAuthLoading()
+                        ? 0.6
+                        : isWaitingForResponse()
+                          ? 0.85
+                          : 1,
+                    cursor:
+                      isUploading() || isAuthLoading() ? "not-allowed" : "text",
                   }}
                 />
               </div>
@@ -961,24 +961,17 @@ export default function SendMessage(props: SendMessageProps) {
                   {hasCamera() && (
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={(e) => {
-                              e.preventDefault()
-                              e.stopPropagation()
-                              props.onCameraOpen()
-                            }}
-                            disabled={isUploading()}
-                            aria-label="Open camera"
-                            class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Camera class="h-5 w-5" />
-                          </Button>
-                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => props.onCameraOpen()}
+                          disabled={isUploading()}
+                          aria-label="Open camera"
+                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          onPointerDown={vibrateLight}
+                        >
+                          <Camera class="h-5 w-5" />
+                        </Button>
                       </TooltipTrigger>
                       <TooltipContent>
                         {isUploading() ? "Uploading files..." : "Camera"}
@@ -988,26 +981,18 @@ export default function SendMessage(props: SendMessageProps) {
 
                   {/* Media dropdown menu */}
                   <DropdownMenu>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            disabled={isUploading()}
-                            aria-label="Add media"
-                            class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Paperclip class="h-5 w-5" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Add media"}
-                      </TooltipContent>
-                    </Tooltip>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        disabled={isUploading()}
+                        aria-label="Add media"
+                        class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        onPointerDown={vibrateLight}
+                      >
+                        <Paperclip class="h-5 w-5" />
+                      </Button>
+                    </DropdownMenuTrigger>
                     <DropdownMenuContent align="start">
                       <DropdownMenuItem
                         onClick={handleGalleryClick}
@@ -1049,12 +1034,18 @@ export default function SendMessage(props: SendMessageProps) {
                           <Button
                             variant="ghost"
                             size="icon"
-                            type="submit"
-                            disabled={showSalesPitch() || isUploading()}
+                            onClick={() => handleSubmit()}
+                            disabled={
+                              showSalesPitch() ||
+                              isUploading() ||
+                              isAuthLoading()
+                            }
                             aria-label={
-                              isUploading()
-                                ? "Uploading files..."
-                                : "Send message"
+                              isAuthLoading()
+                                ? "Signing in..."
+                                : isUploading()
+                                  ? "Uploading files..."
+                                  : "Send message"
                             }
                             class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                             onPointerDown={vibrateLight}
@@ -1066,7 +1057,6 @@ export default function SendMessage(props: SendMessageProps) {
                         <Button
                           variant="destructive"
                           size="icon"
-                          type="button"
                           onClick={handleStopGeneration}
                           aria-label="Stop generation"
                           class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
@@ -1079,11 +1069,13 @@ export default function SendMessage(props: SendMessageProps) {
                     <TooltipContent>
                       {showSalesPitch()
                         ? "You need tokens to use this model"
-                        : isUploading()
-                          ? "Uploading files..."
-                          : isWaitingForResponse()
-                            ? "Stop generation"
-                            : "Send message"}
+                        : isAuthLoading()
+                          ? "Signing in..."
+                          : isUploading()
+                            ? "Uploading files..."
+                            : isWaitingForResponse()
+                              ? "Stop generation"
+                              : "Send message"}
                     </TooltipContent>
                   </Tooltip>
                 </div>
@@ -1206,7 +1198,7 @@ export default function SendMessage(props: SendMessageProps) {
               </For>
             </div>
           </Show>
-        </form>
+        </div>
       </div>
     </div>
   )

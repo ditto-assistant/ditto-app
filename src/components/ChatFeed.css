@@ -205,6 +205,8 @@
   text-align: center;
   padding: 20px;
   font-size: var(--font-size-default);
+  /* Smooth transition between loading states */
+  transition: opacity 200ms ease-in-out;
 }
 
 @keyframes spin {
