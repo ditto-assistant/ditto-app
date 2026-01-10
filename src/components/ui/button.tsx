@@ -65,6 +65,7 @@ function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
   return (
     <Polymorphic
       as={local.as || "button"}
+      type={local.as ? undefined : "button"}
       data-slot="button"
       class={cn(
         buttonVariants({ variant: local.variant, size: local.size }),

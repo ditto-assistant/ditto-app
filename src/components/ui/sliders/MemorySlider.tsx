@@ -103,12 +103,17 @@ export const MemorySlider: Component<MemorySliderProps> = (props) => {
                   maxValue={max}
                   step={step}
                   disabled={isDisabled()}
+                  aria-label={
+                    props.showLongTermLevels
+                      ? `${props.label} Level ${index + 1}`
+                      : props.label
+                  }
                   class="relative flex w-full touch-none items-center select-none flex-1 data-[disabled]:opacity-50"
                 >
-                  <SliderPrimitive.Track class="bg-muted relative grow overflow-hidden rounded-full h-1.5 w-full">
+                  <SliderPrimitive.Track class="bg-muted relative grow overflow-hidden rounded-full h-3 w-full">
                     <SliderPrimitive.Fill class="bg-primary absolute h-full" />
                   </SliderPrimitive.Track>
-                  <SliderPrimitive.Thumb class="border-primary bg-background ring-ring/50 block size-4 shrink-0 rounded-full border shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50" />
+                  <SliderPrimitive.Thumb class="border-primary bg-background ring-ring/50 block size-7 shrink-0 rounded-full border-2 shadow-md transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50" />
                 </SliderPrimitive>
                 <span class="text-xs text-muted-foreground w-4 text-center">
                   {max}

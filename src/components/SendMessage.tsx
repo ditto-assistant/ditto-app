@@ -965,11 +965,7 @@ export default function SendMessage(props: SendMessageProps) {
                           type="button"
                           variant="ghost"
                           size="icon"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            e.preventDefault()
-                            props.onCameraOpen()
-                          }}
+                          onClick={() => props.onCameraOpen()}
                           disabled={isUploading()}
                           aria-label="Open camera"
                           class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"

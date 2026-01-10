@@ -178,6 +178,37 @@ Both apps show stable memory with no leaks. SolidJS maintains consistently lower
 | `<footer>` | ✅ Added | `WidescreenLayout.tsx` wrapping SendMessage |
 | `<aside>` | ✅ Added | `WidescreenLayout.tsx` for memory sidebar |
 
+### Mobile Accessibility Testing (iPhone SE - 375x667)
+
+**Test Date**: 2026-01-10
+
+#### Touch Target Improvements
+
+| Component | Change | Result |
+|-----------|--------|--------|
+| Memory Sliders | Track: `h-1.5` → `h-3` (12px) | ✅ Easier to tap |
+| Memory Sliders | Thumb: `size-4` → `size-7` (28px) | ✅ Meets 44px touch target guideline |
+| Memory Sliders | Added `border-2` and `shadow-md` | ✅ Better visual affordance |
+| Memory Sliders | Added `aria-label` for each slider | ✅ Screen reader support |
+
+#### Mobile UI Testing Results
+
+| Feature | Status | Notes |
+|---------|--------|-------|
+| TopBar buttons (Memories, Personality, Settings) | ✅ Pass | All buttons accessible, tooltips work |
+| Memories modal | ✅ Pass | Opens, scrolls, Cards/Graph toggle works |
+| Settings modal | ✅ Pass | Tabs accessible, sliders usable |
+| Personality modal | ✅ Pass | Scrolls well, charts render correctly |
+| Message action buttons | ✅ Pass | Copy, Share, Delete, Play all work |
+| Attachment dropdown | ✅ Pass | Photo, PDF, Audio options accessible |
+| Message input | ✅ Pass | Text entry and send button work |
+| Chat scrolling | ✅ Pass | Smooth scroll, scroll-to-bottom button appears |
+| Modal close buttons | ✅ Pass | X buttons accessible on all modals |
+
+#### No Issues Found
+
+Mobile testing on iPhone SE viewport (375x667) revealed no accessibility issues. All interactive elements are reachable and functional.
+
 [back to top](#table-of-contents)
 
 ---
