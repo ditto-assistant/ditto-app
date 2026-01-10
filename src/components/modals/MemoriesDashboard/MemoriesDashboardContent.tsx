@@ -1,5 +1,13 @@
-import { Brain, Loader2, Maximize2, RotateCcw, Target, X } from "lucide-solid"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { Brain, Loader2, Maximize2, Target } from "lucide-solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onMount,
+  Setter,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import {
   ComprehensivePairDetails,
@@ -30,21 +38,19 @@ interface NetworkState {
 }
 
 interface MemoriesDashboardContentProps {
-  onClose?: () => void
+  dashboardLayoutMode: "compact" | "fullscreen"
+  setDashboardLayoutMode: Setter<"compact" | "fullscreen">
+  onTopSubjectsChange?: (isTopSubjects: boolean) => void
+  onResetReady?: (resetFn: () => void) => void
 }
 
-export default function MemoriesDashboardContent({
-  onClose: _onClose,
-}: MemoriesDashboardContentProps) {
+export default function MemoriesDashboardContent(
+  props: MemoriesDashboardContentProps
+) {
   const { user } = useAuth()
   // IMPORTANT: Don't destructure - access properties directly to maintain reactivity
   const memoryStats = createMemoryStats(15)
   const { count: totalMemoryCount } = createMemoryCount()
-
-  // Dashboard layout mode: 'compact' (subjects with mini-map) or 'fullscreen' (graph)
-  const [dashboardLayoutMode, setDashboardLayoutMode] = createSignal<
-    "compact" | "fullscreen"
-  >("compact")
 
   let fitGraphRef: (() => void) | null = null
 
@@ -127,11 +133,17 @@ export default function MemoriesDashboardContent({
   })
   const [viewMode, setViewMode] = createSignal<"cards" | "graph">("graph")
 
+  // Notify parent when top subjects state changes
+  createEffect(() => {
+    const isTopSubjects = networkState().searchTerm === "Top Memory Subjects"
+    props.onTopSubjectsChange?.(isTopSubjects)
+  })
+
   // Handle view mode change - if switching to cards and not in fullscreen, go fullscreen first
   const handleViewModeChange = (mode: "cards" | "graph") => {
-    if (mode === "cards" && dashboardLayoutMode() !== "fullscreen") {
+    if (mode === "cards" && props.dashboardLayoutMode !== "fullscreen") {
       // Switch to fullscreen first, then set cards mode
-      setDashboardLayoutMode("fullscreen")
+      props.setDashboardLayoutMode("fullscreen")
       // Use setTimeout to ensure fullscreen mode is set before switching view mode
       setTimeout(() => {
         setViewMode("cards")
@@ -217,14 +229,14 @@ export default function MemoriesDashboardContent({
   // Handle subject click - search for that subject in the graph
   const handleSubjectClick = async (subject: Subject) => {
     // Go to fullscreen graph and search for the subject
-    setDashboardLayoutMode("fullscreen")
+    props.setDashboardLayoutMode("fullscreen")
     await handleSearch(subject.subject_text)
   }
 
   // Handle view pairs - show pairs for a subject
   const handleViewPairs = async (subject: Subject) => {
     // Go to fullscreen graph and search for the subject
-    setDashboardLayoutMode("fullscreen")
+    props.setDashboardLayoutMode("fullscreen")
     await handleSearch(subject.subject_text)
   }
 
@@ -246,6 +258,11 @@ export default function MemoriesDashboardContent({
       fitGraphRef?.()
     }, 100)
   }
+
+  // Expose reset function to parent component
+  onMount(() => {
+    props.onResetReady?.(resetToTopSubjects)
+  })
 
   // Handle neural subject click to run as query (from modal)
   const handleNeuralSubjectClick = async (subjectText: string) => {
@@ -298,39 +315,9 @@ export default function MemoriesDashboardContent({
   // Use Show for reactive rendering based on layout mode
   return (
     <Show
-      when={dashboardLayoutMode() === "compact"}
+      when={props.dashboardLayoutMode === "compact"}
       fallback={
         <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-          {/* Header with back button */}
-          <div class="flex items-center justify-between p-3 border-b border-border">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setDashboardLayoutMode("compact")
-                // Reset to graph view when going back to subjects
-                setViewMode("graph")
-              }}
-              class="gap-2"
-            >
-              <X class="h-4 w-4" />
-              Close Graph
-            </Button>
-            <h2 class="text-sm font-semibold text-muted-foreground">
-              Memory Network
-            </h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={resetToTopSubjects}
-              class="gap-2"
-              disabled={networkState().searchTerm === "Top Memory Subjects"}
-            >
-              <RotateCcw class="h-4 w-4" />
-              Reset
-            </Button>
-          </div>
-
           {/* Network Visualization */}
           <div class="flex-1 relative overflow-hidden">
             <Show when={memoryStats.loading || networkState().isInitialLoad}>
@@ -671,7 +658,7 @@ export default function MemoriesDashboardContent({
         <SubjectsManagementView
           onSubjectClick={handleSubjectClick}
           onOpenGraph={() => {
-            setDashboardLayoutMode("fullscreen")
+            props.setDashboardLayoutMode("fullscreen")
           }}
           onViewPairs={handleViewPairs}
         />
@@ -731,7 +718,7 @@ export default function MemoriesDashboardContent({
           {/* Expand Button Overlay */}
           <button
             class="memory-minimap-expand"
-            onClick={() => setDashboardLayoutMode("fullscreen")}
+            onClick={() => props.setDashboardLayoutMode("fullscreen")}
             title="Full Graph"
           >
             <Maximize2 class="h-3.5 w-3.5" />

@@ -383,11 +383,8 @@
   transition: all 0.3s ease;
 }
 
-/* Light mode header */
-[data-theme="light"] .neural-dashboard-header {
-  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
-  background: rgba(255, 255, 255, 0.7);
-}
+/* Light mode header - now uses dark theme styling for consistency */
+/* Background is set via Tailwind class in component */
 
 .neural-dashboard-search-input {
   background: rgba(255, 255, 255, 0.1);

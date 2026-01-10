@@ -185,4 +185,13 @@ code {
   .dark .gradient-header {
     background-image: var(--gradient-header-dark);
   }
+
+  /* Kobalte Skeleton styles */
+  [data-kb-skeleton] {
+    @apply bg-muted rounded;
+  }
+
+  [data-kb-skeleton][data-animate] {
+    @apply animate-pulse;
+  }
 }

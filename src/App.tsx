@@ -1,10 +1,23 @@
 import { Route, Router } from "@solidjs/router"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
+import { Brain } from "lucide-solid"
+import {
+  Component,
+  createResource,
+  JSX,
+  lazy,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+} from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import ComposeModal from "@/components/modals/ComposeModal"
+import LazyModal from "@/components/modals/LazyModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
+import Modal from "@/components/modals/Modal"
+import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
 import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -58,12 +71,10 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
 const Login = lazy(() => import("@/components/Login"))
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 
-// Lazy load heavy modals (prefetched after initial load)
+// Lazy load heavy modal CONTENT components (prefetched after initial load)
+// Modal shells appear instantly with skeletons, content loads lazily
+// Note: Settings and MemoriesDashboardContent are loaded via LazyShow/LazyModal load props
 const ImageViewer = lazy(() => import("@/components/modals/ImageViewer"))
-const Settings = lazy(() => import("@/components/modals/Settings"))
-const MemoriesDashboardOverlay = lazy(
-  () => import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
-)
 const MemoryNetwork = lazy(() => import("@/components/modals/MemoryNetwork"))
 const PersonalityAssessmentOverlay = lazy(
   () =>
@@ -71,6 +82,45 @@ const PersonalityAssessmentOverlay = lazy(
       "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
     )
 )
+
+// Simple inline skeleton content - subtle opacity animation, no scaling
+const SimpleSkeleton = () => (
+  <div class="p-4 space-y-4">
+    <div class="h-4 bg-muted/60 rounded w-3/4 animate-[pulse_2s_ease-in-out_infinite]" />
+    <div class="h-4 bg-muted/60 rounded w-1/2 animate-[pulse_2s_ease-in-out_infinite]" />
+    <div class="space-y-3 mt-6">
+      <div class="h-12 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
+      <div class="h-12 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
+      <div class="h-12 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
+    </div>
+  </div>
+)
+
+// Full skeleton modal for Settings which renders its own Modal internally
+const SettingsSkeletonModal = () => (
+  <Modal id="settings" title="Settings">
+    <SimpleSkeleton />
+  </Modal>
+)
+
+/**
+ * LazyShow - Load a component without Suspense catching internal async operations.
+ * Uses createResource with suspense:false so only the chunk load shows skeleton,
+ * not the component's internal data fetches.
+ */
+function LazyShow<T extends Component>(props: {
+  load: () => Promise<{ default: T }>
+  fallback: JSX.Element
+  children: (Comp: T) => JSX.Element
+}) {
+  const [mod] = createResource(props.load, { suspense: false })
+
+  return (
+    <Show when={mod()} fallback={props.fallback}>
+      {(m) => props.children(m().default)}
+    </Show>
+  )
+}
 
 const modalRegistry: ModalRegistry = {
   imageViewer: {
@@ -81,17 +131,31 @@ const modalRegistry: ModalRegistry = {
     ),
   },
   settings: {
+    // Settings - use LazyShow so only chunk load shows skeleton, not internal data fetches
     component: () => (
-      <Suspense>
-        <Settings />
-      </Suspense>
+      <LazyShow
+        load={() => import("@/components/modals/Settings")}
+        fallback={<SettingsSkeletonModal />}
+      >
+        {(Settings) => <Settings />}
+      </LazyShow>
     ),
   },
   memories: {
+    // Memories - instant modal shell with detailed skeleton, lazy content
+    // Uses createResource with suspense:false so skeleton only shows during chunk load
     component: () => (
-      <Suspense>
-        <MemoriesDashboardOverlay />
-      </Suspense>
+      <LazyModal
+        id="memories"
+        title="Neural Memory Network"
+        icon={<Brain class="h-5 w-5 text-cyan-500" />}
+        skeleton={<MemoriesSkeleton />}
+        load={() =>
+          import(
+            "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
+          )
+        }
+      />
     ),
   },
   memoryNetwork: {
@@ -105,6 +169,7 @@ const modalRegistry: ModalRegistry = {
     component: () => <MemoryNodeModal />,
   },
   personalityAssessments: {
+    // Personality has nice internal loading states - let it handle its own loading
     component: () => (
       <Suspense>
         <PersonalityAssessmentOverlay />

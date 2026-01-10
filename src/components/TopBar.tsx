@@ -1,5 +1,5 @@
-import { Brain, Loader2, LucideIcon, Settings, UserCheck } from "lucide-solid"
-import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
+import { Brain, LucideIcon, Settings, UserCheck } from "lucide-solid"
+import { Component, createMemo, JSX } from "solid-js"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
@@ -9,17 +9,6 @@ import {
 } from "@/components/ui/tooltip"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { cn } from "@/lib/utils"
-
-// Map of modal IDs to their lazy import functions
-const lazyModalImports: Partial<Record<ModalId, () => Promise<unknown>>> = {
-  settings: () => import("@/components/modals/Settings"),
-  memories: () =>
-    import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay"),
-  personalityAssessments: () =>
-    import(
-      "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
-    ),
-}
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
@@ -91,7 +80,8 @@ const TopBar: Component = () => {
   )
 }
 
-// TopBar Icon Button Component with lazy loading support
+// TopBar Icon Button Component
+// Modal shells now appear instantly with skeleton loading, no button spinner needed
 interface TopBarIconButtonProps {
   icon: LucideIcon
   tooltip: string
@@ -103,28 +93,10 @@ interface TopBarIconButtonProps {
 
 const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
   const modal = useModal()
-  const [isLoading, setIsLoading] = createSignal(false)
   const Icon = props.icon
   const iconClass = () =>
     props.iconClass ||
     "h-5 w-5 text-muted-foreground group-hover:text-foreground transition-colors"
-
-  const handleClick = async () => {
-    const lazyImport = lazyModalImports[props.modalId]
-
-    if (lazyImport) {
-      // Lazy modal: preload then open
-      setIsLoading(true)
-      try {
-        await lazyImport()
-      } finally {
-        setIsLoading(false)
-      }
-    }
-
-    // Open the modal (chunk is now cached if it was lazy)
-    modal.createOpenHandler(props.modalId, props.initialTabId)()
-  }
 
   return (
     <Tooltip>
@@ -132,25 +104,16 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
         <Button
           variant="ghost"
           size="icon"
-          onClick={handleClick}
-          disabled={isLoading()}
+          onClick={modal.createOpenHandler(props.modalId, props.initialTabId)}
           aria-label={props.ariaLabel}
           class={cn(
             "h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
             "hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80",
             "transition-all group",
-            "bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent",
-            isLoading() && "cursor-wait"
+            "bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
           )}
         >
-          <Show
-            when={!isLoading()}
-            fallback={
-              <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
-            }
-          >
-            <Icon class={iconClass()} />
-          </Show>
+          <Icon class={iconClass()} />
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom">{props.tooltip}</TooltipContent>

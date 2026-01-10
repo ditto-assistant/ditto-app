@@ -1247,20 +1247,12 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       >
         {/* Unified Header Controls - now part of the graph component - hidden for minimap */}
         <Show when={context() !== "minimap"}>
-          <div
-            class="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border/50"
-            style={{
-              background:
-                effectiveTheme() === "light"
-                  ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
-                  : "rgba(18, 18, 18, 0.9)",
-            }}
-          >
+          <div class="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border/50 bg-[rgba(18,18,18,0.9)]">
             {/* Top Row - Compact Controls */}
             <div class="flex items-center justify-between p-3">
               {/* Left Side - View Toggle */}
               <div class="flex items-center gap-2 flex-1">
-                <div class="flex bg-white dark:bg-transparent rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 p-1 h-10">
+                <div class="flex bg-background/80 rounded-full ring-1 ring-primary/70 shadow-sm shadow-primary/50 p-1 h-10">
                   <button
                     onClick={() => {
                       triggerHaptic(HapticPattern.Light)
@@ -1269,8 +1261,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     class={cn(
                       "px-3 py-1 rounded-full text-xs font-medium transition-all",
                       viewMode() === "cards"
-                        ? "bg-blue-500 text-white shadow-md"
-                        : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
+                        ? "bg-primary text-primary-foreground shadow-md"
+                        : "text-foreground hover:bg-muted"
                     )}
                   >
                     Cards
@@ -1283,8 +1275,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     class={cn(
                       "px-3 py-1 rounded-full text-xs font-medium transition-all",
                       viewMode() === "graph"
-                        ? "bg-blue-500 text-white shadow-md"
-                        : "text-black dark:text-muted-foreground hover:bg-gray-100 dark:hover:bg-white/10"
+                        ? "bg-primary text-primary-foreground shadow-md"
+                        : "text-foreground hover:bg-muted"
                     )}
                   >
                     Graph
@@ -1294,9 +1286,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
               {/* Center - Query Title */}
               <div class="flex-1 flex justify-center">
-                <div class="h-10 px-4 md:px-5 rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 bg-white dark:bg-transparent flex items-center gap-2 max-w-[85vw] md:max-w-xl">
-                  <Target class="h-4 w-4 text-cyan-400 dark:text-cyan-400" />
-                  <span class="query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-black dark:text-cyan-400">
+                <div class="h-10 px-4 md:px-5 rounded-full ring-1 ring-primary/70 shadow-sm shadow-primary/50 bg-background/80 flex items-center gap-2 max-w-[85vw] md:max-w-xl">
+                  <Target class="h-4 w-4 text-primary" />
+                  <span class="query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-primary">
                     {getQueryIndicatorText()}
                   </span>
                 </div>
@@ -1309,11 +1301,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     variant="ghost"
                     size="icon"
                     onClick={handleReset}
-                    class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
+                    class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-primary/70 shadow-sm shadow-primary/50 hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-primary/80 transition-all bg-background/80 hover:bg-background/90"
                     title="Reset to Top Subjects"
                     aria-label="Reset to top subjects"
                   >
-                    <RotateCcw class="h-5 w-5 text-black dark:text-muted-foreground" />
+                    <RotateCcw class="h-5 w-5 text-foreground" />
                   </Button>
                 </Show>
                 <Show when={props.onSearch}>
@@ -1321,7 +1313,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     variant="ghost"
                     size="icon"
                     onClick={() => setSearchExpanded(!searchExpanded())}
-                    class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
+                    class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-primary/70 shadow-sm shadow-primary/50 hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-primary/80 transition-all bg-background/80 hover:bg-background/90"
                     title={searchExpanded() ? "Hide Search" : "Show Search"}
                     aria-label={
                       searchExpanded() ? "Hide search" : "Show search"
@@ -1329,11 +1321,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                   >
                     <Show
                       when={searchExpanded()}
-                      fallback={
-                        <Search class="h-5 w-5 text-black dark:text-muted-foreground" />
-                      }
+                      fallback={<Search class="h-5 w-5 text-foreground" />}
                     >
-                      <ChevronUp class="h-5 w-5 text-black dark:text-muted-foreground" />
+                      <ChevronUp class="h-5 w-5 text-foreground" />
                     </Show>
                   </Button>
                 </Show>
@@ -1929,9 +1919,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               </div>
 
               {/* Navigation Controls */}
-              <div class="p-4 border-t border-border flex-shrink-0">
+              <div class="p-3 border-t border-border flex-shrink-0">
                 {/* Slider */}
-                <div class="slider-container mb-4">
+                <div class="slider-container mb-2">
                   <input
                     type="range"
                     min={0}
@@ -1946,7 +1936,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 </div>
 
                 {/* Card Counter */}
-                <div class="text-center mb-4">
+                <div class="text-center mb-2">
                   <div class="text-sm text-muted-foreground">
                     {currentCardIndex() + 1} of {rankedMemories().length}
                   </div>

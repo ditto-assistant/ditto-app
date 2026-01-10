@@ -9,7 +9,8 @@ export function prefetchModals() {
     import("@/components/modals/Settings")
     // Then other modals in order of likely usage
     import("@/components/modals/ImageViewer")
-    import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
+    // Prefetch content component for MemoriesDashboard (uses LazyModal pattern)
+    import("@/components/modals/MemoriesDashboard/MemoriesDashboardContent")
     import("@/components/modals/MemoryNetwork")
     import(
       "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
