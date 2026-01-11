@@ -5,7 +5,9 @@ export const DITTO_AVATAR = "/icons/round/ditto-avatar-192x192.png"
 export const DEFAULT_USER_AVATAR = "/icons/round/user-avatar-192x192.png"
 
 export const DEFAULT_PREFERENCES: ModelPreferences = {
-  mainModel: "openai/gpt-oss-120b",
+  // Uses short name format (not openrouter format like "openai/gpt-oss-120b")
+  // because the backend queries by the 'name' column, not 'openrouter_name'
+  mainModel: "gpt-oss-120b",
   memory: {
     shortTermMemoryCount: 15,
     longTermMemoryChain: [4, 3],
