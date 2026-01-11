@@ -1,4 +1,4 @@
-import { Component, createSignal, For, onMount, Show } from "solid-js"
+import { Component, createEffect, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -75,38 +75,42 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
   const [animatedValues, setAnimatedValues] = createSignal<number[]>([
     0, 0, 0, 0,
   ])
-  const [hasAnimated, setHasAnimated] = createSignal(false)
 
-  // Trigger animation when modal opens with a new model
-  const triggerAnimation = () => {
-    if (!props.model || hasAnimated()) return
+  // Track previous open state to detect when modal opens
+  let wasOpen = false
 
-    // Reset to 0 first
-    setAnimatedValues([0, 0, 0, 0])
+  // Use createEffect to reliably trigger animation when modal opens
+  createEffect(() => {
+    const isOpen = props.isOpen
+    const model = props.model
 
-    // Stagger animate each stat bar
-    const stats = getModelStats(props.model)
-    stats.forEach((stat, index) => {
-      setTimeout(
-        () => {
-          setAnimatedValues((prev) => {
-            const newValues = [...prev]
-            newValues[index] = stat.value
-            return newValues
-          })
-        },
-        100 + index * 80
-      ) // 80ms stagger between each bar
-    })
+    if (isOpen && model && !wasOpen) {
+      // Modal just opened - reset and animate
+      setAnimatedValues([0, 0, 0, 0])
 
-    setHasAnimated(true)
-  }
+      // Stagger animate each stat bar
+      const stats = getModelStats(model)
+      stats.forEach((stat, index) => {
+        setTimeout(
+          () => {
+            setAnimatedValues((prev) => {
+              const newValues = [...prev]
+              newValues[index] = stat.value
+              return newValues
+            })
+          },
+          150 + index * 100
+        ) // 100ms stagger between each bar
+      })
+    }
 
-  // Reset animation state when model changes or modal closes
-  const resetAnimation = () => {
-    setHasAnimated(false)
-    setAnimatedValues([0, 0, 0, 0])
-  }
+    if (!isOpen && wasOpen) {
+      // Modal just closed - reset
+      setAnimatedValues([0, 0, 0, 0])
+    }
+
+    wasOpen = isOpen
+  })
 
   return (
     <Show when={props.model}>
@@ -114,13 +118,8 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
         <Dialog
           open={props.isOpen}
           onOpenChange={(open) => {
-            if (open) {
-              // Trigger animation when modal opens
-              resetAnimation()
-              setTimeout(triggerAnimation, 50) // Small delay for modal animation
-            } else {
+            if (!open) {
               triggerHaptic(HapticPattern.Medium)
-              resetAnimation()
               props.onClose()
             }
           }}
@@ -153,6 +152,11 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                   {(stat, index) => {
                     const animatedValue = () => animatedValues()[index()]
                     const isHighStat = () => stat.value >= 8
+                    // Use animated value if available, fall back to actual value
+                    const displayValue = () => {
+                      const animated = animatedValue()
+                      return animated !== undefined ? animated : stat.value
+                    }
 
                     return (
                       <div class="space-y-1">
@@ -160,11 +164,11 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                           <span>{stat.name}</span>
                           <span>{stat.value}/10</span>
                         </div>
-                        <div class="h-2 bg-secondary rounded-full overflow-hidden">
+                        <div class="h-2 bg-muted-foreground/20 rounded-full overflow-hidden">
                           <div
                             class="h-full rounded-full transition-all duration-500 ease-out"
                             style={{
-                              width: `${animatedValue() * 10}%`,
+                              width: `${displayValue() * 10}%`,
                               background: stat.color,
                               "box-shadow": isHighStat()
                                 ? `0 0 8px ${stat.color}80, 0 0 16px ${stat.color}40`
