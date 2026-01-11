@@ -182,6 +182,7 @@ export const ModelList = (props: ModelListProps) => {
                           isLLMGroup() ? (sortedModels() as LLMModel[]) : []
                         }
                         onSelect={() => {
+                          if (isModelSelected(item)) return
                           triggerHaptic(VibrationPatterns.Success)
                           modelPrefs.updatePreferences({ mainModel: item.name })
                         }}
@@ -205,6 +206,7 @@ export const ModelList = (props: ModelListProps) => {
                         modelPrefs.pendingModel === item.name
                       }
                       onSelect={() => {
+                        if (isModelSelected(item)) return
                         triggerHaptic(VibrationPatterns.Success)
                         modelPrefs.updatePreferences({ mainModel: item.name })
                       }}
