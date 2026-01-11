@@ -42,7 +42,12 @@ export default function ComposeModal() {
 
   // Handle keyboard shortcuts (Cmd/Ctrl+Enter)
   createEffect(() => {
+    if (!isOpen()) return // Only listen when modal is open
+
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Only trigger if focus is on this modal's textarea
+      if (document.activeElement !== textAreaRef) return
+
       if (!isMobile && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault()
         if (message().trim()) {

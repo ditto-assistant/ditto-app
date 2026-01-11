@@ -224,8 +224,12 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault()
+      e.stopPropagation()
       saveEdit()
     } else if (e.key === "Escape") {
+      e.preventDefault()
+      e.stopPropagation()
       cancelEditing()
     }
   }
@@ -280,8 +284,12 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
   const handleDescriptionKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault()
+      e.stopPropagation()
       saveDescriptionEdit()
     } else if (e.key === "Escape") {
+      e.preventDefault()
+      e.stopPropagation()
       cancelEditingDescription()
     }
   }
