@@ -451,8 +451,16 @@ export default function SendMessage(props: SendMessageProps) {
             | "audio/x-wav"
             | "audio/mp3"
             | "audio/mpeg"
+            | "audio/mpga"
             | "audio/mp4"
-            | "audio/x-m4a",
+            | "audio/x-m4a"
+            | "audio/m4a"
+            | "audio/ogg"
+            | "audio/flac"
+            | "audio/aac"
+            | "audio/x-aac"
+            | "audio/pcm"
+            | "audio/webm",
           content: url,
           originalFilename,
         }))
@@ -494,8 +502,16 @@ export default function SendMessage(props: SendMessageProps) {
             | "audio/x-wav"
             | "audio/mp3"
             | "audio/mpeg"
+            | "audio/mpga"
             | "audio/mp4"
-            | "audio/x-m4a",
+            | "audio/x-m4a"
+            | "audio/m4a"
+            | "audio/ogg"
+            | "audio/flac"
+            | "audio/aac"
+            | "audio/x-aac"
+            | "audio/pcm"
+            | "audio/webm",
           content: url,
           originalFilename,
         }))
@@ -1184,7 +1200,7 @@ export default function SendMessage(props: SendMessageProps) {
                 id="audio-upload"
                 type="file"
                 multiple
-                accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mp4, audio/x-m4a"
+                accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mpga, audio/mp4, audio/x-m4a, audio/m4a, audio/ogg, audio/flac, audio/aac, audio/x-aac, audio/pcm, audio/webm"
                 style={{ display: "none" }}
                 onInput={handleAudioUpload}
                 aria-label="Upload audio"
