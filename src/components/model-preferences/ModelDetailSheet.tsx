@@ -1,0 +1,130 @@
+import { Dialog as DialogPrimitive } from "@kobalte/core/dialog"
+import { ChevronRight, ImageIcon, Sparkles, XIcon } from "lucide-solid"
+import { Component, Show } from "solid-js"
+import { ImageModel, LLMModel } from "@/api/services"
+import { Badge } from "@/components/ui/badge"
+import { cn } from "@/lib/utils"
+import { Vendor } from "@/types/llm"
+
+const VENDOR_COLORS: Record<Vendor, string> = {
+  google: "#4285F4",
+  openai: "#00A67E",
+  anthropic: "#5436DA",
+  mistral: "#7A88FF",
+  meta: "#0668E1",
+  cerebras: "#FF4B4B",
+  xai: "#000000",
+}
+
+interface ModelDetailSheetProps {
+  model: LLMModel | ImageModel | null
+  isOpen: boolean
+  onClose: () => void
+  onViewDetails: () => void
+}
+
+export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
+  const provider = () =>
+    props.model ? (props.model.provider.toLowerCase() as Vendor) : "openai"
+  const vendorColor = () => VENDOR_COLORS[provider()] || "#666"
+
+  const isLLMModel = () => props.model && "attachableImageCount" in props.model
+  const imageCount = () =>
+    isLLMModel() ? (props.model as LLMModel).attachableImageCount : 0
+
+  return (
+    <DialogPrimitive
+      open={props.isOpen}
+      onOpenChange={(open) => !open && props.onClose()}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay class="fixed inset-0 z-50 bg-black/50 data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0" />
+        <DialogPrimitive.Content
+          class={cn(
+            "fixed bottom-0 left-0 right-0 z-50",
+            "bg-background border-t rounded-t-2xl shadow-xl",
+            "p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]",
+            "data-[expanded]:animate-in data-[closed]:animate-out",
+            "data-[closed]:slide-out-to-bottom data-[expanded]:slide-in-from-bottom",
+            "duration-300"
+          )}
+        >
+          {/* Drag Handle */}
+          <div class="flex justify-center mb-3">
+            <div class="w-10 h-1 bg-muted-foreground/30 rounded-full" />
+          </div>
+
+          <Show when={props.model}>
+            {(model) => (
+              <div class="space-y-4">
+                {/* Header: Model Name + Close */}
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex-1 min-w-0">
+                    <h3 class="font-semibold text-lg truncate">
+                      {model().displayName}
+                    </h3>
+                    <p class="text-sm text-muted-foreground">
+                      {model().provider} • {model().modelFlavor}
+                    </p>
+                  </div>
+                  <DialogPrimitive.CloseButton class="p-1 rounded-full hover:bg-muted transition-colors">
+                    <XIcon class="w-5 h-5 text-muted-foreground" />
+                  </DialogPrimitive.CloseButton>
+                </div>
+
+                {/* Class Badge + Image Capability */}
+                <div class="flex items-center justify-between gap-2">
+                  <Badge
+                    class="text-xs uppercase tracking-wider font-semibold"
+                    style={{
+                      "background-color": vendorColor(),
+                      color: "white",
+                    }}
+                  >
+                    {model().characterClass}
+                  </Badge>
+                  <Show when={imageCount() > 0}>
+                    <div
+                      class="flex items-center gap-1.5 text-sm text-muted-foreground"
+                      title={`Supports up to ${imageCount()} image attachments`}
+                    >
+                      <ImageIcon class="w-4 h-4" />
+                      <span class="font-mono">x{imageCount()}</span>
+                    </div>
+                  </Show>
+                </div>
+
+                {/* Special Ability */}
+                <div class="flex items-start gap-3 p-3 bg-muted/50 rounded-lg">
+                  <Sparkles class="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                  <p class="text-sm text-foreground leading-relaxed">
+                    {model().specialAbility}
+                  </p>
+                </div>
+
+                {/* View Details Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    props.onClose()
+                    props.onViewDetails()
+                  }}
+                  class={cn(
+                    "flex items-center justify-between w-full",
+                    "p-3 rounded-lg bg-primary/10 hover:bg-primary/20",
+                    "text-sm font-medium transition-colors"
+                  )}
+                >
+                  <span>View Full Details</span>
+                  <ChevronRight class="w-5 h-5" />
+                </button>
+              </div>
+            )}
+          </Show>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive>
+  )
+}
+
+export default ModelDetailSheet

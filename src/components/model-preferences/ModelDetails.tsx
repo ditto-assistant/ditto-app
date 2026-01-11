@@ -1,4 +1,4 @@
-import { Component, For, Show } from "solid-js"
+import { Component, createSignal, For, onMount, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -71,14 +71,56 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
   const isLLMModel = () =>
     props.model && "costPerMillionInputTokens" in props.model
 
+  // Animation state - starts at 0, animates to actual value when modal opens
+  const [animatedValues, setAnimatedValues] = createSignal<number[]>([
+    0, 0, 0, 0,
+  ])
+  const [hasAnimated, setHasAnimated] = createSignal(false)
+
+  // Trigger animation when modal opens with a new model
+  const triggerAnimation = () => {
+    if (!props.model || hasAnimated()) return
+
+    // Reset to 0 first
+    setAnimatedValues([0, 0, 0, 0])
+
+    // Stagger animate each stat bar
+    const stats = getModelStats(props.model)
+    stats.forEach((stat, index) => {
+      setTimeout(
+        () => {
+          setAnimatedValues((prev) => {
+            const newValues = [...prev]
+            newValues[index] = stat.value
+            return newValues
+          })
+        },
+        100 + index * 80
+      ) // 80ms stagger between each bar
+    })
+
+    setHasAnimated(true)
+  }
+
+  // Reset animation state when model changes or modal closes
+  const resetAnimation = () => {
+    setHasAnimated(false)
+    setAnimatedValues([0, 0, 0, 0])
+  }
+
   return (
     <Show when={props.model}>
       {(model) => (
         <Dialog
           open={props.isOpen}
           onOpenChange={(open) => {
-            if (!open) {
+            if (open) {
+              // Trigger animation when modal opens
+              resetAnimation()
+              setTimeout(triggerAnimation, 50) // Small delay for modal animation
+            } else {
               triggerHaptic(HapticPattern.Medium)
+              resetAnimation()
               props.onClose()
             }
           }}
@@ -108,23 +150,31 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               <h3 class="text-sm font-medium mb-4">Stats</h3>
               <div class="space-y-4">
                 <For each={modelStats()}>
-                  {(stat) => (
-                    <div class="space-y-1">
-                      <div class="flex justify-between text-sm">
-                        <span>{stat.name}</span>
-                        <span>{stat.value}/10</span>
+                  {(stat, index) => {
+                    const animatedValue = () => animatedValues()[index()]
+                    const isHighStat = () => stat.value >= 8
+
+                    return (
+                      <div class="space-y-1">
+                        <div class="flex justify-between text-sm">
+                          <span>{stat.name}</span>
+                          <span>{stat.value}/10</span>
+                        </div>
+                        <div class="h-2 bg-secondary rounded-full overflow-hidden">
+                          <div
+                            class="h-full rounded-full transition-all duration-500 ease-out"
+                            style={{
+                              width: `${animatedValue() * 10}%`,
+                              background: stat.color,
+                              "box-shadow": isHighStat()
+                                ? `0 0 8px ${stat.color}80, 0 0 16px ${stat.color}40`
+                                : "none",
+                            }}
+                          />
+                        </div>
                       </div>
-                      <div class="h-2 bg-secondary rounded-full overflow-hidden">
-                        <div
-                          class="h-full rounded-full"
-                          style={{
-                            width: `${stat.value * 10}%`,
-                            background: stat.color,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  )}
+                    )
+                  }}
                 </For>
               </div>
 

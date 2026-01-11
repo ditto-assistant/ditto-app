@@ -1,4 +1,4 @@
-import { Bolt, Brain, Coins, Loader2, Zap } from "lucide-solid"
+import { Bolt, Brain, Coins, ImageIcon, Loader2, Zap } from "lucide-solid"
 import { Component, createMemo, Show } from "solid-js"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
@@ -97,7 +97,8 @@ export const SelectedModel: Component = () => {
                 {model().displayName}
               </h4>
               <span class="text-xs text-muted-foreground truncate hover:underline cursor-pointer">
-                {model().provider} • {model().modelFlavor}
+                {model().provider} • {model().modelFlavor} •{" "}
+                {model().characterClass}
               </span>
             </div>
           </div>
@@ -137,6 +138,17 @@ export const SelectedModel: Component = () => {
                 INT {model().intelligenceLevel}/10
               </span>
             </div>
+            <Show when={model().attachableImageCount > 0}>
+              <div
+                class="flex flex-col items-end gap-0.5"
+                title={`Supports up to ${model().attachableImageCount} image attachments`}
+              >
+                <ImageIcon class="w-4 h-4 text-muted-foreground" />
+                <span class="text-[10px] text-muted-foreground font-mono">
+                  x{model().attachableImageCount}
+                </span>
+              </div>
+            </Show>
             <div class="flex flex-col items-end gap-0.5" title="Cost">
               <Coins class="w-4 h-4 text-muted-foreground" />
               <span class="text-[10px] text-muted-foreground font-mono">

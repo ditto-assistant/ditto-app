@@ -1,7 +1,19 @@
-import { Bolt, Brain, Loader2, Microchip, Play, Zap } from "lucide-solid"
-import { Component, For, JSX, Show } from "solid-js"
+import {
+  Bolt,
+  Brain,
+  ImageIcon,
+  Loader2,
+  Microchip,
+  Play,
+  Zap,
+} from "lucide-solid"
+import { Component, createSignal, For, onCleanup, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
+import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
+import { ModelQuickPeek } from "@/components/model-preferences/ModelQuickPeek"
 import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
 import "./ModelCard.css"
@@ -51,17 +63,75 @@ interface ModelCardProps {
   onShowDetails: () => void
 }
 
+const LONG_PRESS_DURATION = 400 // ms
+
 export const ModelCard: Component<ModelCardProps> = (props) => {
   const provider = () => props.model.provider.toLowerCase() as Vendor
   const primaryColor = () => VENDOR_COLORS[provider()] || "#666"
+  const { isMobile } = getPlatformInfo()
 
-  return (
+  // Check if model supports image attachments (LLM models only)
+  const isLLMModel = () => "attachableImageCount" in props.model
+  const imageCount = () =>
+    isLLMModel() ? (props.model as LLMModel).attachableImageCount : 0
+
+  // Mobile long-press handling for detail sheet
+  const [isSheetOpen, setIsSheetOpen] = createSignal(false)
+  let longPressTimer: ReturnType<typeof setTimeout> | null = null
+  let isLongPress = false
+
+  const handlePointerDown = () => {
+    if (!isMobile) return
+    isLongPress = false
+    longPressTimer = setTimeout(() => {
+      isLongPress = true
+      triggerHaptic(HapticPattern.Medium)
+      setIsSheetOpen(true)
+    }, LONG_PRESS_DURATION)
+  }
+
+  const handlePointerUp = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer)
+      longPressTimer = null
+    }
+  }
+
+  const handlePointerLeave = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer)
+      longPressTimer = null
+    }
+  }
+
+  // Handle click - on mobile, don't select if it was a long press
+  const handleClick = () => {
+    if (isMobile && isLongPress) {
+      isLongPress = false
+      return
+    }
+    if (props.isAccessible) {
+      props.onSelect()
+    }
+  }
+
+  onCleanup(() => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer)
+    }
+  })
+
+  const cardContent = (
     <div
       class={cn(
-        "model-card group relative flex flex-col gap-2 p-2 rounded-md transition-all duration-200 hover:bg-muted/50 cursor-pointer",
+        "model-card group relative flex flex-col gap-2 p-2 rounded-md transition-all duration-200 hover:bg-muted/50 cursor-pointer select-none",
         props.isSelected && "bg-muted/50"
       )}
-      onClick={() => props.isAccessible && props.onSelect()}
+      onClick={handleClick}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={handlePointerLeave}
+      onPointerCancel={handlePointerLeave}
     >
       {/* Album Art Area */}
       <div
@@ -104,6 +174,13 @@ export const ModelCard: Component<ModelCardProps> = (props) => {
                 </div>
               </Show>
             </Show>
+          </div>
+        </div>
+
+        {/* Character Class Badge (hover only) */}
+        <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 transform scale-90 group-hover:scale-100">
+          <div class="bg-black/60 backdrop-blur-sm text-white text-[10px] px-1.5 py-0.5 rounded font-medium border border-white/10">
+            {props.model.characterClass}
           </div>
         </div>
 
@@ -159,9 +236,35 @@ export const ModelCard: Component<ModelCardProps> = (props) => {
               </For>
             </div>
           </div>
+          {/* Vision Capability Indicator */}
+          <Show when={imageCount() > 0}>
+            <div
+              class="flex items-center gap-1"
+              title={`Supports up to ${imageCount()} image attachments`}
+            >
+              <ImageIcon class="w-3 h-3" />
+              <span class="font-mono">x{imageCount()}</span>
+            </div>
+          </Show>
         </div>
       </div>
     </div>
+  )
+
+  return (
+    <>
+      <ModelQuickPeek model={props.model} onViewDetails={props.onShowDetails}>
+        {cardContent}
+      </ModelQuickPeek>
+
+      {/* Mobile Detail Sheet (triggered by long-press) */}
+      <ModelDetailSheet
+        model={props.model}
+        isOpen={isSheetOpen()}
+        onClose={() => setIsSheetOpen(false)}
+        onViewDetails={props.onShowDetails}
+      />
+    </>
   )
 }
 
