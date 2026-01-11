@@ -210,4 +210,5 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
   )
 }
 
+/** @public - Used by ModelPreferencesModal */
 export default ModelDetails

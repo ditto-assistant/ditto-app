@@ -269,4 +269,5 @@ export const MemoryVisualization: Component<MemoryVisualizationProps> = (
   )
 }
 
+/** @public - Used by MemoryControlsModal */
 export default MemoryVisualization

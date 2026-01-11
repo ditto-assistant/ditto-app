@@ -182,5 +182,5 @@ export function createMemoryNodeViewer(options?: { optional?: boolean }) {
   }
 }
 
-// Export as useMemoryNodeViewer for backward compatibility
+/** @public - Used by MemoryNodeModal */
 export const useMemoryNodeViewer = createMemoryNodeViewer

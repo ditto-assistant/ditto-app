@@ -5,15 +5,7 @@
   "ignore": [
     "scripts/**",
     "src/components/ui/**",
-    "src/lib/fetch-event-source/**",
-    "src/components/model-preferences/**",
-    "src/components/modals/Settings/MemoryVisualization.tsx",
-    "src/components/RouterErrorBoundary.tsx",
-    "src/hooks/useFontSize.tsx",
-    "src/hooks/useImageViewer.tsx",
-    "src/hooks/useLazyLoadErrorHandler.tsx",
-    "src/hooks/useMemoryNodeViewer.tsx",
-    "src/lib/queryClient.ts"
+    "src/lib/fetch-event-source/**"
   ],
   "ignoreDependencies": ["tw-animate-css", "vite-env"],
   "rules": {

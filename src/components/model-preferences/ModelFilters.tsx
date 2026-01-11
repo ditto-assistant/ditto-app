@@ -158,4 +158,5 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
   )
 }
 
+/** @public - Used by ModelPreferencesModal */
 export default ModelFilters

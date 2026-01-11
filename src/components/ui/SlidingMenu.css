@@ -140,10 +140,6 @@
   font-size: 10px;
 }
 
-.lock-icon {
-  display: none;
-}
-
 .upgrade-tooltip {
   display: none;
   position: absolute;

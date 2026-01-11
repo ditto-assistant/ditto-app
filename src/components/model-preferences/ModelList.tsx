@@ -227,4 +227,5 @@ export const ModelList = (props: ModelListProps) => {
   )
 }
 
+/** @public - Used by ModelPreferencesModal */
 export default ModelList

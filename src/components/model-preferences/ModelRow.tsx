@@ -166,4 +166,5 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
   )
 }
 
+/** @public - Used by ModelPreferencesModal */
 export default ModelRow

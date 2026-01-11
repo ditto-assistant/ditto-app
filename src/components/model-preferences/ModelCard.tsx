@@ -165,4 +165,5 @@ export const ModelCard: Component<ModelCardProps> = (props) => {
   )
 }
 
+/** @public - Used by ModelPreferencesModal */
 export default ModelCard

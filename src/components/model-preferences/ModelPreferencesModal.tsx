@@ -5,6 +5,7 @@ import { ModelFilters } from "./ModelFilters"
 import { ModelList } from "./ModelList"
 import { SelectedModel } from "./SelectedModel"
 
+/** @public - Used by Settings modal Models tab */
 export const ModelPreferencesModal: Component = () => {
   // Get all models data with filtering, grouping, etc.
   const {
@@ -88,4 +89,5 @@ export const ModelPreferencesModal: Component = () => {
   )
 }
 
+/** @public - Used by Settings modal Models tab */
 export default ModelPreferencesModal

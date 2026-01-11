@@ -15,7 +15,8 @@ const CACHE_BUSTER = "v1" // Increment to invalidate all caches on deploy
  * Uses JSON serialization to ensure only serializable data is stored,
  * avoiding DataCloneError with functions, Dates, etc.
  *
- * https://tanstack.com/query/latest/docs/framework/solid/plugins/persistQueryClient#building-a-persister
+ * @public - Used by App.tsx for query persistence
+ * @see https://tanstack.com/query/latest/docs/framework/solid/plugins/persistQueryClient#building-a-persister
  */
 export function createIDBPersister(
   idbValidKey: IDBValidKey = "ditto-solid-query"
@@ -68,6 +69,7 @@ export const queryClient = new QueryClient({
   },
 })
 
+/** @public - Used by App.tsx persistOptions */
 export const persister = createIDBPersister()
 
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {

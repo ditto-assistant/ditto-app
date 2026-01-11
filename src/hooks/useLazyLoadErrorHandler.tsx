@@ -82,7 +82,7 @@ function LazyLoadErrorBoundary(props: {
   )
 }
 
-// Hook for component errors
+/** @public - Used by App.tsx for lazy load error handling */
 export const useLazyLoadErrorHandler = () => {
   const [error, setError] = createSignal<Error | null>(null)
   const [isOutdated, setIsOutdated] = createSignal(false)

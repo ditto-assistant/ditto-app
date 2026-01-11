@@ -63,4 +63,5 @@ export const useFontSize = () => {
   return context
 }
 
+/** @public - Used by ChatMessage, SubscriptionTabContent */
 export default useFontSize

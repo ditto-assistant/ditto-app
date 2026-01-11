@@ -224,4 +224,5 @@ The routing failed with the error shown above.`
   return <ErrorBoundary fallback={fallback}>{props.children}</ErrorBoundary>
 }
 
+/** @public - Used by App.tsx router */
 export default RouterErrorBoundary

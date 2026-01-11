@@ -151,4 +151,5 @@ export const SelectedModel: Component = () => {
   )
 }
 
+/** @public - Used by ModelPreferencesModal */
 export default SelectedModel

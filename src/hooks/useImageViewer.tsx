@@ -13,6 +13,7 @@ interface MediaViewerContextType {
 
 const MediaViewerContext = createContext<MediaViewerContextType | null>(null)
 
+/** @public - Used by App.tsx context provider */
 export function MediaViewerProvider(props: { children: JSX.Element }) {
   const [mediaUrl, setMediaUrl] = createSignal("")
   return (
