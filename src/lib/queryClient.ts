@@ -11,99 +11,79 @@ const DB_NAME = "ditto-query-cache"
 const STORE_NAME = "query-cache"
 const DB_VERSION = 1
 
-/**
- * Native IndexedDB storage adapter for TanStack Query persister.
- * Implements AsyncStorage interface (getItem, setItem, removeItem).
- */
-const indexedDBStorage = {
-  getItem: async (key: string): Promise<string | null> => {
-    try {
-      const db = await openDatabase()
-      return new Promise((resolve, reject) => {
-        const transaction = db.transaction(STORE_NAME, "readonly")
-        const store = transaction.objectStore(STORE_NAME)
-        const request = store.get(key)
-
-        request.onsuccess = () => {
-          resolve(request.result ?? null)
-        }
-        request.onerror = () => {
-          reject(request.error)
-        }
-      })
-    } catch (err) {
-      console.warn("IndexedDB getItem failed:", err)
-      return null
-    }
-  },
-
-  setItem: async (key: string, value: string): Promise<void> => {
-    try {
-      const db = await openDatabase()
-      return new Promise((resolve, reject) => {
-        const transaction = db.transaction(STORE_NAME, "readwrite")
-        const store = transaction.objectStore(STORE_NAME)
-        const request = store.put(value, key)
-
-        request.onsuccess = () => {
-          resolve()
-        }
-        request.onerror = () => {
-          reject(request.error)
-        }
-      })
-    } catch (err) {
-      console.warn("IndexedDB setItem failed:", err)
-    }
-  },
-
-  removeItem: async (key: string): Promise<void> => {
-    try {
-      const db = await openDatabase()
-      return new Promise((resolve, reject) => {
-        const transaction = db.transaction(STORE_NAME, "readwrite")
-        const store = transaction.objectStore(STORE_NAME)
-        const request = store.delete(key)
-
-        request.onsuccess = () => {
-          resolve()
-        }
-        request.onerror = () => {
-          reject(request.error)
-        }
-      })
-    } catch (err) {
-      console.warn("IndexedDB removeItem failed:", err)
-    }
-  },
-}
-
-// Cached database connection
+// Track IndexedDB availability
+let dbUnavailable = false
+let dbChecked = false
 let dbPromise: Promise<IDBDatabase> | null = null
+
+/**
+ * Check if IndexedDB is available and working.
+ * Some browsers/extensions block IndexedDB entirely.
+ */
+async function checkIndexedDBAvailable(): Promise<boolean> {
+  if (dbChecked) return !dbUnavailable
+
+  dbChecked = true
+
+  // Check if indexedDB global exists
+  if (typeof indexedDB === "undefined") {
+    dbUnavailable = true
+    console.warn(
+      "IndexedDB not available in this browser. Query cache persistence disabled."
+    )
+    return false
+  }
+
+  // Try to open a test database to verify IndexedDB actually works
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("__idb_test__", 1)
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        request.result.close()
+        // Clean up test database
+        indexedDB.deleteDatabase("__idb_test__")
+        resolve()
+      }
+    })
+    return true
+  } catch (err) {
+    dbUnavailable = true
+    console.warn(
+      "IndexedDB is blocked or unavailable. Query cache persistence disabled.",
+      err instanceof Error ? err.message : err
+    )
+    return false
+  }
+}
 
 /**
  * Opens (or creates) the IndexedDB database with proper error handling.
  * Caches the connection promise to avoid repeated opens.
  */
-function openDatabase(): Promise<IDBDatabase> {
+async function openDatabase(): Promise<IDBDatabase> {
+  // Check availability first (only runs once)
+  const available = await checkIndexedDBAvailable()
+  if (!available) {
+    throw new Error("IndexedDB unavailable")
+  }
+
   if (dbPromise) return dbPromise
 
   dbPromise = new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION)
 
     request.onerror = () => {
-      dbPromise = null // Reset cache on error so we can retry
+      dbPromise = null
+      dbUnavailable = true
       reject(request.error)
     }
 
     request.onsuccess = () => {
       const db = request.result
-
-      // Handle connection closing unexpectedly
       db.onclose = () => {
         dbPromise = null
       }
-
       resolve(db)
     }
 
@@ -119,6 +99,61 @@ function openDatabase(): Promise<IDBDatabase> {
 }
 
 /**
+ * Native IndexedDB storage adapter for TanStack Query persister.
+ * Implements AsyncStorage interface (getItem, setItem, removeItem).
+ * Silently fails if IndexedDB is unavailable - app works without persistence.
+ */
+const indexedDBStorage = {
+  getItem: async (key: string): Promise<string | null> => {
+    if (dbUnavailable) return null
+    try {
+      const db = await openDatabase()
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE_NAME, "readonly")
+        const store = transaction.objectStore(STORE_NAME)
+        const request = store.get(key)
+        request.onsuccess = () => resolve(request.result ?? null)
+        request.onerror = () => reject(request.error)
+      })
+    } catch {
+      return null
+    }
+  },
+
+  setItem: async (key: string, value: string): Promise<void> => {
+    if (dbUnavailable) return
+    try {
+      const db = await openDatabase()
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE_NAME, "readwrite")
+        const store = transaction.objectStore(STORE_NAME)
+        const request = store.put(value, key)
+        request.onsuccess = () => resolve()
+        request.onerror = () => reject(request.error)
+      })
+    } catch {
+      // Silently fail
+    }
+  },
+
+  removeItem: async (key: string): Promise<void> => {
+    if (dbUnavailable) return
+    try {
+      const db = await openDatabase()
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE_NAME, "readwrite")
+        const store = transaction.objectStore(STORE_NAME)
+        const request = store.delete(key)
+        request.onsuccess = () => resolve()
+        request.onerror = () => reject(request.error)
+      })
+    } catch {
+      // Silently fail
+    }
+  },
+}
+
+/**
  * Configured QueryClient with 1h cache defaults for persistence
  *
  * gcTime must be >= maxAge (persister) to avoid garbage collection
@@ -127,10 +162,10 @@ function openDatabase(): Promise<IDBDatabase> {
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: ONE_HOUR_MS, // Data considered fresh for 1 hour
-      gcTime: ONE_HOUR_MS, // Keep in memory for 1 hour (v5 renamed cacheTime to gcTime)
-      refetchOnWindowFocus: false, // Don't refetch on window focus for persisted queries
-      retry: 1, // Single retry on failure
+      staleTime: ONE_HOUR_MS,
+      gcTime: ONE_HOUR_MS,
+      refetchOnWindowFocus: false,
+      retry: 1,
     },
   },
 })
@@ -138,6 +173,7 @@ export const queryClient = new QueryClient({
 /**
  * Async storage persister using native IndexedDB.
  * Built-in 1-second throttling prevents excessive writes.
+ * Gracefully degrades to no-op if IndexedDB is unavailable.
  *
  * @public - Used by App.tsx for query persistence
  */
@@ -151,9 +187,6 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   maxAge: ONE_HOUR_MS,
   buster: CACHE_BUSTER,
   dehydrateOptions: {
-    // Only persist successful queries (not pending/error states)
-    shouldDehydrateQuery: (query) => {
-      return query.state.status === "success"
-    },
+    shouldDehydrateQuery: (query) => query.state.status === "success",
   },
 }
