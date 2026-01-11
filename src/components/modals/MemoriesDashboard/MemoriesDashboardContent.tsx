@@ -4,7 +4,6 @@ import {
   createMemo,
   createSignal,
   For,
-  onMount,
   Setter,
   Show,
 } from "solid-js"
@@ -40,8 +39,6 @@ interface NetworkState {
 interface MemoriesDashboardContentProps {
   getDashboardLayoutMode: () => "compact" | "fullscreen"
   setDashboardLayoutMode: Setter<"compact" | "fullscreen">
-  onTopSubjectsChange?: (isTopSubjects: boolean) => void
-  onResetReady?: (resetFn: () => void) => void
 }
 
 export default function MemoriesDashboardContent(
@@ -132,12 +129,6 @@ export default function MemoriesDashboardContent(
     }
   })
   const [viewMode, setViewMode] = createSignal<"cards" | "graph">("graph")
-
-  // Notify parent when top subjects state changes
-  createEffect(() => {
-    const isTopSubjects = networkState().searchTerm === "Top Memory Subjects"
-    props.onTopSubjectsChange?.(isTopSubjects)
-  })
 
   // Handle view mode change - if switching to cards and not in fullscreen, go fullscreen first
   const handleViewModeChange = (mode: "cards" | "graph") => {
@@ -258,11 +249,6 @@ export default function MemoriesDashboardContent(
       fitGraphRef?.()
     }, 100)
   }
-
-  // Expose reset function to parent component
-  onMount(() => {
-    props.onResetReady?.(resetToTopSubjects)
-  })
 
   // Handle neural subject click to run as query (from modal)
   const handleNeuralSubjectClick = async (subjectText: string) => {

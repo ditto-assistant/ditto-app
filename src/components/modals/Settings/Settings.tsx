@@ -182,6 +182,7 @@ export default function Settings() {
       title="Settings"
       tabs={modalTabs}
       defaultTabId="general"
+      persistTabKey="settings:lastTab"
       notResizable={false}
     />
   )

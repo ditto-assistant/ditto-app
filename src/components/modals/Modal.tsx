@@ -32,10 +32,31 @@ interface ModalProps {
   headerLeftContent?: JSX.Element
   headerRightContent?: JSX.Element
   notResizable?: boolean
+  /** localStorage key for persisting the active tab across sessions */
+  persistTabKey?: string
 }
 
 const MIN_WIDTH = 280
 const MIN_HEIGHT = 200
+
+// Helper to get initial tab from localStorage or fallback
+function getPersistedTab(
+  persistKey: string | undefined,
+  tabs: ModalTab[] | undefined,
+  defaultTabId: string | undefined
+): string | undefined {
+  if (persistKey && tabs && tabs.length > 0) {
+    try {
+      const stored = localStorage.getItem(persistKey)
+      if (stored && tabs.some((tab) => tab.id === stored)) {
+        return stored
+      }
+    } catch {
+      // localStorage not available
+    }
+  }
+  return defaultTabId || (tabs && tabs.length > 0 ? tabs[0].id : undefined)
+}
 
 export default function Modal({
   id,
@@ -50,6 +71,7 @@ export default function Modal({
   headerLeftContent,
   headerRightContent,
   notResizable = false,
+  persistTabKey,
 }: ModalProps) {
   const {
     createBringToFrontHandler,
@@ -71,7 +93,7 @@ export default function Modal({
   const [resizeStart, setResizeStart] = createSignal({ x: 0, y: 0 })
   const [resizeEdge, setResizeEdge] = createSignal<string | null>(null)
   const [activeTabId, setActiveTabId] = createSignal<string | undefined>(
-    defaultTabId || (tabs && tabs.length > 0 ? tabs[0].id : undefined)
+    getPersistedTab(persistTabKey, tabs, defaultTabId)
   )
   const [prevInitialTabId, setPrevInitialTabId] = createSignal<
     string | undefined
@@ -254,6 +276,14 @@ export default function Modal({
   const handleTabChange = (tabId: string) => {
     triggerHaptic(HapticPattern.Light)
     setActiveTabId(tabId)
+    // Persist to localStorage if persistTabKey is set
+    if (persistTabKey) {
+      try {
+        localStorage.setItem(persistTabKey, tabId)
+      } catch {
+        // localStorage not available
+      }
+    }
     if (onTabChange) {
       onTabChange(tabId)
     }
