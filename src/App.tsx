@@ -52,7 +52,17 @@ import Layout from "./components/ui/Layout"
 import { ConversationProvider } from "./hooks/useConversationHistory"
 import { queryClient } from "./lib/queryClient"
 
-initUpdateService()
+// Defer service worker registration to avoid blocking Firebase auth
+// Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
+// from service worker registration can delay auth resolution by 20+ seconds
+if (typeof window !== "undefined") {
+  // Use requestIdleCallback to defer until browser is idle
+  // Falls back to setTimeout for browsers without requestIdleCallback
+  const deferInit = window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
+  deferInit(() => {
+    initUpdateService()
+  })
+}
 
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
