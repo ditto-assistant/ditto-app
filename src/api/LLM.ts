@@ -5,24 +5,13 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
+import { PromptContentType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
 
 type TextCallback = (text: string) => void
 
-// Prompt V2 content payload to mirror backend types.Content minimally
-type PromptV2ContentType =
-  | "text"
-  | "image"
-  | "application/pdf"
-  | "audio/wav"
-  | "audio/x-wav"
-  | "audio/mp3"
-  | "audio/mpeg"
-  | "audio/mp4"
-  | "audio/x-m4a"
-
 export interface PromptV2Content {
-  type: PromptV2ContentType
+  type: PromptContentType
   content: string
 }
 

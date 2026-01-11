@@ -60,6 +60,7 @@ import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { PersonalityStorage } from "@/lib/personalityStorage"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
+import type { AudioMimeType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
 
 interface SendMessageProps {
@@ -446,21 +447,7 @@ export default function SendMessage(props: SendMessageProps) {
           originalFilename,
         })),
         ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType as
-            | "audio/wav"
-            | "audio/x-wav"
-            | "audio/mp3"
-            | "audio/mpeg"
-            | "audio/mpga"
-            | "audio/mp4"
-            | "audio/x-m4a"
-            | "audio/m4a"
-            | "audio/ogg"
-            | "audio/flac"
-            | "audio/aac"
-            | "audio/x-aac"
-            | "audio/pcm"
-            | "audio/webm",
+          type: contentType as AudioMimeType,
           content: url,
           originalFilename,
         }))
@@ -497,21 +484,7 @@ export default function SendMessage(props: SendMessageProps) {
           originalFilename,
         })),
         ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType as
-            | "audio/wav"
-            | "audio/x-wav"
-            | "audio/mp3"
-            | "audio/mpeg"
-            | "audio/mpga"
-            | "audio/mp4"
-            | "audio/x-m4a"
-            | "audio/m4a"
-            | "audio/ogg"
-            | "audio/flac"
-            | "audio/aac"
-            | "audio/x-aac"
-            | "audio/pcm"
-            | "audio/webm",
+          type: contentType as AudioMimeType,
           content: url,
           originalFilename,
         }))

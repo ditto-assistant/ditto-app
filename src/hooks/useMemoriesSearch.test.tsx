@@ -77,7 +77,7 @@ vi.mock("@/api/memories", () => ({
 }))
 
 vi.mock("@/api/kg", () => ({
-  getComprehensivePairDetailsV1: mocks.getComprehensivePairDetails,
+  getComprehensivePairDetails: mocks.getComprehensivePairDetails,
 }))
 
 vi.mock("./useAuth", () => ({

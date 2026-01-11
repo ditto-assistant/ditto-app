@@ -25,7 +25,7 @@ jobs:
       - name: Run Biome (format, lint, imports)
         run: ./scripts/run-tool.ts biome check
 
-  depcheck:
+  knip:
     runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
@@ -39,25 +39,8 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Run depcheck
-        run: ./scripts/run-tool.ts depcheck
-
-  dead-code-check:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref }}
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Run dead code check
-        run: ./scripts/run-tool.ts ts-prune
+      - name: Run knip (unused deps & dead code)
+        run: ./scripts/run-tool.ts knip
 
   typecheck:
     runs-on: blacksmith-4vcpu-ubuntu-2404

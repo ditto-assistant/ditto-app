@@ -1,20 +1,7 @@
 import { z } from "zod"
+import { StoredContentType } from "@/types/content"
 
-export type ContentTypeV2 =
-  | "text"
-  | "image"
-  | "application/pdf"
-  | "audio/wav"
-  | "audio/x-wav"
-  | "audio/mp3"
-  | "audio/mpeg"
-  | "audio/mp4"
-  | "audio/x-m4a"
-  | "tool_call"
-  | "tool_result"
-  | "tool_result_image" // Tool result with image URL in Content field
-  | "reasoning"
-  | "seed_memories" // Seed memory IDs (pairIDs only) used as context
+export type ContentTypeV2 = StoredContentType
 
 export interface ToolCallData {
   id: string
