@@ -6,10 +6,10 @@ type Ref<T> = { current: T }
 // Scroll behavior type - consolidated from multiple boolean flags
 export type ScrollBehavior = "smooth" | "auto"
 
-export type ScrollState = "idle" | "userScrolling" | "streaming"
+type ScrollState = "idle" | "userScrolling" | "streaming"
 
 // Refs for scroll detection and control
-export interface ScrollRefs {
+interface ScrollRefs {
   scrollContainer: Ref<HTMLDivElement | null>
   userScrollingImage: Ref<boolean>
   userScrollingKeyboard: Ref<boolean>
@@ -49,7 +49,7 @@ export interface CustomScrollToBottomProps {
 }
 
 // Message menu actions interface
-export interface MessageMenuProps {
+interface MessageMenuProps {
   id: string
   onCopy: () => void
   onDelete: () => void
@@ -57,7 +57,7 @@ export interface MessageMenuProps {
 }
 
 // Hook return types for better type safety
-export interface ConversationHookResult {
+interface ConversationHookResult {
   messages: any[] // Using any for now as the full Message type is complex
   isLoading: boolean
   isFetchingNextPage: boolean
@@ -67,6 +67,6 @@ export interface ConversationHookResult {
 }
 
 // Reduced motion preference detection
-export interface MotionPreferences {
+interface MotionPreferences {
   prefersReducedMotion: boolean
 }

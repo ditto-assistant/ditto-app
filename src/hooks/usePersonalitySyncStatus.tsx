@@ -47,6 +47,3 @@ export function usePersonalityLastSync(userID: string | undefined) {
     refetchInterval: 30000, // Poll every 30 seconds (rate limits don't change as frequently)
   }))
 }
-
-// Re-export types for convenience
-export type { PersonalityJobStatus, PersonalityLastSync }

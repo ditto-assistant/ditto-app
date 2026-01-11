@@ -2,7 +2,7 @@ import { Component, createResource, JSX, Show } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { ModalId } from "@/hooks/useModal"
 
-export interface LazyModalProps<T extends Component> {
+interface LazyModalProps<T extends Component> {
   id: ModalId
   title: string
   icon?: JSX.Element

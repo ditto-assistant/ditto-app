@@ -8,16 +8,16 @@ import { StoredContentType } from "@/types/content"
 // Content Types (shared across memories API)
 // ============================================================================
 
-export type ContentTypeV2 = StoredContentType
+type ContentTypeV2 = StoredContentType
 
-export interface ToolCallData {
+interface ToolCallData {
   id: string
   name: string
   args: Record<string, unknown>
   rawArguments?: string // Raw streaming text before JSON parsing
 }
 
-export interface ToolCallResponse {
+interface ToolCallResponse {
   id: string
   output: string // JSON string or plain text
 }
@@ -27,7 +27,7 @@ const CreateImageResultSchema = z.object({
   title: z.string(),
 })
 
-export type CreateImageResult = z.infer<typeof CreateImageResultSchema>
+type CreateImageResult = z.infer<typeof CreateImageResultSchema>
 
 export interface ContentV2 {
   type: ContentTypeV2

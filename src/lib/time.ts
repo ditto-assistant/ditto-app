@@ -9,20 +9,6 @@ export function getUserTimezoneOffset(): number {
 }
 
 /**
- * Validate content types for attachments
- */
-export const SUPPORTED_CONTENT_TYPES = {
-  IMAGE: ["image/png", "image/jpeg", "image/webp", "image/gif"],
-  DOCUMENT: ["application/pdf"],
-  AUDIO: ["audio/wav", "audio/mp3", "audio/mpeg"],
-} as const
-
-export type SupportedContentType =
-  | (typeof SUPPORTED_CONTENT_TYPES.IMAGE)[number]
-  | (typeof SUPPORTED_CONTENT_TYPES.DOCUMENT)[number]
-  | (typeof SUPPORTED_CONTENT_TYPES.AUDIO)[number]
-
-/**
  * Format timestamp for display in chat messages
  * Shows different formats based on how recent the timestamp is:
  * - Less than 24 hours: time only (HH:MM)

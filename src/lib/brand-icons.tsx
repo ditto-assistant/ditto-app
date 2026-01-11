@@ -1,13 +1,6 @@
 // Re-export available icons from solid-icons
 // Twitter renamed to X
-export {
-  SiGithub,
-  SiGoogle,
-  SiInstagram,
-  SiOpenai,
-  SiTwitter as SiX,
-  SiYoutube,
-} from "solid-icons/si"
+export { SiGoogle, SiOpenai, SiTwitter as SiX } from "solid-icons/si"
 
 import { JSX, splitProps } from "solid-js"
 

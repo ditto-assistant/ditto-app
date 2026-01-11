@@ -56,7 +56,7 @@ export const UserSchema = z.object({
   preferences: UserPreferencesSchema,
 })
 
-export type UserPreferences = z.infer<typeof UserPreferencesSchema>
+type UserPreferences = z.infer<typeof UserPreferencesSchema>
 export type PreferredModels = z.infer<typeof PreferredModelsSchema>
 export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>

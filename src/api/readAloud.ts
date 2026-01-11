@@ -1,7 +1,7 @@
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
-export interface ReadAloudJSONResponse {
+interface ReadAloudJSONResponse {
   url: string
   transcript?: string
 }

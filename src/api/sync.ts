@@ -20,7 +20,7 @@ const SyncStatusResponseSchema = z.object({
   progress: z.number().optional(),
   error: z.string().optional(),
 })
-export type SyncStatusResponse = z.infer<typeof SyncStatusResponseSchema>
+type SyncStatusResponse = z.infer<typeof SyncStatusResponseSchema>
 
 export async function startSync(
   userID: string,
@@ -59,7 +59,7 @@ export async function startSync(
   }
 }
 
-export async function getSyncStatus(
+async function getSyncStatus(
   userID: string,
   messageID?: string
 ): Promise<Result<SyncStatusResponse>> {

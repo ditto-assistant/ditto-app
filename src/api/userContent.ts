@@ -5,7 +5,7 @@ import { auth } from "@/lib/firebase"
 
 // Response schemas
 const UploadImageResponseSchema = z.string()
-export type UploadImageResponse = z.infer<typeof UploadImageResponseSchema>
+type UploadImageResponse = z.infer<typeof UploadImageResponseSchema>
 
 const UploadFileResponseSchema = z.object({
   fileID: z.string(),
@@ -26,9 +26,7 @@ const PresignedUploadResponseSchema = z.object({
   fileURL: z.string(),
   expiration: z.string().transform((str) => new Date(str)),
 })
-export type PresignedUploadResponse = z.infer<
-  typeof PresignedUploadResponseSchema
->
+type PresignedUploadResponse = z.infer<typeof PresignedUploadResponseSchema>
 
 const ConversationCountResponseSchema = z.object({
   count: z.number(),
@@ -53,20 +51,20 @@ export type DeleteMemoryPairResponse = z.infer<
 const UploadImageRequestSchema = z.object({
   base64Image: z.string(),
 })
-export type UploadImageRequest = z.infer<typeof UploadImageRequestSchema>
+type UploadImageRequest = z.infer<typeof UploadImageRequestSchema>
 
 const CreatePresignedUploadRequestSchema = z.object({
   contentType: z.string().optional(),
   fileSize: z.number().optional(),
 })
-export type CreatePresignedUploadRequest = z.infer<
+type CreatePresignedUploadRequest = z.infer<
   typeof CreatePresignedUploadRequestSchema
 >
 
 /**
  * Create a presigned upload URL for file upload
  */
-export async function createPresignedUpload(
+async function createPresignedUpload(
   contentType?: string,
   fileSize?: number
 ): Promise<PresignedUploadResponse | Error> {
@@ -241,7 +239,7 @@ export async function uploadImage(
 /**
  * Delete a conversation by ID
  */
-export async function deleteConversation(
+async function deleteConversation(
   conversationID: string
 ): Promise<void | Error> {
   try {
@@ -276,7 +274,7 @@ export async function deleteConversation(
 /**
  * Delete a memory pair from the knowledge graph
  */
-export async function deleteMemoryPairFromKG(
+async function deleteMemoryPairFromKG(
   pairID: string
 ): Promise<DeleteMemoryPairResponse | Error> {
   const user = await waitForAuthReady()

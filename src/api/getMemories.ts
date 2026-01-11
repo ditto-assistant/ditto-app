@@ -20,7 +20,7 @@ export const CreateImageResultSchema = z.object({
   title: z.string(),
 })
 
-export type CreateImageResult = z.infer<typeof CreateImageResultSchema>
+type CreateImageResult = z.infer<typeof CreateImageResultSchema>
 
 export interface ContentV2 {
   type: ContentTypeV2
@@ -59,7 +59,7 @@ export interface Memory {
   imageUrls?: string[]
 }
 
-export interface ParamsLongTermMemoriesV2 {
+interface ParamsLongTermMemoriesV2 {
   pairID?: string
   nodeCounts: number[]
   nodeThresholds?: number[]
@@ -68,11 +68,11 @@ export interface ParamsLongTermMemoriesV2 {
   deepSearch?: boolean
 }
 
-export interface ParamsShortTermMemoriesV2 {
+interface ParamsShortTermMemoriesV2 {
   k: number
 }
 
-export interface GetMemoriesV2Request {
+interface GetMemoriesV2Request {
   userID: string
   longTerm?: ParamsLongTermMemoriesV2
   shortTerm?: ParamsShortTermMemoriesV2
@@ -80,7 +80,7 @@ export interface GetMemoriesV2Request {
   alreadyFoundPairIDs?: string[]
 }
 
-export interface MemoriesV2Response {
+interface MemoriesV2Response {
   longTerm?: Memory[]
   shortTerm?: Memory[]
 }

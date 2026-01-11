@@ -1,6 +1,5 @@
 import { User } from "firebase/auth"
-import packageJson from "../../package.json"
-import { getDeviceID } from "./deviceId"
+import { APP_VERSION, getDeviceID } from "./deviceId"
 import { auth } from "./firebase"
 import { getPlatformString } from "./platform"
 
@@ -38,7 +37,7 @@ export async function fetchWithDittoHeaders(
 ): Promise<Response> {
   const headers = new Headers(options.headers)
   headers.set("X-Device-ID", getDeviceID())
-  headers.set("X-App-Version", packageJson.version)
+  headers.set("X-App-Version", APP_VERSION)
   headers.set("X-Platform", getPlatformString())
 
   // Wait for auth state to be determined (handles page refresh case)

@@ -3,7 +3,7 @@ import { z } from "zod"
 // Discriminated union for proper TypeScript narrowing
 export type Result<T> = { ok: T; err?: never } | { ok?: never; err: string }
 
-export type FetchHook<T> = Result<T> & {
+type FetchHook<T> = Result<T> & {
   loading: boolean
   refetch: () => void
 }
@@ -23,14 +23,14 @@ export interface UpdateServiceState {
   justUpdated: boolean
 }
 
-// Add WhatsNew related types
-export interface WhatsNewFeature {
+// WhatsNew related types (internal use)
+interface WhatsNewFeature {
   type: "new" | "improved" | "fixed"
   title: string
   description: string
 }
 
-export interface WhatsNewSection {
+interface WhatsNewSection {
   title: string
   features: WhatsNewFeature[]
 }
@@ -80,7 +80,7 @@ const PairSchema = z.object({
   timestampFormatted: z.string().optional(),
 })
 
-export type Pair = z.infer<typeof PairSchema>
+type Pair = z.infer<typeof PairSchema>
 
 const PairSearchResultSchema = z.object({
   results: z.array(PairSchema),
@@ -92,7 +92,7 @@ const PairSearchResultSchema = z.object({
   }),
 })
 
-export type PairSearchResult = z.infer<typeof PairSearchResultSchema>
+type PairSearchResult = z.infer<typeof PairSearchResultSchema>
 
 const PairRecentResultSchema = z.object({
   results: z.array(PairSchema),
@@ -103,4 +103,4 @@ const PairRecentResultSchema = z.object({
   }),
 })
 
-export type PairRecentResult = z.infer<typeof PairRecentResultSchema>
+type PairRecentResult = z.infer<typeof PairRecentResultSchema>

@@ -6,7 +6,7 @@ const WhatsNewPreferencesSchema = z.object({
   dismissedVersions: z.array(z.string()),
 })
 
-export type WhatsNewPreferences = z.infer<typeof WhatsNewPreferencesSchema>
+type WhatsNewPreferences = z.infer<typeof WhatsNewPreferencesSchema>
 
 export async function getWhatsNewDismissedVersions(
   userID: string

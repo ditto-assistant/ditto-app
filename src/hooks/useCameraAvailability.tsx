@@ -1,21 +1,21 @@
 import { Accessor, createEffect, createSignal } from "solid-js"
 
 // Camera type classification
-export type CameraType =
+type CameraType =
   | "front"
   | "back-wide"
   | "back-ultrawide"
   | "back-telephoto"
   | "back-unknown"
 
-export interface CategorizedCamera {
+interface CategorizedCamera {
   device: MediaDeviceInfo
   type: CameraType
   displayName: string // "Wide", "Ultra Wide", "Telephoto", "Selfie"
   zoomLabel: string // "0.5x", "1x", "2x", "3x"
 }
 
-export interface CategorizedCameras {
+interface CategorizedCameras {
   frontCameras: CategorizedCamera[]
   backCameras: CategorizedCamera[]
 }

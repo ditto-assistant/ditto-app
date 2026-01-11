@@ -14,7 +14,7 @@ const UserDraftRequestSchema = z.object({
   prompt: z.string(),
   image: z.string().optional(),
 })
-export type UserDraftRequest = z.infer<typeof UserDraftRequestSchema>
+type UserDraftRequest = z.infer<typeof UserDraftRequestSchema>
 
 /**
  * Save a prompt draft for the user

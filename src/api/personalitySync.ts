@@ -26,7 +26,7 @@ const PersonalityRateLimitSchema = z.object({
   }),
 })
 
-export type PersonalityRateLimit = z.infer<typeof PersonalityRateLimitSchema>
+type PersonalityRateLimit = z.infer<typeof PersonalityRateLimitSchema>
 
 // Combined type for backwards compatibility
 export type PersonalityLastSync = {
@@ -75,7 +75,7 @@ export async function getPersonalityJobStatus(
   }
 }
 
-export async function getPersonalityRateLimit(
+async function getPersonalityRateLimit(
   userID: string
 ): Promise<PersonalityRateLimit | Error> {
   try {

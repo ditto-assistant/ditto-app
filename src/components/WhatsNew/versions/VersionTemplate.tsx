@@ -1,7 +1,7 @@
 import { For, Match, Switch } from "solid-js"
 
 // Feature types
-export type FeatureType = "new" | "improved" | "fixed"
+type FeatureType = "new" | "improved" | "fixed"
 
 // Feature item interface
 export interface Feature {
@@ -17,7 +17,7 @@ export interface Section {
 }
 
 // Icons for each feature type
-export const FeatureIcon = (props: { type: FeatureType }) => {
+const FeatureIcon = (props: { type: FeatureType }) => {
   return (
     <Switch fallback={null}>
       <Match when={props.type === "new"}>
@@ -34,7 +34,7 @@ export const FeatureIcon = (props: { type: FeatureType }) => {
 }
 
 // Feature item component
-export const FeatureItem = (props: Feature) => (
+const FeatureItem = (props: Feature) => (
   <li class={`whats-new-feature-item feature-${props.type}`}>
     <div class="whats-new-feature-icon">
       <FeatureIcon type={props.type} />

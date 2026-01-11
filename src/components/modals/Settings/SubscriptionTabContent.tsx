@@ -20,9 +20,9 @@ import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import useWhatsNew from "@/hooks/useWhatsNew"
+import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { cn } from "@/lib/utils"
-import packageJson from "../../../../package.json"
 
 // Name edit form component that uses form actions
 const NameEditForm: Component<{
@@ -420,11 +420,11 @@ const SubscriptionTabContent: Component = () => {
               <footer class="mt-auto pt-4">
                 <div class="text-center">
                   <button
-                    onClick={() => openWhatsNew(packageJson.version, true)}
+                    onClick={() => openWhatsNew(APP_VERSION, true)}
                     class="text-muted-foreground text-sm hover:text-foreground transition-colors duration-200 cursor-pointer hover:underline focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-1 rounded px-2 py-1"
                     title="Click to see what's new in this version"
                   >
-                    Version: {packageJson.version}
+                    Version: {APP_VERSION}
                   </button>
                 </div>
               </footer>

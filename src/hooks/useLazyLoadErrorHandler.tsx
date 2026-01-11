@@ -20,8 +20,8 @@ const ErrorBoundaryContext = createContext<ErrorBoundaryContextType>({
   resetError: () => {},
 })
 
-// Standalone hook for accessing error boundary context
-export const useErrorBoundaryContext = () => useContext(ErrorBoundaryContext)
+// Standalone hook for accessing error boundary context (internal use)
+const useErrorBoundaryContext = () => useContext(ErrorBoundaryContext)
 
 // Error boundary for catching lazy loading errors
 function LazyLoadErrorBoundary(props: {

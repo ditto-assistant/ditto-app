@@ -157,6 +157,10 @@ dev-setup: check-gcloud setup-dev-env
 depcheck:
     bun run depcheck
 
+# Show PR diff lines of code (excluding docs)
+pr-loc pr="":
+    ./scripts/pr-loc.sh {{pr}}
+
 # ================================
 # Maestro UI Tests (iOS Simulator)
 # ================================

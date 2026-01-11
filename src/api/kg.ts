@@ -75,9 +75,7 @@ const GetTopSubjectsResponseSchema = z.object({
     offset: z.number(),
   }),
 })
-export type GetTopSubjectsResponse = z.infer<
-  typeof GetTopSubjectsResponseSchema
->
+type GetTopSubjectsResponse = z.infer<typeof GetTopSubjectsResponseSchema>
 
 export async function searchSubjects({
   userID,
