@@ -15,7 +15,11 @@ type PromptV2ContentType =
   | "image"
   | "application/pdf"
   | "audio/wav"
+  | "audio/x-wav"
   | "audio/mp3"
+  | "audio/mpeg"
+  | "audio/mp4"
+  | "audio/x-m4a"
 
 export interface PromptV2Content {
   type: PromptV2ContentType

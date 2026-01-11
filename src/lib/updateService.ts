@@ -14,14 +14,14 @@ const CONFIG = {
 }
 
 // Version validation - numbers only (X.Y.Z format)
-export const validateVersion = (version: unknown): version is string => {
+const validateVersion = (version: unknown): version is string => {
   if (typeof version !== "string") return false
   // Strict semver: X.Y.Z with numbers only
   return /^\d+\.\d+\.\d+$/.test(version)
 }
 
 // Compare versions using semver logic with fallback
-export const compareVersions = (v1: string, v2: string): number => {
+const compareVersions = (v1: string, v2: string): number => {
   // Validate both versions before comparing
   if (!validateVersion(v1) || !validateVersion(v2)) {
     logger.warn("Invalid version format:", { v1, v2 })
@@ -45,15 +45,7 @@ export const compareVersions = (v1: string, v2: string): number => {
 // Import types from common.ts
 import type { UpdateServiceState } from "@/types/common"
 
-export type UpdateStatus =
-  | "idle"
-  | "update-available"
-  | "update-ready"
-  | "update-error"
-  | "outdated"
-
-// Event names
-export const UPDATE_AVAILABLE = "update-available"
+// Event names for CustomEvent dispatch
 export const UPDATE_READY = "update-ready"
 export const UPDATE_ERROR = "update-error"
 

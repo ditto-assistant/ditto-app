@@ -234,7 +234,11 @@ export default function SendMessage(props: SendMessageProps) {
   ) => {
     const uploadedImageURIs: string[] = []
     const uploadedDocURIs: { url: string; originalFilename: string }[] = []
-    const uploadedAudioURIs: { url: string; originalFilename: string }[] = []
+    const uploadedAudioURIs: {
+      url: string
+      originalFilename: string
+      contentType: string
+    }[] = []
 
     // Track filenames to prevent duplicates within this chat
     const uploadedFilenames = new Set<string>()
@@ -340,6 +344,7 @@ export default function SendMessage(props: SendMessageProps) {
         uploadedAudioURIs.push({
           url: res.downloadURL,
           originalFilename: res.filename,
+          contentType: res.contentType,
         })
 
         updateToast(audio.name, true)
@@ -440,8 +445,14 @@ export default function SendMessage(props: SendMessageProps) {
           content: url,
           originalFilename,
         })),
-        ...uploadedAudioURIs.map(({ url, originalFilename }) => ({
-          type: "audio/mp3" as const,
+        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType as
+            | "audio/wav"
+            | "audio/x-wav"
+            | "audio/mp3"
+            | "audio/mpeg"
+            | "audio/mp4"
+            | "audio/x-m4a",
           content: url,
           originalFilename,
         }))
@@ -477,8 +488,14 @@ export default function SendMessage(props: SendMessageProps) {
           content: url,
           originalFilename,
         })),
-        ...uploadedAudioURIs.map(({ url, originalFilename }) => ({
-          type: "audio/mp3" as const,
+        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType as
+            | "audio/wav"
+            | "audio/x-wav"
+            | "audio/mp3"
+            | "audio/mpeg"
+            | "audio/mp4"
+            | "audio/x-m4a",
           content: url,
           originalFilename,
         }))

@@ -1,17 +1,15 @@
 import { z } from "zod"
-import { BASE_URL } from "@/firebaseConfig"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { Result } from "@/types/common"
-
-// Define the memories route locally since it's not in the central routes object
-const MEMORIES_ROUTE = BASE_URL + "/api/v2/memories"
 
 export type ContentTypeV2 =
   | "text"
   | "image"
   | "application/pdf"
   | "audio/wav"
+  | "audio/x-wav"
   | "audio/mp3"
+  | "audio/mpeg"
+  | "audio/mp4"
+  | "audio/x-m4a"
   | "tool_call"
   | "tool_result"
   | "tool_result_image" // Tool result with image URL in Content field
@@ -98,39 +96,4 @@ export interface GetMemoriesV2Request {
 export interface MemoriesV2Response {
   longTerm?: Memory[]
   shortTerm?: Memory[]
-}
-
-export async function getMemories(
-  params: GetMemoriesV2Request
-): Promise<Result<MemoriesV2Response>> {
-  if (!params.longTerm && !params.shortTerm) {
-    return { err: "No memories requested" }
-  }
-
-  try {
-    const response = await fetchWithDittoHeaders(() => MEMORIES_ROUTE, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify(params),
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const data = (await response.json()) as MemoriesV2Response
-      return { ok: data }
-    } else {
-      return {
-        err: `Unable to retrieve memories. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    console.error(error)
-    return { err: `Unable to retrieve memories. Error: ${error}` }
-  }
 }
