@@ -6,7 +6,14 @@ import {
   MessageSquare,
   Network,
 } from "lucide-solid"
-import { createEffect, createMemo, createSignal, JSX, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  JSX,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import {
   ComprehensivePairDetails,
@@ -322,10 +329,26 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   // Listen for memories modal opening in widescreen mode
   // Toggle sidebar: if dashboard is showing and expanded, collapse; otherwise expand and show dashboard
   // SolidJS: createEffect auto-tracks reactive dependencies
+  // Track active interval outside the effect to ensure proper cleanup
+  let modalCheckInterval: ReturnType<typeof setInterval> | null = null
+
   createEffect(() => {
-    if (!isWidescreen()) return
+    // Always read isWidescreen() at the top level to track it as a dependency
+    const widescreen = isWidescreen()
+
+    // Clear any existing interval first (important for proper cleanup on dependency change)
+    if (modalCheckInterval !== null) {
+      clearInterval(modalCheckInterval)
+      modalCheckInterval = null
+    }
+
+    if (!widescreen) return
 
     const checkModalState = () => {
+      // Double-check we're still in widescreen mode inside the interval callback
+      // This prevents race conditions when transitioning from widescreen to non-widescreen
+      if (!isWidescreen()) return
+
       const modalState = modal.getModalState("memories")
       if (modalState) {
         // Close the modal since we're handling it in sidebar
@@ -349,9 +372,15 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     checkModalState()
 
     // Set up interval to check modal state (since modal state changes aren't directly observable)
-    const interval = setInterval(checkModalState, 100)
+    modalCheckInterval = setInterval(checkModalState, 100)
 
-    return () => clearInterval(interval)
+    // Use onCleanup for proper SolidJS cleanup when effect re-runs or component unmounts
+    onCleanup(() => {
+      if (modalCheckInterval !== null) {
+        clearInterval(modalCheckInterval)
+        modalCheckInterval = null
+      }
+    })
   })
 
   // Auto-load latest message's memory network in widescreen mode
