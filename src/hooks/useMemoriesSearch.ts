@@ -1,30 +1,21 @@
 import { useQuery } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
-import { Memory, searchMemoriesV4 } from "@/api/memories"
+import { ComprehensivePairDetails } from "@/api/kg"
+import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import { useAuth } from "./useAuth"
 
 // Query keys for consistent caching
 export const memoriesKeys = {
   all: ["memories"] as const,
-  search: (
-    userID: string,
-    queries: string[],
-    stripImages: boolean,
-    alreadyFoundPairIDs: string[]
-  ) =>
+  search: (userID: string, queries: string[]) =>
     [
       ...memoriesKeys.all,
       "search",
       userID,
       [...queries].sort().join("|"),
-      stripImages,
-      [...alreadyFoundPairIDs].sort().join("|"),
     ] as const,
   byId: (userID: string, pairID: string) =>
     [...memoriesKeys.all, "byId", userID, pairID] as const,
-  pairDetails: (pairIDs: string[]) =>
-    ["pair-details", [...pairIDs].sort().join("|")] as const,
   topSubjectsMemories: (
     userID: string,
     subjectTexts: string[],
@@ -40,141 +31,6 @@ export const memoriesKeys = {
 }
 
 const ONE_HOUR_MS = 1000 * 60 * 60
-
-interface UseMemoriesSearchOptions {
-  stripImages?: boolean
-  alreadyFoundPairIDs?: string[]
-  enabled?: boolean
-}
-
-interface UseMemoriesSearchResult {
-  memories: Memory[]
-  isLoading: boolean
-  isError: boolean
-  error: string | null
-  refetch: () => void
-}
-
-/**
- * Hook to search memories with React Query caching.
- * Results are cached for 1 hour in IndexedDB via the persisted query client.
- *
- * @param queries - Array of search queries
- * @param options - Search options
- */
-export function createMemoriesSearch(
-  queries: string[],
-  options: UseMemoriesSearchOptions = {}
-): UseMemoriesSearchResult {
-  const { user } = useAuth()
-  const {
-    stripImages = false,
-    alreadyFoundPairIDs = [],
-    enabled = true,
-  } = options
-
-  const query = useQuery(() => ({
-    queryKey: memoriesKeys.search(
-      user()?.uid ?? "",
-      queries,
-      stripImages,
-      alreadyFoundPairIDs
-    ),
-    queryFn: async () => {
-      if (!user()?.uid || queries.length === 0) {
-        return []
-      }
-
-      const result = await searchMemoriesV4(user()!.uid, queries, {
-        stripImages,
-        alreadyFoundPairIDs,
-      })
-
-      if (result.err) {
-        throw new Error(result.err)
-      }
-
-      return result.ok ?? []
-    },
-    enabled: enabled && !!user()?.uid && queries.length > 0,
-    staleTime: ONE_HOUR_MS,
-    gcTime: ONE_HOUR_MS,
-  }))
-
-  // Use getters to preserve SolidJS reactivity
-  return {
-    get memories() {
-      return query.data ?? []
-    },
-    get isLoading() {
-      return query.isLoading
-    },
-    get isError() {
-      return query.isError
-    },
-    get error() {
-      return query.error?.message ?? null
-    },
-    refetch: query.refetch,
-  }
-}
-
-interface UsePairDetailsResult {
-  pairDetails: Record<string, ComprehensivePairDetails>
-  isLoading: boolean
-  isError: boolean
-  error: string | null
-}
-
-/**
- * Hook to fetch comprehensive pair details with React Query caching.
- * Results are cached for 1 hour in IndexedDB.
- * Uses GET endpoint for HTTP caching.
- *
- * @param pairIDs - Array of pair IDs to fetch details for
- */
-export function usePairDetails(pairIDs: string[]): UsePairDetailsResult {
-  const { user } = useAuth()
-
-  const query = useQuery(() => ({
-    queryKey: memoriesKeys.pairDetails(pairIDs),
-    queryFn: async () => {
-      if (!user()?.uid || pairIDs.length === 0) {
-        return {}
-      }
-
-      const result = await getComprehensivePairDetails({
-        userID: user()!.uid,
-        pairIDs,
-      })
-
-      if (result.err) {
-        throw new Error(result.err)
-      }
-
-      return result.ok ?? {}
-    },
-    enabled: !!user()?.uid && pairIDs.length > 0,
-    staleTime: ONE_HOUR_MS,
-    gcTime: ONE_HOUR_MS,
-  }))
-
-  // Use getters to preserve SolidJS reactivity
-  return {
-    get pairDetails() {
-      return query.data ?? {}
-    },
-    get isLoading() {
-      return query.isLoading
-    },
-    get isError() {
-      return query.isError
-    },
-    get error() {
-      return query.error?.message ?? null
-    },
-  }
-}
 
 interface MemoriesWithDetails {
   memories: Memory[]
@@ -213,52 +69,31 @@ export function useSearchMemoriesWithDetails(
   )
 
   const query = useQuery(() => ({
-    queryKey: memoriesKeys.search(user()?.uid ?? "", currentQuery(), false, []),
+    queryKey: memoriesKeys.search(user()?.uid ?? "", currentQuery()),
     queryFn: async (): Promise<MemoriesWithDetails> => {
       if (!user()?.uid || currentQuery().length === 0) {
         return { memories: [], pairDetails: {} }
       }
 
-      const memoriesResult = await searchMemoriesV4(
+      // Single combined API call - no waterfall
+      const result = await searchMemoriesWithDetails(
         user()!.uid,
         currentQuery(),
-        {
-          stripImages: false,
-        }
+        { stripImages: false }
       )
 
-      let allMemories: Memory[] = []
-      if (memoriesResult.ok) {
-        allMemories = memoriesResult.ok
-      } else if (memoriesResult.err) {
-        throw new Error(memoriesResult.err)
+      if (result.err) {
+        throw new Error(result.err)
       }
 
-      // Collect all pair IDs
-      const collectPairIds = (memories: Memory[]): string[] => {
-        const ids = new Set<string>()
-        const collect = (memory: Memory) => {
-          ids.add(memory.id)
-          memory.children?.forEach(collect)
-        }
-        memories.forEach(collect)
-        return Array.from(ids)
+      if (!result.ok) {
+        return { memories: [], pairDetails: {} }
       }
 
-      const allPairIds = collectPairIds(allMemories)
-      let pairDetails: Record<string, ComprehensivePairDetails> = {}
-
-      if (allPairIds.length > 0) {
-        const detailsResult = await getComprehensivePairDetails({
-          userID: user()!.uid,
-          pairIDs: allPairIds,
-        })
-        if (detailsResult.ok) {
-          pairDetails = detailsResult.ok
-        }
+      return {
+        memories: result.ok.memories,
+        pairDetails: result.ok.details,
       }
-
-      return { memories: allMemories, pairDetails }
     },
     enabled: !!user()?.uid && currentQuery().length > 0,
     staleTime: ONE_HOUR_MS,
@@ -348,25 +183,26 @@ export function useTopSubjectsMemories(
           return { memories: [], pairDetails: {} }
         }
 
-        // Batch search for all subjects
-        const memoriesResult = await searchMemoriesV4(
+        // Single combined API call for batch search
+        const result = await searchMemoriesWithDetails(
           user()!.uid,
           subjectTexts,
-          {
-            stripImages: false,
-          }
+          { stripImages: false }
         )
 
         let allMemories: Memory[] = []
-        if (memoriesResult.ok) {
-          allMemories = memoriesResult.ok
-        } else if (memoriesResult.err) {
-          console.warn("Failed to load memories:", memoriesResult.err)
+        let pairDetails: Record<string, ComprehensivePairDetails> = {}
+
+        if (result.ok) {
+          allMemories = result.ok.memories
+          pairDetails = result.ok.details
+        } else if (result.err) {
+          console.warn("Failed to load memories:", result.err)
         }
 
         // Fallback search if not enough results
         if (allMemories.length < 5 && fallbackPrompt) {
-          const fallbackResult = await searchMemoriesV4(
+          const fallbackResult = await searchMemoriesWithDetails(
             user()!.uid,
             [fallbackPrompt],
             {
@@ -376,31 +212,9 @@ export function useTopSubjectsMemories(
           )
 
           if (fallbackResult.ok) {
-            allMemories = [...allMemories, ...fallbackResult.ok]
-          }
-        }
-
-        // Collect all pair IDs for details fetch
-        const collectPairIds = (memories: Memory[]): string[] => {
-          const ids = new Set<string>()
-          const collect = (memory: Memory) => {
-            ids.add(memory.id)
-            memory.children?.forEach(collect)
-          }
-          memories.forEach(collect)
-          return Array.from(ids)
-        }
-
-        const allPairIds = collectPairIds(allMemories)
-        let pairDetails: Record<string, ComprehensivePairDetails> = {}
-
-        if (allPairIds.length > 0) {
-          const detailsResult = await getComprehensivePairDetails({
-            userID: user()!.uid,
-            pairIDs: allPairIds,
-          })
-          if (detailsResult.ok) {
-            pairDetails = detailsResult.ok
+            allMemories = [...allMemories, ...fallbackResult.ok.memories]
+            // Merge pair details
+            pairDetails = { ...pairDetails, ...fallbackResult.ok.details }
           }
         }
 

@@ -3,6 +3,7 @@ import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
 import { StoredContentType } from "@/types/content"
+import { ComprehensivePairDetails, PairSubject } from "./kg"
 
 // ============================================================================
 // Content Types (shared across memories API)
@@ -224,6 +225,131 @@ export async function searchMemoriesV4(
     console.error("Error searching memories:", error)
     return {
       err: `Unable to search memories. Error: ${error instanceof Error ? error.message : error}`,
+    }
+  }
+}
+
+// ============================================================================
+// Combined Search with Details (eliminates waterfall pattern)
+// ============================================================================
+
+// Schema for pair subject in the combined response
+const SearchWithDetailsPairSubjectSchema = z.object({
+  id: z.string(),
+  subjectText: z.string(),
+  description: z.string().optional(),
+  pairCount: z.number().default(0),
+  isKeySubject: z.boolean(),
+})
+
+// Schema for pair details in the combined response
+const SearchWithDetailsPairSchema = z
+  .object({
+    id: z.string(),
+    firestorePairId: z.string().optional(),
+    title: z.string().nullable().optional(),
+    description: z.string().nullable().optional(),
+    timestamp: z.string().nullable(),
+    subjects: z.array(SearchWithDetailsPairSubjectSchema).default([]),
+  })
+  .transform((data) => ({
+    ...data,
+    title: data.title ?? "Memory Pair",
+    description: data.description ?? "",
+    timestampFormatted: data.timestamp
+      ? new Date(data.timestamp).toLocaleString()
+      : "",
+  }))
+
+// Combined response schema
+const SearchWithDetailsResponseSchema = z.object({
+  memories: z.array(MemorySchema),
+  details: z.record(z.string(), SearchWithDetailsPairSchema),
+})
+
+export type SearchWithDetailsResponse = {
+  memories: Memory[]
+  details: Record<string, ComprehensivePairDetails>
+}
+
+/**
+ * Search memories AND get comprehensive pair details in a single request.
+ * This eliminates the waterfall pattern of search -> collect IDs -> get details.
+ *
+ * @example
+ * const result = await searchMemoriesWithDetails("userId", ["cooking recipes"])
+ * // result.ok.memories contains the memory tree
+ * // result.ok.details is a map of pairId -> ComprehensivePairDetails
+ */
+export async function searchMemoriesWithDetails(
+  userID: string,
+  queries: string[],
+  options: {
+    stripImages?: boolean
+    alreadyFoundPairIDs?: string[]
+  } = {}
+): Promise<Result<SearchWithDetailsResponse>> {
+  if (!queries || queries.length === 0) {
+    return { ok: { memories: [], details: {} } }
+  }
+
+  try {
+    const url = new URL(
+      `${BASE_URL}/api/v4/users/${userID}/memories/search-with-details`
+    )
+    // Sort queries alphabetically for consistent cache keys
+    const sortedQueries = [...queries].sort()
+    url.searchParams.set("queries", sortedQueries.join(","))
+
+    if (options.stripImages) {
+      url.searchParams.set("stripImages", "true")
+    }
+
+    if (options.alreadyFoundPairIDs && options.alreadyFoundPairIDs.length > 0) {
+      // Sort pair IDs alphabetically for consistent cache keys
+      const sortedPairIDs = [...options.alreadyFoundPairIDs].sort()
+      url.searchParams.set("alreadyFoundPairIDs", sortedPairIDs.join(","))
+    }
+
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
+    if (response.status === 403) {
+      return { err: "Cannot access another user's data" }
+    }
+
+    if (response.status === 400) {
+      const errorData = await response.json()
+      return { err: errorData.error || "Bad request" }
+    }
+
+    if (response.ok) {
+      const data = await response.json()
+      const validated = SearchWithDetailsResponseSchema.safeParse(data)
+      if (!validated.success) {
+        console.error(
+          "searchMemoriesWithDetails validation error:",
+          validated.error
+        )
+        return { err: "Invalid response from server" }
+      }
+      return { ok: validated.data }
+    } else {
+      const errorText = await response.text()
+      return {
+        err: `Unable to search memories with details. Error: ${response.status} - ${errorText}`,
+      }
+    }
+  } catch (error) {
+    console.error("Error searching memories with details:", error)
+    return {
+      err: `Unable to search memories with details. Error: ${error instanceof Error ? error.message : error}`,
     }
   }
 }

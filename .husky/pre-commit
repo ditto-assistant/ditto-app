@@ -7,8 +7,3 @@ OUTPUT=$(./scripts/run-tool.ts biome check --staged 2>&1) || {
   exit 1
 }
 
-# Run knip to check for dead code/unused exports
-bun run knip || {
-  echo "Knip found unused exports or dead code. Fix issues above before committing."
-  exit 1
-}

@@ -286,36 +286,56 @@ const PairSubjectSchema = z.object({
   id: z.string(),
   subjectText: z.string(),
   description: z.string().optional(),
-  pairCount: z.number(),
+  pairCount: z.number().default(0),
   isKeySubject: z.boolean(),
 })
 export type PairSubject = z.infer<typeof PairSubjectSchema>
 
-const ComprehensivePairDetailsSchema = z
+// Helper to format timestamp
+function formatTimestamp(timestamp: string | null): string {
+  if (!timestamp) return ""
+  try {
+    return new Date(timestamp).toLocaleString()
+  } catch {
+    return ""
+  }
+}
+
+const ComprehensivePairDetailsItemSchema = z
   .object({
     id: z.string(),
     firestorePairId: z.string().optional(),
     title: z.string().nullable().optional(),
     description: z.string().nullable().optional(),
     timestamp: z.string().nullable(),
-    timestampFormatted: z.string(),
-    subjects: z.array(PairSubjectSchema),
+    subjects: z.array(PairSubjectSchema).default([]),
   })
   .transform((data) => ({
     ...data,
     title: data.title ?? "Memory Pair",
     description: data.description ?? "",
+    timestampFormatted: formatTimestamp(data.timestamp),
   }))
 export type ComprehensivePairDetails = z.infer<
-  typeof ComprehensivePairDetailsSchema
+  typeof ComprehensivePairDetailsItemSchema
 >
 
-const ComprehensivePairDetailsResponseSchema = z.record(
-  z.string(),
-  ComprehensivePairDetailsSchema
-)
-export type ComprehensivePairDetailsResponse = z.infer<
-  typeof ComprehensivePairDetailsResponseSchema
+// Backend returns { results: [...] }, transform to map keyed by firestorePairId
+const ComprehensivePairDetailsResponseSchema = z
+  .object({
+    results: z.array(ComprehensivePairDetailsItemSchema),
+  })
+  .transform((data) => {
+    const map: Record<string, ComprehensivePairDetails> = {}
+    for (const item of data.results) {
+      const key = item.firestorePairId ?? item.id
+      map[key] = item
+    }
+    return map
+  })
+export type ComprehensivePairDetailsResponse = Record<
+  string,
+  ComprehensivePairDetails
 >
 
 /**

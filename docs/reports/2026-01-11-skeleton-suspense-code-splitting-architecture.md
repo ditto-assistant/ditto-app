@@ -185,6 +185,24 @@ export default function SettingsSkeleton() {
 - Account tab shown as active with primary color
 - Content placeholders matching subscription cards, token balance, action buttons
 
+### Challenge 4: Custom Pulse Animation Causing Scaling
+
+**Problem**: A custom `@keyframes pulse` in `src/styles/animations.css` used `scale(1.1)` which **overrode Tailwind's default pulse** (opacity-only). This could cause skeleton elements to expand by 10% during animation, creating jankiness.
+
+**Solution**: Renamed the custom keyframe to `scale-pulse` to avoid conflicting with Tailwind's default. Now skeletons correctly use Tailwind's opacity-based pulse animation which doesn't cause size changes.
+
+```css
+/* Before: Conflicted with Tailwind's pulse */
+@keyframes pulse {
+  50% { transform: scale(1.1); }
+}
+
+/* After: Separate keyframe for intentional scale effects */
+@keyframes scale-pulse {
+  50% { transform: scale(1.1); }
+}
+```
+
 [back to top](#table-of-contents)
 
 ---
@@ -288,12 +306,97 @@ SolidJS's `lazy()` with `<Suspense>` can cause issues:
 
 ---
 
+## Bundle Analysis (Production Build)
+
+### Actual Chunk Sizes
+
+| Chunk | Size | Gzipped | Notes |
+|-------|------|---------|-------|
+| **main** | 618KB | 188KB | Core app bundle |
+| **MemoryNetwork** | 557KB | 168KB | vis-network library heavy |
+| **HomeScreen** | 73KB | 24KB | Main chat interface |
+| **useWhatsNew** | 57KB | 18KB | Changelog data |
+| **PersonalityAssessment** | 48KB | 13KB | Assessment cards |
+| **MemoriesDashboard** | ~14KB | ~5KB | Combined chunks |
+| **Login** | 13KB | 4KB | Auth flow |
+| **ImageViewer** | 8KB | 3KB | Media viewer |
+
+**Observation**: MemoryNetwork is the heaviest chunk due to vis-network graph library. Worth considering alternate visualization or further code splitting.
+
+### Prefetching Strategy
+
+The app already implements **prefetching on mount** rather than hover-based prefetching. This was an intentional decision to support mobile devices where hover isn't available.
+
+[back to top](#table-of-contents)
+
+---
+
+## Modal Skeleton Coverage Analysis
+
+### Current Coverage
+
+| Modal | Has Skeleton | Lazy Loaded | Data Fetch on Mount |
+|-------|--------------|-------------|---------------------|
+| Settings | ✅ SettingsSkeleton | ✅ Yes | Light (context) |
+| Memories | ✅ MemoriesSkeleton | ✅ Yes | Medium (search) |
+| Personality | ✅ PersonalitySkeleton | ✅ Yes | Medium (assessments) |
+| MemoryNetwork | ✅ Inline skeleton | ✅ Yes | Heavy (graph data) |
+| ImageViewer | ✅ Inline skeleton | ✅ Yes | None |
+| TokenCheckout | ❌ LoadingSpinner | ❌ Inline | Light (balance) |
+| WhatsNew | ❌ None needed | ❌ Inline | None (static) |
+| MemoryNodeViewer | ❌ None needed | ❌ Inline | None (context) |
+| ComposeModal | ❌ None needed | ❌ Inline | None |
+
+### Recommendation
+
+**TokenModal** is the only modal that could benefit from a dedicated skeleton. Currently shows a generic `LoadingSpinner` while fetching user balance. A proper skeleton would show:
+- Current balance card placeholder
+- Pricing tier cards as animated placeholders
+- Action button placeholders
+
+Priority: Low - the current LoadingSpinner is acceptable.
+
+[back to top](#table-of-contents)
+
+---
+
+## Loading State Consistency
+
+### Animation Patterns
+
+| Type | Animation | Duration | Used In |
+|------|-----------|----------|---------|
+| Skeleton pulse | `animate-[pulse_2s_ease-in-out_infinite]` | 2s | Modal skeletons |
+| Tailwind pulse | `animate-pulse` | Default | Generic skeletons |
+| Spin | `animate-spin` | Infinite | Lucide icons |
+| Custom spinner | CSS keyframes | 0.75-1.25s | LoadingSpinner |
+| Bounce dots | `animate-bounce` | Staggered | TypingIndicator |
+
+### Loading State Types
+
+1. **Structural Skeletons** - For layout placeholders (modals, feed)
+2. **Action Spinners** - For buttons/async operations
+3. **Progress Indicators** - For multi-step processes (SyncIndicator)
+4. **Typing Indicators** - For chat assistant responses
+
+### Consistency Notes
+
+- All modal skeletons use consistent 2s pulse animation
+- Skeletons use `bg-muted/60` for placeholder elements
+- Custom CSS spinner has 4 concentric rings with different speeds
+- SolidJS requires getter functions for reactivity (`isLoading()` not `isLoading`)
+
+[back to top](#table-of-contents)
+
+---
+
 ## Next Steps
 
-1. **Measure chunk sizes** - Use Vite's bundle analyzer to ensure chunks stay small
-2. **Preload on hover** - Consider preloading chunks when user hovers over modal trigger buttons
-3. **Skeleton tests** - Add visual regression tests for skeleton components
-4. **Service worker caching** - Ensure chunks are cached for instant subsequent loads
-5. **Error boundaries** - Add error handling for failed chunk loads with retry UI
+1. ~~**Measure chunk sizes**~~ ✅ Done - See Bundle Analysis section
+2. ~~**Preload on hover**~~ N/A - Already using mount-based prefetch for mobile
+3. **Loading states consistency pass** - Create separate report documenting all loading states and standardizing patterns
+4. **TokenModal skeleton** (optional) - Replace LoadingSpinner with proper skeleton
+5. **MemoryNetwork optimization** - Consider lazy loading vis-network or alternative lighter visualization
+6. **Service worker caching** - Verify chunks are cached for instant subsequent loads
 
 [back to top](#table-of-contents)

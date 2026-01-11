@@ -118,6 +118,13 @@ The card structure uses a button wrapper for the header (accessibility) and CSS 
 ## Code References
 
 - [`src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx`](../../src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx) - Main component with collapsible cards implementation
+- [`src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.test.tsx`](../../src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.test.tsx) - Unit tests for collapsible state pattern (11 tests)
+- [`.claude/skills/solidjs-patterns/`](../../.claude/skills/solidjs-patterns/) - SolidJS patterns skill documentation
+  - [`SKILL.md`](../../.claude/skills/solidjs-patterns/SKILL.md) - Skill overview
+  - [`reactivity.md`](../../.claude/skills/solidjs-patterns/reactivity.md) - Reactivity fundamentals
+  - [`state-patterns.md`](../../.claude/skills/solidjs-patterns/state-patterns.md) - State management patterns
+  - [`anti-patterns.md`](../../.claude/skills/solidjs-patterns/anti-patterns.md) - Common anti-patterns to avoid
+  - [`testing.md`](../../.claude/skills/solidjs-patterns/testing.md) - Testing guide
 
 ### Key Imports
 ```typescript
@@ -220,6 +227,17 @@ import { createStore } from "solid-js/store"
 - All cards start collapsed by default
 - Toggle only expands/collapses (doesn't navigate)
 - "View Full Details" button for navigation
+- Unit tests added (`PersonalityAssessmentOverlay.test.tsx`) - 11 tests passing
+- SolidJS patterns skill created (`.claude/skills/solidjs-patterns/`)
+
+### Codebase Audit Results
+
+Searched for similar reactivity issues across the codebase. Findings:
+- **SeedMemoriesDisplay.tsx**: Uses `Set<string>` but correctly creates new Sets (immutable pattern) ✅
+- **useMemorySync.tsx**: Uses `Map` but correctly creates new Maps (immutable pattern) ✅
+- **SendMessage.tsx, MemoriesNetworkGraph.tsx**: Use `.push()` on local arrays being built, not on signal values ✅
+
+No additional fixes required - existing code follows correct immutable patterns.
 
 ### Future Considerations
 - When API is fixed, consider whether to switch back to `assessment_id` as keys

@@ -45,9 +45,13 @@ const mockPairDetails: Record<string, ComprehensivePairDetails> = {
 
 const { mocks, queryState } = vi.hoisted(() => {
   const mocks = {
-    searchMemories: vi.fn(() => Promise.resolve({ ok: [] as Memory[] })),
-    getComprehensivePairDetails: vi.fn(() =>
-      Promise.resolve({ ok: {} as Record<string, ComprehensivePairDetails> })
+    searchMemoriesWithDetails: vi.fn(() =>
+      Promise.resolve({
+        ok: {
+          memories: [] as Memory[],
+          details: {} as Record<string, ComprehensivePairDetails>,
+        },
+      })
     ),
     useAuth: vi.fn(
       (): { user: () => { uid: string; email: string } | null } => ({
@@ -73,11 +77,7 @@ const { mocks, queryState } = vi.hoisted(() => {
 })
 
 vi.mock("@/api/memories", () => ({
-  searchMemoriesV4: mocks.searchMemories,
-}))
-
-vi.mock("@/api/kg", () => ({
-  getComprehensivePairDetails: mocks.getComprehensivePairDetails,
+  searchMemoriesWithDetails: mocks.searchMemoriesWithDetails,
 }))
 
 vi.mock("./useAuth", () => ({
@@ -146,9 +146,7 @@ vi.mock("@tanstack/solid-query", () => ({
 // ============================================================================
 
 import {
-  createMemoriesSearch,
   memoriesKeys,
-  usePairDetails,
   useSearchMemoriesWithDetails,
   useTopSubjectsMemories,
 } from "./useMemoriesSearch"
@@ -159,145 +157,35 @@ import {
 
 describe("memoriesKeys", () => {
   it("generates correct search key", () => {
-    const key = memoriesKeys.search("user-123", ["query1", "query2"], false, [])
-    expect(key).toEqual([
-      "memories",
-      "search",
-      "user-123",
-      "query1|query2",
-      false,
-      "",
-    ])
+    const key = memoriesKeys.search("user-123", ["query1", "query2"])
+    expect(key).toEqual(["memories", "search", "user-123", "query1|query2"])
   })
 
-  it("generates correct pairDetails key", () => {
-    const key = memoriesKeys.pairDetails(["pair-1", "pair-2"])
-    expect(key).toEqual(["pair-details", "pair-1|pair-2"])
-  })
-
-  it("sorts queries and pair IDs for consistent keys", () => {
-    const key1 = memoriesKeys.search("user", ["b", "a"], false, [])
-    const key2 = memoriesKeys.search("user", ["a", "b"], false, [])
+  it("sorts queries for consistent keys", () => {
+    const key1 = memoriesKeys.search("user", ["b", "a"])
+    const key2 = memoriesKeys.search("user", ["a", "b"])
     expect(key1).toEqual(key2)
   })
-})
 
-describe("createMemoriesSearch", () => {
-  beforeEach(() => {
-    mocks.searchMemories.mockClear()
-    mocks.getComprehensivePairDetails.mockClear()
-    mocks.useAuth.mockReturnValue({ user: () => mockUser })
-    queryState.lastConfig = null
-    queryState.data = null
-    queryState.loading = false
-    queryState.error = null
-  })
-
-  it("configures query with correct parameters", () => {
-    createMemoriesSearch(["react"])
-
-    expect(queryState.lastConfig).not.toBeNull()
-    expect(queryState.lastConfig!.enabled).toBe(true)
-    expect(queryState.lastConfig!.staleTime).toBe(1000 * 60 * 60) // 1 hour
-  })
-
-  it("disables query when queries array is empty", () => {
-    createMemoriesSearch([])
-
-    expect(queryState.lastConfig).not.toBeNull()
-    expect(queryState.lastConfig!.enabled).toBe(false)
-  })
-
-  it("disables query when user is not authenticated", () => {
-    mocks.useAuth.mockReturnValue({ user: () => null })
-
-    createMemoriesSearch(["test"])
-
-    expect(queryState.lastConfig).not.toBeNull()
-    expect(queryState.lastConfig!.enabled).toBe(false)
-  })
-
-  it("respects enabled option", () => {
-    createMemoriesSearch(["test"], { enabled: false })
-
-    expect(queryState.lastConfig).not.toBeNull()
-    expect(queryState.lastConfig!.enabled).toBe(false)
-  })
-
-  it("calls searchMemories with correct parameters", async () => {
-    mocks.searchMemories.mockResolvedValueOnce({ ok: [mockMemory] })
-
-    createMemoriesSearch(["react"], { stripImages: true })
-
-    await queryState.lastConfig!.queryFn()
-
-    expect(mocks.searchMemories).toHaveBeenCalledWith(
-      "test-user-123",
-      ["react"],
-      { stripImages: true, alreadyFoundPairIDs: [] }
+  it("generates correct topSubjectsMemories key", () => {
+    const key = memoriesKeys.topSubjectsMemories(
+      "user-123",
+      ["subject1", "subject2"],
+      "fallback"
     )
-  })
-
-  it("configures query function that handles API errors", async () => {
-    createMemoriesSearch(["test"])
-
-    expect(queryState.lastConfig).not.toBeNull()
-    expect(typeof queryState.lastConfig!.queryFn).toBe("function")
-  })
-
-  it("returns empty array when no user", async () => {
-    mocks.useAuth.mockReturnValue({ user: () => null })
-
-    createMemoriesSearch(["test"])
-
-    expect(queryState.lastConfig!.enabled).toBe(false)
-  })
-})
-
-describe("usePairDetails", () => {
-  beforeEach(() => {
-    mocks.getComprehensivePairDetails.mockClear()
-    mocks.useAuth.mockReturnValue({ user: () => mockUser })
-    queryState.lastConfig = null
-    queryState.data = null
-    queryState.loading = false
-    queryState.error = null
-  })
-
-  it("configures query with correct parameters", () => {
-    usePairDetails(["pair-1", "pair-2"])
-
-    expect(queryState.lastConfig).not.toBeNull()
-    expect(queryState.lastConfig!.enabled).toBe(true)
-  })
-
-  it("disables query for empty pairIDs", () => {
-    usePairDetails([])
-
-    expect(queryState.lastConfig).not.toBeNull()
-    expect(queryState.lastConfig!.enabled).toBe(false)
-  })
-
-  it("calls getComprehensivePairDetails with correct parameters", async () => {
-    mocks.getComprehensivePairDetails.mockResolvedValueOnce({
-      ok: mockPairDetails,
-    })
-
-    usePairDetails(["pair-1", "pair-2"])
-
-    await queryState.lastConfig!.queryFn()
-
-    expect(mocks.getComprehensivePairDetails).toHaveBeenCalledWith({
-      userID: "test-user-123",
-      pairIDs: ["pair-1", "pair-2"],
-    })
+    expect(key).toEqual([
+      "memories",
+      "top-subjects",
+      "user-123",
+      "subject1|subject2",
+      "fallback",
+    ])
   })
 })
 
 describe("useSearchMemoriesWithDetails", () => {
   beforeEach(() => {
-    mocks.searchMemories.mockClear()
-    mocks.getComprehensivePairDetails.mockClear()
+    mocks.searchMemoriesWithDetails.mockClear()
     mocks.useAuth.mockReturnValue({ user: () => mockUser })
     queryState.lastConfig = null
     queryState.data = null
@@ -319,12 +207,29 @@ describe("useSearchMemoriesWithDetails", () => {
     expect(queryState.lastConfig!.enabled).toBe(false)
   })
 
-  it("configures combined query for memories and details", async () => {
+  it("disables query when user is not authenticated", () => {
+    mocks.useAuth.mockReturnValue({ user: () => null })
+
     useSearchMemoriesWithDetails(["test"])
 
     expect(queryState.lastConfig).not.toBeNull()
-    expect(queryState.lastConfig!.enabled).toBe(true)
-    expect(typeof queryState.lastConfig!.queryFn).toBe("function")
+    expect(queryState.lastConfig!.enabled).toBe(false)
+  })
+
+  it("calls searchMemoriesWithDetails with correct parameters", async () => {
+    mocks.searchMemoriesWithDetails.mockResolvedValueOnce({
+      ok: { memories: [mockMemory], details: mockPairDetails },
+    })
+
+    useSearchMemoriesWithDetails(["react"])
+
+    await queryState.lastConfig!.queryFn()
+
+    expect(mocks.searchMemoriesWithDetails).toHaveBeenCalledWith(
+      "test-user-123",
+      ["react"],
+      { stripImages: false }
+    )
   })
 
   it("provides search and reset functions", () => {
@@ -334,12 +239,18 @@ describe("useSearchMemoriesWithDetails", () => {
     expect(typeof result.reset).toBe("function")
     expect(result.searchTerm).toBe("")
   })
+
+  it("sets correct staleTime and gcTime", () => {
+    useSearchMemoriesWithDetails(["test"])
+
+    expect(queryState.lastConfig!.staleTime).toBe(1000 * 60 * 60) // 1 hour
+    expect(queryState.lastConfig!.gcTime).toBe(1000 * 60 * 60) // 1 hour
+  })
 })
 
 describe("useTopSubjectsMemories", () => {
   beforeEach(() => {
-    mocks.searchMemories.mockClear()
-    mocks.getComprehensivePairDetails.mockClear()
+    mocks.searchMemoriesWithDetails.mockClear()
     mocks.useAuth.mockReturnValue({ user: () => mockUser })
     queryState.lastConfig = null
     queryState.data = null
@@ -367,21 +278,41 @@ describe("useTopSubjectsMemories", () => {
     expect(queryState.lastConfig!.enabled).toBe(false)
   })
 
+  it("disables query when user is not authenticated", () => {
+    mocks.useAuth.mockReturnValue({ user: () => null })
+
+    useTopSubjectsMemories(
+      () => ["subject1"],
+      () => undefined
+    )
+
+    expect(queryState.lastConfig).not.toBeNull()
+    expect(queryState.lastConfig!.enabled).toBe(false)
+  })
+
+  it("calls searchMemoriesWithDetails with subject texts", async () => {
+    mocks.searchMemoriesWithDetails.mockResolvedValueOnce({
+      ok: { memories: [mockMemory], details: mockPairDetails },
+    })
+
+    useTopSubjectsMemories(
+      () => ["subject1", "subject2"],
+      () => undefined
+    )
+
+    await queryState.lastConfig!.queryFn()
+
+    expect(mocks.searchMemoriesWithDetails).toHaveBeenCalledWith(
+      "test-user-123",
+      ["subject1", "subject2"],
+      { stripImages: false }
+    )
+  })
+
   it("configures query with fallback prompt parameter", () => {
     useTopSubjectsMemories(
       () => ["subject1"],
       () => "fallback prompt"
-    )
-
-    expect(queryState.lastConfig).not.toBeNull()
-    expect(queryState.lastConfig!.enabled).toBe(true)
-    expect(typeof queryState.lastConfig!.queryFn).toBe("function")
-  })
-
-  it("configures query without fallback prompt", () => {
-    useTopSubjectsMemories(
-      () => ["subject1"],
-      () => undefined
     )
 
     expect(queryState.lastConfig).not.toBeNull()

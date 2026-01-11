@@ -37,7 +37,9 @@
   border-width: 3px;
 }
 
-@keyframes pulse {
+/* Note: Tailwind's default pulse uses opacity only (no scaling).
+   This custom scale-pulse is for elements that need a subtle size pulse. */
+@keyframes scale-pulse {
   0%,
   100% {
     transform: scale(1);
