@@ -11,7 +11,7 @@ export interface MemoryStats {
   error: string | null
 }
 
-export function useMemoryStats(limit: number = 15): MemoryStats {
+export function createMemoryStats(limit: number = 15): MemoryStats {
   const { user } = useAuth()
 
   const query = useQuery<{ topSubjects: Subject[] }, Error>(() => ({
@@ -88,6 +88,3 @@ export const stringifyTopSubjects = (topSubjects: Subject[]): string => {
 
   return section
 }
-
-// Export as createMemoryStats for backward compatibility with SolidJS naming
-export const createMemoryStats = useMemoryStats

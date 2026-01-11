@@ -99,6 +99,3 @@ export const createMemoryDeletion = () => {
     confirmMemoryDeletion,
   }
 }
-
-// Export as useMemoryDeletion for backward compatibility
-export const useMemoryDeletion = createMemoryDeletion

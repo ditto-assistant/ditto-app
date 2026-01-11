@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useFontSize } from "@/hooks/useFontSize"
-import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatChatTimestamp } from "@/lib/time"
@@ -57,7 +57,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const avatar = () =>
     props.isUser ? (userAvatar ?? DEFAULT_USER_AVATAR) : DITTO_AVATAR
   const { fontSize } = useFontSize()
-  const { confirmMemoryDeletion } = useMemoryDeletion()
+  const { confirmMemoryDeletion } = createMemoryDeletion()
   const { refetch } = useConversationHistory()
 
   const onDelete = () => {
