@@ -1,5 +1,5 @@
 import { Route, Router } from "@solidjs/router"
-import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
+import { QueryClientProvider } from "@tanstack/solid-query"
 import { Brain, Image, Network } from "lucide-solid"
 import {
   Component,
@@ -50,7 +50,7 @@ import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import Layout from "./components/ui/Layout"
 import { ConversationProvider } from "./hooks/useConversationHistory"
-import { persistOptions, queryClient } from "./lib/queryClient"
+import { queryClient } from "./lib/queryClient"
 
 initUpdateService()
 
@@ -333,10 +333,7 @@ function App() {
   })
 
   return (
-    <PersistQueryClientProvider
-      client={queryClient}
-      persistOptions={persistOptions}
-    >
+    <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <MemoryCountProvider>
           <ModelPreferencesProvider>
@@ -414,7 +411,7 @@ function App() {
           </ModelPreferencesProvider>
         </MemoryCountProvider>
       </AuthProvider>
-    </PersistQueryClientProvider>
+    </QueryClientProvider>
   )
 }
 
