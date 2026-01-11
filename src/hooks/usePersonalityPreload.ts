@@ -25,15 +25,12 @@ export function usePersonalityPreload(getUserId: () => string | undefined) {
       if (!user) return
 
       const token = await user.getIdToken()
-      const response = await fetch(routes.personalityAssessments, {
-        method: "POST",
+      const response = await fetch(routes.personalityAssessments(userId), {
+        method: "GET",
         headers: {
-          "Content-Type": "application/json",
+          Accept: "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          user_id: userId,
-        }),
       })
 
       if (response.ok) {

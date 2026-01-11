@@ -30,7 +30,7 @@ const SubjectSelector: Component<SubjectSelectorProps> = (props) => {
 
   const startEditing = (subject: Subject) => {
     setEditingSubjectId(subject.id)
-    setEditingText(subject.subject_text)
+    setEditingText(subject.subjectText)
   }
 
   const cancelEditing = () => {
@@ -168,12 +168,12 @@ const SubjectSelector: Component<SubjectSelectorProps> = (props) => {
                         onTouchCancel={handleTouchEnd}
                         type="button"
                         title="Click to select • Long press to rename"
-                        aria-label={`Select subject: ${subject.subject_text}${subject.pair_count !== undefined ? `, ${subject.pair_count} pairs` : ""}`}
+                        aria-label={`Select subject: ${subject.subjectText}${subject.pairCount !== undefined ? `, ${subject.pairCount} pairs` : ""}`}
                       >
-                        {subject.subject_text}
-                        <Show when={subject.pair_count !== undefined}>
+                        {subject.subjectText}
+                        <Show when={subject.pairCount !== undefined}>
                           <span class="ml-2 text-xs text-muted-foreground">
-                            ({subject.pair_count})
+                            ({subject.pairCount})
                           </span>
                         </Show>
 
@@ -185,7 +185,7 @@ const SubjectSelector: Component<SubjectSelectorProps> = (props) => {
                             e.stopPropagation()
                             startEditing(subject)
                           }}
-                          aria-label={`Edit subject: ${subject.subject_text}`}
+                          aria-label={`Edit subject: ${subject.subjectText}`}
                           role="button"
                           tabIndex={0}
                           onKeyDown={(e: KeyboardEvent) => {

@@ -8,10 +8,7 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import {
-  ComprehensivePairDetails,
-  getComprehensivePairDetailsV1,
-} from "@/api/kg"
+import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemoriesV4 } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
@@ -54,7 +51,7 @@ export default function MemoriesDashboardContent(
 
   // Extract subject texts for the cached hook
   const subjectTexts = createMemo(() =>
-    memoryStats.topSubjects.slice(0, 10).map((s) => s.subject_text)
+    memoryStats.topSubjects.slice(0, 10).map((s) => s.subjectText)
   )
 
   // Build fallback prompt for embedding search if not enough results
@@ -63,8 +60,7 @@ export default function MemoriesDashboardContent(
     const subjectsList = memoryStats.topSubjects
       .slice(0, 10)
       .map(
-        (subject) =>
-          `• ${subject.subject_text} (${subject.pair_count} memories)`
+        (subject) => `• ${subject.subjectText} (${subject.pairCount} memories)`
       )
       .join("\n")
     return `Here are my most important memory subjects:\n\n${subjectsList}\n\nThese represent the key topics and themes in my conversations with you.`
@@ -191,7 +187,7 @@ export default function MemoriesDashboardContent(
       let pairDetails: Record<string, ComprehensivePairDetails> = {}
 
       if (allPairIds.length > 0) {
-        const detailsResp = await getComprehensivePairDetailsV1({
+        const detailsResp = await getComprehensivePairDetails({
           userID: user()!.uid,
           pairIDs: allPairIds,
         })
@@ -222,14 +218,14 @@ export default function MemoriesDashboardContent(
   const handleSubjectClick = async (subject: Subject) => {
     // Go to fullscreen graph and search for the subject
     props.setDashboardLayoutMode("fullscreen")
-    await handleSearch(subject.subject_text)
+    await handleSearch(subject.subjectText)
   }
 
   // Handle view pairs - show pairs for a subject
   const handleViewPairs = async (subject: Subject) => {
     // Go to fullscreen graph and search for the subject
     props.setDashboardLayoutMode("fullscreen")
-    await handleSearch(subject.subject_text)
+    await handleSearch(subject.subjectText)
   }
 
   // Reset to top subjects view - instant since data is cached by React Query
@@ -494,15 +490,15 @@ export default function MemoriesDashboardContent(
                     {(subject) => (
                       <button
                         onClick={() =>
-                          handleNeuralSubjectClick(subject.subject_text)
+                          handleNeuralSubjectClick(subject.subjectText)
                         }
                         class="neural-dashboard-legend-item flex items-center justify-between text-xs bg-muted/50 rounded-md px-2 py-1.5 transition-all hover:bg-muted/70 hover:bg-primary/10 cursor-pointer w-full text-left border border-transparent hover:border-primary/30"
                       >
                         <span class="font-medium text-foreground truncate flex-1 mr-2">
-                          {subject.subject_text}
+                          {subject.subjectText}
                         </span>
                         <span class="text-muted-foreground font-mono neural-glow">
-                          {subject.pair_count}
+                          {subject.pairCount}
                         </span>
                       </button>
                     )}

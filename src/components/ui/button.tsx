@@ -58,7 +58,7 @@ function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
 
     // Forward the original onPointerDown handler if it exists
     if (typeof local.onPointerDown === "function") {
-      local.onPointerDown(e)
+      ;(local.onPointerDown as (e: PointerEvent) => void)(e)
     }
   }
 

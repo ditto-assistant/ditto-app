@@ -84,14 +84,7 @@ export default function FeedbackModal() {
       </Show>
 
       {/* Main content - shown when auth is ready */}
-      <Show
-        when={
-          !auth.isLoading &&
-          token.state === "ready" &&
-          !auth.error &&
-          token.state !== "errored"
-        }
-      >
+      <Show when={!auth.isLoading && token.state === "ready" && !auth.error}>
         <form onSubmit={handleSubmit} class="px-4 py-2 flex flex-col gap-6">
           <div class="space-y-3">
             <label class="text-sm font-medium">Feedback Type</label>

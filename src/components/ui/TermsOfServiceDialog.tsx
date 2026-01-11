@@ -43,6 +43,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   const content = () =>
     props.tosContent || (tosService.tos ? tosService.tos.content : "")
   const isLoading = () => tosService.tosLoading || tosService.statusLoading
+  const hasError = () => tosService.error
 
   const handleAccept = async () => {
     const currentUser = user()
@@ -136,13 +137,13 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
           <div class="flex items-center justify-center py-16">
             <div class="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full"></div>
           </div>
-        ) : error ? (
+        ) : hasError() ? (
           <div class="p-4 text-destructive">
             <p>
               There was an error loading the Terms of Service. Please try again
               later.
             </p>
-            <p class="text-xs mt-2">{error}</p>
+            <p class="text-xs mt-2">{hasError()}</p>
           </div>
         ) : (
           // Use a native scrolling container

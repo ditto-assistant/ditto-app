@@ -1,9 +1,6 @@
 import { useQuery } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import {
-  ComprehensivePairDetails,
-  getComprehensivePairDetailsV1,
-} from "@/api/kg"
+import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemoriesV4 } from "@/api/memories"
 import { useAuth } from "./useAuth"
 
@@ -146,7 +143,7 @@ export function usePairDetails(pairIDs: string[]): UsePairDetailsResult {
         return {}
       }
 
-      const result = await getComprehensivePairDetailsV1({
+      const result = await getComprehensivePairDetails({
         userID: user()!.uid,
         pairIDs,
       })
@@ -252,7 +249,7 @@ export function useSearchMemoriesWithDetails(
       let pairDetails: Record<string, ComprehensivePairDetails> = {}
 
       if (allPairIds.length > 0) {
-        const detailsResult = await getComprehensivePairDetailsV1({
+        const detailsResult = await getComprehensivePairDetails({
           userID: user()!.uid,
           pairIDs: allPairIds,
         })
@@ -398,7 +395,7 @@ export function useTopSubjectsMemories(
         let pairDetails: Record<string, ComprehensivePairDetails> = {}
 
         if (allPairIds.length > 0) {
-          const detailsResult = await getComprehensivePairDetailsV1({
+          const detailsResult = await getComprehensivePairDetails({
             userID: user()!.uid,
             pairIDs: allPairIds,
           })

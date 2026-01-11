@@ -34,7 +34,7 @@ const mockPairDetails: Record<string, ComprehensivePairDetails> = {
     title: "Memory Pair",
     description: "",
     timestamp: null,
-    timestamp_formatted: "",
+    timestampFormatted: "",
     subjects: [],
   },
 }
@@ -49,9 +49,11 @@ const { mocks, queryState } = vi.hoisted(() => {
     getComprehensivePairDetails: vi.fn(() =>
       Promise.resolve({ ok: {} as Record<string, ComprehensivePairDetails> })
     ),
-    useAuth: vi.fn(() => ({
-      user: () => ({ uid: "test-user-123", email: "test@example.com" }),
-    })),
+    useAuth: vi.fn(
+      (): { user: () => { uid: string; email: string } | null } => ({
+        user: () => ({ uid: "test-user-123", email: "test@example.com" }),
+      })
+    ),
   }
 
   const queryState = {

@@ -39,10 +39,10 @@ export type ConversationCountResponse = z.infer<
 
 export const DeleteMemoryPairResponseSchema = z.object({
   success: z.boolean(),
-  cleanup_stats: z.object({
-    pairs_deleted: z.number(),
-    subjects_removed: z.number(),
-    links_removed: z.number(),
+  cleanupStats: z.object({
+    pairsDeleted: z.number(),
+    subjectsRemoved: z.number(),
+    linksRemoved: z.number(),
   }),
 })
 export type DeleteMemoryPairResponse = z.infer<
@@ -286,13 +286,10 @@ export async function deleteMemoryPairFromKG(
 
   try {
     const response = await fetchWithDittoHeaders(
-      routes.kgDeleteMemoryPair(pairID),
+      routes.kgDeleteMemoryPair(user.uid, pairID),
       {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          user_id: user.uid,
-        }),
       }
     )
 
@@ -306,10 +303,10 @@ export async function deleteMemoryPairFromKG(
       console.log(`Memory pair ${pairID} not found in knowledge graph`)
       const defaultResponse: DeleteMemoryPairResponse = {
         success: true,
-        cleanup_stats: {
-          pairs_deleted: 0,
-          subjects_removed: 0,
-          links_removed: 0,
+        cleanupStats: {
+          pairsDeleted: 0,
+          subjectsRemoved: 0,
+          linksRemoved: 0,
         },
       }
       return defaultResponse

@@ -25,11 +25,11 @@ export default function SelectedSubjectBar(props: SelectedSubjectBarProps) {
           fallback={
             <>
               <span class="text-sm text-foreground">
-                {props.selectedSubject.subject_text}
+                {props.selectedSubject.subjectText}
               </span>
-              <Show when={props.selectedSubject.pair_count}>
+              <Show when={props.selectedSubject.pairCount}>
                 <span class="text-xs text-muted-foreground">
-                  ({props.selectedSubject.pair_count} pairs)
+                  ({props.selectedSubject.pairCount} pairs)
                 </span>
               </Show>
             </>

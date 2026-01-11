@@ -1,9 +1,7 @@
 import { z } from "zod"
 
-export type Result<T> = {
-  ok?: T
-  err?: string
-}
+// Discriminated union for proper TypeScript narrowing
+export type Result<T> = { ok: T; err?: never } | { ok?: never; err: string }
 
 export type FetchHook<T> = Result<T> & {
   loading: boolean
@@ -47,11 +45,11 @@ declare global {
 
 export const SubjectSchema = z.object({
   id: z.string(),
-  subject_text: z.string(),
+  subjectText: z.string(),
   description: z.string().nullable().optional(),
-  is_key_subject: z.boolean().optional(),
+  isKeySubject: z.boolean().optional(),
   similarity: z.number().optional(),
-  pair_count: z.number().optional(),
+  pairCount: z.number().optional(),
 })
 
 export type Subject = z.infer<typeof SubjectSchema>
@@ -60,8 +58,8 @@ export const SubjectSearchResultSchema = z.object({
   results: z.array(SubjectSchema),
   metadata: z.object({
     query: z.string(),
-    top_k: z.number(),
-    min_similarity: z.number(),
+    topK: z.number(),
+    minSimilarity: z.number(),
   }),
 })
 
@@ -69,16 +67,17 @@ export type SubjectSearchResult = z.infer<typeof SubjectSearchResultSchema>
 
 export const PairSchema = z.object({
   id: z.string(),
+  firestorePairId: z.string().optional(),
   title: z.string().optional(),
   summary: z.string().optional(),
   prompt: z.string().optional(),
   response: z.string().optional(),
   similarity: z.number().optional(),
   score: z.number().optional(),
-  vector_distance: z.number().optional(),
+  vectorDistance: z.number().optional(),
   depth: z.number().optional(),
   timestamp: z.coerce.date().optional(),
-  timestamp_formatted: z.string().optional(),
+  timestampFormatted: z.string().optional(),
 })
 
 export type Pair = z.infer<typeof PairSchema>
@@ -87,13 +86,9 @@ export const PairSearchResultSchema = z.object({
   results: z.array(PairSchema),
   metadata: z.object({
     query: z.string(),
-    subject_id: z.string().optional(),
-    subject_text: z.string().optional(),
-    top_k: z.number(),
-    total_found: z.number(),
-    total_requested: z.number(),
-    limit: z.number().optional(),
-    offset: z.number().optional(),
+    subjectId: z.string().optional(),
+    subjectText: z.string().optional(),
+    topK: z.number(),
   }),
 })
 
@@ -102,11 +97,9 @@ export type PairSearchResult = z.infer<typeof PairSearchResultSchema>
 export const PairRecentResultSchema = z.object({
   results: z.array(PairSchema),
   metadata: z.object({
-    subject_id: z.string().optional(),
-    subject_text: z.string().optional(),
+    subjectId: z.string().optional(),
     limit: z.number(),
     offset: z.number(),
-    total_found: z.number(),
   }),
 })
 

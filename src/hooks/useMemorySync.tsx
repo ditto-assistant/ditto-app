@@ -1,5 +1,5 @@
 import { Accessor, createEffect, createSignal } from "solid-js"
-import { getSyncStatus, SyncStatus, startSync } from "@/api/sync"
+import { getSyncStatusBatch, SyncStatus, startSync } from "@/api/sync"
 import { useAuth } from "@/hooks/useAuth"
 
 // Accept an accessor function to maintain SolidJS reactivity
@@ -34,7 +34,7 @@ export const createMemorySync = (
   const checkStatuses = async (messageIDs: string[]) => {
     const currentUser = user()
     if (messageIDs.length === 0 || !currentUser?.uid) return
-    const result = await getSyncStatus(currentUser.uid, messageIDs)
+    const result = await getSyncStatusBatch(currentUser.uid, messageIDs)
 
     if (result.ok) {
       const statuses = result.ok
@@ -83,7 +83,7 @@ export const createMemorySync = (
         console.error("User ID is required to get sync status")
         return
       }
-      const result = await getSyncStatus(currentUser.uid, messageIDs)
+      const result = await getSyncStatusBatch(currentUser.uid, messageIDs)
 
       if (isCancelled) return
 

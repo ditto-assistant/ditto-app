@@ -144,9 +144,9 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
               <For each={props.details!.subjects}>
                 {(subj: PairSubject) => (
                   <div
-                    class={`memory-preview-subject ${subj.is_key_subject ? "key-subject" : ""}`}
+                    class={`memory-preview-subject ${subj.isKeySubject ? "key-subject" : ""}`}
                   >
-                    {subj.subject_text} ({subj.pair_count})
+                    {subj.subjectText} ({subj.pairCount})
                   </div>
                 )}
               </For>

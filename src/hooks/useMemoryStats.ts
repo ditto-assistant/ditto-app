@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/solid-query"
-import { getTopSubjectsV1 } from "@/api/kg"
+import { getTopSubjects } from "@/api/kg"
 import { Subject } from "@/types/common"
 import { useAuth } from "./useAuth"
 
@@ -28,7 +28,7 @@ export function useMemoryStats(limit: number = 15): MemoryStats {
       }
 
       // Use V1 GET endpoint for HTTP caching support
-      const topSubjectsResult = await getTopSubjectsV1({
+      const topSubjectsResult = await getTopSubjects({
         userID: user()!.uid,
         limit,
       })
@@ -76,7 +76,7 @@ export const stringifyTopSubjects = (topSubjects: Subject[]): string => {
   let section = ""
 
   topSubjects.forEach((subject, index) => {
-    const subjectLine = `${index + 1}. **${subject.subject_text}** (${subject.pair_count} conversation${subject.pair_count === 1 ? "" : "s"})`
+    const subjectLine = `${index + 1}. **${subject.subjectText}** (${subject.pairCount} conversation${subject.pairCount === 1 ? "" : "s"})`
 
     // Add description if available
     if (subject.description && subject.description.trim()) {

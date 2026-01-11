@@ -10,7 +10,7 @@ interface ReadAloudButtonProps {
   target?: ReadTarget
   size?: "sm" | "md" | "lg"
   variant?: "ghost" | "outline" | "default"
-  className?: string
+  class?: string
 }
 
 const ReadAloudButton: Component<ReadAloudButtonProps> = (props) => {
@@ -68,7 +68,7 @@ const ReadAloudButton: Component<ReadAloudButtonProps> = (props) => {
           isThisAudioLoaded() &&
             !isThisAudioPlaying() &&
             "text-blue-500/70 dark:text-blue-300/70",
-          props.className
+          props.class
         )}
         onClick={handleClick}
         aria-label={

@@ -32,7 +32,7 @@ export interface LazyModalProps<T extends Component> {
 export default function LazyModal<T extends Component>(
   props: LazyModalProps<T>
 ) {
-  const [mod] = createResource(props.load, { suspense: false })
+  const [mod] = createResource(props.load)
 
   return (
     <Modal id={props.id} title={props.title} icon={props.icon}>

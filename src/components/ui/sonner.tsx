@@ -10,7 +10,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme() as ToasterProps["theme"]}
-      class="toaster group"
+      // biome-ignore lint/suspicious/noReactSpecificProps: sonner-solid uses className instead of class
+      className="toaster group"
       style={
         {
           "--normal-bg": "var(--popover)",

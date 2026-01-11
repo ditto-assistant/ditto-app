@@ -179,7 +179,7 @@ export const dashboardReducer = (
       return {
         ...state,
         editingSelectedSubject: true,
-        editingText: state.selectedSubject?.subject_text ?? "",
+        editingText: state.selectedSubject?.subjectText ?? "",
       }
     case "FINISH_EDITING_SUBJECT":
       return {

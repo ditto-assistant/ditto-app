@@ -5,11 +5,7 @@ import { PersonalityStorage } from "@/lib/personalityStorage"
 import { PersonalityAssessment } from "../types/assessmentTypes"
 
 interface PersonalityAssessmentsResponse {
-  assessments: PersonalityAssessment[]
-  metadata: {
-    user_id: string
-    total_count: number
-  }
+  results: PersonalityAssessment[]
 }
 
 export function usePersonalityAssessments(userId: string | undefined) {
@@ -29,15 +25,12 @@ export function usePersonalityAssessments(userId: string | undefined) {
 
     const token = await user.getIdToken()
 
-    const response = await fetch(routes.personalityAssessments, {
-      method: "POST",
+    const response = await fetch(routes.personalityAssessments(userId), {
+      method: "GET",
       headers: {
-        "Content-Type": "application/json",
+        Accept: "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({
-        user_id: userId,
-      }),
     })
 
     if (!response.ok) {
@@ -48,7 +41,7 @@ export function usePersonalityAssessments(userId: string | undefined) {
     }
 
     const data: PersonalityAssessmentsResponse = await response.json()
-    return data.assessments || []
+    return data.results || []
   }
 
   const fetchAssessments = async (forceRefresh = false) => {

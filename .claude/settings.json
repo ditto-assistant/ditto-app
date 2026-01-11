@@ -1,6 +1,11 @@
 {
   "permissions": {
-    "allow": ["Bash(bun test)", "Bash(bun check:fix)", "Bash(bun lint*)"]
+    "allow": [
+      "Bash(bun test)",
+      "Bash(bun check:fix)",
+      "Bash(bun lint*)",
+      "Bash(bun typecheck)"
+    ]
   },
   "hooks": {
     "Stop": [
@@ -10,6 +15,10 @@
           {
             "type": "command",
             "command": "bun check:fix"
+          },
+          {
+            "type": "command",
+            "command": "bun typecheck"
           }
         ]
       }

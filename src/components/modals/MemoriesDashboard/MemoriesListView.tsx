@@ -20,7 +20,7 @@ function pairToMemory(pair: Pair): Memory {
   return {
     id: pair.id,
     score: pair.score ?? 0,
-    vector_distance: pair.vector_distance ?? 0,
+    vector_distance: pair.vectorDistance ?? 0,
     similarity: pair.similarity ?? 0,
     depth: pair.depth ?? 0,
     timestamp: pair.timestamp ?? new Date(),
@@ -37,7 +37,7 @@ const MemoriesListView: Component<MemoriesListViewProps> = (props) => {
           // Format metadata to include in the message
           // Debug check for vector_distance ranges
           console.log(
-            `Memory ${idx()} vector_distance: ${memory.vector_distance}, similarity: ${memory.similarity}, score: ${memory.score}`
+            `Memory ${idx()} vector_distance: ${memory.vectorDistance}, similarity: ${memory.similarity}, score: ${memory.score}`
           )
 
           // Calculate match percentage - handle both regular memories and KG pairs
@@ -55,9 +55,9 @@ const MemoriesListView: Component<MemoriesListViewProps> = (props) => {
             // Regular memory search - score contains actual similarity values, always show
             matchPercentage = (memory.score * 100).toFixed(1)
             showMatchPercentage = true
-          } else if (memory.vector_distance !== undefined) {
+          } else if (memory.vectorDistance !== undefined) {
             // For regular memories, vector_distance contains the actual similarity score
-            matchPercentage = (memory.vector_distance * 100).toFixed(1)
+            matchPercentage = (memory.vectorDistance * 100).toFixed(1)
           } else {
             matchPercentage = "0.0"
             showMatchPercentage = false

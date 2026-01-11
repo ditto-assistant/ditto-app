@@ -29,17 +29,16 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import Modal from "@/components/modals/Modal"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { routes } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { createMemoryCount } from "@/hooks/useMemoryCount"
 import {
+  usePersonalityJobStatus,
   usePersonalityLastSync,
-  usePersonalitySyncStatus,
-  useUpdatePersonalitySyncStatus,
 } from "@/hooks/usePersonalitySyncStatus"
 import { cn } from "@/lib/utils"
 import { BigFivePentagon } from "./components/BigFivePentagon"
@@ -55,12 +54,11 @@ import {
 } from "./types/assessmentTypes"
 
 interface LastSyncStatus {
-  can_sync: boolean
-  last_sync_time: string | null
-  hours_until_next_sync: number
-  reason: string
-  is_processing?: boolean
-  status?: string
+  canSync: boolean
+  lastSyncTime: string | null
+  hoursUntilNextSync: number
+  isProcessing?: boolean
+  status?: string | null
 }
 
 export default function PersonalityAssessmentOverlay() {
@@ -71,53 +69,45 @@ export default function PersonalityAssessmentOverlay() {
     user()?.uid
   )
   // Don't destructure solid-query results - access properties directly to maintain reactivity
-  const syncStatusQuery = usePersonalitySyncStatus(user()?.uid)
+  const jobStatusQuery = usePersonalityJobStatus(user()?.uid)
   const lastSyncQuery = usePersonalityLastSync(user()?.uid)
-  const updateSyncStatus = useUpdatePersonalitySyncStatus()
   const [selectedAssessment, setSelectedAssessment] =
     createSignal<PersonalityAssessment | null>(null)
   const [showInfoModal, setShowInfoModal] = createSignal(false)
 
-  // Derive sync state from API data
+  // Derive sync state from API data (JobStatus has nested status object)
   const isSyncing = createMemo(
     () =>
-      syncStatusQuery.data?.status === "processing" ||
-      syncStatusQuery.data?.status === "completed"
+      jobStatusQuery.data?.status.status === "processing" ||
+      jobStatusQuery.data?.status.status === "pending"
   )
-  const syncStatus = createMemo(() => syncStatusQuery.data?.message || null)
+  const syncStatus = createMemo(
+    () => jobStatusQuery.data?.status.errorMessage || null
+  )
 
-  // Use rate limit data from Python service, fallback to Firestore status if not available
+  // Use rate limit data from v4 API, fallback to job status if not available
   const lastSyncStatus = createMemo((): LastSyncStatus | null => {
     const lastSyncData = lastSyncQuery.data
-    const syncStatusData = syncStatusQuery.data
+    const jobStatusData = jobStatusQuery.data
     if (lastSyncData) {
       return {
-        can_sync: lastSyncData.can_sync,
-        last_sync_time: lastSyncData.last_sync_time || null,
-        hours_until_next_sync: lastSyncData.hours_until_next_sync,
-        reason: lastSyncData.reason,
-        is_processing: lastSyncData.is_processing,
+        canSync: lastSyncData.canSync,
+        lastSyncTime: lastSyncData.lastSyncTime || null,
+        hoursUntilNextSync: lastSyncData.hoursUntilNextSync,
+        isProcessing: lastSyncData.isProcessing,
         status: lastSyncData.status || undefined,
       }
     }
-    // Fallback to Firestore status if Python service data not available
-    if (syncStatusData) {
+    // Fallback to job status if combined data not available
+    if (jobStatusData) {
+      const status = jobStatusData.status
       return {
-        can_sync:
-          syncStatusData.status !== "processing" &&
-          syncStatusData.status !== "completed",
-        last_sync_time: syncStatusData.startedAt || null,
-        hours_until_next_sync: 24,
-        reason:
-          syncStatusData.status === "processing"
-            ? "Sync in progress"
-            : syncStatusData.status === "completed"
-              ? "Recently completed"
-              : syncStatusData.status === "none"
-                ? "Never synced"
-                : "Ready to sync",
-        is_processing: syncStatusData.status === "processing",
-        status: syncStatusData.status,
+        canSync: status.status !== "processing" && status.status !== "pending",
+        lastSyncTime: status.startedAt || null,
+        hoursUntilNextSync: 24,
+        isProcessing:
+          status.status === "processing" || status.status === "pending",
+        status: status.status,
       }
     }
     return null
@@ -128,14 +118,12 @@ export default function PersonalityAssessmentOverlay() {
 
   // Handle sync completion
   createEffect(() => {
-    const syncData = syncStatusQuery.data
-    if (syncData?.status === "completed") {
+    const jobData = jobStatusQuery.data?.status
+    if (jobData?.status === "completed") {
       refetch()
-    } else if (syncData?.status === "error") {
+    } else if (jobData?.status === "error") {
       toast.error(
-        syncData.error ||
-          syncData.message ||
-          "Ditto couldn't update their understanding"
+        jobData.errorMessage || "Ditto couldn't update their understanding"
       )
     }
   })
@@ -161,9 +149,9 @@ export default function PersonalityAssessmentOverlay() {
 
     // Check rate limiting
     const currentLastSyncStatus = lastSyncStatus()
-    if (currentLastSyncStatus && !currentLastSyncStatus.can_sync) {
+    if (currentLastSyncStatus && !currentLastSyncStatus.canSync) {
       toast.error(
-        `Ditto can update their understanding again in ${currentLastSyncStatus.hours_until_next_sync.toFixed(1)} hours`
+        `Ditto can update their understanding again in ${currentLastSyncStatus.hoursUntilNextSync.toFixed(1)} hours`
       )
       return
     }
@@ -175,54 +163,27 @@ export default function PersonalityAssessmentOverlay() {
     }
 
     try {
-      // STEP 1: Update sync status via API
-      await updateSyncStatus.mutateAsync({
-        status: "processing",
-        message:
-          "Ditto is getting to know you better. You can close the app and check back later!",
-      })
+      // Call the backend API to start the assessment job
+      // The server manages status updates automatically
+      const result = await triggerPersonalityAssessment(currentUser.uid)
 
-      // STEP 2: Call the backend API to start the sync job
-      const token = await currentUser.getIdToken()
-
-      const response = await fetch(routes.personalityAssessmentStart, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          user_id: currentUser.uid,
-        }),
-      })
-
-      if (!response.ok) {
-        const errorData = await response.json()
-        console.error("Failed to start personality sync:", errorData)
-
-        // Update sync status with error
-        await updateSyncStatus.mutateAsync({
-          status: "error",
-          message: `Backend error: ${errorData.error || "Failed to start sync"}`,
-          error: errorData.error || "Failed to start sync",
-        })
-
-        throw new Error(errorData.error || "Failed to start sync")
+      if (result instanceof Error) {
+        throw result
       }
+
+      if (!result.success) {
+        throw new Error(result.message || "Failed to start assessment")
+      }
+
+      // Show success message
+      toast.success(
+        "Ditto is getting to know you better! Check back in a few minutes."
+      )
+
+      // Refetch job status to show processing state
+      jobStatusQuery.refetch()
     } catch (err) {
       console.error("Failed to start personality assessment:", err)
-
-      // Try to update sync status with error
-      try {
-        await updateSyncStatus.mutateAsync({
-          status: "error",
-          message: `Error: ${err instanceof Error ? err.message : "Failed to start sync"}`,
-          error: err instanceof Error ? err.message : "Failed to start sync",
-        })
-      } catch (cleanupError) {
-        console.error("Failed to update sync status:", cleanupError)
-      }
-
       toast.error(err instanceof Error ? err.message : "Failed to start sync")
     }
   }
@@ -557,7 +518,7 @@ export default function PersonalityAssessmentOverlay() {
 
   // Determine if sync is available
   const canSync = createMemo(
-    () => hasEnoughMessages() && lastSyncStatus()?.can_sync && !isSyncing()
+    () => hasEnoughMessages() && lastSyncStatus()?.canSync && !isSyncing()
   )
 
   const renderAssessmentResults = (assessment: PersonalityAssessment) => {
@@ -926,14 +887,14 @@ export default function PersonalityAssessmentOverlay() {
                             </Badge>
                           </div>
 
-                          <Show when={lastSyncStatus()?.last_sync_time}>
+                          <Show when={lastSyncStatus()?.lastSyncTime}>
                             <div class="flex items-center justify-between p-3 bg-muted rounded-lg">
                               <span class="text-foreground">
                                 Last understanding update
                               </span>
                               <span class="text-sm text-muted-foreground">
                                 {formatLastSyncTime(
-                                  lastSyncStatus()!.last_sync_time
+                                  lastSyncStatus()!.lastSyncTime
                                 )}
                               </span>
                             </div>
@@ -957,14 +918,14 @@ export default function PersonalityAssessmentOverlay() {
                         </Show>
 
                         <Show
-                          when={lastSyncStatus() && !lastSyncStatus()!.can_sync}
+                          when={lastSyncStatus() && !lastSyncStatus()!.canSync}
                         >
                           <div class="mt-4 p-4 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-700 rounded-lg">
                             <div class="flex items-center gap-2 mb-2">
                               <Timer class="h-5 w-5 text-orange-600 dark:text-orange-400" />
                               <span class="font-medium text-orange-800 dark:text-orange-200">
                                 Next update available in{" "}
-                                {lastSyncStatus()!.hours_until_next_sync.toFixed(
+                                {lastSyncStatus()!.hoursUntilNextSync.toFixed(
                                   1
                                 )}{" "}
                                 hours
@@ -1026,11 +987,11 @@ export default function PersonalityAssessmentOverlay() {
                                     Refresh insights based on recent
                                     conversations
                                   </span>
-                                  <Show when={lastSyncStatus()?.last_sync_time}>
+                                  <Show when={lastSyncStatus()?.lastSyncTime}>
                                     <span class="text-xs">
                                       Last update:{" "}
                                       {formatLastSyncTime(
-                                        lastSyncStatus()!.last_sync_time
+                                        lastSyncStatus()!.lastSyncTime
                                       )}
                                     </span>
                                   </Show>
@@ -1040,8 +1001,7 @@ export default function PersonalityAssessmentOverlay() {
                             <div class="flex flex-col items-end gap-2 shrink-0">
                               <Show
                                 when={
-                                  lastSyncStatus() &&
-                                  !lastSyncStatus()!.can_sync
+                                  lastSyncStatus() && !lastSyncStatus()!.canSync
                                 }
                               >
                                 <Badge
@@ -1049,7 +1009,7 @@ export default function PersonalityAssessmentOverlay() {
                                   class="text-orange-600 dark:text-orange-400 border-orange-300 dark:border-orange-700 text-xs"
                                 >
                                   <Timer class="h-3 w-3 mr-1" />
-                                  {lastSyncStatus()!.hours_until_next_sync.toFixed(
+                                  {lastSyncStatus()!.hoursUntilNextSync.toFixed(
                                     1
                                   )}
                                   h remaining

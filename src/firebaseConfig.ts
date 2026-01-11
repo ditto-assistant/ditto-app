@@ -14,20 +14,7 @@ function getBaseURL(dittoEnv: string) {
   }
 }
 
-const getPGVectorAPIURL = (dittoEnv: string) => {
-  switch (dittoEnv) {
-    case "development":
-      return "http://localhost:8080"
-    case "staging":
-      return "https://agentic-pipelines-22790208601.us-central1.run.app"
-    case "production":
-    default:
-      return "https://agentic-pipelines-prod-22790208601.us-central1.run.app"
-  }
-}
-
 export const BASE_URL = getBaseURL(MODE)
-const PG_VECTOR_API_URL = getPGVectorAPIURL(MODE)
 
 export const routes = {
   // v1 API
@@ -42,43 +29,51 @@ export const routes = {
   promptV2: BASE_URL + "/api/v2/prompt",
 
   // v3 API
-  personalitySyncStatus: (userID: string) =>
-    BASE_URL + `/api/v3/users/${userID}/personality-sync-status`,
-  syncStatus: (userID: string) =>
-    BASE_URL + `/api/v3/users/${userID}/sync-status`,
   whatsNewPreferences: (userID: string) =>
     BASE_URL + `/api/v3/users/${userID}/app-preferences/whats-new`,
 
-  // Knowledge Graph Endpoints (PG Vector API)
-  kgPairsSearch: PG_VECTOR_API_URL + "/kg/pairs/search",
-  kgSubjectPairs: PG_VECTOR_API_URL + "/kg/subjects/pairs",
-  kgSubjectPairsRecent: PG_VECTOR_API_URL + "/kg/subjects/pairs/recent",
-  kgSubjectsSearch: PG_VECTOR_API_URL + "/kg/subjects/search",
-  kgTopSubjects: PG_VECTOR_API_URL + "/kg/subjects/top",
-  kgTopSubjectsV1: (userId: string) =>
-    `${PG_VECTOR_API_URL}/api/v1/users/${userId}/kg/subjects/top`,
-  kgTopSubjectsWithPairs:
-    PG_VECTOR_API_URL + "/kg/subjects/top-with-recent-pairs",
+  // v4 API - Knowledge Graph
+  kgPairsSearch: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/pairs/search`,
+  kgSubjectPairs: (userId: string, subjectId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}/pairs`,
+  kgSubjectPairsRecent: (userId: string, subjectId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}/pairs/recent`,
+  kgSubjectsSearch: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/search`,
+  kgTopSubjects: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/top`,
+  kgTopSubjectsWithPairs: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/top-with-pairs`,
 
-  // Memory Management Endpoints (PG Vector API)
-  kgDeleteMemoryPair: (pairId: string) =>
-    PG_VECTOR_API_URL + `/memory/pairs/${pairId}/delete`,
-  kgRenameSubject: (subjectId: string) =>
-    PG_VECTOR_API_URL + `/kg/subjects/${subjectId}/rename`,
-  kgUpdateSubjectDescription: (subjectId: string) =>
-    PG_VECTOR_API_URL + `/kg/subjects/${subjectId}/description`,
+  // v4 API - Memory Management
+  kgDeleteMemoryPair: (userId: string, pairId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/pairs/${pairId}`,
+  kgRenameSubject: (userId: string, subjectId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}`,
+  kgUpdateSubjectDescription: (userId: string, subjectId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}/description`,
 
-  // Personality Assessment Endpoints (PG Vector API)
-  pairDetails: PG_VECTOR_API_URL + "/pairs/details",
-  pairDetailsV1: (userId: string) =>
-    `${PG_VECTOR_API_URL}/api/v1/users/${userId}/pairs/details`,
-  pairSubjects: PG_VECTOR_API_URL + "/pairs/subjects",
-  personalityAssessmentStart: PG_VECTOR_API_URL + "/personality-assessment",
-  personalityAssessments: PG_VECTOR_API_URL + "/personality/assessments",
-  personalityLastSync: PG_VECTOR_API_URL + "/personality/last-sync",
+  // v4 API - Pairs
+  pairDetails: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/pairs/details`,
+  pairSubjects: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/pairs/subjects`,
 
-  // Sync Endpoints (PG Vector API)
-  kgSyncUser: PG_VECTOR_API_URL + "/sync-user",
+  // v4 API - Personality
+  personalityAssessmentStart: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/personality/assessment`,
+  personalityAssessments: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/personality/assessments`,
+  personalityJobStatus: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/personality/job-status`,
+  personalityRateLimit: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/personality/rate-limit`,
+
+  // v4 API - Sync
+  kgSyncUser: (userId: string) => `${BASE_URL}/api/v4/users/${userId}/sync`,
+  kgSyncStatus: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/sync/status`,
 }
 
 // Firebase Configuration

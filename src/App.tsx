@@ -153,16 +153,16 @@ const MemoryNetworkSkeletonModal = () => (
 )
 
 /**
- * LazyShow - Load a component without Suspense catching internal async operations.
- * Uses createResource with suspense:false so only the chunk load shows skeleton,
- * not the component's internal data fetches.
+ * LazyShow - Load a component lazily with Show for fallback handling.
+ * Uses createResource to load the module and Show to display the fallback
+ * until the module is loaded.
  */
 function LazyShow<T extends Component>(props: {
   load: () => Promise<{ default: T }>
   fallback: JSX.Element
   children: (Comp: T) => JSX.Element
 }) {
-  const [mod] = createResource(props.load, { suspense: false })
+  const [mod] = createResource(props.load)
 
   return (
     <Show when={mod()} fallback={props.fallback}>

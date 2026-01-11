@@ -1,32 +1,51 @@
 import { z } from "zod"
-import { BASE_URL, routes } from "@/firebaseConfig"
+import { routes } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
-const PersonalitySyncStatusSchema = z.object({
-  status: z.string(),
-  startedAt: z.string().nullable().optional(),
-  lastUpdated: z.string().nullable().optional(),
-  message: z.string().optional(),
-  error: z.string().optional(),
+// Job status response schema (from /personality/job-status)
+const PersonalityJobStatusSchema = z.object({
+  status: z.object({
+    userId: z.string(),
+    status: z.string(),
+    lastAssessmentTime: z.string().optional(),
+    messageCount: z.number().optional(),
+    errorMessage: z.string().optional(),
+    startedAt: z.string().optional(),
+    completedAt: z.string().optional(),
+  }),
 })
 
-export type PersonalitySyncStatus = z.infer<typeof PersonalitySyncStatusSchema>
+export type PersonalityJobStatus = z.infer<typeof PersonalityJobStatusSchema>
 
-export type UpdatePersonalitySyncStatusRequest = {
-  status: string
-  message?: string
-  error?: string
+// Rate limit response schema (from /personality/rate-limit)
+const PersonalityRateLimitSchema = z.object({
+  rateLimit: z.object({
+    canRun: z.boolean(),
+    lastAssessmentTime: z.string().optional(),
+    hoursRemaining: z.number(),
+  }),
+})
+
+export type PersonalityRateLimit = z.infer<typeof PersonalityRateLimitSchema>
+
+// Combined type for backwards compatibility
+export type PersonalityLastSync = {
+  canSync: boolean
+  lastSyncTime: string | null
+  hoursUntilNextSync: number
+  isProcessing: boolean
+  status: string | null
 }
 
-export async function getPersonalitySyncStatus(): Promise<
-  PersonalitySyncStatus | Error
-> {
+export async function getPersonalityJobStatus(
+  userID: string
+): Promise<PersonalityJobStatus | Error> {
   try {
     const response = await fetchWithDittoHeaders(
-      (userID) => `${BASE_URL}/api/v3/users/${userID}/personality-sync-status`,
+      () => routes.personalityJobStatus(userID),
       {
         method: "GET",
-        headers: { "Content-Type": "application/json" },
+        headers: { Accept: "application/json" },
       }
     )
 
@@ -37,13 +56,13 @@ export async function getPersonalitySyncStatus(): Promise<
     if (!response.ok) {
       const errorText = await response.text()
       return new Error(
-        `Failed to get sync status: HTTP ${response.status} - ${errorText}`
+        `Failed to get job status: HTTP ${response.status} - ${errorText}`
       )
     }
 
     const data = await response.json()
 
-    const validatedData = PersonalitySyncStatusSchema.safeParse(data)
+    const validatedData = PersonalityJobStatusSchema.safeParse(data)
     if (!validatedData.success) {
       console.error("Validation error:", validatedData.error)
       return new Error("Invalid response from server")
@@ -51,22 +70,20 @@ export async function getPersonalitySyncStatus(): Promise<
 
     return validatedData.data
   } catch (error) {
-    console.error("Error getting personality sync status:", error)
+    console.error("Error getting personality job status:", error)
     return error instanceof Error ? error : new Error("Unknown error occurred")
   }
 }
 
-export async function updatePersonalitySyncStatus(
-  userID: string,
-  request: UpdatePersonalitySyncStatusRequest
-): Promise<void | Error> {
+export async function getPersonalityRateLimit(
+  userID: string
+): Promise<PersonalityRateLimit | Error> {
   try {
     const response = await fetchWithDittoHeaders(
-      () => `${BASE_URL}/api/v3/users/${userID}/personality-sync-status`,
+      () => routes.personalityRateLimit(userID),
       {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(request),
+        method: "GET",
+        headers: { Accept: "application/json" },
       }
     )
 
@@ -77,38 +94,90 @@ export async function updatePersonalitySyncStatus(
     if (!response.ok) {
       const errorText = await response.text()
       return new Error(
-        `Failed to update sync status: HTTP ${response.status} - ${errorText}`
+        `Failed to get rate limit: HTTP ${response.status} - ${errorText}`
       )
     }
+
+    const data = await response.json()
+
+    const validatedData = PersonalityRateLimitSchema.safeParse(data)
+    if (!validatedData.success) {
+      console.error("Validation error:", validatedData.error)
+      return new Error("Invalid response from server")
+    }
+
+    return validatedData.data
   } catch (error) {
-    console.error("Error updating personality sync status:", error)
+    console.error("Error getting personality rate limit:", error)
     return error instanceof Error ? error : new Error("Unknown error occurred")
   }
 }
 
-const PersonalityLastSyncSchema = z.object({
-  can_sync: z.boolean(),
-  last_sync_time: z.string().nullable().optional(),
-  hours_until_next_sync: z.number(),
-  reason: z.string(),
-  is_processing: z.boolean(),
-  status: z.string().nullable().optional(),
-})
-
-export type PersonalityLastSync = z.infer<typeof PersonalityLastSyncSchema>
-
+/**
+ * Combined function that fetches both job status and rate limit.
+ * Provides backwards compatibility with the old getPersonalityLastSync function.
+ */
 export async function getPersonalityLastSync(
   userID: string
 ): Promise<PersonalityLastSync | Error> {
   try {
+    // Fetch both endpoints in parallel
+    const [jobStatusResult, rateLimitResult] = await Promise.all([
+      getPersonalityJobStatus(userID),
+      getPersonalityRateLimit(userID),
+    ])
+
+    if (jobStatusResult instanceof Error) {
+      return jobStatusResult
+    }
+
+    if (rateLimitResult instanceof Error) {
+      return rateLimitResult
+    }
+
+    const jobStatus = jobStatusResult.status
+    const rateLimit = rateLimitResult.rateLimit
+
+    // Check if currently processing
+    const isProcessing =
+      jobStatus.status === "pending" || jobStatus.status === "processing"
+
+    return {
+      canSync: rateLimit.canRun,
+      lastSyncTime: rateLimit.lastAssessmentTime ?? null,
+      hoursUntilNextSync: rateLimit.hoursRemaining,
+      isProcessing,
+      status: jobStatus.status,
+    }
+  } catch (error) {
+    console.error("Error getting personality last sync:", error)
+    return error instanceof Error ? error : new Error("Unknown error occurred")
+  }
+}
+
+// Trigger personality assessment
+const TriggerPersonalityResponseSchema = z.object({
+  success: z.boolean(),
+  message: z.string(),
+  jobId: z.string().optional(),
+  status: z.string(),
+})
+
+export type TriggerPersonalityResponse = z.infer<
+  typeof TriggerPersonalityResponseSchema
+>
+
+export async function triggerPersonalityAssessment(
+  userID: string,
+  force = false
+): Promise<TriggerPersonalityResponse | Error> {
+  try {
     const response = await fetchWithDittoHeaders(
-      () => routes.personalityLastSync,
+      () => routes.personalityAssessmentStart(userID),
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          user_id: userID,
-        }),
+        body: JSON.stringify({ force }),
       }
     )
 
@@ -116,16 +185,20 @@ export async function getPersonalityLastSync(
       return new Error("User not logged in")
     }
 
+    if (response.status === 429) {
+      return new Error("Rate limit exceeded - 24 hours between assessments")
+    }
+
     if (!response.ok) {
       const errorText = await response.text()
       return new Error(
-        `Failed to get last sync status: HTTP ${response.status} - ${errorText}`
+        `Failed to trigger assessment: HTTP ${response.status} - ${errorText}`
       )
     }
 
     const data = await response.json()
 
-    const validatedData = PersonalityLastSyncSchema.safeParse(data)
+    const validatedData = TriggerPersonalityResponseSchema.safeParse(data)
     if (!validatedData.success) {
       console.error("Validation error:", validatedData.error)
       return new Error("Invalid response from server")
@@ -133,7 +206,7 @@ export async function getPersonalityLastSync(
 
     return validatedData.data
   } catch (error) {
-    console.error("Error getting personality last sync:", error)
+    console.error("Error triggering personality assessment:", error)
     return error instanceof Error ? error : new Error("Unknown error occurred")
   }
 }

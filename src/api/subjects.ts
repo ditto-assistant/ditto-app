@@ -5,28 +5,22 @@ import { Result } from "@/types/common"
 
 // Response schemas
 export const SubjectWithCountSchema = z.object({
-  subject_text: z.string(),
-  pair_count: z.number(),
+  id: z.string(),
+  subjectText: z.string(),
+  description: z.string().optional(),
+  pairCount: z.number(),
 })
 export type SubjectWithCount = z.infer<typeof SubjectWithCountSchema>
 
-export const SubjectsForPairsResponseSchema = z.record(
-  z.string(),
-  z.array(SubjectWithCountSchema)
-)
+export const SubjectsForPairsResponseSchema = z.object({
+  results: z.record(z.string(), z.array(SubjectWithCountSchema)),
+})
 export type SubjectsForPairsResponse = z.infer<
   typeof SubjectsForPairsResponseSchema
 >
 
-// Request schemas
-export const GetSubjectsForPairsRequestSchema = z.object({
-  pair_ids: z.array(z.string()),
-})
-export type GetSubjectsForPairsRequest = z.infer<
-  typeof GetSubjectsForPairsRequestSchema
->
-
 export async function getSubjectsForPairs(
+  userID: string,
   pairIDs: string[]
 ): Promise<Result<Map<string, SubjectWithCount[]>>> {
   if (pairIDs.length === 0) {
@@ -34,22 +28,14 @@ export async function getSubjectsForPairs(
   }
 
   try {
-    // Validate request data
-    const requestBody: GetSubjectsForPairsRequest = { pair_ids: pairIDs }
-    const validatedRequest =
-      GetSubjectsForPairsRequestSchema.safeParse(requestBody)
-    if (!validatedRequest.success) {
-      console.error(
-        "Request validation error:",
-        validatedRequest.error.flatten()
-      )
-      return { err: `Invalid request data: ${validatedRequest.error.message}` }
-    }
+    const url = new URL(routes.pairSubjects(userID))
+    // Sort pair IDs alphabetically for consistent cache keys
+    const sortedPairIDs = [...pairIDs].sort()
+    url.searchParams.set("pairIds", sortedPairIDs.join(","))
 
-    const response = await fetchWithDittoHeaders(routes.pairSubjects, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(validatedRequest.data),
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
     })
 
     if (response.status === 401) {
@@ -70,7 +56,7 @@ export async function getSubjectsForPairs(
         }
       }
 
-      return { ok: new Map(Object.entries(validatedResponse.data)) }
+      return { ok: new Map(Object.entries(validatedResponse.data.results)) }
     } else {
       return {
         err: `Failed to get subjects for pairs. Error: ${response.status}`,

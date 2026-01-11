@@ -284,7 +284,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
     )
     const keySubjects = Object.values(pd).reduce(
       (sum, pd) =>
-        sum + pd.subjects.filter((s: PairSubject) => s.is_key_subject).length,
+        sum + pd.subjects.filter((s: PairSubject) => s.isKeySubject).length,
       0
     )
 
@@ -490,9 +490,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         return
       }
 
-      // Check if this is a memory node
+      // Check if this is a memory node (not a query node which has isQueryNode property)
       const memory = memoryMapRef.get(nodeId)
-      if (memory && "prompt" in memory) {
+      if (memory && !("isQueryNode" in memory)) {
         // Get canvas position for modal placement
         const canvas = containerRef?.querySelector("canvas")
         if (canvas && networkRef) {
@@ -724,7 +724,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       Object.entries(pairDetails).forEach(([pairId, details]) => {
         if (details && details.subjects && details.subjects.length > 0) {
           details.subjects.forEach((subj: PairSubject) => {
-            const subjectKey = subj.subject_text // Use subject_text as unique key
+            const subjectKey = subj.subjectText // Use subject_text as unique key
 
             if (consolidatedSubjects.has(subjectKey)) {
               const existing = consolidatedSubjects.get(subjectKey)!
@@ -743,7 +743,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 existing.totalConnections++
               }
               // Keep the subject with higher pair_count
-              if (subj.pair_count > existing.subject.pair_count) {
+              if (subj.pairCount > existing.subject.pairCount) {
                 existing.subject = subj
               }
             } else {
@@ -779,7 +779,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           35 // Increased max size for important subjects
         )
 
-        const subjectColor = subj.is_key_subject
+        const subjectColor = subj.isKeySubject
           ? KEY_SUBJECT_COLOR
           : SUBJECT_NODE_COLOR
         const subjectNodeId = `shared-subject-${subj.id}`
@@ -801,14 +801,14 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
         nodes.add({
           id: subjectNodeId,
-          label: `${subj.subject_text.substring(0, 18)}${subj.subject_text.length > 18 ? "..." : ""}\n(${connections} ${connections === 1 ? "memory" : "memories"})`,
-          title: `Subject: ${subj.subject_text}\nConnected to ${connections} memories across network\n${subj.is_key_subject ? "⭐ Key Subject" : "Regular Subject"}${subj.description ? `\n\n${subj.description}` : ""}`,
+          label: `${subj.subjectText.substring(0, 18)}${subj.subjectText.length > 18 ? "..." : ""}\n(${connections} ${connections === 1 ? "memory" : "memories"})`,
+          title: `Subject: ${subj.subjectText}\nConnected to ${connections} memories across network\n${subj.isKeySubject ? "⭐ Key Subject" : "Regular Subject"}${subj.description ? `\n\n${subj.description}` : ""}`,
           color: {
             background: subjectColor,
             border:
               effectiveTheme === "light"
                 ? "#000000"
-                : subj.is_key_subject
+                : subj.isKeySubject
                   ? "#FFD700"
                   : "#2ECC71",
             highlight: {
@@ -852,9 +852,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             from: memoryNodeId,
             to: subjectNodeId,
             color: {
-              color: subj.is_key_subject
-                ? keySubjectColor
-                : regularSubjectColor,
+              color: subj.isKeySubject ? keySubjectColor : regularSubjectColor,
               highlight: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
             },
             dashes: [3, 7], // Distinctive dashed pattern for subject connections
@@ -1621,7 +1619,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                   subjectData.subject
                 )
                 const subject = subjectData.subject
-                const subjectName = subject.subject_text
+                const subjectName = subject.subjectText
                 const subjectDescription = subject.description
 
                 /* Connected Memory Pairs section removed */
@@ -1665,22 +1663,20 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                               Total Connections:
                             </span>
                             <span class="font-medium text-green-400">
-                              {subject.pair_count}
+                              {subject.pairCount}
                             </span>
                           </div>
                           <div class="flex justify-between">
                             <span class="text-white/70">Subject Type:</span>
                             <span class="font-medium text-yellow-400">
-                              {subject.is_key_subject
-                                ? "Key Subject"
-                                : "Regular"}
+                              {subject.isKeySubject ? "Key Subject" : "Regular"}
                             </span>
                           </div>
                           <div class="flex justify-between">
                             <span class="text-white/70">Network Impact:</span>
                             <span class="font-medium text-purple-400">
                               {(
-                                (subject.pair_count /
+                                (subject.pairCount /
                                   networkStats().totalMemories) *
                                 100
                               ).toFixed(1)}
@@ -1690,7 +1686,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                           <div class="flex justify-between">
                             <span class="text-white/70">Relevance Score:</span>
                             <span class="font-medium text-orange-400">
-                              {Math.min(subject.pair_count * 20, 100)}%
+                              {Math.min(subject.pairCount * 20, 100)}%
                             </span>
                           </div>
                         </div>

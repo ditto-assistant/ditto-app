@@ -83,30 +83,23 @@ export type GetTopSubjectsResponse = z.infer<
   typeof GetTopSubjectsResponseSchema
 >
 
+export const SimplePairSchema = z.object({
+  id: z.string(),
+  firestorePairId: z.string().optional(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  timestampFormatted: z.string().optional(),
+})
+
+export const SubjectWithPairsSchema = SubjectSchema.extend({
+  recentPairs: z.array(SimplePairSchema),
+})
+
 export const GetTopSubjectsWithPairsResponseSchema = z.object({
-  results: z.array(
-    SubjectSchema.extend({
-      recent_pairs: z.array(
-        z.object({
-          id: z.string(),
-          prompt: z.string(),
-          response: z.string(),
-          timestamp: z.coerce.date().optional(), // Use coerce to handle string timestamps
-          title: z.string().optional(),
-          similarity: z.number().optional(),
-          score: z.number().optional(),
-          vector_distance: z.number().optional(),
-          depth: z.number().optional(),
-          timestamp_formatted: z.string().optional(),
-        })
-      ),
-    })
-  ),
+  results: z.array(SubjectWithPairsSchema),
   metadata: z.object({
     limit: z.number(),
-    pairs_per_subject: z.number(),
-    total_subjects: z.number(),
-    total_firestore_ids: z.number(),
+    pairsPerSubject: z.number(),
   }),
 })
 export type GetTopSubjectsWithPairsResponse = z.infer<
@@ -115,35 +108,25 @@ export type GetTopSubjectsWithPairsResponse = z.infer<
 
 export async function searchSubjects({
   userID,
-  userEmail,
   query,
   topK = 5,
   minSimilarity = 0.1,
 }: {
-  userID?: string
-  userEmail?: string
+  userID: string
   query: string
   topK?: number
   minSimilarity?: number
 }): Promise<Result<SubjectSearchResult>> {
   try {
-    const response = await fetchWithDittoHeaders(
-      () => routes.kgSubjectsSearch,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          user_id: userID,
-          user_email: userEmail,
-          query,
-          top_k: topK,
-          min_similarity: minSimilarity,
-        }),
-      }
-    )
+    const url = new URL(routes.kgSubjectsSearch(userID))
+    url.searchParams.set("query", query)
+    url.searchParams.set("topK", String(topK))
+    url.searchParams.set("minSimilarity", String(minSimilarity))
+
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
 
     if (response.status === 401) {
       return { err: "User not logged in" }
@@ -168,28 +151,21 @@ export async function searchSubjects({
 
 export async function searchPairs({
   userID,
-  userEmail,
   query,
   topK = 5,
 }: {
-  userID?: string
-  userEmail?: string
+  userID: string
   query: string
   topK?: number
 }): Promise<Result<PairSearchResult>> {
   try {
-    const response = await fetchWithDittoHeaders(() => routes.kgPairsSearch, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        user_id: userID,
-        user_email: userEmail,
-        query,
-        top_k: topK,
-      }),
+    const url = new URL(routes.kgPairsSearch(userID))
+    url.searchParams.set("query", query)
+    url.searchParams.set("topK", String(topK))
+
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
     })
 
     if (response.status === 401) {
@@ -215,34 +191,23 @@ export async function searchPairs({
 
 export async function getSubjectPairs({
   userID,
-  userEmail,
   subjectID,
-  subjectText,
   query,
   topK = 5,
 }: {
-  userID?: string
-  userEmail?: string
-  subjectID?: string
-  subjectText?: string
+  userID: string
+  subjectID: string
   query: string
   topK?: number
 }): Promise<Result<PairSearchResult>> {
   try {
-    const response = await fetchWithDittoHeaders(() => routes.kgSubjectPairs, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        user_id: userID,
-        user_email: userEmail,
-        subject_id: subjectID,
-        subject_text: subjectText,
-        query,
-        top_k: topK,
-      }),
+    const url = new URL(routes.kgSubjectPairs(userID, subjectID))
+    url.searchParams.set("query", query)
+    url.searchParams.set("topK", String(topK))
+
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
     })
 
     if (response.status === 401) {
@@ -271,32 +236,22 @@ export async function getSubjectPairs({
 
 export async function getTopSubjectsWithPairs({
   userID,
-  userEmail,
   limit = 10,
   pairsPerSubject = 3,
 }: {
-  userID?: string
-  userEmail?: string
+  userID: string
   limit?: number
   pairsPerSubject?: number
 }): Promise<Result<GetTopSubjectsWithPairsResponse>> {
   try {
-    const response = await fetchWithDittoHeaders(
-      () => routes.kgTopSubjectsWithPairs,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          user_id: userID,
-          user_email: userEmail,
-          limit,
-          pairs_per_subject: pairsPerSubject,
-        }),
-      }
-    )
+    const url = new URL(routes.kgTopSubjectsWithPairs(userID))
+    url.searchParams.set("limit", String(limit))
+    url.searchParams.set("pairsPerSubject", String(pairsPerSubject))
+
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
 
     if (response.status === 401) {
       return { err: "User not logged in" }
@@ -324,59 +279,6 @@ export async function getTopSubjectsWithPairs({
 
 export async function getTopSubjects({
   userID,
-  userEmail,
-  limit = 5,
-  offset = 0,
-}: {
-  userID?: string
-  userEmail?: string
-  limit?: number
-  offset?: number
-}): Promise<
-  Result<{ results: Subject[]; metadata: { limit: number; offset: number } }>
-> {
-  try {
-    const response = await fetchWithDittoHeaders(() => routes.kgTopSubjects, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        user_id: userID,
-        user_email: userEmail,
-        limit,
-        offset,
-      }),
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedResponse = GetTopSubjectsResponseSchema.safeParse(rawData)
-      if (!validatedResponse.success) {
-        return {
-          err: `getTopSubjects: Invalid response data: ${validatedResponse.error.flatten()}`,
-        }
-      }
-      return { ok: validatedResponse.data }
-    } else {
-      return { err: `Unable to get top subjects. Error: ${response.status}` }
-    }
-  } catch (error) {
-    return { err: `Unable to get top subjects. Error: ${error}` }
-  }
-}
-
-/**
- * GET endpoint for top subjects - enables HTTP caching.
- * Uses the new V1 API with user ID in path for proper browser caching.
- */
-export async function getTopSubjectsV1({
-  userID,
   limit = 15,
   offset = 0,
 }: {
@@ -387,15 +289,13 @@ export async function getTopSubjectsV1({
   Result<{ results: Subject[]; metadata: { limit: number; offset: number } }>
 > {
   try {
-    const url = new URL(routes.kgTopSubjectsV1(userID))
+    const url = new URL(routes.kgTopSubjects(userID))
     url.searchParams.set("limit", String(limit))
     url.searchParams.set("offset", String(offset))
 
     const response = await fetchWithDittoHeaders(() => url.toString(), {
       method: "GET",
-      headers: {
-        Accept: "application/json",
-      },
+      headers: { Accept: "application/json" },
     })
 
     if (response.status === 401) {
@@ -416,7 +316,7 @@ export async function getTopSubjectsV1({
       const validatedResponse = GetTopSubjectsResponseSchema.safeParse(rawData)
       if (!validatedResponse.success) {
         return {
-          err: `getTopSubjectsV1: Invalid response data: ${validatedResponse.error.flatten()}`,
+          err: `getTopSubjects: Invalid response data: ${validatedResponse.error.flatten()}`,
         }
       }
       return { ok: validatedResponse.data }
@@ -430,38 +330,24 @@ export async function getTopSubjectsV1({
 
 export async function getSubjectPairsRecent({
   userID,
-  userEmail,
   subjectID,
-  subjectText,
   limit = 5,
   offset = 0,
 }: {
-  userID?: string
-  userEmail?: string
-  subjectID?: string
-  subjectText?: string
+  userID: string
+  subjectID: string
   limit?: number
   offset?: number
 }): Promise<Result<PairRecentResult>> {
   try {
-    const response = await fetchWithDittoHeaders(
-      () => routes.kgSubjectPairsRecent,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          user_id: userID,
-          user_email: userEmail,
-          subject_id: subjectID,
-          subject_text: subjectText,
-          limit,
-          offset,
-        }),
-      }
-    )
+    const url = new URL(routes.kgSubjectPairsRecent(userID, subjectID))
+    url.searchParams.set("limit", String(limit))
+    url.searchParams.set("offset", String(offset))
+
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
 
     if (response.status === 401) {
       return { err: "User not logged in" }
@@ -488,12 +374,10 @@ export async function getSubjectPairsRecent({
 
 export async function renameSubject({
   userID,
-  userEmail,
   subjectId,
   newSubjectText,
 }: {
-  userID?: string
-  userEmail?: string
+  userID: string
   subjectId: string
   newSubjectText: string
 }): Promise<Result<RenameSubjectResponse>> {
@@ -509,7 +393,7 @@ export async function renameSubject({
 
   try {
     const response = await fetchWithDittoHeaders(
-      () => routes.kgRenameSubject(subjectId),
+      () => routes.kgRenameSubject(userID, subjectId),
       {
         method: "PUT",
         headers: {
@@ -517,9 +401,7 @@ export async function renameSubject({
           Accept: "application/json",
         },
         body: JSON.stringify({
-          user_id: userID,
-          user_email: userEmail,
-          new_subject_text: sanitizedText,
+          newSubjectText: sanitizedText,
         }),
       }
     )
@@ -549,12 +431,10 @@ export async function renameSubject({
 
 export async function updateSubjectDescription({
   userID,
-  userEmail,
   subjectId,
   newDescription,
 }: {
-  userID?: string
-  userEmail?: string
+  userID: string
   subjectId: string
   newDescription: string
 }): Promise<Result<RenameSubjectResponse>> {
@@ -567,7 +447,7 @@ export async function updateSubjectDescription({
 
   try {
     const response = await fetchWithDittoHeaders(
-      () => routes.kgUpdateSubjectDescription(subjectId),
+      () => routes.kgUpdateSubjectDescription(userID, subjectId),
       {
         method: "PUT",
         headers: {
@@ -575,9 +455,7 @@ export async function updateSubjectDescription({
           Accept: "application/json",
         },
         body: JSON.stringify({
-          user_id: userID,
-          user_email: userEmail,
-          new_description: sanitizedDescription,
+          newDescription: sanitizedDescription,
         }),
       }
     )
@@ -607,20 +485,21 @@ export async function updateSubjectDescription({
 
 export const PairSubjectSchema = z.object({
   id: z.string(),
-  subject_text: z.string(),
+  subjectText: z.string(),
   description: z.string().optional(),
-  pair_count: z.number(),
-  is_key_subject: z.boolean(),
+  pairCount: z.number(),
+  isKeySubject: z.boolean(),
 })
 export type PairSubject = z.infer<typeof PairSubjectSchema>
 
 export const ComprehensivePairDetailsSchema = z
   .object({
     id: z.string(),
+    firestorePairId: z.string().optional(),
     title: z.string().nullable().optional(),
     description: z.string().nullable().optional(),
     timestamp: z.string().nullable(),
-    timestamp_formatted: z.string(),
+    timestampFormatted: z.string(),
     subjects: z.array(PairSubjectSchema),
   })
   .transform((data) => ({
@@ -640,51 +519,6 @@ export type ComprehensivePairDetailsResponse = z.infer<
   typeof ComprehensivePairDetailsResponseSchema
 >
 
-export async function getComprehensivePairDetails({
-  pairIDs,
-}: {
-  pairIDs: string[]
-}): Promise<Result<ComprehensivePairDetailsResponse>> {
-  if (pairIDs.length === 0) {
-    return { ok: {} }
-  }
-
-  try {
-    const response = await fetchWithDittoHeaders(() => routes.pairDetails, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        pair_ids: pairIDs,
-      }),
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedData =
-        ComprehensivePairDetailsResponseSchema.safeParse(rawData)
-      if (!validatedData.success) {
-        return {
-          err: `getComprehensivePairDetails: Invalid response data: ${validatedData.error}`,
-        }
-      }
-      return { ok: validatedData.data }
-    } else {
-      return {
-        err: `Unable to get comprehensive pair details. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    return { err: `Unable to get comprehensive pair details. Error: ${error}` }
-  }
-}
-
 /**
  * Get comprehensive pair details using GET request for HTTP caching.
  * Pair IDs are sorted alphabetically to ensure consistent cache keys.
@@ -693,7 +527,7 @@ export async function getComprehensivePairDetails({
  * @param pairIDs - Array of pair IDs to fetch details for
  * @returns Result containing pair details keyed by pair ID
  */
-export async function getComprehensivePairDetailsV1({
+export async function getComprehensivePairDetails({
   userID,
   pairIDs,
 }: {
@@ -705,7 +539,7 @@ export async function getComprehensivePairDetailsV1({
   }
 
   try {
-    const url = new URL(routes.pairDetailsV1(userID))
+    const url = new URL(routes.pairDetails(userID))
     // Sort pair IDs alphabetically for consistent cache keys
     const sortedPairIDs = [...pairIDs].sort()
     url.searchParams.set("pairIds", sortedPairIDs.join(","))
@@ -734,7 +568,7 @@ export async function getComprehensivePairDetailsV1({
         ComprehensivePairDetailsResponseSchema.safeParse(rawData)
       if (!validatedData.success) {
         return {
-          err: `getComprehensivePairDetailsV1: Invalid response data: ${validatedData.error}`,
+          err: `getComprehensivePairDetails: Invalid response data: ${validatedData.error}`,
         }
       }
       return { ok: validatedData.data }

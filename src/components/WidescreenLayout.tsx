@@ -16,10 +16,7 @@ import {
   Suspense,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import {
-  ComprehensivePairDetails,
-  getComprehensivePairDetailsV1,
-} from "@/api/kg"
+import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemoriesV4 } from "@/api/memories"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import SubjectsManagementView from "@/components/modals/MemoriesDashboard/SubjectsManagementView"
@@ -81,7 +78,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
 
   // Extract subject texts for the cached hook
   const subjectTexts = createMemo(() =>
-    memoryStats.topSubjects.slice(0, 10).map((s) => s.subject_text)
+    memoryStats.topSubjects.slice(0, 10).map((s) => s.subjectText)
   )
 
   // Build fallback prompt for embedding search if not enough results
@@ -90,8 +87,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     const subjectsList = memoryStats.topSubjects
       .slice(0, 10)
       .map(
-        (subject) =>
-          `• ${subject.subject_text} (${subject.pair_count} memories)`
+        (subject) => `• ${subject.subjectText} (${subject.pairCount} memories)`
       )
       .join("\n")
     return `Here are my most important memory subjects:\n\n${subjectsList}\n\nThese represent the key topics and themes in my conversations with you.`
@@ -186,7 +182,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
       let pairDetails: Record<string, ComprehensivePairDetails> = {}
 
       if (allPairIds.length > 0) {
-        const detailsResp = await getComprehensivePairDetailsV1({
+        const detailsResp = await getComprehensivePairDetails({
           userID: user()!.uid,
           pairIDs: allPairIds,
         })
@@ -239,13 +235,13 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   // Handle subject click from subjects view - search for it in graph
   const handleSubjectClick = async (subject: Subject) => {
     setSidebarView("graph")
-    await handleGraphSearch(subject.subject_text)
+    await handleGraphSearch(subject.subjectText)
   }
 
   // Handle view pairs - same as subject click
   const handleViewPairs = async (subject: Subject) => {
     setSidebarView("graph")
-    await handleGraphSearch(subject.subject_text)
+    await handleGraphSearch(subject.subjectText)
   }
 
   // Calculate effective theme

@@ -11,7 +11,7 @@ import {
 import { Component, createEffect, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
-  getTopSubjectsV1,
+  getTopSubjects,
   renameSubject,
   searchSubjects,
   updateSubjectDescription,
@@ -60,7 +60,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
     setLoading(true)
     try {
-      const result = await getTopSubjectsV1({
+      const result = await getTopSubjects({
         userID: user()!.uid,
         limit,
         offset: 0,
@@ -90,7 +90,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
     setLoading(true)
     try {
-      const result = await getTopSubjectsV1({
+      const result = await getTopSubjects({
         userID: user()!.uid,
         limit,
         offset: offset() + limit,
@@ -176,7 +176,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
   const startEditing = (subject: Subject) => {
     setEditingSubjectId(subject.id)
-    setEditingText(subject.subject_text)
+    setEditingText(subject.subjectText)
   }
 
   const cancelEditing = () => {
@@ -208,7 +208,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
         setSubjects((prev) =>
           prev.map((s) =>
             s.id === currentEditingId
-              ? { ...s, subject_text: result.ok!.subject.subject_text }
+              ? { ...s, subject_text: result.ok!.subject.subjectText }
               : s
           )
         )
@@ -385,7 +385,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                         fallback={
                           <div class="flex items-center gap-2 mb-1">
                             <h3 class="font-semibold text-foreground truncate flex-1">
-                              {subject.subject_text}
+                              {subject.subjectText}
                             </h3>
                             <button
                               onClick={(e: MouseEvent) => {
@@ -533,8 +533,8 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                       </Show>
                       <div class="flex items-center gap-4 text-xs text-muted-foreground">
                         <span>
-                          {subject.pair_count || 0}{" "}
-                          {(subject.pair_count || 0) === 1
+                          {subject.pairCount || 0}{" "}
+                          {(subject.pairCount || 0) === 1
                             ? "memory"
                             : "memories"}
                         </span>

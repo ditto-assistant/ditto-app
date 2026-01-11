@@ -37,14 +37,10 @@ export const useAuth = () => {
  */
 export const useAuthToken = () => {
   const { user, getToken } = useAuth()
-  const [token] = createResource(
-    user,
-    async (u) => {
-      if (!u) return undefined
-      return getToken()
-    },
-    { suspense: false }
-  )
+  const [token] = createResource(user, async (u) => {
+    if (!u) return undefined
+    return getToken()
+  })
   return token
 }
 

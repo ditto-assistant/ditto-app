@@ -1,20 +1,21 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import { useQuery } from "@tanstack/solid-query"
 import {
+  getPersonalityJobStatus,
   getPersonalityLastSync,
-  getPersonalitySyncStatus,
+  PersonalityJobStatus,
   PersonalityLastSync,
-  PersonalitySyncStatus,
-  UpdatePersonalitySyncStatusRequest,
-  updatePersonalitySyncStatus,
 } from "@/api/personalitySync"
-import { useAuth } from "./useAuth"
 
-export function usePersonalitySyncStatus(userID: string | undefined) {
-  return useQuery<PersonalitySyncStatus, Error>(() => ({
-    queryKey: ["personalitySyncStatus", userID],
+/**
+ * Hook to poll personality job status (processing, completed, error).
+ * Uses v4 API with HTTP caching.
+ */
+export function usePersonalityJobStatus(userID: string | undefined) {
+  return useQuery<PersonalityJobStatus, Error>(() => ({
+    queryKey: ["personalityJobStatus", userID],
     queryFn: async () => {
       if (!userID) throw new Error("User ID is required")
-      const result = await getPersonalitySyncStatus()
+      const result = await getPersonalityJobStatus(userID)
       if (result instanceof Error) {
         throw result
       }
@@ -27,6 +28,10 @@ export function usePersonalitySyncStatus(userID: string | undefined) {
   }))
 }
 
+/**
+ * Hook to get personality last sync info including rate limit.
+ * Combines job status and rate limit data.
+ */
 export function usePersonalityLastSync(userID: string | undefined) {
   return useQuery<PersonalityLastSync, Error>(() => ({
     queryKey: ["personalityLastSync", userID],
@@ -43,23 +48,5 @@ export function usePersonalityLastSync(userID: string | undefined) {
   }))
 }
 
-export function useUpdatePersonalitySyncStatus() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-
-  return useMutation<void, Error, UpdatePersonalitySyncStatusRequest>(() => ({
-    mutationFn: async (request: UpdatePersonalitySyncStatusRequest) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await updatePersonalitySyncStatus(user()!.uid, request)
-      if (result instanceof Error) {
-        throw result
-      }
-    },
-    onSuccess: () => {
-      // Invalidate and refetch sync status
-      queryClient.invalidateQueries({
-        queryKey: ["personalitySyncStatus", user()?.uid],
-      })
-    },
-  }))
-}
+// Re-export types for convenience
+export type { PersonalityJobStatus, PersonalityLastSync }
