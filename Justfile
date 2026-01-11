@@ -157,9 +157,9 @@ dev-setup: check-gcloud setup-dev-env
 depcheck:
     bun run depcheck
 
-# Show PR diff lines of code (excluding docs)
-pr-loc pr="":
-    ./scripts/pr-loc.sh {{pr}}
+# Show PR diff lines of code (excluding docs). Use -c for cumulative mode.
+pr-loc *args="":
+    ./scripts/pr-loc.sh {{args}}
 
 # ================================
 # Maestro UI Tests (iOS Simulator)

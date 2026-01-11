@@ -1,7 +1,10 @@
 #!/bin/bash
 # Calculate PR diff lines of code excluding documentation files
-# Usage: ./scripts/pr-loc.sh [PR_NUMBER]
-#        ./scripts/pr-loc.sh          # uses current branch vs main
+# Usage: ./scripts/pr-loc.sh [OPTIONS] [PR_NUMBER]
+#        ./scripts/pr-loc.sh              # current branch vs main (final diff)
+#        ./scripts/pr-loc.sh 641          # specific PR (final diff)
+#        ./scripts/pr-loc.sh --cumulative # sum of all commit changes
+#        ./scripts/pr-loc.sh -c 641       # cumulative mode for PR
 
 set -e
 
@@ -12,10 +15,40 @@ BLUE='\033[0;34m'
 BOLD='\033[1m'
 NC='\033[0m' # No Color
 
-if [ -n "$1" ]; then
+# Parse arguments
+CUMULATIVE=false
+PR_NUM=""
+
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    -c|--cumulative)
+      CUMULATIVE=true
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: $0 [OPTIONS] [PR_NUMBER]"
+      echo ""
+      echo "Options:"
+      echo "  -c, --cumulative  Sum changes across all commits (not final diff)"
+      echo "  -h, --help        Show this help message"
+      echo ""
+      echo "Examples:"
+      echo "  $0              # Current branch vs main"
+      echo "  $0 641          # PR #641 final diff"
+      echo "  $0 -c           # Current branch cumulative changes"
+      echo "  $0 -c 641       # PR #641 cumulative changes"
+      exit 0
+      ;;
+    *)
+      PR_NUM="$1"
+      shift
+      ;;
+  esac
+done
+
+if [ -n "$PR_NUM" ]; then
   # PR number provided - fetch from GitHub
-  PR_NUM="$1"
-  echo -e "${BLUE}Fetching PR #${PR_NUM} diff...${NC}"
+  echo -e "${BLUE}Fetching PR #${PR_NUM}...${NC}"
 
   # Get the base and head refs
   BASE=$(gh pr view "$PR_NUM" --json baseRefName -q '.baseRefName')
@@ -25,19 +58,29 @@ if [ -n "$1" ]; then
   git fetch origin "$BASE" "$HEAD" 2>/dev/null || true
 
   DIFF_RANGE="origin/$BASE...origin/$HEAD"
+  LOG_RANGE="origin/$BASE..origin/$HEAD"
   echo -e "Comparing: ${BOLD}$BASE${NC} ← ${BOLD}$HEAD${NC}"
 else
   # No PR number - use current branch vs main
   CURRENT=$(git branch --show-current)
-  DIFF_RANGE="main..HEAD"
+  DIFF_RANGE="main...HEAD"
+  LOG_RANGE="main..HEAD"
   echo -e "Comparing: ${BOLD}main${NC} ← ${BOLD}$CURRENT${NC}"
+fi
+
+if [ "$CUMULATIVE" = true ]; then
+  echo -e "${BLUE}Mode: Cumulative (sum of all commits)${NC}"
+  NUMSTAT_CMD="git log $LOG_RANGE --numstat --pretty=format:"
+else
+  echo -e "${BLUE}Mode: Final diff (matches GitHub)${NC}"
+  NUMSTAT_CMD="git diff --numstat $DIFF_RANGE"
 fi
 
 echo ""
 
-# Calculate stats using git log --numstat
-git log "$DIFF_RANGE" --numstat --pretty=format: | awk -v GREEN="$GREEN" -v RED="$RED" -v BLUE="$BLUE" -v BOLD="$BOLD" -v NC="$NC" '
-NF == 3 {
+# Calculate stats
+eval "$NUMSTAT_CMD" | awk -v GREEN="$GREEN" -v RED="$RED" -v BLUE="$BLUE" -v BOLD="$BOLD" -v NC="$NC" '
+NF >= 3 {
   add = $1 == "-" ? 0 : $1
   del = $2 == "-" ? 0 : $2
   file = $3
