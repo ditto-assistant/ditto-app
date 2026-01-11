@@ -3,7 +3,7 @@ import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 // Response schema for the v2 presign endpoint
-export const PresignURLV2ResponseSchema = z.object({
+const PresignURLV2ResponseSchema = z.object({
   presignedURL: z.string(),
   expiration: z.string().transform((str) => new Date(str)),
 })

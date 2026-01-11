@@ -5,7 +5,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
 
 // Define the request schema for updating user name
-export const UpdateUserNameRequestSchema = z.object({
+const UpdateUserNameRequestSchema = z.object({
   firstName: z.string().min(1, "First name is required"),
   lastName: z.string().min(1, "Last name is required"),
 })

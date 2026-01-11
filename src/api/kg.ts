@@ -2,10 +2,6 @@ import { z } from "zod"
 import { routes } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import {
-  PairRecentResult,
-  PairRecentResultSchema,
-  PairSearchResult,
-  PairSearchResultSchema,
   Result,
   Subject,
   SubjectSchema,
@@ -65,14 +61,14 @@ function formatValidationError(errorData: {
     : "Invalid data format received from server"
 }
 
-export const RenameSubjectResponseSchema = z.object({
+const RenameSubjectResponseSchema = z.object({
   success: z.boolean(),
   subject: SubjectSchema,
   message: z.string(),
 })
 export type RenameSubjectResponse = z.infer<typeof RenameSubjectResponseSchema>
 
-export const GetTopSubjectsResponseSchema = z.object({
+const GetTopSubjectsResponseSchema = z.object({
   results: z.array(SubjectSchema),
   metadata: z.object({
     limit: z.number(),
@@ -81,29 +77,6 @@ export const GetTopSubjectsResponseSchema = z.object({
 })
 export type GetTopSubjectsResponse = z.infer<
   typeof GetTopSubjectsResponseSchema
->
-
-export const SimplePairSchema = z.object({
-  id: z.string(),
-  firestorePairId: z.string().optional(),
-  title: z.string().optional(),
-  description: z.string().optional(),
-  timestampFormatted: z.string().optional(),
-})
-
-export const SubjectWithPairsSchema = SubjectSchema.extend({
-  recentPairs: z.array(SimplePairSchema),
-})
-
-export const GetTopSubjectsWithPairsResponseSchema = z.object({
-  results: z.array(SubjectWithPairsSchema),
-  metadata: z.object({
-    limit: z.number(),
-    pairsPerSubject: z.number(),
-  }),
-})
-export type GetTopSubjectsWithPairsResponse = z.infer<
-  typeof GetTopSubjectsWithPairsResponseSchema
 >
 
 export async function searchSubjects({
@@ -146,134 +119,6 @@ export async function searchSubjects({
     }
   } catch (error) {
     return { err: `Unable to search subjects. Error: ${error}` }
-  }
-}
-
-export async function searchPairs({
-  userID,
-  query,
-  topK = 5,
-}: {
-  userID: string
-  query: string
-  topK?: number
-}): Promise<Result<PairSearchResult>> {
-  try {
-    const url = new URL(routes.kgPairsSearch(userID))
-    url.searchParams.set("query", query)
-    url.searchParams.set("topK", String(topK))
-
-    const response = await fetchWithDittoHeaders(() => url.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedData = PairSearchResultSchema.safeParse(rawData)
-      if (!validatedData.success) {
-        return {
-          err: `searchPairs: Invalid response data: ${validatedData.error.flatten()}`,
-        }
-      }
-      return { ok: validatedData.data }
-    } else {
-      return { err: `Unable to search pairs. Error: ${response.status}` }
-    }
-  } catch (error) {
-    return { err: `Unable to search pairs. Error: ${error}` }
-  }
-}
-
-export async function getSubjectPairs({
-  userID,
-  subjectID,
-  query,
-  topK = 5,
-}: {
-  userID: string
-  subjectID: string
-  query: string
-  topK?: number
-}): Promise<Result<PairSearchResult>> {
-  try {
-    const url = new URL(routes.kgSubjectPairs(userID, subjectID))
-    url.searchParams.set("query", query)
-    url.searchParams.set("topK", String(topK))
-
-    const response = await fetchWithDittoHeaders(() => url.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedData = PairSearchResultSchema.safeParse(rawData)
-      if (!validatedData.success) {
-        const errorMessage = formatValidationError(
-          validatedData.error.flatten()
-        )
-        return {
-          err: `Unable to load subject pairs. Server response error: ${errorMessage}`,
-        }
-      }
-      return { ok: validatedData.data }
-    } else {
-      return { err: `Unable to get subject pairs. Error: ${response.status}` }
-    }
-  } catch (error) {
-    return { err: `Unable to get subject pairs. Error: ${error}` }
-  }
-}
-
-export async function getTopSubjectsWithPairs({
-  userID,
-  limit = 10,
-  pairsPerSubject = 3,
-}: {
-  userID: string
-  limit?: number
-  pairsPerSubject?: number
-}): Promise<Result<GetTopSubjectsWithPairsResponse>> {
-  try {
-    const url = new URL(routes.kgTopSubjectsWithPairs(userID))
-    url.searchParams.set("limit", String(limit))
-    url.searchParams.set("pairsPerSubject", String(pairsPerSubject))
-
-    const response = await fetchWithDittoHeaders(() => url.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedResponse =
-        GetTopSubjectsWithPairsResponseSchema.safeParse(rawData)
-      if (!validatedResponse.success) {
-        return {
-          err: `getTopSubjectsWithPairs: Invalid response data: ${validatedResponse.error.flatten()}`,
-        }
-      }
-      return { ok: validatedResponse.data }
-    } else {
-      return {
-        err: `Unable to get top subjects with pairs. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    return { err: `Unable to get top subjects with pairs. Error: ${error}` }
   }
 }
 
@@ -325,50 +170,6 @@ export async function getTopSubjects({
     }
   } catch (error) {
     return { err: `Unable to get top subjects. Error: ${error}` }
-  }
-}
-
-export async function getSubjectPairsRecent({
-  userID,
-  subjectID,
-  limit = 5,
-  offset = 0,
-}: {
-  userID: string
-  subjectID: string
-  limit?: number
-  offset?: number
-}): Promise<Result<PairRecentResult>> {
-  try {
-    const url = new URL(routes.kgSubjectPairsRecent(userID, subjectID))
-    url.searchParams.set("limit", String(limit))
-    url.searchParams.set("offset", String(offset))
-
-    const response = await fetchWithDittoHeaders(() => url.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedData = PairRecentResultSchema.safeParse(rawData)
-      if (!validatedData.success) {
-        return {
-          err: `getSubjectPairsRecent: Invalid response data: ${JSON.stringify(validatedData.error.flatten())}`,
-        }
-      }
-      return { ok: validatedData.data }
-    } else {
-      return {
-        err: `Unable to get recent subject pairs. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    return { err: `Unable to get recent subject pairs. Error: ${error}` }
   }
 }
 
@@ -483,7 +284,7 @@ export async function updateSubjectDescription({
   }
 }
 
-export const PairSubjectSchema = z.object({
+const PairSubjectSchema = z.object({
   id: z.string(),
   subjectText: z.string(),
   description: z.string().optional(),
@@ -492,7 +293,7 @@ export const PairSubjectSchema = z.object({
 })
 export type PairSubject = z.infer<typeof PairSubjectSchema>
 
-export const ComprehensivePairDetailsSchema = z
+const ComprehensivePairDetailsSchema = z
   .object({
     id: z.string(),
     firestorePairId: z.string().optional(),
@@ -511,7 +312,7 @@ export type ComprehensivePairDetails = z.infer<
   typeof ComprehensivePairDetailsSchema
 >
 
-export const ComprehensivePairDetailsResponseSchema = z.record(
+const ComprehensivePairDetailsResponseSchema = z.record(
   z.string(),
   ComprehensivePairDetailsSchema
 )

@@ -30,17 +30,3 @@ export function getMemoryText(memory: Memory): {
 
   return { prompt, response }
 }
-
-/**
- * Check if a memory has image content.
- * Looks for image type content in input/output arrays.
- */
-export function memoryHasImages(memory: Memory): boolean {
-  const hasInputImages = memory.input?.some(
-    (c: ContentV2) => c.type === "image"
-  )
-  const hasOutputImages = memory.output?.some(
-    (c: ContentV2) => c.type === "image"
-  )
-  return Boolean(hasInputImages || hasOutputImages || memory.hasImages)
-}

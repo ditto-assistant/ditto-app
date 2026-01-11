@@ -4,10 +4,10 @@ import { fetchWithDittoHeaders, waitForAuthReady } from "@/lib/fetch"
 import { auth } from "@/lib/firebase"
 
 // Response schemas
-export const UploadImageResponseSchema = z.string()
+const UploadImageResponseSchema = z.string()
 export type UploadImageResponse = z.infer<typeof UploadImageResponseSchema>
 
-export const UploadFileResponseSchema = z.object({
+const UploadFileResponseSchema = z.object({
   fileID: z.string(),
   downloadURL: z.string(),
   fileURL: z.string(),
@@ -21,7 +21,7 @@ export const UploadFileResponseSchema = z.object({
 })
 export type UploadFileResponse = z.infer<typeof UploadFileResponseSchema>
 
-export const PresignedUploadResponseSchema = z.object({
+const PresignedUploadResponseSchema = z.object({
   uploadURL: z.string(),
   fileURL: z.string(),
   expiration: z.string().transform((str) => new Date(str)),
@@ -30,14 +30,14 @@ export type PresignedUploadResponse = z.infer<
   typeof PresignedUploadResponseSchema
 >
 
-export const ConversationCountResponseSchema = z.object({
+const ConversationCountResponseSchema = z.object({
   count: z.number(),
 })
 export type ConversationCountResponse = z.infer<
   typeof ConversationCountResponseSchema
 >
 
-export const DeleteMemoryPairResponseSchema = z.object({
+const DeleteMemoryPairResponseSchema = z.object({
   success: z.boolean(),
   cleanupStats: z.object({
     pairsDeleted: z.number(),
@@ -50,12 +50,12 @@ export type DeleteMemoryPairResponse = z.infer<
 >
 
 // Request schemas
-export const UploadImageRequestSchema = z.object({
+const UploadImageRequestSchema = z.object({
   base64Image: z.string(),
 })
 export type UploadImageRequest = z.infer<typeof UploadImageRequestSchema>
 
-export const CreatePresignedUploadRequestSchema = z.object({
+const CreatePresignedUploadRequestSchema = z.object({
   contentType: z.string().optional(),
   fileSize: z.number().optional(),
 })

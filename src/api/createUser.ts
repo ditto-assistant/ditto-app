@@ -4,7 +4,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
 
 // Define the request schema for creating a user
-export const CreateUserRequestSchema = z.object({
+const CreateUserRequestSchema = z.object({
   userID: z.string(),
   email: z.string().email(),
   firstName: z.string(),

@@ -23,7 +23,7 @@ export interface ToolCallResponse {
 }
 
 // Zod schema for create_image tool result metadata
-export const CreateImageResultSchema = z.object({
+const CreateImageResultSchema = z.object({
   title: z.string(),
 })
 
@@ -149,72 +149,6 @@ export async function getMemoryById(
     console.error("Error getting memory:", error)
     return {
       err: `Unable to get memory. Error: ${error instanceof Error ? error.message : error}`,
-    }
-  }
-}
-
-/**
- * Batch search memories using text queries.
- * POST endpoint due to potentially long query strings.
- *
- * @example
- * // Single query
- * const result = await searchMemories("userId", ["cooking recipes"])
- *
- * // Multiple queries (batch)
- * const result = await searchMemories("userId", ["cooking recipes", "travel plans", "work projects"])
- */
-export async function searchMemories(
-  userID: string,
-  queries: string[],
-  options: {
-    stripImages?: boolean
-    alreadyFoundPairIDs?: string[]
-  } = {}
-): Promise<Result<Memory[]>> {
-  if (!queries || queries.length === 0) {
-    return { err: "At least one query is required" }
-  }
-
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => `${BASE_URL}/api/v3/users/${userID}/memories/search`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          queries,
-          stripImages: options.stripImages ?? false,
-          alreadyFoundPairIDs: options.alreadyFoundPairIDs ?? [],
-        }),
-      }
-    )
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const data = await response.json()
-      const validated = MemoriesResponseSchema.safeParse(data)
-      if (!validated.success) {
-        console.error("Validation error:", validated.error)
-        return { err: "Invalid response from server" }
-      }
-      return { ok: validated.data.memories ?? [] }
-    } else {
-      const errorText = await response.text()
-      return {
-        err: `Unable to search memories. Error: ${response.status} - ${errorText}`,
-      }
-    }
-  } catch (error) {
-    console.error("Error searching memories:", error)
-    return {
-      err: `Unable to search memories. Error: ${error instanceof Error ? error.message : error}`,
     }
   }
 }

@@ -76,33 +76,15 @@ const [cameraGroup, setCameraGroupSignal] = createSignal<"front" | "back">(
 const [preferredBackLens, setPreferredBackLensSignal] =
   createSignal<CameraType>(getStoredBackLens())
 
-// Export getters/setters for camera preferences
-export const getCameraGroup = () => cameraGroup()
-export const setCameraGroup = (group: "front" | "back") => {
+// Internal getters/setters for camera preferences
+const getCameraGroup = () => cameraGroup()
+const setCameraGroup = (group: "front" | "back") => {
   setCameraGroupSignal(group)
   try {
     localStorage.setItem(CAMERA_GROUP_KEY, group)
   } catch {
     // Ignore storage errors
   }
-}
-
-export const getPreferredBackLens = () => preferredBackLens()
-export const setPreferredBackLens = (lens: CameraType) => {
-  setPreferredBackLensSignal(lens)
-  try {
-    localStorage.setItem(CAMERA_BACK_LENS_KEY, lens)
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-// Legacy exports for backwards compatibility
-export const getCameraPreference = (): "user" | "environment" => {
-  return getCameraGroup() === "front" ? "user" : "environment"
-}
-export const setCameraPreference = (mode: "user" | "environment") => {
-  setCameraGroup(mode === "user" ? "front" : "back")
 }
 
 /**
@@ -185,9 +167,7 @@ function categorizeCamera(device: MediaDeviceInfo): CategorizedCamera {
 /**
  * Categorize all cameras into front and back groups
  */
-export function categorizeCameras(
-  devices: MediaDeviceInfo[]
-): CategorizedCameras {
+function categorizeCameras(devices: MediaDeviceInfo[]): CategorizedCameras {
   const frontCameras: CategorizedCamera[] = []
   const backCameras: CategorizedCamera[] = []
 
@@ -246,38 +226,6 @@ export function categorizeCameras(
   backCameras.sort((a, b) => typeOrder[a.type] - typeOrder[b.type])
 
   return { frontCameras, backCameras }
-}
-
-// Helper to find device index by facing mode preference (legacy)
-export const findDeviceByFacingMode = (
-  devices: MediaDeviceInfo[],
-  preferredMode: "user" | "environment"
-): number => {
-  if (devices.length === 0) return 0
-
-  // Check device labels for common patterns
-  const index = devices.findIndex((device) => {
-    const label = device.label.toLowerCase()
-    if (preferredMode === "environment") {
-      return (
-        label.includes("back") ||
-        label.includes("rear") ||
-        label.includes("environment")
-      )
-    }
-    return (
-      label.includes("front") ||
-      label.includes("user") ||
-      label.includes("facetime")
-    )
-  })
-
-  // Fallback: environment cameras are typically last, user cameras first
-  if (index === -1 && devices.length > 1) {
-    return preferredMode === "environment" ? devices.length - 1 : 0
-  }
-
-  return index === -1 ? 0 : index
 }
 
 export function useCameraAvailability(): CameraInfoResult {

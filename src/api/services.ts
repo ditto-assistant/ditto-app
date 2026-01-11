@@ -64,7 +64,7 @@ export type PaginatedLLMModels = z.infer<
 >
 
 // Request parameters schema for pagination
-export const PageParamsSchema = z.object({
+const PageParamsSchema = z.object({
   page: z.number().optional().default(0),
   pageSize: z.number().optional().default(10),
 })

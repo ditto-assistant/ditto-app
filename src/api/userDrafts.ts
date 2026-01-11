@@ -3,14 +3,14 @@ import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 // Response schemas
-export const UserDraftResponseSchema = z.object({
+const UserDraftResponseSchema = z.object({
   prompt: z.string(),
   image: z.string().optional(),
 })
 export type UserDraftResponse = z.infer<typeof UserDraftResponseSchema>
 
 // Request schemas
-export const UserDraftRequestSchema = z.object({
+const UserDraftRequestSchema = z.object({
   prompt: z.string(),
   image: z.string().optional(),
 })

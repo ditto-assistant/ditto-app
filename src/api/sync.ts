@@ -4,7 +4,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
 
 // Response schemas
-export const SyncResponseSchema = z.object({
+const SyncResponseSchema = z.object({
   success: z.boolean(),
   message: z.string(),
   jobId: z.string().optional(),
@@ -12,7 +12,7 @@ export const SyncResponseSchema = z.object({
 })
 export type SyncResponse = z.infer<typeof SyncResponseSchema>
 
-export const SyncStatusResponseSchema = z.object({
+const SyncStatusResponseSchema = z.object({
   messageId: z.string().optional(),
   status: z.string(),
   startedAt: z.string().optional(),

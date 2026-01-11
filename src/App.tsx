@@ -19,6 +19,7 @@ import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
 import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
+import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
@@ -84,7 +85,7 @@ const SimpleSkeleton = () => (
 // Full skeleton modal for Settings which renders its own Modal internally
 const SettingsSkeletonModal = () => (
   <Modal id="settings" title="Settings">
-    <SimpleSkeleton />
+    <SettingsSkeleton />
   </Modal>
 )
 

@@ -65,7 +65,7 @@ export const SubjectSearchResultSchema = z.object({
 
 export type SubjectSearchResult = z.infer<typeof SubjectSearchResultSchema>
 
-export const PairSchema = z.object({
+const PairSchema = z.object({
   id: z.string(),
   firestorePairId: z.string().optional(),
   title: z.string().optional(),
@@ -82,7 +82,7 @@ export const PairSchema = z.object({
 
 export type Pair = z.infer<typeof PairSchema>
 
-export const PairSearchResultSchema = z.object({
+const PairSearchResultSchema = z.object({
   results: z.array(PairSchema),
   metadata: z.object({
     query: z.string(),
@@ -94,7 +94,7 @@ export const PairSearchResultSchema = z.object({
 
 export type PairSearchResult = z.infer<typeof PairSearchResultSchema>
 
-export const PairRecentResultSchema = z.object({
+const PairRecentResultSchema = z.object({
   results: z.array(PairSchema),
   metadata: z.object({
     subjectId: z.string().optional(),

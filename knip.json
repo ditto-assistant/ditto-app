@@ -10,8 +10,8 @@
     "devDependencies": "error",
     "unlisted": "error",
     "binaries": "error",
-    "exports": "off",
-    "types": "off",
+    "exports": "warn",
+    "types": "warn",
     "enumMembers": "off",
     "duplicates": "off"
   }

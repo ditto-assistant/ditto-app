@@ -3,7 +3,7 @@ import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 // Define the Terms of Service schema
-export const TermsOfServiceSchema = z.object({
+const TermsOfServiceSchema = z.object({
   id: z.number(),
   content: z.string(),
   version: z.string(),
@@ -11,7 +11,7 @@ export const TermsOfServiceSchema = z.object({
 })
 
 // Define the TOS acceptance status schema
-export const TOSAcceptanceStatusSchema = z.object({
+const TOSAcceptanceStatusSchema = z.object({
   has_accepted: z.boolean(),
   tos_version: z.string().optional(),
   accepted_at: z.string().optional(),
