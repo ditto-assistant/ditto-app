@@ -21,6 +21,7 @@ import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
+import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
@@ -332,13 +333,15 @@ function App() {
                                             <Route
                                               path="/"
                                               component={() => (
-                                                <AuthenticatedRoute>
-                                                  <Layout class="main-layout">
-                                                    <Suspense fallback={null}>
+                                                <Suspense
+                                                  fallback={<AppSkeleton />}
+                                                >
+                                                  <AuthenticatedRoute>
+                                                    <Layout class="main-layout">
                                                       <HomeScreen />
-                                                    </Suspense>
-                                                  </Layout>
-                                                </AuthenticatedRoute>
+                                                    </Layout>
+                                                  </AuthenticatedRoute>
+                                                </Suspense>
                                               )}
                                             />
                                           </Route>
