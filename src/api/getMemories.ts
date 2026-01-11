@@ -55,14 +55,12 @@ export interface ContentV2 {
 export interface Memory {
   id: string
   score: number
-  prompt?: string
-  response?: string
   timestamp: Date
   vector_distance: number
   depth: number
   similarity?: number // For KG pairs data
   children?: Memory[]
-  // v2 fields
+  // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
   input?: ContentV2[]
   output?: ContentV2[]
   seedMemories?: Array<{

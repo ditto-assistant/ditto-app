@@ -2,6 +2,7 @@ import { Show } from "solid-js"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import { useTheme } from "@/components/theme-provider"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { getMemoryText } from "@/lib/memory-utils"
 import { LoadingSpinner } from "../ui/loading/LoadingSpinner"
 import Modal from "./Modal"
 import "./MemoryNetwork.css"
@@ -27,13 +28,15 @@ export default function MemoryNetworkModal() {
     const memory = currentRootMemory()
     if (!memory) return null
 
+    const { prompt } = getMemoryText(memory)
+
     return {
       id: memory.id || "root-memory-node",
       label: (() => {
-        if (!memory.prompt) return "Memory"
+        if (!prompt) return "Memory"
 
         // Clean prompt text by replacing markdown image syntax with emoji
-        let cleanPrompt = memory.prompt
+        let cleanPrompt = prompt
         if (
           cleanPrompt.includes("![") &&
           cleanPrompt.includes("](") &&
@@ -47,10 +50,10 @@ export default function MemoryNetworkModal() {
         )
       })(),
       title: (() => {
-        if (!memory.prompt) return "Central Memory: N/A"
+        if (!prompt) return "Central Memory: N/A"
 
         // Clean prompt text by replacing markdown image syntax with emoji
-        let cleanPrompt = memory.prompt
+        let cleanPrompt = prompt
         if (
           cleanPrompt.includes("![") &&
           cleanPrompt.includes("](") &&

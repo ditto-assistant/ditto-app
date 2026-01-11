@@ -6,11 +6,11 @@ function getBaseURL(dittoEnv: string) {
     case "development":
       return "http://localhost:3400"
     case "production":
-      return "https://backend-22790208601.us-central1.run.app"
+      return "https://api.heyditto.ai"
     case "staging":
-      return "https://staging-backend-22790208601.us-central1.run.app"
+      return "https://staging-api.heyditto.ai"
     default:
-      return "https://backend-22790208601.us-central1.run.app"
+      return "https://api.heyditto.ai"
   }
 }
 

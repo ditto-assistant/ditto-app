@@ -21,8 +21,8 @@ const mockUser = {
 const mockMemory: Memory = {
   id: "pair-1",
   score: 0.95,
-  prompt: "What is React?",
-  response: "React is a JavaScript library",
+  input: [{ type: "text", content: "What is React?" }],
+  output: [{ type: "text", content: "React is a JavaScript library" }],
   timestamp: new Date(),
   vector_distance: 0.1,
   depth: 0,

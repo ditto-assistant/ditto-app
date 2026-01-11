@@ -1,5 +1,5 @@
 import { Component, For, Show } from "solid-js"
-import { Memory } from "@/api/getMemories"
+import { ContentV2, Memory } from "@/api/getMemories"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import { Pair } from "@/types/common"
 
@@ -9,15 +9,23 @@ interface MemoriesListViewProps {
 }
 
 function pairToMemory(pair: Pair): Memory {
+  // Convert legacy Pair prompt/response to Memory input/output arrays
+  const input: ContentV2[] = pair.prompt
+    ? [{ type: "text", content: pair.prompt }]
+    : []
+  const output: ContentV2[] = pair.response
+    ? [{ type: "text", content: pair.response }]
+    : []
+
   return {
-    ...pair,
-    prompt: pair.prompt ?? "",
-    response: pair.response ?? "",
+    id: pair.id,
     score: pair.score ?? 0,
     vector_distance: pair.vector_distance ?? 0,
     similarity: pair.similarity ?? 0,
     depth: pair.depth ?? 0,
     timestamp: pair.timestamp ?? new Date(),
+    input,
+    output,
   }
 }
 

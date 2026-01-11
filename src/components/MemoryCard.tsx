@@ -2,6 +2,7 @@ import { ChevronDown, MessageCircle, X } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
+import { getMemoryText } from "@/lib/memory-utils"
 
 interface MemoryCardProps {
   memory: Memory
@@ -19,11 +20,14 @@ interface MemoryCardProps {
 const MemoryCard: Component<MemoryCardProps> = (props) => {
   const [subjectsCollapsed, setSubjectsCollapsed] = createSignal(true)
 
+  // Extract text from memory input/output arrays
+  const memoryText = () => getMemoryText(props.memory)
+
   // Clean prompt text by replacing markdown image syntax with emoji
   const cleanPrompt = () =>
-    props.memory.prompt?.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
+    memoryText().prompt.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
   const cleanResponse = () =>
-    props.memory.response?.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
+    memoryText().response.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
 
   // Truncate content for overview
   const truncatedPrompt = () => {
@@ -83,7 +87,7 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
           <div class="overview-section">
             <div class="text-sm font-medium text-white/80 mb-3">Overview</div>
             <div class="space-y-3">
-              <Show when={props.memory.prompt}>
+              <Show when={memoryText().prompt}>
                 <div class="overview-item">
                   <div class="text-xs text-white/60 mb-1">User Prompt:</div>
                   <div class="text-sm text-white/90 bg-white/5 p-3 rounded-lg border border-white/10">
@@ -91,7 +95,7 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
                   </div>
                 </div>
               </Show>
-              <Show when={props.memory.response}>
+              <Show when={memoryText().response}>
                 <div class="overview-item">
                   <div class="text-xs text-white/60 mb-1">AI Response:</div>
                   <div class="text-sm text-white/90 bg-white/5 p-3 rounded-lg border border-white/10">

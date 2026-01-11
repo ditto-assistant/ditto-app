@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
 import { createMemoryStats } from "@/hooks/useMemoryStats"
+import { getMemoryText } from "@/lib/memory-utils"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import SubjectsManagementView from "./SubjectsManagementView"
 import "@/components/modals/MemoryNetwork.css"
@@ -596,23 +597,24 @@ export default function MemoriesDashboardContent(
                         {(() => {
                           const types = new Map<string, number>()
                           networkState().memories.forEach((memory) => {
-                            const prompt = memory.prompt?.toLowerCase() || ""
+                            const { prompt } = getMemoryText(memory)
+                            const promptLower = prompt.toLowerCase()
                             let type = "thought"
-                            if (prompt.includes("?")) type = "question"
+                            if (promptLower.includes("?")) type = "question"
                             else if (
-                              prompt.includes("create") ||
-                              prompt.includes("make") ||
-                              prompt.includes("generate")
+                              promptLower.includes("create") ||
+                              promptLower.includes("make") ||
+                              promptLower.includes("generate")
                             )
                               type = "creative"
                             else if (
-                              prompt.includes("remind") ||
-                              prompt.includes("remember")
+                              promptLower.includes("remind") ||
+                              promptLower.includes("remember")
                             )
                               type = "reminder"
                             else if (
-                              prompt.includes("analyze") ||
-                              prompt.includes("think")
+                              promptLower.includes("analyze") ||
+                              promptLower.includes("think")
                             )
                               type = "analysis"
 

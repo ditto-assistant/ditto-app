@@ -8,6 +8,7 @@ import {
   setNodeData as setStoreNodeData,
 } from "@/hooks/useMemoryNodeViewer"
 import { useModal } from "@/hooks/useModal"
+import { getMemoryText } from "@/lib/memory-utils"
 import ChatMessage from "../chat-message/ChatMessage"
 import { Button } from "../ui/button"
 import Modal from "./Modal"
@@ -53,29 +54,36 @@ export default function MemoryNodeModal() {
             <>
               <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 max-h-[calc(100%-60px)]">
                 <div class="flex flex-col gap-6 pb-8 w-full">
-                  {/* User prompt message - use v2 input array or fallback to legacy prompt */}
-                  <ChatMessage
-                    content={data().prompt}
-                    inputParts={data().input}
-                    timestamp={data().timestamp}
-                    isUser={true}
-                    menuProps={{
-                      id: data().id,
-                      onShowMemories: () => showMemoryNetwork(data()),
-                    }}
-                  />
+                  {(() => {
+                    const { prompt, response } = getMemoryText(data())
+                    return (
+                      <>
+                        {/* User prompt message - use v2 input array */}
+                        <ChatMessage
+                          content={prompt}
+                          inputParts={data().input}
+                          timestamp={data().timestamp}
+                          isUser={true}
+                          menuProps={{
+                            id: data().id,
+                            onShowMemories: () => showMemoryNetwork(data()),
+                          }}
+                        />
 
-                  {/* Response message - use v2 output array or fallback to legacy response */}
-                  <ChatMessage
-                    content={data().response}
-                    outputParts={data().output}
-                    timestamp={data().timestamp}
-                    isUser={false}
-                    menuProps={{
-                      id: data().id,
-                      onShowMemories: () => showMemoryNetwork(data()),
-                    }}
-                  />
+                        {/* Response message - use v2 output array */}
+                        <ChatMessage
+                          content={response}
+                          outputParts={data().output}
+                          timestamp={data().timestamp}
+                          isUser={false}
+                          menuProps={{
+                            id: data().id,
+                            onShowMemories: () => showMemoryNetwork(data()),
+                          }}
+                        />
+                      </>
+                    )
+                  })()}
                 </div>
               </div>
               <div class="flex justify-end p-3 border-t min-h-[60px] bg-background/5 z-10">

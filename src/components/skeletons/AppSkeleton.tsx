@@ -28,40 +28,16 @@ const MobileSkeleton: Component = () => {
   )
 }
 
-/** Widescreen skeleton - main content + sidebar */
+/** Widescreen skeleton - main content only (sidebar has its own Suspense boundary) */
 const WidescreenSkeleton: Component = () => {
   return (
     <div class="fixed inset-0 flex h-svh overflow-hidden bg-background">
-      {/* Main content area */}
+      {/* Main content area - sidebar will render with its own skeleton via Suspense */}
       <div class="flex-1 min-w-0 flex flex-col">
         <TopBarSkeleton />
         <ChatFeedSkeleton />
         <SendMessageSkeleton />
       </div>
-
-      {/* Sidebar skeleton */}
-      <aside class="w-[600px] border-l border-border/50 flex flex-col">
-        {/* Sidebar header */}
-        <div class="flex items-center gap-2 p-3 border-b border-border/50">
-          <div class="flex gap-1">
-            <div class="h-8 w-24 rounded-lg bg-muted/60 animate-pulse" />
-            <div class="h-8 w-24 rounded-lg bg-muted/40 animate-pulse" />
-          </div>
-        </div>
-
-        {/* Sidebar content - memory network placeholder */}
-        <div class="flex-1 p-4 flex items-center justify-center">
-          <div class="relative w-64 h-64">
-            {/* Central node */}
-            <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-16 w-16 rounded-full bg-muted/60 animate-pulse" />
-            {/* Surrounding nodes */}
-            <div class="absolute top-4 left-1/2 -translate-x-1/2 h-10 w-10 rounded-full bg-muted/40 animate-pulse" />
-            <div class="absolute bottom-4 left-1/2 -translate-x-1/2 h-10 w-10 rounded-full bg-muted/40 animate-pulse" />
-            <div class="absolute top-1/2 left-4 -translate-y-1/2 h-10 w-10 rounded-full bg-muted/40 animate-pulse" />
-            <div class="absolute top-1/2 right-4 -translate-y-1/2 h-10 w-10 rounded-full bg-muted/40 animate-pulse" />
-          </div>
-        </div>
-      </aside>
     </div>
   )
 }

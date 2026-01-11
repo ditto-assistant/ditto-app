@@ -13,6 +13,7 @@ import {
   JSX,
   onCleanup,
   Show,
+  Suspense,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import {
@@ -22,6 +23,7 @@ import {
 import { Memory, searchMemoriesV4 } from "@/api/memories"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import SubjectsManagementView from "@/components/modals/MemoriesDashboard/SubjectsManagementView"
+import SidebarSkeleton from "@/components/skeletons/SidebarSkeleton"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
@@ -32,6 +34,7 @@ import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { createMemoryStats } from "@/hooks/useMemoryStats"
 import { useModal } from "@/hooks/useModal"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { getMemoryText } from "@/lib/memory-utils"
 import { cn } from "@/lib/utils"
 import { Subject } from "@/types/common"
 import "./WidescreenLayout.css"
@@ -262,31 +265,10 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     return messages().find((msg) => msg.output && msg.output.length > 0) || null
   }
 
-  // Get user prompt text from input parts or prompt field
-  const getUserPromptText = (
-    memory:
-      | Memory
-      | {
-          input?: Array<{ type: string; content?: string; text?: string }>
-          prompt?: string
-        }
-  ): string => {
-    // First try prompt field (legacy)
-    if (memory.prompt) return memory.prompt
-
-    // Then try to extract from input parts (v2)
-    if (memory.input && memory.input.length > 0) {
-      const textPart = memory.input.find((part) => part.type === "text")
-      if (textPart) {
-        return (
-          (textPart as { content?: string; text?: string }).content ||
-          (textPart as { content?: string; text?: string }).text ||
-          ""
-        )
-      }
-    }
-
-    return ""
+  // Get user prompt text from input parts
+  const getUserPromptText = (memory: Memory): string => {
+    const { prompt } = getMemoryText(memory)
+    return prompt
   }
 
   // Track if user manually selected a memory (via clicking on a message)
@@ -725,100 +707,54 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
 
                 {/* Content based on selected view */}
                 <Show when={!isCollapsed()}>
-                  {/* Subjects View */}
-                  <Show when={sidebarView() === "subjects"}>
-                    <div class="flex-1 overflow-hidden">
-                      <SubjectsManagementView
-                        onSubjectClick={handleSubjectClick}
-                        onOpenGraph={() => setSidebarView("graph")}
-                        onViewPairs={handleViewPairs}
-                      />
-                    </div>
-                  </Show>
-
-                  {/* Graph View */}
-                  <Show when={sidebarView() === "graph"}>
-                    <Show
-                      when={
-                        !graphNetworkState().isInitialLoad &&
-                        graphNetworkState().memories.length > 0
-                      }
-                      fallback={
-                        <div class="widescreen-sidebar-loading">
-                          <Show
-                            when={graphNetworkState().loading}
-                            fallback={
-                              <div class="text-muted-foreground text-center">
-                                <Brain class="h-12 w-12 mx-auto mb-4 opacity-50" />
-                                <p>No memories found</p>
-                              </div>
-                            }
-                          >
-                            <LoadingSpinner size={50} inline={true} />
-                            <div class="text-muted-foreground mt-4">
-                              Loading memory network...
-                            </div>
-                          </Show>
-                        </div>
-                      }
-                    >
-                      <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-                        <div class="flex-1 relative overflow-hidden">
-                          <MemoriesNetworkGraph
-                            memories={graphNetworkState().memories}
-                            rootNodeConfig={graphRootNodeConfig()}
-                            pairDetails={graphNetworkState().pairDetails}
-                            context="widescreen"
-                            onSearch={handleGraphSearch}
-                            onReset={resetGraphToTopSubjects}
-                            searchLoading={graphNetworkState().loading}
-                            defaultShowLegend={false}
-                            defaultShowNeuralActivity={false}
-                          />
-                        </div>
+                  <Suspense fallback={<SidebarSkeleton />}>
+                    {/* Subjects View */}
+                    <Show when={sidebarView() === "subjects"}>
+                      <div class="flex-1 overflow-hidden">
+                        <SubjectsManagementView
+                          onSubjectClick={handleSubjectClick}
+                          onOpenGraph={() => setSidebarView("graph")}
+                          onViewPairs={handleViewPairs}
+                        />
                       </div>
                     </Show>
-                  </Show>
 
-                  {/* Chats View */}
-                  <Show when={sidebarView() === "chats"}>
-                    <Show
-                      when={currentRootMemory() && rootNodeConfig()}
-                      fallback={
-                        <div class="widescreen-sidebar-loading">
-                          <div class="text-muted-foreground text-center">
-                            <MessageSquare class="h-12 w-12 mx-auto mb-4 opacity-50" />
-                            <p>Waiting for messages...</p>
-                            <p class="text-sm mt-2">
-                              Click on a message's memory icon to view its
-                              network
-                            </p>
-                          </div>
-                        </div>
-                      }
-                    >
+                    {/* Graph View */}
+                    <Show when={sidebarView() === "graph"}>
                       <Show
-                        when={isReady()}
+                        when={
+                          !graphNetworkState().isInitialLoad &&
+                          graphNetworkState().memories.length > 0
+                        }
                         fallback={
                           <div class="widescreen-sidebar-loading">
-                            <LoadingSpinner size={50} inline={true} />
-                            <div class="text-muted-foreground mt-4">
-                              {loading() || !currentRootMemory()
-                                ? "Loading memory network..."
-                                : "Preparing memory network..."}
-                            </div>
+                            <Show
+                              when={graphNetworkState().loading}
+                              fallback={
+                                <div class="text-muted-foreground text-center">
+                                  <Brain class="h-12 w-12 mx-auto mb-4 opacity-50" />
+                                  <p>No memories found</p>
+                                </div>
+                              }
+                            >
+                              <LoadingSpinner size={50} inline={true} />
+                              <div class="text-muted-foreground mt-4">
+                                Loading memory network...
+                              </div>
+                            </Show>
                           </div>
                         }
                       >
                         <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
                           <div class="flex-1 relative overflow-hidden">
                             <MemoriesNetworkGraph
-                              memories={memories() || []}
-                              rootNodeConfig={rootNodeConfig()!}
+                              memories={graphNetworkState().memories}
+                              rootNodeConfig={graphRootNodeConfig()}
+                              pairDetails={graphNetworkState().pairDetails}
                               context="widescreen"
-                              onSearch={undefined}
-                              onReset={undefined}
-                              searchLoading={false}
+                              onSearch={handleGraphSearch}
+                              onReset={resetGraphToTopSubjects}
+                              searchLoading={graphNetworkState().loading}
                               defaultShowLegend={false}
                               defaultShowNeuralActivity={false}
                             />
@@ -826,7 +762,55 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                         </div>
                       </Show>
                     </Show>
-                  </Show>
+
+                    {/* Chats View */}
+                    <Show when={sidebarView() === "chats"}>
+                      <Show
+                        when={currentRootMemory() && rootNodeConfig()}
+                        fallback={
+                          <div class="widescreen-sidebar-loading">
+                            <div class="text-muted-foreground text-center">
+                              <MessageSquare class="h-12 w-12 mx-auto mb-4 opacity-50" />
+                              <p>Waiting for messages...</p>
+                              <p class="text-sm mt-2">
+                                Click on a message's memory icon to view its
+                                network
+                              </p>
+                            </div>
+                          </div>
+                        }
+                      >
+                        <Show
+                          when={isReady()}
+                          fallback={
+                            <div class="widescreen-sidebar-loading">
+                              <LoadingSpinner size={50} inline={true} />
+                              <div class="text-muted-foreground mt-4">
+                                {loading() || !currentRootMemory()
+                                  ? "Loading memory network..."
+                                  : "Preparing memory network..."}
+                              </div>
+                            </div>
+                          }
+                        >
+                          <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                            <div class="flex-1 relative overflow-hidden">
+                              <MemoriesNetworkGraph
+                                memories={memories() || []}
+                                rootNodeConfig={rootNodeConfig()!}
+                                context="widescreen"
+                                onSearch={undefined}
+                                onReset={undefined}
+                                searchLoading={false}
+                                defaultShowLegend={false}
+                                defaultShowNeuralActivity={false}
+                              />
+                            </div>
+                          </div>
+                        </Show>
+                      </Show>
+                    </Show>
+                  </Suspense>
                 </Show>
               </div>
             </aside>

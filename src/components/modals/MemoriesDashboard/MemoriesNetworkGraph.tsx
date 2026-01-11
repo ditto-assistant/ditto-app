@@ -42,6 +42,7 @@ import { Input } from "@/components/ui/input"
 import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { getMemoryText } from "@/lib/memory-utils"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
@@ -97,17 +98,18 @@ const MAX_SUBJECTS_PER_PAIR = 5
 
 // Memory type detection
 const getMemoryType = (memory: Memory): { icon: string; type: string } => {
-  const prompt = memory.prompt?.toLowerCase() || ""
-  if (prompt.includes("?")) return { icon: "❓", type: "question" }
+  const { prompt } = getMemoryText(memory)
+  const promptLower = prompt.toLowerCase()
+  if (promptLower.includes("?")) return { icon: "❓", type: "question" }
   if (
-    prompt.includes("create") ||
-    prompt.includes("make") ||
-    prompt.includes("generate")
+    promptLower.includes("create") ||
+    promptLower.includes("make") ||
+    promptLower.includes("generate")
   )
     return { icon: "🎨", type: "creative" }
-  if (prompt.includes("remind") || prompt.includes("remember"))
+  if (promptLower.includes("remind") || promptLower.includes("remember"))
     return { icon: "⏰", type: "reminder" }
-  if (prompt.includes("analyze") || prompt.includes("think"))
+  if (promptLower.includes("analyze") || promptLower.includes("think"))
     return { icon: "🧠", type: "analysis" }
   return { icon: "💭", type: "thought" }
 }
@@ -574,11 +576,13 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
       // Clean root node label by replacing markdown image syntax with emoji
       let cleanRootLabel = rootNodeConfig.label
-      if (
-        rootNodeConfig.originalMemory &&
-        hasImages(rootNodeConfig.originalMemory.prompt || "")
-      ) {
-        cleanRootLabel = cleanRootLabel.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️")
+      if (rootNodeConfig.originalMemory) {
+        const { prompt: rootPrompt } = getMemoryText(
+          rootNodeConfig.originalMemory
+        )
+        if (hasImages(rootPrompt)) {
+          cleanRootLabel = cleanRootLabel.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️")
+        }
       }
 
       nodes.add({
@@ -622,7 +626,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         const memoryType = getMemoryType(memory)
 
         // Clean prompt text by replacing markdown image syntax with emoji
-        let cleanPrompt = memory.prompt || ""
+        const { prompt: memoryPrompt } = getMemoryText(memory)
+        let cleanPrompt = memoryPrompt
         const promptHasImages = hasImages(cleanPrompt)
         if (promptHasImages) {
           // Replace ![alt](url) with 🖼️
@@ -1789,39 +1794,46 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     </div>
                     <div class="memory-preview-content chat-message-content">
                       <div class="space-y-6">
-                        {/* User message */}
-                        <ChatMessage
-                          content={memory.prompt || "No prompt available"}
-                          timestamp={memory.timestamp || new Date()}
-                          isUser={true}
-                          hideActions={{
-                            delete: true,
-                            memories: true,
-                          }}
-                          menuProps={{
-                            id: memory.id,
-                            onShowMemories: () => {
-                              // Handle show memories if needed
-                            },
-                          }}
-                        />
+                        {(() => {
+                          const { prompt, response } = getMemoryText(memory)
+                          return (
+                            <>
+                              {/* User message */}
+                              <ChatMessage
+                                content={prompt || "No prompt available"}
+                                timestamp={memory.timestamp || new Date()}
+                                isUser={true}
+                                hideActions={{
+                                  delete: true,
+                                  memories: true,
+                                }}
+                                menuProps={{
+                                  id: memory.id,
+                                  onShowMemories: () => {
+                                    // Handle show memories if needed
+                                  },
+                                }}
+                              />
 
-                        {/* Assistant message */}
-                        <ChatMessage
-                          content={memory.response || "No response available"}
-                          timestamp={memory.timestamp || new Date()}
-                          isUser={false}
-                          hideActions={{
-                            delete: true,
-                            memories: true,
-                          }}
-                          menuProps={{
-                            id: memory.id,
-                            onShowMemories: () => {
-                              // Handle show memories if needed
-                            },
-                          }}
-                        />
+                              {/* Assistant message */}
+                              <ChatMessage
+                                content={response || "No response available"}
+                                timestamp={memory.timestamp || new Date()}
+                                isUser={false}
+                                hideActions={{
+                                  delete: true,
+                                  memories: true,
+                                }}
+                                menuProps={{
+                                  id: memory.id,
+                                  onShowMemories: () => {
+                                    // Handle show memories if needed
+                                  },
+                                }}
+                              />
+                            </>
+                          )
+                        })()}
                       </div>
                     </div>
                   </>
