@@ -1,61 +1,127 @@
+import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister"
 import { QueryClient } from "@tanstack/solid-query"
-import {
-  PersistedClient,
-  Persister,
-  PersistQueryClientOptions,
-} from "@tanstack/solid-query-persist-client"
-import { del, get, set } from "idb-keyval"
+import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 
 // Cache configuration
 const ONE_HOUR_MS = 1000 * 60 * 60
 const CACHE_BUSTER = "v1" // Increment to invalidate all caches on deploy
 
+// IndexedDB configuration
+const DB_NAME = "ditto-query-cache"
+const STORE_NAME = "query-cache"
+const DB_VERSION = 1
+
 /**
- * Creates an IndexedDB persister for Solid Query cache.
- * Uses JSON serialization to ensure only serializable data is stored,
- * avoiding DataCloneError with functions, Dates, etc.
- *
- * @public - Used by App.tsx for query persistence
- * @see https://tanstack.com/query/latest/docs/framework/solid/plugins/persistQueryClient#building-a-persister
+ * Native IndexedDB storage adapter for TanStack Query persister.
+ * Implements AsyncStorage interface (getItem, setItem, removeItem).
  */
-export function createIDBPersister(
-  idbValidKey: IDBValidKey = "ditto-solid-query"
-): Persister {
-  return {
-    persistClient: async (client: PersistedClient) => {
-      try {
-        // JSON serialize to strip non-serializable data (functions, symbols, etc.)
-        const serialized = JSON.stringify(client)
-        await set(idbValidKey, serialized)
-      } catch (err) {
-        // Silently fail if IndexedDB write fails (e.g., private browsing, serialization error)
-        console.warn("Failed to persist query client to IndexedDB:", err)
+const indexedDBStorage = {
+  getItem: async (key: string): Promise<string | null> => {
+    try {
+      const db = await openDatabase()
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE_NAME, "readonly")
+        const store = transaction.objectStore(STORE_NAME)
+        const request = store.get(key)
+
+        request.onsuccess = () => {
+          resolve(request.result ?? null)
+        }
+        request.onerror = () => {
+          reject(request.error)
+        }
+      })
+    } catch (err) {
+      console.warn("IndexedDB getItem failed:", err)
+      return null
+    }
+  },
+
+  setItem: async (key: string, value: string): Promise<void> => {
+    try {
+      const db = await openDatabase()
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE_NAME, "readwrite")
+        const store = transaction.objectStore(STORE_NAME)
+        const request = store.put(value, key)
+
+        request.onsuccess = () => {
+          resolve()
+        }
+        request.onerror = () => {
+          reject(request.error)
+        }
+      })
+    } catch (err) {
+      console.warn("IndexedDB setItem failed:", err)
+    }
+  },
+
+  removeItem: async (key: string): Promise<void> => {
+    try {
+      const db = await openDatabase()
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE_NAME, "readwrite")
+        const store = transaction.objectStore(STORE_NAME)
+        const request = store.delete(key)
+
+        request.onsuccess = () => {
+          resolve()
+        }
+        request.onerror = () => {
+          reject(request.error)
+        }
+      })
+    } catch (err) {
+      console.warn("IndexedDB removeItem failed:", err)
+    }
+  },
+}
+
+// Cached database connection
+let dbPromise: Promise<IDBDatabase> | null = null
+
+/**
+ * Opens (or creates) the IndexedDB database with proper error handling.
+ * Caches the connection promise to avoid repeated opens.
+ */
+function openDatabase(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise
+
+  dbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION)
+
+    request.onerror = () => {
+      dbPromise = null // Reset cache on error so we can retry
+      reject(request.error)
+    }
+
+    request.onsuccess = () => {
+      const db = request.result
+
+      // Handle connection closing unexpectedly
+      db.onclose = () => {
+        dbPromise = null
       }
-    },
-    restoreClient: async () => {
-      try {
-        const serialized = await get<string>(idbValidKey)
-        if (!serialized) return undefined
-        return JSON.parse(serialized) as PersistedClient
-      } catch (err) {
-        console.warn("Failed to restore query client from IndexedDB:", err)
-        return undefined
+
+      resolve(db)
+    }
+
+    request.onupgradeneeded = (event) => {
+      const db = (event.target as IDBOpenDBRequest).result
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME)
       }
-    },
-    removeClient: async () => {
-      try {
-        await del(idbValidKey)
-      } catch (err) {
-        console.warn("Failed to remove query client from IndexedDB:", err)
-      }
-    },
-  }
+    }
+  })
+
+  return dbPromise
 }
 
 /**
  * Configured QueryClient with 1h cache defaults for persistence
  *
- * cacheTime must be >= maxAge (persister) to avoid garbage collection
+ * gcTime must be >= maxAge (persister) to avoid garbage collection
  * discarding the cache before it expires in IndexedDB
  */
 export const queryClient = new QueryClient({
@@ -69,8 +135,16 @@ export const queryClient = new QueryClient({
   },
 })
 
-/** @public - Used by App.tsx persistOptions */
-export const persister = createIDBPersister()
+/**
+ * Async storage persister using native IndexedDB.
+ * Built-in 1-second throttling prevents excessive writes.
+ *
+ * @public - Used by App.tsx for query persistence
+ */
+export const persister = createAsyncStoragePersister({
+  storage: indexedDBStorage,
+  key: "ditto-solid-query",
+})
 
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister,
