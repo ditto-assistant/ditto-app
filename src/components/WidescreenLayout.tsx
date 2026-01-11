@@ -1,10 +1,4 @@
-import {
-  Brain,
-  ChevronLeft,
-  ChevronRight,
-  GripVertical,
-  MessageSquare,
-} from "lucide-solid"
+import { Brain, ChevronRight, GripVertical, MessageSquare } from "lucide-solid"
 import { createEffect, createSignal, JSX, Show } from "solid-js"
 import { Memory } from "@/api/memories"
 import MemoriesDashboardContent from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
@@ -107,6 +101,37 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
 
   // Don't render memory network for optimistic messages - wait for complete response
 
+  // Helper to preserve scroll position during layout changes
+  // Saves scroll ratio before action, restores after layout settles
+  const withScrollPreservation = (action: () => void) => {
+    const scrollContainer = document.querySelector(
+      ".messages-scroll-view"
+    ) as HTMLElement | null
+    let scrollRatio = 0
+    if (scrollContainer) {
+      const maxScroll =
+        scrollContainer.scrollHeight - scrollContainer.clientHeight
+      scrollRatio = maxScroll > 0 ? scrollContainer.scrollTop / maxScroll : 0
+    }
+
+    action()
+
+    // Restore scroll position after layout settles
+    // Use double RAF to ensure layout has fully recalculated after state change
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const container = document.querySelector(
+          ".messages-scroll-view"
+        ) as HTMLElement | null
+        if (container) {
+          const newMaxScroll = container.scrollHeight - container.clientHeight
+          const targetScroll = scrollRatio * newMaxScroll
+          container.scrollTop = targetScroll
+        }
+      })
+    })
+  }
+
   // Listen for memories modal opening in widescreen mode
   // Toggle sidebar: if dashboard is showing and expanded, collapse; otherwise expand and show dashboard
   // SolidJS: createEffect auto-tracks reactive dependencies
@@ -119,14 +144,17 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
         // Close the modal since we're handling it in sidebar
         modal.createCloseHandler("memories")()
 
-        // Toggle behavior: if dashboard is already showing and sidebar is open, collapse it
-        if (showDashboard() && !isCollapsed()) {
-          setIsCollapsed(true)
-        } else {
-          // Otherwise, show dashboard and expand sidebar
-          setShowDashboard(true)
-          setIsCollapsed(false)
-        }
+        // Use scroll preservation to prevent ChatFeed from jumping to top
+        withScrollPreservation(() => {
+          // Toggle behavior: if dashboard is already showing and sidebar is open, collapse it
+          if (showDashboard() && !isCollapsed()) {
+            setIsCollapsed(true)
+          } else {
+            // Otherwise, show dashboard and expand sidebar
+            setShowDashboard(true)
+            setIsCollapsed(false)
+          }
+        })
       }
     }
 
@@ -293,35 +321,9 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
 
   // Toggle collapse with scroll position preservation
   const toggleCollapse = () => {
-    // Save scroll position before toggle
-    const scrollContainer = document.querySelector(
-      ".messages-scroll-view"
-    ) as HTMLElement | null
-    let scrollRatio = 0
-    let absoluteScrollTop = 0
-    if (scrollContainer) {
-      const maxScroll =
-        scrollContainer.scrollHeight - scrollContainer.clientHeight
-      scrollRatio = maxScroll > 0 ? scrollContainer.scrollTop / maxScroll : 0
-      absoluteScrollTop = scrollContainer.scrollTop
-    }
-
-    setIsCollapsed((prev) => !prev)
-
-    // Restore scroll position after layout settles
-    // Use setTimeout instead of RAF - layout needs more time to settle after instant snap
-    // Also re-query the scroll container in case it was replaced
-    setTimeout(() => {
-      const container = document.querySelector(
-        ".messages-scroll-view"
-      ) as HTMLElement | null
-      if (container) {
-        const newMaxScroll = container.scrollHeight - container.clientHeight
-        // Try ratio-based first, fall back to absolute if ratio gives weird results
-        const targetScroll = scrollRatio * newMaxScroll
-        container.scrollTop = targetScroll
-      }
-    }, 50)
+    withScrollPreservation(() => {
+      setIsCollapsed((prev) => !prev)
+    })
   }
 
   // Prepare root node config for memory network
@@ -543,22 +545,6 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                 </Show>
               </div>
             </aside>
-
-            {/* Expand button when collapsed - positioned on chat edge */}
-            <Show when={isCollapsed()}>
-              <div class="widescreen-resize-handle widescreen-resize-handle-collapsed">
-                <button
-                  class="widescreen-resize-handle-expand"
-                  onClick={() => {
-                    triggerHaptic(HapticPattern.Light)
-                    toggleCollapse()
-                  }}
-                  aria-label="Expand memory network"
-                >
-                  <ChevronLeft class="h-4 w-4" />
-                </button>
-              </div>
-            </Show>
           </div>
         </div>
       </div>

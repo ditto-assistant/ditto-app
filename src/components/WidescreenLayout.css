@@ -160,49 +160,6 @@
   transform: translate(-50%, -50%) scale(0.95);
 }
 
-/* Expand button when collapsed */
-.widescreen-resize-handle-collapsed {
-  position: relative;
-  width: 8px;
-  background: rgba(114, 137, 218, 0.15);
-  margin: 0 -4px;
-  cursor: pointer;
-}
-
-.widescreen-resize-handle-expand {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--background);
-  border: 1px solid var(--border);
-  color: var(--foreground);
-  border-radius: 6px;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  z-index: 11;
-  pointer-events: all;
-  padding: 0;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-}
-
-.widescreen-resize-handle-expand:hover {
-  background: var(--accent);
-  border-color: var(--primary);
-  color: var(--primary);
-  transform: translate(-50%, -50%) scale(1.05);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-.widescreen-resize-handle-expand:active {
-  transform: translate(-50%, -50%) scale(0.95);
-}
-
 /* Memory Network Sidebar */
 .widescreen-sidebar {
   height: 100%;
