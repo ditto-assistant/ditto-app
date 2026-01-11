@@ -1,5 +1,5 @@
 import { Route, Router } from "@solidjs/router"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import { Brain, Image, Network } from "lucide-solid"
 import {
   Component,
@@ -49,17 +49,9 @@ import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import Layout from "./components/ui/Layout"
 import { ConversationProvider } from "./hooks/useConversationHistory"
+import { persistOptions, queryClient } from "./lib/queryClient"
 
 initUpdateService()
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 5 * 60 * 1000, // 5 minutes
-    },
-  },
-})
 
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
@@ -340,7 +332,10 @@ function App() {
   })
 
   return (
-    <QueryClientProvider client={queryClient}>
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={persistOptions}
+    >
       <AuthProvider>
         <MemoryCountProvider>
           <ModelPreferencesProvider>
@@ -418,7 +413,7 @@ function App() {
           </ModelPreferencesProvider>
         </MemoryCountProvider>
       </AuthProvider>
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   )
 }
 

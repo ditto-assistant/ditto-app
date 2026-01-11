@@ -1,17 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["src/index.jsx", "src/App.tsx", "vite.config.ts"],
+  "entry": ["src/App.tsx"],
   "project": ["src/**/*.{ts,tsx,js,jsx}"],
   "ignore": ["scripts/**"],
-  "ignoreDependencies": [
-    "@typescript/native-preview",
-    "@tanstack/solid-query-persist-client",
-    "caniuse-lite",
-    "idb-keyval",
-    "tw-animate-css",
-    "vite-env",
-    "@vitest/coverage-v8"
-  ],
+  "ignoreDependencies": ["tw-animate-css", "vite-env"],
   "rules": {
     "files": "off",
     "exports": "off",
