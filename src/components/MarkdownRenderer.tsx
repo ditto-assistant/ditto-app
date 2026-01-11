@@ -74,7 +74,7 @@ marked.use({
       const escapedHref = href ? escapeHtml(href) : ""
       const escapedAlt = text ? escapeHtml(text) : ""
       const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
-      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" /></div>`
+      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" onload="this.classList.add('loaded')" /></div>`
     },
   },
 })

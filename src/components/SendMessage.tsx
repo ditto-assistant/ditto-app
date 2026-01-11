@@ -5,6 +5,7 @@ import {
   Expand,
   FileText,
   Image,
+  Loader2,
   Paperclip,
   SendHorizonal,
   Square,
@@ -72,6 +73,11 @@ export default function SendMessage(props: SendMessageProps) {
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
+  const [uploadProgress, setUploadProgress] = createSignal<{
+    current: number
+    total: number
+    currentFile: string
+  } | null>(null)
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
   const preferences = useModelPreferences()
@@ -245,28 +251,38 @@ export default function SendMessage(props: SendMessageProps) {
 
     // Initialize progress tracking
     let currentFileIndex = 0
-    const completedFiles: string[] = []
 
-    // Create a loading toast
-    const toastId = toast.loading("Uploading files...", {
-      description: `Uploading 0 of ${totalFiles} files`,
-    })
+    // Create a loading toast with percentage
+    const toastId = toast.loading(
+      `Uploading ${totalFiles} file${totalFiles > 1 ? "s" : ""}... 0%`,
+      {
+        description: "Starting upload...",
+      }
+    )
+
+    // Update visual progress state
+    setUploadProgress({ current: 0, total: totalFiles, currentFile: "" })
 
     const updateToast = (fileName: string, isComplete: boolean = false) => {
       if (isComplete) {
         currentFileIndex++
-        completedFiles.push(fileName)
       }
 
-      const progressText = `${currentFileIndex} of ${totalFiles} files`
-      const fileList = completedFiles
-        .map((f) => `✓ ${f}`)
-        .concat(isComplete ? [] : [`⏳ ${fileName}`])
-        .join(", ")
+      const percentage = Math.round((currentFileIndex / totalFiles) * 100)
+      const progressText = `Uploading ${totalFiles} file${totalFiles > 1 ? "s" : ""}... ${percentage}%`
 
-      toast.loading(`Uploading ${progressText}`, {
+      // Update visual progress state
+      setUploadProgress({
+        current: currentFileIndex,
+        total: totalFiles,
+        currentFile: isComplete ? "" : fileName,
+      })
+
+      toast.loading(progressText, {
         id: toastId,
-        description: fileList.length > 100 ? `${progressText}` : fileList,
+        description: isComplete
+          ? `Completed ${currentFileIndex} of ${totalFiles}`
+          : `Uploading: ${fileName}`,
       })
     }
 
@@ -340,6 +356,7 @@ export default function SendMessage(props: SendMessageProps) {
       throw error
     } finally {
       setIsUploading(false)
+      setUploadProgress(null)
     }
 
     return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
@@ -905,6 +922,53 @@ export default function SendMessage(props: SendMessageProps) {
           ) : (
             // Regular send message UI
             <>
+              {/* Upload progress bar */}
+              <Show when={uploadProgress()}>
+                {(progress) => (
+                  <div class="mb-2 px-1">
+                    <div class="flex items-center gap-2 text-xs text-muted-foreground mb-1">
+                      <Loader2 class="h-3 w-3 animate-spin" />
+                      <span>
+                        Uploading {progress().current} of {progress().total}{" "}
+                        file
+                        {progress().total > 1 ? "s" : ""}
+                        {progress().currentFile &&
+                          ` - ${progress().currentFile}`}
+                      </span>
+                    </div>
+                    <div class="h-1 w-full bg-muted rounded-full overflow-hidden">
+                      <div
+                        class="h-full bg-primary transition-all duration-300 ease-out"
+                        style={{
+                          width: `${Math.round((progress().current / progress().total) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </Show>
+
+              {/* Thinking indicator */}
+              <Show when={isWaitingForResponse() && !isUploading()}>
+                <div class="mb-2 px-1 flex items-center gap-2 text-xs text-muted-foreground">
+                  <div class="flex gap-1">
+                    <span
+                      class="h-1.5 w-1.5 bg-primary rounded-full animate-bounce"
+                      style={{ "animation-delay": "0ms" }}
+                    />
+                    <span
+                      class="h-1.5 w-1.5 bg-primary rounded-full animate-bounce"
+                      style={{ "animation-delay": "150ms" }}
+                    />
+                    <span
+                      class="h-1.5 w-1.5 bg-primary rounded-full animate-bounce"
+                      style={{ "animation-delay": "300ms" }}
+                    />
+                  </div>
+                  <span>Ditto is thinking...</span>
+                </div>
+              </Show>
+
               <div class="relative w-full mb-2">
                 <Textarea
                   ref={textAreaRef}

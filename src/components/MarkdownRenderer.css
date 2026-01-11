@@ -70,8 +70,33 @@
 
 /* Loading state for memory link button */
 .markdown-content button.memory-link-button.loading {
-  opacity: 0.6;
+  opacity: 0.7;
   cursor: wait;
+  pointer-events: none;
+}
+
+/* Spinner animation for memory link loading */
+.markdown-content button.memory-link-button.loading .memory-link-icon {
+  display: none;
+}
+
+.markdown-content button.memory-link-button.loading::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: memory-link-spin 0.6s linear infinite;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+@keyframes memory-link-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* Dark mode memory link styling */
@@ -294,6 +319,48 @@
   border-radius: 4px;
   overflow: hidden;
   position: relative;
+  /* Placeholder background while loading */
+  background-color: var(--muted);
+  min-height: 100px;
+}
+
+/* Lazy-loaded image placeholder styling */
+.markdown-image {
+  opacity: 0;
+  transition: opacity 0.3s ease-in-out;
+}
+
+.markdown-image.loaded {
+  opacity: 1;
+}
+
+/* Placeholder shimmer effect while image loads */
+.image-container::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--muted-foreground / 10) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: image-shimmer 1.5s infinite;
+  z-index: 0;
+}
+
+.image-container:has(.loaded)::before {
+  display: none;
+}
+
+@keyframes image-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 /* Special placeholder styling for image containers on iOS */

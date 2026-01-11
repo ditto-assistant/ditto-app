@@ -84,8 +84,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
       )}
     >
-      {/* Chat bubble - only render if there's content or it's not an empty optimistic message */}
-      <Show when={hasContent()}>
+      {/* Chat bubble - render for content OR optimistic messages without content */}
+      <Show when={hasContent() || props.isOptimistic}>
         <div class="max-w-[95%] pt-2 overflow-visible relative">
           <Card
             class={cn(
@@ -106,6 +106,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   fontSize() === "large" && "text-lg"
                 )}
               >
+                {/* Show skeleton placeholder for optimistic messages without content */}
+                <Show when={props.isOptimistic && !hasContent()}>
+                  <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
+                    <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
+                    <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
+                  </div>
+                </Show>
+
                 {/* Render v2 parts if provided (images/files already presigned) */}
                 <Show when={props.inputParts && props.isUser}>
                   <MessagePartsRenderer

@@ -1,6 +1,6 @@
 import { type Component, createEffect, createSignal } from "solid-js"
 import "./ChatFeed.css"
-import { ChevronDown } from "lucide-solid"
+import { ChevronDown, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { createMemorySyncContext } from "@/contexts/MemorySyncContext"
@@ -26,6 +26,7 @@ import type {
 } from "./ChatFeed/types"
 import ChatMessage from "./chat-message/ChatMessage"
 import TypingIndicator from "./chat-message/TypingIndicator"
+import MessageSkeleton from "./skeletons/MessageSkeleton"
 
 // Custom hook for timeout cleanup management
 function useTimeoutCleanup() {
@@ -1029,150 +1030,150 @@ const ChatFeed: Component = () => {
 
   return (
     <div class="chat-feed-container">
-      {conversationHistory.isFetchingNextPage && (
-        <div
-          class="loading-indicator"
-          style={{ position: "sticky", top: 0, "z-index": 10 }}
-        >
-          <div class="loading-spinner"></div>
-          <div>Loading more messages...</div>
+      {/* Show skeleton during auth or initial conversation loading */}
+      {(isAuthLoading() || conversationHistory.isLoading) && (
+        <div class="flex-1 flex flex-col">
+          <MessageSkeleton />
         </div>
       )}
 
-      {isAuthLoading() ? (
-        <div class="empty-chat-message">
-          <div class="loading-spinner"></div>
-          <p>Signing in...</p>
-        </div>
-      ) : conversationHistory.isLoading ? (
-        <div class="empty-chat-message">
-          <div class="loading-spinner"></div>
-          <p>Loading your conversations...</p>
-        </div>
-      ) : messages().length > 0 || optimisticMessage() ? (
-        <CustomScrollToBottom
-          class="messages-container"
-          scrollViewClassName="messages-scroll-view"
-          initialScrollBehavior="auto"
-          detectScrollToTop={handleScrollToTop}
-          onScrollToTopRef={detectScrollToTopRef}
-          forceScrollToBottomRef={forceScrollToBottomRef}
-          scrollContainerRefExternal={messagesScrollViewRef}
-          hasOptimisticMessages={hasOptimisticMessages()}
-          onManualScrollStateChange={(isManualScrolling) => {
-            manualScrollStateRef = isManualScrolling
-          }}
-          style={{
-            opacity: messagesVisible() ? 1 : 0,
-            transition: UI_CONSTANTS.OPACITY_TRANSITION,
-          }}
-        >
-          {/* Render server messages */}
-          {messages()
-            .map((message, index) => {
-              const syncState = syncsInProgress().get(message.id)
-              const showSync = !!syncState
-              const syncStage = syncState?.stage || 1
+      {/* Main content - only show when not in initial loading state */}
+      {!isAuthLoading() &&
+        !conversationHistory.isLoading &&
+        (messages().length > 0 || optimisticMessage() ? (
+          <CustomScrollToBottom
+            class="messages-container"
+            scrollViewClassName="messages-scroll-view"
+            initialScrollBehavior="auto"
+            detectScrollToTop={handleScrollToTop}
+            onScrollToTopRef={detectScrollToTopRef}
+            forceScrollToBottomRef={forceScrollToBottomRef}
+            scrollContainerRefExternal={messagesScrollViewRef}
+            hasOptimisticMessages={hasOptimisticMessages()}
+            onManualScrollStateChange={(isManualScrolling) => {
+              manualScrollStateRef = isManualScrolling
+            }}
+            style={{
+              opacity: messagesVisible() ? 1 : 0,
+              transition: UI_CONSTANTS.OPACITY_TRANSITION,
+            }}
+          >
+            {/* Subtle pagination loading indicator at top */}
+            {conversationHistory.isFetchingNextPage && (
+              <div class="flex items-center justify-center py-3 text-muted-foreground">
+                <Loader2 class="h-4 w-4 animate-spin mr-2" />
+                <span class="text-sm">Loading older messages...</span>
+              </div>
+            )}
 
-              return (
-                <div class="message-pair">
-                  {message.input && message.input.length > 0 && (
+            {/* Render server messages */}
+            {messages()
+              .map((message, index) => {
+                const syncState = syncsInProgress().get(message.id)
+                const showSync = !!syncState
+                const syncStage = syncState?.stage || 1
+
+                return (
+                  <div class="message-pair">
+                    {message.input && message.input.length > 0 && (
+                      <ChatMessage
+                        inputParts={message.input}
+                        timestamp={message.timestamp}
+                        isUser={true}
+                        menuProps={{
+                          id: message.id,
+                          onShowMemories: () => handleShowMemories(message),
+                        }}
+                        showSyncIndicator={false}
+                        syncStage={1}
+                      />
+                    )}
+
+                    {/* Assistant message (output) - inject seedMemories into outputParts if present */}
+                    {(message.output && message.output.length > 0) ||
+                    (message.seedMemories &&
+                      message.seedMemories.length > 0) ? (
+                      <ChatMessage
+                        outputParts={
+                          message.seedMemories &&
+                          message.seedMemories.length > 0
+                            ? [
+                                {
+                                  type: "seed_memories",
+                                  content: JSON.stringify({
+                                    memories: message.seedMemories,
+                                  }),
+                                },
+                                ...(message.output || []),
+                              ]
+                            : message.output || []
+                        }
+                        timestamp={message.timestamp}
+                        isUser={false}
+                        menuProps={{
+                          id: message.id,
+                          onShowMemories: () => handleShowMemories(message),
+                        }}
+                        showSyncIndicator={showSync}
+                        syncStage={syncStage}
+                      />
+                    ) : null}
+                  </div>
+                )
+              })
+              .reverse()}
+
+            {optimisticMessage() && (
+              <div class="message-pair">
+                {optimisticMessage()!.input &&
+                  (optimisticMessage()!.input?.length ?? 0) > 0 && (
                     <ChatMessage
-                      inputParts={message.input}
-                      timestamp={message.timestamp}
+                      inputParts={optimisticMessage()!.input}
+                      timestamp={optimisticMessage()!.timestamp}
                       isUser={true}
+                      isOptimistic={true}
                       menuProps={{
-                        id: message.id,
-                        onShowMemories: () => handleShowMemories(message),
+                        id: optimisticMessage()!.id,
+                        onShowMemories: () =>
+                          handleShowMemories(optimisticMessage()!),
                       }}
                       showSyncIndicator={false}
                       syncStage={1}
                     />
                   )}
 
-                  {/* Assistant message (output) - inject seedMemories into outputParts if present */}
-                  {(message.output && message.output.length > 0) ||
-                  (message.seedMemories && message.seedMemories.length > 0) ? (
-                    <ChatMessage
-                      outputParts={
-                        message.seedMemories && message.seedMemories.length > 0
-                          ? [
-                              {
-                                type: "seed_memories",
-                                content: JSON.stringify({
-                                  memories: message.seedMemories,
-                                }),
-                              },
-                              ...(message.output || []),
-                            ]
-                          : message.output || []
-                      }
-                      timestamp={message.timestamp}
-                      isUser={false}
-                      menuProps={{
-                        id: message.id,
-                        onShowMemories: () => handleShowMemories(message),
-                      }}
-                      showSyncIndicator={showSync}
-                      syncStage={syncStage}
-                    />
-                  ) : null}
-                </div>
-              )
-            })
-            .reverse()}
-
-          {optimisticMessage() && (
-            <div class="message-pair">
-              {optimisticMessage()!.input &&
-                (optimisticMessage()!.input?.length ?? 0) > 0 && (
-                  <ChatMessage
-                    inputParts={optimisticMessage()!.input}
-                    timestamp={optimisticMessage()!.timestamp}
-                    isUser={true}
-                    isOptimistic={true}
-                    menuProps={{
-                      id: optimisticMessage()!.id,
-                      onShowMemories: () =>
-                        handleShowMemories(optimisticMessage()!),
-                    }}
-                    showSyncIndicator={false}
-                    syncStage={1}
-                  />
-                )}
-
-              {/* Assistant message (output) - render immediately for streaming */}
-              <ChatMessage
-                outputParts={optimisticMessage()!.output}
-                timestamp={optimisticMessage()!.timestamp}
-                isUser={false}
-                isOptimistic={true}
-                imagePartial={optimisticMessage()!.generatedImagePartial}
-                menuProps={{
-                  id: optimisticMessage()!.id,
-                  onShowMemories: () =>
-                    handleShowMemories(optimisticMessage()!),
-                }}
-                showSyncIndicator={false}
-                syncStage={1}
-              />
-            </div>
-          )}
-
-          {/* Show typing indicator when streaming is detected but no optimistic message exists (app reopen scenario) */}
-          {!optimisticMessage() && isWaitingForResponse() && (
-            <div class="message-pair">
-              <div class="flex items-start gap-2 px-3 py-2">
-                <TypingIndicator />
+                {/* Assistant message (output) - render immediately for streaming */}
+                <ChatMessage
+                  outputParts={optimisticMessage()!.output}
+                  timestamp={optimisticMessage()!.timestamp}
+                  isUser={false}
+                  isOptimistic={true}
+                  imagePartial={optimisticMessage()!.generatedImagePartial}
+                  menuProps={{
+                    id: optimisticMessage()!.id,
+                    onShowMemories: () =>
+                      handleShowMemories(optimisticMessage()!),
+                  }}
+                  showSyncIndicator={false}
+                  syncStage={1}
+                />
               </div>
-            </div>
-          )}
-        </CustomScrollToBottom>
-      ) : (
-        <div class="empty-chat-message">
-          <p>No messages yet. Start a conversation!</p>
-        </div>
-      )}
+            )}
+
+            {/* Show typing indicator when streaming is detected but no optimistic message exists (app reopen scenario) */}
+            {!optimisticMessage() && isWaitingForResponse() && (
+              <div class="message-pair">
+                <div class="flex items-start gap-2 px-3 py-2">
+                  <TypingIndicator />
+                </div>
+              </div>
+            )}
+          </CustomScrollToBottom>
+        ) : (
+          <div class="empty-chat-message">
+            <p>No messages yet. Start a conversation!</p>
+          </div>
+        ))}
     </div>
   )
 }

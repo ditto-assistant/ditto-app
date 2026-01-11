@@ -1,16 +1,32 @@
-import { Brain, ChevronRight, GripVertical, MessageSquare } from "lucide-solid"
-import { createEffect, createSignal, JSX, Show } from "solid-js"
-import { Memory } from "@/api/memories"
-import MemoriesDashboardContent from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
+import {
+  Brain,
+  ChevronRight,
+  GripVertical,
+  List,
+  MessageSquare,
+  Network,
+} from "lucide-solid"
+import { createEffect, createMemo, createSignal, JSX, Show } from "solid-js"
+import { toast } from "sonner-solid"
+import {
+  ComprehensivePairDetails,
+  getComprehensivePairDetailsV1,
+} from "@/api/kg"
+import { Memory, searchMemoriesV4 } from "@/api/memories"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
+import SubjectsManagementView from "@/components/modals/MemoriesDashboard/SubjectsManagementView"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useTopSubjectsMemories } from "@/hooks/useMemoriesSearch"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { createMemoryStats } from "@/hooks/useMemoryStats"
 import { useModal } from "@/hooks/useModal"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
+import { Subject } from "@/types/common"
 import "./WidescreenLayout.css"
 import "@/components/modals/MemoryNetwork.css"
 
@@ -43,13 +59,184 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   let sidebarRef!: HTMLElement
   let resizeHandleRef!: HTMLDivElement
 
-  // Track whether to show dashboard or individual message network
-  const [showDashboard, setShowDashboard] = createSignal(true)
+  // Track which view to show in the sidebar: subjects list, graph view, or chats
+  type SidebarView = "subjects" | "graph" | "chats"
+  const [sidebarView, setSidebarView] = createSignal<SidebarView>("subjects")
 
-  // Dashboard layout mode for MemoriesDashboardContent
-  const [dashboardLayoutMode, setDashboardLayoutMode] = createSignal<
-    "compact" | "fullscreen"
-  >("compact")
+  // Auth for API calls
+  const { user } = useAuth()
+
+  // Graph view state - for the memory network graph in "graph" mode
+  const memoryStats = createMemoryStats(15)
+
+  // Extract subject texts for the cached hook
+  const subjectTexts = createMemo(() =>
+    memoryStats.topSubjects.slice(0, 10).map((s) => s.subject_text)
+  )
+
+  // Build fallback prompt for embedding search if not enough results
+  const fallbackPrompt = createMemo(() => {
+    if (memoryStats.topSubjects.length === 0) return undefined
+    const subjectsList = memoryStats.topSubjects
+      .slice(0, 10)
+      .map(
+        (subject) =>
+          `• ${subject.subject_text} (${subject.pair_count} memories)`
+      )
+      .join("\n")
+    return `Here are my most important memory subjects:\n\n${subjectsList}\n\nThese represent the key topics and themes in my conversations with you.`
+  })
+
+  // Use cached hook for top subjects memories (persisted in IndexedDB)
+  const topSubjectsResult = useTopSubjectsMemories(subjectTexts, fallbackPrompt)
+
+  // Search state for manual searches in graph view
+  const [graphSearchState, setGraphSearchState] = createSignal<{
+    isSearching: boolean
+    searchTerm: string | null
+    memories: Memory[]
+    pairDetails: Record<string, ComprehensivePairDetails>
+    error: string | null
+  }>({
+    isSearching: false,
+    searchTerm: null,
+    memories: [],
+    pairDetails: {},
+    error: null,
+  })
+
+  // Derive graph network state from hooks and search state
+  const graphNetworkState = createMemo(() => {
+    const currentSearchState = graphSearchState()
+    // If we have active search results, show those
+    if (currentSearchState.searchTerm !== null) {
+      return {
+        memories: currentSearchState.memories,
+        loading: currentSearchState.isSearching,
+        error: currentSearchState.error,
+        searchTerm: currentSearchState.searchTerm,
+        isInitialLoad: false,
+        pairDetails: currentSearchState.pairDetails,
+      }
+    }
+
+    // Otherwise show top subjects data from cached hook
+    return {
+      memories: topSubjectsResult.data?.memories ?? [],
+      loading: topSubjectsResult.isLoading || memoryStats.loading,
+      error: topSubjectsResult.isError
+        ? topSubjectsResult.error
+        : memoryStats.error,
+      searchTerm: "Top Memory Subjects",
+      isInitialLoad: topSubjectsResult.isLoading && !topSubjectsResult.data,
+      pairDetails: topSubjectsResult.data?.pairDetails ?? {},
+    }
+  })
+
+  // Helper function to collect all pair IDs from memories
+  const collectPairIds = (mems: Memory[]): string[] => {
+    const ids = new Set<string>()
+    const collectFromMemory = (memory: Memory) => {
+      ids.add(memory.id)
+      if (memory.children) {
+        memory.children.forEach(collectFromMemory)
+      }
+    }
+    mems.forEach(collectFromMemory)
+    return Array.from(ids)
+  }
+
+  // Handle search in graph view
+  const handleGraphSearch = async (term: string) => {
+    if (!user()?.uid) {
+      toast.error("User not authenticated")
+      return
+    }
+
+    try {
+      setGraphSearchState((prev) => ({
+        ...prev,
+        isSearching: true,
+        searchTerm: term,
+        error: null,
+      }))
+
+      const memoriesResponse = await searchMemoriesV4(user()!.uid, [term], {
+        stripImages: false,
+      })
+
+      if (memoriesResponse.err) {
+        throw new Error(memoriesResponse.err)
+      }
+
+      const mems = memoriesResponse.ok || []
+
+      // Fetch pair details
+      const allPairIds = collectPairIds(mems)
+      let pairDetails: Record<string, ComprehensivePairDetails> = {}
+
+      if (allPairIds.length > 0) {
+        const detailsResp = await getComprehensivePairDetailsV1({
+          userID: user()!.uid,
+          pairIDs: allPairIds,
+        })
+        if (detailsResp.ok) {
+          pairDetails = detailsResp.ok
+        }
+      }
+
+      setGraphSearchState({
+        isSearching: false,
+        searchTerm: term,
+        memories: mems,
+        pairDetails,
+        error: null,
+      })
+    } catch (error) {
+      console.error("Graph search error:", error)
+      setGraphSearchState((prev) => ({
+        ...prev,
+        isSearching: false,
+        error: error instanceof Error ? error.message : "Search failed",
+      }))
+      toast.error("Search failed. Please try again.")
+    }
+  }
+
+  // Reset graph to top subjects view
+  const resetGraphToTopSubjects = () => {
+    setGraphSearchState({
+      isSearching: false,
+      searchTerm: null,
+      memories: [],
+      pairDetails: {},
+      error: null,
+    })
+  }
+
+  // Graph root node config
+  const graphRootNodeConfig = createMemo(() => ({
+    id:
+      graphNetworkState().searchTerm === "Top Memory Subjects"
+        ? "top-subjects-node"
+        : "search-query-node",
+    label: graphNetworkState().searchTerm,
+    title: `Your search: ${graphNetworkState().searchTerm}`,
+    isQueryNode: true,
+    color: "#7289da",
+  }))
+
+  // Handle subject click from subjects view - search for it in graph
+  const handleSubjectClick = async (subject: Subject) => {
+    setSidebarView("graph")
+    await handleGraphSearch(subject.subject_text)
+  }
+
+  // Handle view pairs - same as subject click
+  const handleViewPairs = async (subject: Subject) => {
+    setSidebarView("graph")
+    await handleGraphSearch(subject.subject_text)
+  }
 
   // Calculate effective theme
   const effectiveTheme = () => {
@@ -146,12 +333,12 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
 
         // Use scroll preservation to prevent ChatFeed from jumping to top
         withScrollPreservation(() => {
-          // Toggle behavior: if dashboard is already showing and sidebar is open, collapse it
-          if (showDashboard() && !isCollapsed()) {
+          // Toggle behavior: if subjects is already showing and sidebar is open, collapse it
+          if (sidebarView() === "subjects" && !isCollapsed()) {
             setIsCollapsed(true)
           } else {
-            // Otherwise, show dashboard and expand sidebar
-            setShowDashboard(true)
+            // Otherwise, show subjects and expand sidebar
+            setSidebarView("subjects")
             setIsCollapsed(false)
           }
         })
@@ -169,9 +356,9 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
 
   // Auto-load latest message's memory network in widescreen mode
   // Only load when we have a complete message with output (assistant response)
-  // Skip auto-loading if dashboard is showing
+  // Only auto-load when in "chats" view
   createEffect(() => {
-    if (!isWidescreen() || showDashboard()) return
+    if (!isWidescreen() || sidebarView() !== "chats") return
 
     const latestMessage = getLatestMessage()
     if (!latestMessage || !latestMessage.id) {
@@ -242,7 +429,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   const isReady = () =>
     isWidescreen() && currentRootMemory() && !loading() && memories().length > 0
 
-  // Switch to message view when a memory network is opened from a message while in dashboard view
+  // Switch to chats view when a memory network is opened from a message while in subjects/graph view
   let previousRootMemoryRef: Memory | null = null
   createEffect(() => {
     if (!isWidescreen()) return
@@ -250,16 +437,16 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     const currentMem = currentRootMemory()
     // Only switch if:
     // 1. We have a currentRootMemory
-    // 2. We're currently in dashboard view
+    // 2. We're currently in subjects or graph view (not already in chats)
     // 3. The currentRootMemory is different from the previous one (new selection)
     if (
       currentMem &&
-      showDashboard() &&
+      sidebarView() !== "chats" &&
       currentMem.id !== previousRootMemoryRef?.id
     ) {
       // Use setTimeout to avoid calling setState synchronously within effect
       const timeoutId = setTimeout(() => {
-        setShowDashboard(false)
+        setSidebarView("chats")
         // Track that this was a manual selection
         userSelectedMemoryRef = currentMem
       }, 0)
@@ -447,100 +634,169 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                 class="widescreen-sidebar-content"
                 data-theme={effectiveTheme()}
               >
-                {/* Header with view toggle */}
+                {/* Header with 3-way view toggle */}
                 <Show when={!isCollapsed()}>
                   <div class="widescreen-sidebar-header">
                     <div class="widescreen-sidebar-toggle-group">
                       <button
                         class={cn(
                           "widescreen-sidebar-toggle-button",
-                          showDashboard() &&
+                          sidebarView() === "subjects" &&
                             "widescreen-sidebar-toggle-button-active"
                         )}
                         onClick={() => {
                           triggerHaptic(HapticPattern.Light)
-                          setShowDashboard(true)
+                          setSidebarView("subjects")
                           setCurrentRootMemory(null)
                           userSelectedMemoryRef = null
                         }}
-                        aria-label="Show memory dashboard"
+                        aria-label="Show subjects list"
                       >
-                        <Brain class="h-3.5 w-3.5" />
-                        <span>Dashboard</span>
+                        <List class="h-3.5 w-3.5" />
+                        <span>Subjects</span>
                       </button>
                       <button
                         class={cn(
                           "widescreen-sidebar-toggle-button",
-                          !showDashboard() &&
+                          sidebarView() === "graph" &&
                             "widescreen-sidebar-toggle-button-active"
                         )}
                         onClick={() => {
                           triggerHaptic(HapticPattern.Light)
-                          setShowDashboard(false)
-                          // Auto-load latest message when switching to message view
+                          setSidebarView("graph")
+                        }}
+                        aria-label="Show memory graph"
+                      >
+                        <Network class="h-3.5 w-3.5" />
+                        <span>Graph</span>
+                      </button>
+                      <button
+                        class={cn(
+                          "widescreen-sidebar-toggle-button",
+                          sidebarView() === "chats" &&
+                            "widescreen-sidebar-toggle-button-active"
+                        )}
+                        onClick={() => {
+                          triggerHaptic(HapticPattern.Light)
+                          setSidebarView("chats")
+                          // Auto-load latest message when switching to chats view
                           const latestMessage = getLatestMessage()
                           if (latestMessage) {
                             lastAutoLoadedMessageIdRef = null
                           }
                         }}
-                        aria-label="Show message memory network"
+                        aria-label="Show chat memories"
                       >
                         <MessageSquare class="h-3.5 w-3.5" />
-                        <span>Message</span>
+                        <span>Chats</span>
                       </button>
                     </div>
                   </div>
                 </Show>
 
+                {/* Content based on selected view */}
                 <Show when={!isCollapsed()}>
-                  <Show
-                    when={showDashboard()}
-                    fallback={
+                  {/* Subjects View */}
+                  <Show when={sidebarView() === "subjects"}>
+                    <div class="flex-1 overflow-hidden">
+                      <SubjectsManagementView
+                        onSubjectClick={handleSubjectClick}
+                        onOpenGraph={() => setSidebarView("graph")}
+                        onViewPairs={handleViewPairs}
+                      />
+                    </div>
+                  </Show>
+
+                  {/* Graph View */}
+                  <Show when={sidebarView() === "graph"}>
+                    <Show
+                      when={
+                        !graphNetworkState().isInitialLoad &&
+                        graphNetworkState().memories.length > 0
+                      }
+                      fallback={
+                        <div class="widescreen-sidebar-loading">
+                          <Show
+                            when={graphNetworkState().loading}
+                            fallback={
+                              <div class="text-muted-foreground text-center">
+                                <Brain class="h-12 w-12 mx-auto mb-4 opacity-50" />
+                                <p>No memories found</p>
+                              </div>
+                            }
+                          >
+                            <LoadingSpinner size={50} inline={true} />
+                            <div class="text-muted-foreground mt-4">
+                              Loading memory network...
+                            </div>
+                          </Show>
+                        </div>
+                      }
+                    >
+                      <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                        <div class="flex-1 relative overflow-hidden">
+                          <MemoriesNetworkGraph
+                            memories={graphNetworkState().memories}
+                            rootNodeConfig={graphRootNodeConfig()}
+                            pairDetails={graphNetworkState().pairDetails}
+                            context="widescreen"
+                            onSearch={handleGraphSearch}
+                            onReset={resetGraphToTopSubjects}
+                            searchLoading={graphNetworkState().loading}
+                            defaultShowLegend={false}
+                            defaultShowNeuralActivity={false}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </Show>
+
+                  {/* Chats View */}
+                  <Show when={sidebarView() === "chats"}>
+                    <Show
+                      when={currentRootMemory() && rootNodeConfig()}
+                      fallback={
+                        <div class="widescreen-sidebar-loading">
+                          <div class="text-muted-foreground text-center">
+                            <MessageSquare class="h-12 w-12 mx-auto mb-4 opacity-50" />
+                            <p>Waiting for messages...</p>
+                            <p class="text-sm mt-2">
+                              Click on a message's memory icon to view its
+                              network
+                            </p>
+                          </div>
+                        </div>
+                      }
+                    >
                       <Show
-                        when={currentRootMemory() && rootNodeConfig()}
+                        when={isReady()}
                         fallback={
                           <div class="widescreen-sidebar-loading">
-                            <div class="text-muted-foreground text-center">
-                              Waiting for messages...
+                            <LoadingSpinner size={50} inline={true} />
+                            <div class="text-muted-foreground mt-4">
+                              {loading() || !currentRootMemory()
+                                ? "Loading memory network..."
+                                : "Preparing memory network..."}
                             </div>
                           </div>
                         }
                       >
-                        <Show
-                          when={isReady()}
-                          fallback={
-                            <div class="widescreen-sidebar-loading">
-                              <LoadingSpinner size={50} inline={true} />
-                              <div class="text-muted-foreground mt-4">
-                                {loading() || !currentRootMemory()
-                                  ? "Loading memory network..."
-                                  : "Preparing memory network..."}
-                              </div>
-                            </div>
-                          }
-                        >
-                          <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-                            <div class="flex-1 relative overflow-hidden">
-                              <MemoriesNetworkGraph
-                                memories={memories() || []}
-                                rootNodeConfig={rootNodeConfig()!}
-                                context="widescreen"
-                                onSearch={undefined}
-                                onReset={undefined}
-                                searchLoading={false}
-                                defaultShowLegend={false}
-                                defaultShowNeuralActivity={false}
-                              />
-                            </div>
+                        <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                          <div class="flex-1 relative overflow-hidden">
+                            <MemoriesNetworkGraph
+                              memories={memories() || []}
+                              rootNodeConfig={rootNodeConfig()!}
+                              context="widescreen"
+                              onSearch={undefined}
+                              onReset={undefined}
+                              searchLoading={false}
+                              defaultShowLegend={false}
+                              defaultShowNeuralActivity={false}
+                            />
                           </div>
-                        </Show>
+                        </div>
                       </Show>
-                    }
-                  >
-                    <MemoriesDashboardContent
-                      getDashboardLayoutMode={dashboardLayoutMode}
-                      setDashboardLayoutMode={setDashboardLayoutMode}
-                    />
+                    </Show>
                   </Show>
                 </Show>
               </div>

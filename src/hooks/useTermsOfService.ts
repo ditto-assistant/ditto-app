@@ -39,6 +39,7 @@ export function useTermsOfService(
       }
       return result
     },
+    staleTime: 24 * 60 * 60 * 1000, // 24 hours - TOS documents are immutable
   }))
 
   // Query to check TOS acceptance status
@@ -55,6 +56,8 @@ export function useTermsOfService(
       return result
     },
     enabled: !!userId,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   }))
 
   // Mutation to accept the Terms of Service

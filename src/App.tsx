@@ -1,6 +1,6 @@
 import { Route, Router } from "@solidjs/router"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Brain } from "lucide-solid"
+import { Brain, Image, Network } from "lucide-solid"
 import {
   Component,
   createResource,
@@ -73,12 +73,8 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
 const Login = lazy(() => import("@/components/Login"))
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 
-// Lazy load heavy modal CONTENT components (prefetched after initial load)
-// Modal shells appear instantly with skeletons, content loads lazily
-// Note: Settings, MemoriesDashboardContent, and PersonalityAssessmentOverlay
-// are loaded via LazyShow/LazyModal load props for instant skeleton display
-const ImageViewer = lazy(() => import("@/components/modals/ImageViewer"))
-const MemoryNetwork = lazy(() => import("@/components/modals/MemoryNetwork"))
+// Note: All heavy modal components are loaded via LazyShow for instant skeleton display
+// This prevents internal data fetches from blocking skeleton rendering
 
 // Simple inline skeleton content - subtle opacity animation, no scaling
 const SimpleSkeleton = () => (
@@ -107,6 +103,55 @@ const PersonalitySkeletonModal = () => (
   </Modal>
 )
 
+// Skeleton for ImageViewer - shows placeholder for media content area
+const ImageViewerSkeletonModal = () => (
+  <Modal id="imageViewer" title="Image Preview">
+    <div class="flex flex-col h-full items-center justify-center p-4 min-h-[400px]">
+      {/* Media placeholder */}
+      <div class="relative w-full max-w-md aspect-square bg-muted/60 rounded-lg animate-[pulse_2s_ease-in-out_infinite] flex items-center justify-center">
+        <Image class="h-16 w-16 text-muted-foreground/40" />
+      </div>
+      {/* Controls placeholder */}
+      <div class="flex gap-2 mt-4">
+        <div class="h-9 w-9 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
+        <div class="h-9 w-9 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
+        <div class="h-9 w-9 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
+      </div>
+    </div>
+  </Modal>
+)
+
+// Skeleton for MemoryNetwork - shows placeholder graph nodes structure
+const MemoryNetworkSkeletonModal = () => (
+  <Modal id="memoryNetwork" title="Memory Network">
+    <div class="flex flex-col h-full min-h-[500px] bg-background p-4">
+      {/* Graph visualization placeholder */}
+      <div class="flex-1 relative flex items-center justify-center">
+        {/* Central node */}
+        <div class="absolute h-16 w-16 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite] flex items-center justify-center">
+          <Network class="h-6 w-6 text-muted-foreground/40" />
+        </div>
+        {/* Orbiting nodes */}
+        <div class="absolute top-1/4 left-1/4 h-10 w-10 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
+        <div class="absolute top-1/4 right-1/4 h-10 w-10 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
+        <div class="absolute bottom-1/4 left-1/3 h-8 w-8 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
+        <div class="absolute bottom-1/4 right-1/3 h-8 w-8 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
+        <div class="absolute top-1/3 left-1/6 h-6 w-6 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
+        <div class="absolute bottom-1/3 right-1/6 h-6 w-6 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
+        {/* Connection lines placeholder */}
+        <div class="absolute inset-0 flex items-center justify-center">
+          <div class="h-40 w-40 border-2 border-dashed border-muted/40 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
+          <div class="absolute h-64 w-64 border border-dashed border-muted/30 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
+        </div>
+      </div>
+      {/* Loading text */}
+      <div class="flex items-center justify-center gap-2 text-muted-foreground">
+        <div class="h-4 w-40 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
+      </div>
+    </div>
+  </Modal>
+)
+
 /**
  * LazyShow - Load a component without Suspense catching internal async operations.
  * Uses createResource with suspense:false so only the chunk load shows skeleton,
@@ -128,10 +173,14 @@ function LazyShow<T extends Component>(props: {
 
 const modalRegistry: ModalRegistry = {
   imageViewer: {
+    // ImageViewer - use LazyShow so only chunk load shows skeleton
     component: () => (
-      <Suspense>
-        <ImageViewer />
-      </Suspense>
+      <LazyShow
+        load={() => import("@/components/modals/ImageViewer")}
+        fallback={<ImageViewerSkeletonModal />}
+      >
+        {(ImageViewer) => <ImageViewer />}
+      </LazyShow>
     ),
   },
   settings: {
@@ -170,10 +219,14 @@ const modalRegistry: ModalRegistry = {
     ),
   },
   memoryNetwork: {
+    // MemoryNetwork - use LazyShow so only chunk load shows skeleton
     component: () => (
-      <Suspense>
-        <MemoryNetwork />
-      </Suspense>
+      <LazyShow
+        load={() => import("@/components/modals/MemoryNetwork")}
+        fallback={<MemoryNetworkSkeletonModal />}
+      >
+        {(MemoryNetwork) => <MemoryNetwork />}
+      </LazyShow>
     ),
   },
   memoryNodeViewer: {

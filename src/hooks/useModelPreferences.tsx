@@ -90,7 +90,7 @@ function useModels() {
 
       return modelPreferences
     },
-    enabled: !!user() && !!userQuery.data,
+    enabled: !!user(), // Allow parallel loading with user data
     placeholderData: (prev) => prev as ModelPreferences | undefined,
   }))
 

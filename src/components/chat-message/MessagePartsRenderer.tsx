@@ -290,10 +290,22 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <Show
                     when={imageURL}
                     fallback={
-                      <div class="rounded-md border border-border max-w-full h-64 bg-muted animate-pulse flex items-center justify-center">
-                        <span class="text-sm text-muted-foreground">
-                          Generating image...
-                        </span>
+                      <div class="rounded-md border border-border max-w-md aspect-square bg-muted/50 flex flex-col items-center justify-center gap-3 animate-pulse">
+                        <div class="relative">
+                          <ImageIcon
+                            size={32}
+                            class="text-muted-foreground/50"
+                          />
+                          <div class="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 rounded-full animate-ping" />
+                        </div>
+                        <div class="flex flex-col items-center gap-1">
+                          <span class="text-sm font-medium text-muted-foreground">
+                            Generating image...
+                          </span>
+                          <span class="text-xs text-muted-foreground/70">
+                            This may take a moment
+                          </span>
+                        </div>
                       </div>
                     }
                   >

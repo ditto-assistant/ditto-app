@@ -1,4 +1,4 @@
-import { ExternalLink, Eye, FileText } from "lucide-solid"
+import { ExternalLink, Eye, FileText, Loader2 } from "lucide-solid"
 import { createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
@@ -73,7 +73,9 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
             class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
             aria-label="View memory details"
           >
-            <Eye size={14} />
+            <Show when={isLoading()} fallback={<Eye size={14} />}>
+              <Loader2 size={14} class="animate-spin" />
+            </Show>
             {isLoading() ? "Loading..." : "View"}
           </button>
           <div class="flex-1 min-w-0 flex flex-col gap-0.5">

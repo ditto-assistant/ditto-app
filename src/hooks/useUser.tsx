@@ -27,6 +27,7 @@ export function useUser() {
       return result.ok
     },
     enabled: !!authUser()?.uid,
+    staleTime: 10 * 60 * 1000, // 10 minutes - user profile data doesn't change frequently
   }))
 }
 

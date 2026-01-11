@@ -22,6 +22,8 @@ export function usePersonalitySyncStatus(userID: string | undefined) {
     },
     enabled: !!userID,
     refetchInterval: 5000, // Poll every 5 seconds
+    refetchOnMount: false, // Reduce unnecessary requests
+    refetchOnWindowFocus: false, // Reduce unnecessary requests
   }))
 }
 

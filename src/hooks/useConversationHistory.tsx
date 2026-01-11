@@ -116,6 +116,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     getNextPageParam: (lastPage: ConversationResponse) =>
       lastPage.nextCursor || undefined,
     enabled: !!user()?.uid && !!tok(),
+    staleTime: 5 * 60 * 1000, // 5 minutes - conversations don't update frequently
   }))
 
   // Access query.data inside createMemo to maintain reactivity

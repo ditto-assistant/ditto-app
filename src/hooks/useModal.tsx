@@ -1,4 +1,12 @@
-import { createContext, createSignal, For, JSX, useContext } from "solid-js"
+import { AlertTriangle, RefreshCw } from "lucide-solid"
+import {
+  createContext,
+  createSignal,
+  ErrorBoundary,
+  For,
+  JSX,
+  useContext,
+} from "solid-js"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 export type ModalId =
@@ -150,13 +158,53 @@ export function ModalProvider(props: ModalProviderProps) {
     getModalState,
   }
 
+  // Error fallback for modal chunk load failures
+  const modalErrorFallback = (error: Error, reset: () => void) => (
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+      <div class="bg-background border border-destructive/30 rounded-lg p-6 max-w-md mx-4 shadow-lg">
+        <div class="flex items-center gap-3 mb-4">
+          <div class="p-2 bg-destructive/10 rounded-full">
+            <AlertTriangle class="h-6 w-6 text-destructive" />
+          </div>
+          <h3 class="text-lg font-semibold text-foreground">
+            Failed to Load Modal
+          </h3>
+        </div>
+        <p class="text-sm text-muted-foreground mb-4">
+          There was an error loading this component. This may be due to a
+          network issue or an outdated app version.
+        </p>
+        <div class="flex gap-3">
+          <button
+            onClick={() => {
+              reset()
+              closeAllModals()
+            }}
+            class="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
+          >
+            <RefreshCw class="h-4 w-4" />
+            Retry
+          </button>
+          <button
+            onClick={() => window.location.reload()}
+            class="flex-1 px-4 py-2 border border-border rounded-md hover:bg-muted transition-colors"
+          >
+            Reload App
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+
   return (
     <ModalContext.Provider value={contextValue}>
       {props.children}
-      {/* Render modals without Suspense - each modal handles its own loading states */}
-      <For each={Object.entries(modals())}>
-        {([id, modal]) => modal.component()}
-      </For>
+      {/* Render modals with ErrorBoundary to catch chunk load failures */}
+      <ErrorBoundary fallback={modalErrorFallback}>
+        <For each={Object.entries(modals())}>
+          {([id, modal]) => modal.component()}
+        </For>
+      </ErrorBoundary>
     </ModalContext.Provider>
   )
 }
