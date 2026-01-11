@@ -61,18 +61,16 @@ export async function startSync(
 
 async function getSyncStatus(
   userID: string,
-  messageID?: string
+  messageID: string
 ): Promise<Result<SyncStatusResponse>> {
   try {
-    const url = new URL(routes.kgSyncStatus(userID))
-    if (messageID) {
-      url.searchParams.set("message_id", messageID)
-    }
-
-    const response = await fetchWithDittoHeaders(() => url.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
+    const response = await fetchWithDittoHeaders(
+      () => routes.kgSyncStatus(userID, messageID),
+      {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      }
+    )
 
     if (response.status === 401) {
       return { err: "User not logged in" }

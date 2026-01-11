@@ -954,27 +954,6 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </Show>
 
-              {/* Thinking indicator */}
-              <Show when={isWaitingForResponse() && !isUploading()}>
-                <div class="mb-2 px-1 flex items-center gap-2 text-xs text-muted-foreground">
-                  <div class="flex gap-1">
-                    <span
-                      class="h-1.5 w-1.5 bg-primary rounded-full animate-bounce"
-                      style={{ "animation-delay": "0ms" }}
-                    />
-                    <span
-                      class="h-1.5 w-1.5 bg-primary rounded-full animate-bounce"
-                      style={{ "animation-delay": "150ms" }}
-                    />
-                    <span
-                      class="h-1.5 w-1.5 bg-primary rounded-full animate-bounce"
-                      style={{ "animation-delay": "300ms" }}
-                    />
-                  </div>
-                  <span>Ditto is thinking...</span>
-                </div>
-              </Show>
-
               <div class="relative w-full mb-2">
                 <Textarea
                   ref={textAreaRef}
@@ -982,11 +961,7 @@ export default function SendMessage(props: SendMessageProps) {
                   value={message()}
                   onInput={handleTextareaChange}
                   placeholder={
-                    isAuthLoading()
-                      ? "Signing in..."
-                      : isWaitingForResponse()
-                        ? "Ditto is responding..."
-                        : "Message Ditto"
+                    isAuthLoading() ? "Signing in..." : "Message Ditto"
                   }
                   disabled={isUploading() || isAuthLoading()}
                   class={textareaClass()}

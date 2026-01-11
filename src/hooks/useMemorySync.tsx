@@ -62,8 +62,8 @@ export const createMemorySync = (
       // Don't poll sync status while streaming content
       // Call the accessor to get the current reactive value
       if (isStreaming()) {
-        // Schedule a quick check when streaming might stop
-        timeoutId = setTimeout(pollStatuses, 1000)
+        // Schedule a check when streaming might stop
+        timeoutId = setTimeout(pollStatuses, 3000)
         return
       }
 
@@ -72,8 +72,8 @@ export const createMemorySync = (
 
       // Only poll if there are syncs in progress
       if (currentSyncs.size === 0) {
-        // No active syncs, wait longer before checking again (10 seconds instead of 2)
-        timeoutId = setTimeout(pollStatuses, 10000)
+        // No active syncs, wait much longer before checking again
+        timeoutId = setTimeout(pollStatuses, 30000)
         return
       }
 
@@ -116,8 +116,8 @@ export const createMemorySync = (
         })
       }
 
-      // Schedule the next poll with more frequent checking when syncs are active
-      timeoutId = setTimeout(pollStatuses, 5000)
+      // Schedule the next poll - 10 seconds aligns with backend cache (5s) + buffer
+      timeoutId = setTimeout(pollStatuses, 10000)
     }
 
     // Start the polling loop

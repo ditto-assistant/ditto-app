@@ -12,6 +12,7 @@ import {
 import {
   Component,
   createEffect,
+  createMemo,
   createSignal,
   For,
   onCleanup,
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui/collapsible"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import MarkdownRenderer from "../MarkdownRenderer"
+import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 
@@ -40,6 +42,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const [collapsedStates, setCollapsedStates] = createSignal<
     Record<string, boolean>
   >({})
+
+  // Separate image parts from other parts for carousel rendering
+  const imageParts = createMemo(() =>
+    props.parts.filter((p) => p.type === "image")
+  )
+  const nonImageParts = createMemo(() =>
+    props.parts.filter((p) => p.type !== "image")
+  )
 
   // Use direct state setter instead of toggle to work correctly with Kobalte's onOpenChange
   const setOpenState = (key: string, isOpen: boolean) => {
@@ -154,19 +164,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     switch (part.type) {
       case "text":
         return <MarkdownRenderer>{part.content}</MarkdownRenderer>
-      case "image":
-        return (
-          <img
-            src={part.content}
-            alt={part.alt || `${props.keyPrefix} image`}
-            class="rounded-md border border-border max-w-md max-h-64 w-auto h-auto object-contain cursor-pointer hover:opacity-90 transition-opacity"
-            draggable={false}
-            onClick={(e) => {
-              e.stopPropagation()
-              handleImageClick(part.content)
-            }}
-          />
-        )
+      // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
       case "tool_call":
         if (!part.toolCall) return null
         const { name, args } = part.toolCall
@@ -658,6 +656,20 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
   }
 
+  // Render a single image (used when there's only one image)
+  const renderSingleImage = (image: ContentV2) => (
+    <img
+      src={image.content}
+      alt={image.alt || `${props.keyPrefix} image`}
+      class="rounded-md border border-border max-w-md max-h-64 w-auto h-auto object-contain cursor-pointer hover:opacity-90 transition-opacity"
+      draggable={false}
+      onClick={(e) => {
+        e.stopPropagation()
+        handleImageClick(image.content)
+      }}
+    />
+  )
+
   return (
     <>
       <style>{`
@@ -692,7 +704,22 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
       `}</style>
       <div class="mb-2 space-y-2">
-        <For each={props.parts}>{(p, i) => renderPart(p, i())}</For>
+        {/* Render images: carousel for multiple, single image otherwise */}
+        <Show when={imageParts().length > 0}>
+          <Show
+            when={imageParts().length > 1}
+            fallback={renderSingleImage(imageParts()[0])}
+          >
+            <ImageCarousel
+              images={imageParts()}
+              keyPrefix={props.keyPrefix}
+              onImageClick={handleImageClick}
+            />
+          </Show>
+        </Show>
+
+        {/* Render non-image parts */}
+        <For each={nonImageParts()}>{(p, i) => renderPart(p, i())}</For>
       </div>
     </>
   )

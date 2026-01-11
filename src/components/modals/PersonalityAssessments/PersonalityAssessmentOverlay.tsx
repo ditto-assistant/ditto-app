@@ -3,6 +3,7 @@ import {
   Award,
   Brain,
   CheckCircle,
+  ChevronDown,
   ChevronRight,
   Clock,
   Coffee,
@@ -28,6 +29,7 @@ import {
   Index,
   Show,
 } from "solid-js"
+import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import Modal from "@/components/modals/Modal"
@@ -74,6 +76,14 @@ export default function PersonalityAssessmentOverlay() {
   const [selectedAssessment, setSelectedAssessment] =
     createSignal<PersonalityAssessment | null>(null)
   const [showInfoModal, setShowInfoModal] = createSignal(false)
+  // Track which personality cards are expanded (all start collapsed)
+  // Using createStore for fine-grained reactivity per card
+  const [expandedCards, setExpandedCards] = createStore<boolean[]>([])
+
+  // Toggle a card's expanded/collapsed state
+  const toggleCard = (index: number) => {
+    setExpandedCards(index, (prev) => !prev)
+  }
 
   // Derive sync state from API data (JobStatus has nested status object)
   const isSyncing = createMemo(
@@ -1046,96 +1056,133 @@ export default function PersonalityAssessmentOverlay() {
                     </Show>
 
                     {/* Personality Insight Cards */}
-                    <div class="grid gap-6">
+                    <div class="grid gap-4">
                       <For each={sortedAssessments()}>
-                        {(assessment) => (
-                          <Card
-                            class="group cursor-pointer hover:shadow-xl transition-all duration-200 border-0 shadow-lg hover:scale-[1.02] bg-card pt-0 pb-4 sm:pb-6 min-w-0"
-                            onClick={() => setSelectedAssessment(assessment)}
-                          >
+                        {(assessment, index) => (
+                          <Card class="border-0 shadow-lg bg-card pt-0 min-w-0 overflow-hidden">
                             <div
                               class={cn(
-                                "h-2 rounded-t-lg bg-linear-to-r",
+                                "h-2 bg-linear-to-r",
                                 getAssessmentGradient(assessment.assessment_id)
                               )}
                             />
-                            <CardHeader class="pb-4">
-                              <div class="flex items-start justify-between gap-3">
-                                <div class="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                                  <div
-                                    class={cn(
-                                      "p-2 sm:p-3 rounded-xl bg-linear-to-r text-white shadow-lg shrink-0",
-                                      getAssessmentGradient(
-                                        assessment.assessment_id
-                                      )
-                                    )}
-                                  >
-                                    {getInsightIcon(assessment.assessment_id)}
-                                  </div>
-                                  <div class="flex-1 min-w-0">
-                                    <CardTitle class="text-lg sm:text-xl font-bold text-foreground">
-                                      {getFriendlyAssessmentName(
-                                        assessment.assessment_id
+                            {/* Collapsible Header - clickable to toggle */}
+                            <button
+                              type="button"
+                              class="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-b-lg"
+                              onClick={() => toggleCard(index())}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault()
+                                  toggleCard(index())
+                                }
+                              }}
+                              aria-expanded={expandedCards[index()]}
+                              aria-controls={`card-content-${index()}`}
+                            >
+                              <CardHeader class="pb-3 hover:bg-muted/30 transition-colors">
+                                <div class="flex items-center justify-between gap-3">
+                                  <div class="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+                                    <div
+                                      class={cn(
+                                        "p-2 sm:p-3 rounded-xl bg-linear-to-r text-white shadow-lg shrink-0",
+                                        getAssessmentGradient(
+                                          assessment.assessment_id
+                                        )
                                       )}
-                                    </CardTitle>
-                                    <p class="text-muted-foreground mt-1 text-xs sm:text-sm">
-                                      {getFriendlyDescription(
-                                        assessment.assessment_id
-                                      )}
-                                    </p>
-                                  </div>
-                                </div>
-                                <div class="flex items-center gap-1 sm:gap-2 shrink-0">
-                                  <div class="hidden sm:flex items-center gap-1 px-2 py-1 bg-muted/50 rounded-full">
-                                    <Sparkles class="h-3 w-3 text-primary" />
-                                    <span class="text-xs font-medium text-muted-foreground">
-                                      Insights
-                                    </span>
-                                  </div>
-                                  <ChevronRight class="h-4 w-4 sm:h-5 sm:w-5 text-muted-foreground group-hover:text-foreground transition-colors" />
-                                </div>
-                              </div>
-                            </CardHeader>
-                            <CardContent class="pt-0 space-y-3 sm:space-y-4 px-4 sm:px-6">
-                              {/* Key Results Preview */}
-                              <div class="bg-muted/30 rounded-lg p-3 sm:p-4">
-                                {renderInlineResults(assessment)}
-                              </div>
-
-                              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-                                <div class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 text-sm text-muted-foreground">
-                                  <div class="flex items-center gap-2 px-3 py-2 bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-lg border border-blue-200 dark:border-blue-800 w-fit">
-                                    <div class="text-center">
-                                      <div class="text-lg font-bold text-blue-600 dark:text-blue-400">
-                                        {getUniqueMetric(assessment).value}
-                                      </div>
-                                      <div class="text-xs text-blue-500 dark:text-blue-400 font-medium">
-                                        {getUniqueMetric(assessment).label}
-                                      </div>
+                                    >
+                                      {getInsightIcon(assessment.assessment_id)}
+                                    </div>
+                                    <div class="flex-1 min-w-0">
+                                      <CardTitle class="text-lg sm:text-xl font-bold text-foreground">
+                                        {getFriendlyAssessmentName(
+                                          assessment.assessment_id
+                                        )}
+                                      </CardTitle>
+                                      <p class="text-muted-foreground mt-1 text-xs sm:text-sm">
+                                        {getFriendlyDescription(
+                                          assessment.assessment_id
+                                        )}
+                                      </p>
                                     </div>
                                   </div>
-                                  <div class="flex items-center gap-1">
-                                    <Sparkles class="h-4 w-4 text-purple-500 shrink-0" />
-                                    <span class="text-xs sm:text-sm">
-                                      Discovered{" "}
-                                      {formatDate(assessment.completed_at)}
-                                    </span>
+                                  <div class="flex items-center gap-2 shrink-0">
+                                    <Show when={!expandedCards[index()]}>
+                                      <div class="hidden sm:flex items-center gap-1 px-2 py-1 bg-muted/50 rounded-full">
+                                        <Sparkles class="h-3 w-3 text-primary" />
+                                        <span class="text-xs font-medium text-muted-foreground">
+                                          Tap to view
+                                        </span>
+                                      </div>
+                                    </Show>
+                                    <div
+                                      class={cn(
+                                        "p-1 rounded-full transition-transform duration-200",
+                                        expandedCards[index()]
+                                          ? "rotate-180"
+                                          : ""
+                                      )}
+                                    >
+                                      <ChevronDown class="h-5 w-5 text-muted-foreground" />
+                                    </div>
                                   </div>
                                 </div>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  class="text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-900/20 shrink-0 self-start sm:self-center"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    setSelectedAssessment(assessment)
-                                  }}
-                                >
-                                  Explore More
-                                  <ChevronRight class="h-4 w-4 ml-1" />
-                                </Button>
+                              </CardHeader>
+                            </button>
+
+                            {/* Collapsible Content */}
+                            <div
+                              id={`card-content-${index()}`}
+                              class={cn(
+                                "grid transition-all duration-300 ease-in-out",
+                                expandedCards[index()]
+                                  ? "grid-rows-[1fr] opacity-100"
+                                  : "grid-rows-[0fr] opacity-0"
+                              )}
+                            >
+                              <div class="overflow-hidden">
+                                <CardContent class="pt-0 space-y-3 sm:space-y-4 px-4 sm:px-6 pb-4 sm:pb-6">
+                                  {/* Key Results Preview */}
+                                  <div class="bg-muted/30 rounded-lg p-3 sm:p-4">
+                                    {renderInlineResults(assessment)}
+                                  </div>
+
+                                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+                                    <div class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 text-sm text-muted-foreground">
+                                      <div class="flex items-center gap-2 px-3 py-2 bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-lg border border-blue-200 dark:border-blue-800 w-fit">
+                                        <div class="text-center">
+                                          <div class="text-lg font-bold text-blue-600 dark:text-blue-400">
+                                            {getUniqueMetric(assessment).value}
+                                          </div>
+                                          <div class="text-xs text-blue-500 dark:text-blue-400 font-medium">
+                                            {getUniqueMetric(assessment).label}
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <div class="flex items-center gap-1">
+                                        <Sparkles class="h-4 w-4 text-purple-500 shrink-0" />
+                                        <span class="text-xs sm:text-sm">
+                                          Discovered{" "}
+                                          {formatDate(assessment.completed_at)}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <Button
+                                      variant="default"
+                                      size="sm"
+                                      class="bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shrink-0 self-start sm:self-center"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        setSelectedAssessment(assessment)
+                                      }}
+                                    >
+                                      View Full Details
+                                      <ChevronRight class="h-4 w-4 ml-1" />
+                                    </Button>
+                                  </div>
+                                </CardContent>
                               </div>
-                            </CardContent>
+                            </div>
                           </Card>
                         )}
                       </For>
