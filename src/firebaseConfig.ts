@@ -33,18 +33,10 @@ export const routes = {
     BASE_URL + `/api/v3/users/${userID}/app-preferences/whats-new`,
 
   // v4 API - Knowledge Graph
-  kgPairsSearch: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/pairs/search`,
-  kgSubjectPairs: (userId: string, subjectId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}/pairs`,
-  kgSubjectPairsRecent: (userId: string, subjectId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}/pairs/recent`,
   kgSubjectsSearch: (userId: string) =>
     `${BASE_URL}/api/v4/users/${userId}/kg/subjects/search`,
   kgTopSubjects: (userId: string) =>
     `${BASE_URL}/api/v4/users/${userId}/kg/subjects/top`,
-  kgTopSubjectsWithPairs: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/top-with-pairs`,
 
   // v4 API - Memory Management
   kgDeleteMemoryPair: (userId: string, pairId: string) =>
@@ -57,8 +49,6 @@ export const routes = {
   // v4 API - Pairs
   pairDetails: (userId: string) =>
     `${BASE_URL}/api/v4/users/${userId}/pairs/details`,
-  pairSubjects: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/pairs/subjects`,
 
   // v4 API - Personality
   personalityAssessmentStart: (userId: string) =>

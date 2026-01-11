@@ -8,8 +8,8 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
-import { Memory, searchMemoriesV4 } from "@/api/memories"
+import { ComprehensivePairDetails } from "@/api/kg"
+import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
@@ -141,20 +141,7 @@ export default function MemoriesDashboardContent(
     }
   }
 
-  // Helper function to collect all pair IDs from memories
-  const collectPairIds = (memories: Memory[]): string[] => {
-    const ids = new Set<string>()
-    const collectFromMemory = (memory: Memory) => {
-      ids.add(memory.id)
-      if (memory.children) {
-        memory.children.forEach(collectFromMemory)
-      }
-    }
-    memories.forEach(collectFromMemory)
-    return Array.from(ids)
-  }
-
-  // Handle manual search - uses React Query caching via searchMemories
+  // Handle manual search - single combined API call
   const handleSearch = async (term: string) => {
     if (!user()?.uid) {
       toast.error("User not authenticated")
@@ -171,36 +158,20 @@ export default function MemoriesDashboardContent(
         error: null,
       }))
 
-      // Fetch memories (cached by React Query via GET)
-      const memoriesResponse = await searchMemoriesV4(user()!.uid, [term], {
+      // Single combined API call - no waterfall
+      const result = await searchMemoriesWithDetails(user()!.uid, [term], {
         stripImages: false,
       })
 
-      if (memoriesResponse.err) {
-        throw new Error(memoriesResponse.err)
-      }
-
-      const memories = memoriesResponse.ok || []
-
-      // Fetch pair details (cached by React Query via GET)
-      const allPairIds = collectPairIds(memories)
-      let pairDetails: Record<string, ComprehensivePairDetails> = {}
-
-      if (allPairIds.length > 0) {
-        const detailsResp = await getComprehensivePairDetails({
-          userID: user()!.uid,
-          pairIDs: allPairIds,
-        })
-        if (detailsResp.ok) {
-          pairDetails = detailsResp.ok
-        }
+      if (result.err) {
+        throw new Error(result.err)
       }
 
       setSearchState({
         isSearching: false,
         searchTerm: term,
-        memories,
-        pairDetails,
+        memories: result.ok?.memories ?? [],
+        pairDetails: result.ok?.details ?? {},
         error: null,
       })
     } catch (error) {
