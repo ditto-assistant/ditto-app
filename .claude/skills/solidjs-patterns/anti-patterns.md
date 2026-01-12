@@ -2,6 +2,70 @@
 
 These patterns look correct but break SolidJS reactivity. Avoid them.
 
+## React Migration Gotchas
+
+These patterns **technically work** but cause unexpected behavior. Critical for React-to-SolidJS migrations.
+
+### Gotcha 1: Using .map() Instead of `<For>`
+
+**Problem**: `.map()` works but if your list changes, every item remounts!
+
+```typescript
+// ❌ BAD: Creates new array on every update - ALL ChatMessages remount
+{messages().map(message => (
+  <ChatMessage key={message.id} data={message} />
+)).reverse()}
+
+// Symptoms: Avatar images flash/reload, scroll position jumps,
+// console shows thousands of mounts for what should be incremental updates
+```
+
+**Solution**: Use `<For>` because it diffs your list - much better for lists that grow/shrink.
+
+```typescript
+// ✅ GOOD: <For> tracks items by reference, only new items mount
+const reversedMessages = createMemo(() => [...messages()].reverse())
+
+<For each={reversedMessages()}>
+  {(message) => (
+    <ChatMessage data={message} />
+  )}
+</For>
+```
+
+**Why it matters**: For chat history that grows via pagination, `.map()` caused 6000+ remounts instead of 10. Users saw avatars refreshing and scroll jumping.
+
+### Gotcha 2: JSX Conditionals Instead of `<Show>`
+
+**Problem**: JSX ternary/AND patterns work but cause unexpected remounts!
+
+```typescript
+// ❌ BAD: Component destroyed and recreated when condition changes
+{isLoading() && <Spinner />}
+
+{isLoggedIn() ? <Dashboard /> : <LoginForm />}
+
+// Symptoms: Component state lost, animations restart,
+// expensive effects re-run on every condition toggle
+```
+
+**Solution**: `<Show>` is tightly integrated with SolidJS signals and far more efficient.
+
+```typescript
+// ✅ GOOD: Component instances preserved, state maintained
+<Show when={isLoading()}>
+  <Spinner />
+</Show>
+
+<Show when={isLoggedIn()} fallback={<LoginForm />}>
+  <Dashboard />
+</Show>
+```
+
+**Why it matters**: `<Show>` preserves component instances when conditions remain true. JSX conditionals re-evaluate the entire branch on every reactive update.
+
+---
+
 ## Anti-Pattern 1: Helper Functions for Store Access
 
 **Problem**: Accessing store/signal inside a helper function breaks reactive tracking.

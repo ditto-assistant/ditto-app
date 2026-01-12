@@ -198,11 +198,88 @@ Removed all temporary debug logging that was added during investigation:
 
 ---
 
+## Codebase Migration Status
+
+Research conducted via subagents revealed the current state of React-to-SolidJS migration patterns:
+
+### `<For>` Component Migration: 100% Complete
+
+All list-rendering components have been converted to use SolidJS `<For>`:
+- 26 components verified using `<For>`
+- 0 React-style `.map()` patterns remaining in JSX
+- Remaining `.map()` calls (25 total) are all data transformations, which is correct
+
+**Key files using `<For>`:**
+- `ChatFeed.tsx` - Message list rendering
+- `SendMessage.tsx` - Uploaded content display
+- `ModelList.tsx` - Model selection grid
+- `ImageCarousel.tsx` - Image iteration
+- `SeedMemoriesDisplay.tsx` - Memory nodes
+- `MemoriesDashboardContent.tsx` - Memories list
+
+### `<Show>` Component Migration: ~94% Complete
+
+Almost all conditional rendering uses `<Show>`:
+- ~75 out of 80+ components properly use `<Show>`
+- 0 JSX `&&` patterns found
+- 1-2 ternary patterns remain (low priority)
+
+**Remaining refactor candidates:**
+1. `SubscriptionTabContent.tsx:850` - Ternary in JSX (medium priority)
+2. `Login.tsx` - Ternary in text interpolation (low priority - simple strings)
+
+---
+
+## Deployment Status
+
+- **Environment**: Staged and verified working
+- **Release**: Imminent (part of larger React→SolidJS migration)
+- **Rollback consideration**: Difficult due to scope of SolidJS migration
+
+### Testing Strategy
+
+```
+main branch
+    ↓
+PR with pagination fix → staging deployment → test
+    ↓
+Merge SolidJS branch → redeploy → full regression test
+    ↓
+Production release
+```
+
+---
+
+## Known Edge Cases
+
+| Scenario | Status | Notes |
+|----------|--------|-------|
+| Rapid "Load more" clicks | Handled | `isPaginatingNow` signal blocks during active fetch |
+| Scroll up during pagination | Minor issue | Possible upward jump if user scrolls while loading - acceptable |
+| Very long conversations | Untested | May need virtualization in future |
+| Low-memory devices | Untested | `<For>` should help with memory pressure |
+
+---
+
+## Lessons Learned (Tweet Summary)
+
+> **Gotchas when migrating React → SolidJS** - watch for these patterns that TECHNICALLY WORK but may not do what you expect!
+>
+> `.map()` ❌ → `<For>` ✅
+> Map works BUT if your list changes every item will remount! Use `<For>` because it diffs your list - much better for lists that grow/shrink such as chat history!
+>
+> `{isCondition() && <Component/>}` ❌ → `<Show when={isCondition()}>` ✅
+> Again the JSX ternary works, but you'll have similar unexpected remounts! `<Show>` component is tightly integrated with SolidJS signals and far more efficient.
+
+These patterns have been documented in the [SolidJS Anti-Patterns skill](../../.claude/skills/solidjs-patterns/anti-patterns.md).
+
+---
+
 ## Next Steps
 
-1. **Consider adding automated tests** for pagination behavior and scroll preservation
-2. **Monitor production** for any scroll-related issues after deployment
-3. **Evaluate other components** for similar `.map()` patterns that could benefit from `<For>`
-4. **Consider adding `keyed` prop** to `<For>` if message IDs need explicit tracking
+1. **Complete remaining `<Show>` refactors** - `SubscriptionTabContent.tsx:850` ternary pattern
+2. **Monitor production** for scroll-related issues after deployment
+3. **Consider virtualization** for very long conversations (future optimization)
+4. **Add automated tests** for pagination behavior and scroll preservation
 
 [back to top](#table-of-contents)

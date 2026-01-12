@@ -53,11 +53,9 @@ const PasswordInput = (props: PasswordInputProps) => (
       class="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
       aria-label={props.showPassword ? "Hide password" : "Show password"}
     >
-      {props.showPassword ? (
+      <Show when={props.showPassword} fallback={<Eye class="h-5 w-5" />}>
         <EyeOff class="h-5 w-5" />
-      ) : (
-        <Eye class="h-5 w-5" />
-      )}
+      </Show>
     </button>
   </div>
 )
