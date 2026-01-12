@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/solid-query"
 import {
   AudioLines,
   Camera,
@@ -125,93 +126,35 @@ export default function SendMessage(props: SendMessageProps) {
     () => paymentError() || (user.data?.balance ?? 1_000_000_000) <= 0
   )
 
-  // Check stream status on mount and poll while streaming
+  // Check stream status using query with placeholder data (non-blocking)
+  // Default: assume no streaming, update if backend says otherwise
+  const streamStatusQuery = useQuery(() => ({
+    queryKey: ["stream-status", authUser()?.uid],
+    queryFn: () => getStreamStatus(authUser()!.uid),
+    enabled: !!authUser()?.uid,
+    placeholderData: { isStreaming: false }, // Non-blocking fallback
+    refetchInterval: isWaitingForResponse() ? 2000 : false, // Poll while streaming
+    staleTime: 0, // Always refetch when enabled
+  }))
+
+  // Sync query result with waiting state
   createEffect(() => {
-    if (!authUser()?.uid) return
+    const status = streamStatusQuery.data
+    if (!status) return
 
-    let pollingInterval: ReturnType<typeof setInterval> | null = null
-    let isCancelled = false
-    let isInitialCheck = true
-
-    const checkAndPollStreamStatus = async () => {
-      try {
-        const status = await getStreamStatus(authUser()!.uid)
-        if (isCancelled) return
-
-        if (status.isStreaming) {
-          // Stream is active, show stop button and start polling
-          if (!isWaitingForResponse) {
-            setIsWaitingForResponse(true)
-          }
-
-          // Start polling every 2 seconds
-          if (!pollingInterval) {
-            pollingInterval = setInterval(async () => {
-              if (isCancelled) return
-              isInitialCheck = false // After first poll, we're no longer in initial check
-              try {
-                const pollStatus = await getStreamStatus(authUser()!.uid)
-                if (isCancelled) return
-
-                if (!pollStatus.isStreaming) {
-                  // Stream completed, stop polling and refetch conversations
-                  if (pollingInterval) {
-                    clearInterval(pollingInterval)
-                    pollingInterval = null
-                  }
-                  setIsWaitingForResponse(false)
-                  // Trigger conversation refetch to get finalized message
-                  // Note: ChatFeed now handles scroll positioning post-stream completion internally.
-                  // This event is kept as a fallback for edge cases (e.g., if ChatFeed ref is missing).
-                  refetch().then(() => {
-                    // Dispatch fallback scroll event with longer delay to account for DOM rendering
-                    // ChatFeed's internal completion detection should handle most cases
-                    setTimeout(() => {
-                      window.dispatchEvent(
-                        new CustomEvent("scrollToBottomAfterStreamComplete")
-                      )
-                    }, 300) // Increased delay to account for longer renders
-                  })
-                }
-              } catch (error) {
-                console.error("Error polling stream status:", error)
-                // Continue polling on error
-              }
-            }, 2000)
-          }
-        } else {
-          // No active stream detected
-          // Only reset state if this is NOT the initial check (to avoid race condition
-          // where we set isWaitingForResponse=true but backend hasn't registered stream yet)
-          // OR if we were already polling and streaming stopped
-          if (!isInitialCheck && isWaitingForResponse()) {
-            // We were polling and streaming stopped, so reset state
-            setIsWaitingForResponse(false)
-          }
-          // If this is the initial check and isWaitingForResponse is true, don't reset it
-          // as the stream might just be starting (race condition with attachment uploads)
-
-          if (pollingInterval) {
-            clearInterval(pollingInterval)
-            pollingInterval = null
-          }
-        }
-        isInitialCheck = false // Mark initial check as complete
-      } catch (error) {
-        console.error("Error checking stream status:", error)
-        // Don't set waiting state on error
-        isInitialCheck = false
-      }
-    }
-
-    // Initial check
-    checkAndPollStreamStatus()
-
-    return () => {
-      isCancelled = true
-      if (pollingInterval) {
-        clearInterval(pollingInterval)
-      }
+    if (status.isStreaming && !isWaitingForResponse()) {
+      // Backend says streaming, update local state
+      setIsWaitingForResponse(true)
+    } else if (!status.isStreaming && isWaitingForResponse()) {
+      // Streaming stopped, reset state and refetch conversations
+      setIsWaitingForResponse(false)
+      refetch().then(() => {
+        setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("scrollToBottomAfterStreamComplete")
+          )
+        }, 300)
+      })
     }
   })
 
