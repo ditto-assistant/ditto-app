@@ -104,5 +104,3 @@ export const ModelQuickPeek: Component<ModelQuickPeekProps> = (props) => {
     </Popover>
   )
 }
-
-export default ModelQuickPeek

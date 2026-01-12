@@ -167,5 +167,3 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
     </div>
   )
 }
-
-export default ImageCarousel

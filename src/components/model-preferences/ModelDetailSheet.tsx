@@ -126,5 +126,3 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
     </DialogPrimitive>
   )
 }
-
-export default ModelDetailSheet
