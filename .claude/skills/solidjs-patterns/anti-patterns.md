@@ -280,3 +280,133 @@ import { LazyShow } from "@/components/ui/LazyShow"
 ```
 
 See [Performance Patterns](performance.md) for the full LazyShow implementation.
+
+## Anti-Pattern 11: Plain Refs for Timing-Sensitive State
+
+**Problem**: Plain JS variables/refs get captured in closures at scheduling time, not execution time.
+
+```typescript
+// ❌ BAD: Ref value captured when setTimeout is scheduled
+let isPaginating = false
+
+const handleLoadMore = () => {
+  isPaginating = true  // Set the flag
+  fetchNextPage()      // Async - returns immediately
+}
+
+createEffect(() => {
+  // This setTimeout captures isPaginating at scheduling time
+  const timeout = setTimeout(() => {
+    if (!isPaginating) {  // ❌ Reads OLD value from closure
+      scrollToBottom()     // Scroll happens even though isPaginating was set!
+    }
+  }, 100)
+  return () => clearTimeout(timeout)
+})
+```
+
+**Why this fails**: When `setTimeout` callback is created, it captures `isPaginating` by reference at that moment. Even if `isPaginating` changes before the callback runs, the callback reads the stale captured value.
+
+**Solution**: Use signals for state that must be read at execution time.
+
+```typescript
+// ✅ GOOD: Signal is read at execution time, not captured
+const [isPaginating, setIsPaginating] = createSignal(false)
+
+const handleLoadMore = () => {
+  setIsPaginating(true)
+  fetchNextPage()
+}
+
+createEffect(() => {
+  const timeout = setTimeout(() => {
+    if (!isPaginating()) {  // ✅ Reads CURRENT value
+      scrollToBottom()
+    }
+  }, 100)
+  return () => clearTimeout(timeout)
+})
+```
+
+### Real-World Example: Pagination Scroll Blocking
+
+When loading older messages, we need to prevent scroll-to-bottom during the async gap:
+
+```typescript
+// Problem: React Query's isFetchingNextPage updates AFTER fetchNextPage() returns
+// Solution: Set a blocking signal SYNCHRONOUSLY before the async call
+
+const [isPaginatingNow, setIsPaginatingNow] = createSignal(false)
+
+const handleLoadMore = () => {
+  // Set IMMEDIATELY, BEFORE async fetchNextPage
+  setIsPaginatingNow(true)
+  fetchNextPage()  // Async - isFetchingNextPage updates later
+}
+
+// Clear after pagination completes
+createEffect(() => {
+  if (!isFetchingNextPage && isPaginatingNow()) {
+    setTimeout(() => setIsPaginatingNow(false), 500)
+  }
+})
+
+// Effects read the signal at execution time
+createEffect(() => {
+  if (isPaginatingNow()) {
+    return  // Block scroll-to-bottom
+  }
+  scrollToBottom()
+})
+```
+
+**Key insight**: Signals are **read** when called. Refs are **captured** when closures are created.
+
+## Anti-Pattern 12: Assuming Effect Order
+
+**Problem**: Effects run in dependency order, not definition order.
+
+```typescript
+// ❌ BAD: Assuming first effect runs before second
+createEffect(() => {
+  // "I'll set the flag here first"
+  wasPaginatingRef.current = props.isFetchingNextPage
+})
+
+createEffect(() => {
+  // "Then this will see the flag"
+  if (!wasPaginatingRef.current) {
+    scrollToBottom()  // ❌ May run BEFORE the first effect!
+  }
+})
+```
+
+**Why this fails**: SolidJS effects run when their dependencies change, not in source code order. The second effect might run before the first if their dependencies update in different orders.
+
+**Solution**: Use a single signal that both effects can read reliably.
+
+```typescript
+// ✅ GOOD: Shared signal state, read at execution time
+const [isBlocked, setIsBlocked] = createSignal(false)
+
+// One effect manages the signal
+createEffect(() => {
+  setIsBlocked(props.isFetchingNextPage)
+})
+
+// Other effects read it
+createEffect(() => {
+  if (isBlocked()) return
+  scrollToBottom()
+})
+```
+
+Or better - avoid the two-effect pattern entirely by combining logic:
+
+```typescript
+// ✅ BEST: Single effect with all logic
+createEffect(() => {
+  if (props.isFetchingNextPage) return
+  scrollToBottom()
+})
+```

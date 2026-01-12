@@ -12,6 +12,7 @@ This skill provides guidance on SolidJS-specific patterns used in the Ditto fron
 - **[Reactivity Fundamentals](reactivity.md)** - Understanding signals, stores, and reactive contexts
 - **[State Management Patterns](state-patterns.md)** - Choosing the right state primitive for your use case
 - **[Common Anti-Patterns](anti-patterns.md)** - Patterns that look correct but break reactivity
+- **[Advanced Primitives](advanced-primitives.md)** - Secondary primitives: createSelector, createDeferred, useTransition, etc.
 - **[Performance Patterns](performance.md)** - Code splitting, lazy loading, and bundle optimization
 - **[Testing SolidJS](testing.md)** - Unit testing reactive code with vitest
 
@@ -37,6 +38,9 @@ SolidJS uses **fine-grained reactivity** - only the exact DOM nodes that depend 
 | List where items change individually | `createStore<T[]>` | `createStore<boolean[]>([])` |
 | Complex nested state | `createStore<T>` | `createStore({ users: [], settings: {} })` |
 | Derived/computed value | `createMemo` | `createMemo(() => items().length)` |
+| Large list with single selection | `createSelector` | `createSelector(selectedId)` |
+| Timing-sensitive blocking flags | `createSignal` | Never use plain refs for this! |
+| Deferred expensive computation | `createDeferred` | `createDeferred(searchTerm)` |
 
 ## Common Gotchas
 
@@ -44,6 +48,8 @@ SolidJS uses **fine-grained reactivity** - only the exact DOM nodes that depend 
 2. **Don't access signals outside JSX** through helper functions - Breaks tracking
 3. **Don't use Set/Map with createSignal** for per-item reactivity - Use createStore instead
 4. **Do access store properties directly in JSX** - Creates proper subscriptions
+5. **Don't use plain refs for timing-sensitive state** - Refs are captured in closures, signals are read at execution time
+6. **Don't assume effect order** - Effects run in dependency order, not definition order
 
 ## Related Reports
 
