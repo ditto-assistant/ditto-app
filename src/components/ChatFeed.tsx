@@ -18,6 +18,7 @@ import {
   UI_CONSTANTS,
 } from "./ChatFeed/constants"
 import type {
+  CaptureScrollPositionFunction,
   CustomScrollToBottomProps,
   ForceScrollFunction,
   ScrollBehavior,
@@ -80,26 +81,106 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let prevScrollTopRef = 0
   let scrollHeightRef = 0
 
-  // Pagination scroll preservation: capture position before loading, restore after
-  let paginationScrollHeightRef = 0
-  let paginationScrollTopRef = 0
-  let prevRawIsFetchingNextPageRef = false
+  // Pagination scroll preservation using MutationObserver
+  // This approach is more reliable than tracking prop changes because:
+  // 1. It directly observes DOM changes, which is what matters for scroll preservation
+  // 2. It works regardless of how SolidJS tracks reactive props
+  let lastScrollHeightRef = 0
+  let lastScrollTopRef = 0
+  let mutationObserverRef: MutationObserver | null = null
+  let isObservingRef = false
+
+  // Set up MutationObserver to detect content being prepended
+  const setupScrollPreservation = (container: HTMLDivElement) => {
+    if (mutationObserverRef || isObservingRef) {
+      console.log("[MUTATION] Observer already exists, skipping setup")
+      return
+    }
+
+    console.log("[MUTATION] Setting up observer")
+    mutationObserverRef = new MutationObserver((mutations) => {
+      const newScrollHeight = container.scrollHeight
+
+      console.log("[MUTATION] Callback fired:", {
+        lastScrollHeightRef,
+        newScrollHeight,
+        lastScrollTopRef,
+        mutationCount: mutations.length,
+      })
+
+      // Only process if we have captured scroll position (pagination in progress)
+      if (lastScrollHeightRef === 0) {
+        console.log("[MUTATION] Skipping - no captured position")
+        return
+      }
+
+      if (newScrollHeight > lastScrollHeightRef) {
+        // Content was added - adjust scroll position
+        const heightDifference = newScrollHeight - lastScrollHeightRef
+        const newScrollTop = lastScrollTopRef + heightDifference
+
+        console.log("[SCROLL RESTORE] MutationObserver restoring:", {
+          oldHeight: lastScrollHeightRef,
+          newHeight: newScrollHeight,
+          heightDifference,
+          oldTop: lastScrollTopRef,
+          newTop: newScrollTop,
+        })
+
+        container.scrollTop = newScrollTop
+
+        // Reset captured position
+        lastScrollHeightRef = 0
+        lastScrollTopRef = 0
+      } else {
+        console.log("[MUTATION] Height not increased:", {
+          newScrollHeight,
+          lastScrollHeightRef,
+        })
+      }
+    })
+
+    mutationObserverRef.observe(container, {
+      childList: true,
+      subtree: true,
+    })
+    isObservingRef = true
+    console.log("[MUTATION] Observer started")
+  }
+
+  // Capture scroll position SYNCHRONOUSLY - called by parent before pagination starts
+  // This ensures position is captured BEFORE any async operations change the DOM
+  const captureScrollPosition = () => {
+    if (scrollContainerRef) {
+      lastScrollHeightRef = scrollContainerRef.scrollHeight
+      lastScrollTopRef = scrollContainerRef.scrollTop
+      console.log("[SCROLL] Captured position (sync):", {
+        scrollHeight: lastScrollHeightRef,
+        scrollTop: lastScrollTopRef,
+      })
+
+      // Ensure MutationObserver is set up
+      setupScrollPreservation(scrollContainerRef)
+    }
+  }
+
+  // Expose capture function to parent via ref
+  createEffect(() => {
+    if (props.captureScrollPositionRef) {
+      props.captureScrollPositionRef.current = captureScrollPosition
+    }
+  })
 
   // Track COMBINED isFetchingNextPage for blocking scroll-to-bottom
+  // NOTE: We no longer capture position here - it's done synchronously via captureScrollPosition
   createEffect(() => {
     const currentlyFetching = props.isFetchingNextPage ?? false
 
     if (currentlyFetching && !prevIsFetchingNextPageRef) {
-      // Pagination blocking started - set flag
+      // Pagination blocking started - set flag only (position already captured)
       setIsPaginationBlocked(true)
-      // Capture scroll position when blocking starts (user clicked button)
-      if (scrollContainerRef) {
-        paginationScrollHeightRef = scrollContainerRef.scrollHeight
-        paginationScrollTopRef = scrollContainerRef.scrollTop
-      }
     } else if (!currentlyFetching && prevIsFetchingNextPageRef) {
-      // Pagination blocking ended - clear flag after a few frames to let scroll settle
-      // Using nested RAFs instead of setTimeout for better alignment with render cycle
+      // Pagination blocking ended - clear flag after delay
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -107,38 +188,19 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
           })
         })
       })
+      // Fallback: reset scroll refs after 2 seconds if MutationObserver didn't restore
+      setTimeout(() => {
+        if (lastScrollHeightRef !== 0) {
+          console.log(
+            "[SCROLL] Fallback timeout - clearing unrestored scroll refs"
+          )
+          lastScrollHeightRef = 0
+          lastScrollTopRef = 0
+        }
+      }, 2000)
     }
 
     prevIsFetchingNextPageRef = currentlyFetching
-  })
-
-  // Track RAW isFetchingNextPage for scroll position restoration
-  // This fires immediately when React Query fetch completes (before blocking buffer expires)
-  createEffect(() => {
-    const rawCurrentlyFetching = props.rawIsFetchingNextPage ?? false
-
-    if (!rawCurrentlyFetching && prevRawIsFetchingNextPageRef) {
-      // Fetch just completed - restore scroll position immediately
-      // New content was prepended at top, so add the height difference to scrollTop
-      if (scrollContainerRef && paginationScrollHeightRef > 0) {
-        // Use requestAnimationFrame to ensure DOM has updated with new content
-        requestAnimationFrame(() => {
-          if (!scrollContainerRef) return
-          const newScrollHeight = scrollContainerRef.scrollHeight
-          const heightDifference = newScrollHeight - paginationScrollHeightRef
-
-          // Adjust scroll position to compensate for content added above
-          scrollContainerRef.scrollTop =
-            paginationScrollTopRef + heightDifference
-
-          // Reset refs
-          paginationScrollHeightRef = 0
-          paginationScrollTopRef = 0
-        })
-      }
-    }
-
-    prevRawIsFetchingNextPageRef = rawCurrentlyFetching
   })
 
   // Define clearAllScrollFlags inside this component to access onManualScrollStateChange
@@ -757,6 +819,14 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   )
 }
 
+// Module-level state for pagination scroll restoration
+// These persist across component remounts (which happen during pagination)
+let paginationScrollCapture = {
+  scrollHeight: 0,
+  scrollTop: 0,
+  isPending: false,
+}
+
 const ChatFeed: Component = () => {
   // Note: Don't destructure isLoading, isFetchingNextPage, hasNextPage as they are getters
   // and destructuring breaks SolidJS reactivity
@@ -852,6 +922,9 @@ const ChatFeed: Component = () => {
 
   const [messagesVisible, setMessagesVisible] = createSignal(false)
   const forceScrollToBottomRef = { current: null as ForceScrollFunction | null }
+  const captureScrollPositionRef = {
+    current: null as CaptureScrollPositionFunction | null,
+  }
   const messagesScrollViewRef = { current: null as HTMLDivElement | null }
   let manualScrollStateRef = false // Track manual scroll state from child component
   let lastAssistantMessageIdRef: string | null = null // Track last assistant message ID for completion detection
@@ -936,6 +1009,19 @@ const ChatFeed: Component = () => {
       !conversationHistory.isLoading &&
       !conversationHistory.isFetchingNextPage
     ) {
+      // CRITICAL: Capture scroll position SYNCHRONOUSLY before any async operations
+      // Store in module-level state that persists across component remounts
+      const scrollContainer = messagesScrollViewRef.current
+      if (scrollContainer) {
+        paginationScrollCapture.scrollHeight = scrollContainer.scrollHeight
+        paginationScrollCapture.scrollTop = scrollContainer.scrollTop
+        paginationScrollCapture.isPending = true
+        console.log("[PAGINATION] Captured scroll position (module-level):", {
+          scrollHeight: paginationScrollCapture.scrollHeight,
+          scrollTop: paginationScrollCapture.scrollTop,
+        })
+      }
+
       // Set blocking flag IMMEDIATELY, BEFORE the async fetchNextPage call
       // This prevents scroll-to-bottom during the gap before isFetchingNextPage updates
       setIsPaginatingNow(true)
@@ -943,16 +1029,43 @@ const ChatFeed: Component = () => {
     }
   }
 
-  // Clear the pagination blocking flag after pagination completes
+  // Restore scroll position and clear blocking flag after pagination completes
   createEffect(() => {
-    // When isFetchingNextPage transitions from true to false, clear our blocking flag after a few frames
+    // When isFetchingNextPage transitions from true to false, restore scroll position
     if (!conversationHistory.isFetchingNextPage && isPaginatingNow()) {
-      // Using nested RAFs instead of setTimeout for better alignment with render cycle
+      // Using nested RAFs to wait for DOM to update with new content
       let cancelled = false
       requestAnimationFrame(() => {
         if (cancelled) return
         requestAnimationFrame(() => {
           if (cancelled) return
+          // Now DOM should be updated with new messages
+          const scrollContainer = messagesScrollViewRef.current
+          // Use module-level state which persists across component remounts
+          if (scrollContainer && paginationScrollCapture.isPending) {
+            const newScrollHeight = scrollContainer.scrollHeight
+            const heightDifference =
+              newScrollHeight - paginationScrollCapture.scrollHeight
+            const newScrollTop =
+              paginationScrollCapture.scrollTop + heightDifference
+
+            console.log("[PAGINATION] Restoring scroll position:", {
+              oldHeight: paginationScrollCapture.scrollHeight,
+              newHeight: newScrollHeight,
+              heightDifference,
+              oldTop: paginationScrollCapture.scrollTop,
+              newTop: newScrollTop,
+            })
+
+            scrollContainer.scrollTop = newScrollTop
+
+            // Reset captured position
+            paginationScrollCapture.scrollHeight = 0
+            paginationScrollCapture.scrollTop = 0
+            paginationScrollCapture.isPending = false
+          }
+
+          // Clear blocking flag after another frame
           requestAnimationFrame(() => {
             if (cancelled) return
             setIsPaginatingNow(false)
@@ -999,6 +1112,7 @@ const ChatFeed: Component = () => {
             scrollViewClassName="messages-scroll-view"
             initialScrollBehavior="auto"
             forceScrollToBottomRef={forceScrollToBottomRef}
+            captureScrollPositionRef={captureScrollPositionRef}
             scrollContainerRefExternal={messagesScrollViewRef}
             hasOptimisticMessages={hasOptimisticMessages()}
             isFetchingNextPage={
