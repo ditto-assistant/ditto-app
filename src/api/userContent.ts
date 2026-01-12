@@ -35,16 +35,20 @@ export type ConversationCountResponse = z.infer<
   typeof ConversationCountResponseSchema
 >
 
-const DeleteMemoryPairResponseSchema = z.object({
+const DeleteConversationResponseSchema = z.object({
   success: z.boolean(),
-  cleanupStats: z.object({
-    pairsDeleted: z.number(),
-    subjectsRemoved: z.number(),
-    linksRemoved: z.number(),
-  }),
+  message: z.string(),
+  cleanupStats: z
+    .object({
+      firestoreDeleted: z.boolean(),
+      kgPairDeleted: z.boolean(),
+      subjectsOrphaned: z.number(),
+      attachmentsClean: z.boolean(),
+    })
+    .optional(),
 })
-export type DeleteMemoryPairResponse = z.infer<
-  typeof DeleteMemoryPairResponseSchema
+export type DeleteConversationResponse = z.infer<
+  typeof DeleteConversationResponseSchema
 >
 
 // Request schemas
@@ -237,46 +241,12 @@ export async function uploadImage(
 }
 
 /**
- * Delete a conversation by ID
+ * Delete a conversation completely via v4 API
+ * Handles Firestore, attachments, and Knowledge Graph in a single call
  */
-async function deleteConversation(
+export async function deleteConversation(
   conversationID: string
-): Promise<void | Error> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      (userID) =>
-        `${BASE_URL}/api/v2/users/${userID}/conversations/${conversationID}`,
-      { method: "DELETE" }
-    )
-
-    if (response.status === 401) {
-      return new Error("User not logged in")
-    }
-
-    if (response.status === 404) {
-      return new Error("Conversation not found")
-    }
-
-    if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to delete conversation: HTTP ${response.status} - ${errorText}`
-      )
-    }
-
-    return
-  } catch (error) {
-    console.error("Error deleting conversation:", error)
-    return error instanceof Error ? error : new Error("Unknown error occurred")
-  }
-}
-
-/**
- * Delete a memory pair from the knowledge graph
- */
-async function deleteMemoryPairFromKG(
-  pairID: string
-): Promise<DeleteMemoryPairResponse | Error> {
+): Promise<DeleteConversationResponse | Error> {
   const user = await waitForAuthReady()
   if (!user) {
     return new Error("User not logged in")
@@ -284,7 +254,7 @@ async function deleteMemoryPairFromKG(
 
   try {
     const response = await fetchWithDittoHeaders(
-      routes.kgDeleteMemoryPair(user.uid, pairID),
+      routes.kgDeleteConversation(user.uid, conversationID),
       {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
@@ -295,85 +265,25 @@ async function deleteMemoryPairFromKG(
       return new Error("User not logged in")
     }
 
-    if (response.status === 404) {
-      // Memory pair not found in KG - this is not necessarily an error
-      // as the pair might only exist in Firestore
-      console.log(`Memory pair ${pairID} not found in knowledge graph`)
-      const defaultResponse: DeleteMemoryPairResponse = {
-        success: true,
-        cleanupStats: {
-          pairsDeleted: 0,
-          subjectsRemoved: 0,
-          linksRemoved: 0,
-        },
-      }
-      return defaultResponse
-    }
-
     if (!response.ok) {
       const errorText = await response.text()
       return new Error(
-        `Failed to delete memory pair from KG: HTTP ${response.status} - ${errorText}`
+        `Failed to delete conversation: HTTP ${response.status} - ${errorText}`
       )
     }
 
     const rawData: unknown = await response.json()
-    const validatedResponse = DeleteMemoryPairResponseSchema.safeParse(rawData)
+    const validatedResponse =
+      DeleteConversationResponseSchema.safeParse(rawData)
     if (!validatedResponse.success) {
       return new Error(
-        `Failed to delete memory pair from KG: Invalid response data: ${validatedResponse.error.flatten()}`
+        `Failed to delete conversation: Invalid response data: ${validatedResponse.error.flatten()}`
       )
     }
 
     return validatedResponse.data
   } catch (error) {
-    console.error("Error deleting memory pair from KG:", error)
-    return error instanceof Error ? error : new Error("Unknown error occurred")
-  }
-}
-
-/**
- * Delete a conversation completely - from both Firestore and Knowledge Graph
- */
-export async function deleteConversationComplete(
-  conversationID: string
-): Promise<
-  | {
-      firestore_deleted: boolean
-      kg_cleanup: DeleteMemoryPairResponse | { error: string }
-    }
-  | Error
-> {
-  try {
-    // First delete from Firestore
-    const firestoreResult = await deleteConversation(conversationID)
-    const firestoreDeleted = !(firestoreResult instanceof Error)
-
-    if (firestoreResult instanceof Error) {
-      console.warn(
-        `Failed to delete from Firestore: ${firestoreResult.message}`
-      )
-    }
-
-    // Then delete from Knowledge Graph
-    const kgResult = await deleteMemoryPairFromKG(conversationID)
-
-    if (kgResult instanceof Error) {
-      console.warn(`Failed to delete from KG: ${kgResult.message}`)
-      // If Firestore deletion succeeded but KG deletion failed,
-      // we should still consider this a partial success
-      return {
-        firestore_deleted: firestoreDeleted,
-        kg_cleanup: { error: kgResult.message },
-      }
-    }
-
-    return {
-      firestore_deleted: firestoreDeleted,
-      kg_cleanup: kgResult,
-    }
-  } catch (error) {
-    console.error("Error in complete conversation deletion:", error)
+    console.error("Error deleting conversation:", error)
     return error instanceof Error ? error : new Error("Unknown error occurred")
   }
 }

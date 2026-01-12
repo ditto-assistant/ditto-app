@@ -128,20 +128,26 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   // Check stream status using query with placeholder data (non-blocking)
-  // Default: assume no streaming, update if backend says otherwise
+  // Only enabled when NOT waiting - used to detect existing streams on page load/refresh
+  // When we ARE waiting, completion is handled by the prompt() callback, no polling needed
   const streamStatusQuery = useQuery(() => ({
     queryKey: ["stream-status", authUser()?.uid],
     queryFn: () => getStreamStatus(authUser()!.uid),
-    enabled: !!authUser()?.uid,
+    enabled: !!authUser()?.uid && !isWaitingForResponse(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
-    refetchInterval: isWaitingForResponse() ? 2000 : false, // Poll while streaming
     staleTime: 0, // Always refetch when enabled
   }))
 
   // Sync query result with waiting state
+  // Only react to real backend responses, not placeholder data
   createEffect(() => {
     const status = streamStatusQuery.data
     if (!status) return
+
+    // Skip syncing when using placeholder data - this prevents the effect from
+    // immediately resetting isWaitingForResponse after the optimistic UI update
+    // in handleSubmit. We only want to react to actual backend responses.
+    if (streamStatusQuery.isPlaceholderData) return
 
     if (status.isStreaming && !isWaitingForResponse()) {
       // Backend says streaming, update local state

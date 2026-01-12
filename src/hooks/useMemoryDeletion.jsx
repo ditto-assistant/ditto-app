@@ -1,5 +1,5 @@
 import { toast } from "sonner-solid"
-import { deleteConversationComplete } from "@/api/userContent"
+import { deleteConversation } from "@/api/userContent"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { useAuth } from "./useAuth"
 import { useConfirmationDialog } from "./useConfirmationDialog"
@@ -14,39 +14,37 @@ export const createMemoryDeletion = () => {
     try {
       const toastId = toast.loading("Deleting memory...")
 
-      // Use the new complete deletion that handles both Firestore and KG
-      const result = await deleteConversationComplete(docId)
+      // Single v4 API call handles Firestore, attachments, and KG cleanup
+      const result = await deleteConversation(docId)
 
-      if (!(result instanceof Error)) {
-        // Show success message with cleanup stats if available
-        let successMessage = "Memory deleted successfully"
-        if (result.kg_cleanup && result.kg_cleanup.cleanup_stats) {
-          const stats = result.kg_cleanup.cleanup_stats
-          const cleanupDetails = []
-          if (stats.pairs_deleted > 0)
-            cleanupDetails.push(`${stats.pairs_deleted} pairs`)
-          if (stats.subjects_removed > 0)
-            cleanupDetails.push(`${stats.subjects_removed} subjects`)
-          if (stats.links_removed > 0)
-            cleanupDetails.push(`${stats.links_removed} links`)
+      if (!(result instanceof Error) && result.success) {
+        // Build success message with cleanup details
+        let successMessage = "Memory deleted"
+        const stats = result.cleanupStats
+        if (stats) {
+          const details = []
+          if (stats.firestoreDeleted) details.push("conversation")
+          if (stats.kgPairDeleted) details.push("knowledge graph")
+          if (stats.subjectsOrphaned > 0)
+            details.push(`${stats.subjectsOrphaned} orphaned subjects`)
 
-          if (cleanupDetails.length > 0) {
-            successMessage += ` (cleaned: ${cleanupDetails.join(", ")})`
+          if (details.length > 0) {
+            successMessage += ` (${details.join(", ")})`
           }
         }
 
         toast.success(successMessage, { id: toastId })
 
-        // Fire event to notify other parts of the app (useConversationHistory, useMemoryCount, etc.)
+        // Fire event to notify other parts of the app
         dispatchMemoryUpdated({ memoryId: docId, action: "deleted" })
 
         if (options.onSuccess) {
           options.onSuccess(docId)
         }
       } else {
-        toast.error(result.message || "Failed to delete memory", {
-          id: toastId,
-        })
+        const errorMessage =
+          result instanceof Error ? result.message : "Failed to delete memory"
+        toast.error(errorMessage, { id: toastId })
         if (options.onError) {
           options.onError(result)
         }

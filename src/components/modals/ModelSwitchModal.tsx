@@ -1,7 +1,7 @@
 import { Brain, Check, ImageIcon, Loader2, Zap } from "lucide-solid"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
-import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
+import { ModelDetails } from "@/components/model-preferences/ModelDetails"
 import {
   Dialog,
   DialogContent,
@@ -115,15 +115,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
         </DialogContent>
       </Dialog>
 
-      {/* Model Detail Sheet (triggered by long-press) */}
-      <ModelDetailSheet
+      {/* Model Details Dialog (triggered by long-press) */}
+      <ModelDetails
         model={detailModel()}
         isOpen={!!detailModel()}
         onClose={() => setDetailModel(null)}
-        onViewDetails={() => {
-          // Could navigate to full settings, for now just close
-          setDetailModel(null)
-        }}
       />
     </>
   )
@@ -193,8 +189,10 @@ function ModelItem(props: ModelItemProps) {
       onPointerCancel={handlePointerLeave}
       class={cn(
         "w-full flex items-center gap-3 px-4 py-3 text-left transition-colors select-none",
-        "hover:bg-accent focus:bg-accent focus:outline-none",
-        props.isSelected && "bg-accent/50"
+        "focus:outline-none",
+        props.isSelected
+          ? "bg-accent" // Selected: strong highlight, matches checkmark
+          : "hover:bg-accent/30" // Not selected: subtle hover only
       )}
     >
       <div class="flex-1 min-w-0">

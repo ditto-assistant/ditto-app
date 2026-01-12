@@ -409,7 +409,6 @@ export default function MemoriesDashboardContent(
                     viewMode={viewMode()}
                     onViewModeChange={handleViewModeChange}
                     showCardViewControls={false}
-                    context="widescreen"
                     onSearch={handleSearch}
                     onReset={resetToTopSubjects}
                     searchLoading={networkState().loading}

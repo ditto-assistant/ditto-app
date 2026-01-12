@@ -37,15 +37,13 @@ export interface CustomScrollToBottomProps {
   style?: JSX.CSSProperties
   scrollViewClassName?: string
   initialScrollBehavior?: ScrollBehavior
-  detectScrollToTop?: ScrollDetectionFunction
-  onScrollToTopRef?: Ref<ScrollDetectionFunction | null>
   forceScrollToBottomRef?: Ref<ForceScrollFunction | null>
   // Optional: expose internal scroll container ref to parent for distance computations
   scrollContainerRefExternal?: Ref<HTMLDivElement | null>
   // Messages array to detect optimistic state
   hasOptimisticMessages?: boolean
-  // Flag to prevent auto-scroll during pagination
-  isPaginating?: boolean
+  // Flag to prevent scroll-to-bottom during pagination
+  isFetchingNextPage?: boolean
   // Callback to expose manual scroll state to parent
   onManualScrollStateChange?: (isManualScrolling: boolean) => void
 }

@@ -1,6 +1,6 @@
 import { type Component, createEffect, createSignal } from "solid-js"
 import "./ChatFeed.css"
-import { ChevronDown, Loader2 } from "lucide-solid"
+import { ChevronDown, ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
@@ -21,7 +21,6 @@ import type {
   CustomScrollToBottomProps,
   ForceScrollFunction,
   ScrollBehavior,
-  ScrollDetectionFunction,
 } from "./ChatFeed/types"
 import ChatMessage from "./chat-message/ChatMessage"
 import TypingIndicator from "./chat-message/TypingIndicator"
@@ -71,10 +70,34 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let isDetachedFromBottomRef = false
   let lastManualScrollAtRef: number = 0
 
+  // Pagination scroll-block: Use a SIGNAL (not plain ref) so effects always read current value
+  // Plain refs get captured in closures at scheduling time, signals are read at execution time
+  const [isPaginationBlocked, setIsPaginationBlocked] = createSignal(false)
+  let prevIsFetchingNextPageRef = false
+
   // Scroll position tracking
   let isInitialScrollRef = true
   let prevScrollTopRef = 0
   let scrollHeightRef = 0
+
+  // Track pagination state changes to block scroll during and after pagination
+  // Using a signal ensures all effects read the CURRENT value, not a captured closure value
+  createEffect(() => {
+    const currentlyFetching = props.isFetchingNextPage ?? false
+
+    if (currentlyFetching && !prevIsFetchingNextPageRef) {
+      // Pagination just started - set blocking flag immediately
+      setIsPaginationBlocked(true)
+    } else if (!currentlyFetching && prevIsFetchingNextPageRef) {
+      // Pagination just ended - keep blocking for a short time to let scroll effects settle
+      const timeout = setTimeout(() => {
+        setIsPaginationBlocked(false)
+      }, 500)
+      addTimeout(timeout)
+    }
+
+    prevIsFetchingNextPageRef = currentlyFetching
+  })
 
   // Define clearAllScrollFlags inside this component to access onManualScrollStateChange
   const clearAllScrollFlags = () => {
@@ -96,6 +119,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   }
 
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
+    // Don't scroll to bottom during or shortly after pagination
+    // Using isPaginationBlocked() signal ensures we read current value, not captured closure value
+    if (props.isFetchingNextPage || isPaginationBlocked()) return
     if (!scrollContainerRef) return
 
     const scrollContainer = scrollContainerRef
@@ -121,11 +147,8 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
   // Expose force scroll function to parent
   const forceScrollToBottom: ForceScrollFunction = () => {
-    // Gate on pagination: don't force scroll during pagination (loading older messages)
-    if (props.isPaginating) {
-      return
-    }
-
+    // Don't scroll to bottom during or shortly after pagination
+    if (props.isFetchingNextPage || isPaginationBlocked()) return
     // Gate on detach state: don't force scroll if user is detached from bottom
     if (isDetachedFromBottomRef) {
       return
@@ -161,12 +184,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   }
 
   createEffect(() => {
-    const detectScrollToTop = props.detectScrollToTop || (() => {})
-
-    if (props.onScrollToTopRef) {
-      props.onScrollToTopRef.current = detectScrollToTop
-    }
-
     if (props.forceScrollToBottomRef) {
       props.forceScrollToBottomRef.current = forceScrollToBottom
     }
@@ -339,8 +356,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       cancelAnimationFrame(scrollRafRef)
     }
 
-    const detectScrollToTop = props.detectScrollToTop || (() => {})
-
     // Defer heavy scroll logic to RAF to avoid conflicts with streaming updates
     scrollRafRef = requestAnimationFrame(() => {
       scrollRafRef = null
@@ -430,16 +445,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       setIsScrolledToBottom(isBottom)
       setShowScrollToBottom(!isBottom)
 
-      const isNearTop = scrollTop < SCROLL_CONSTANTS.SCROLL_TO_TOP_THRESHOLD
-
-      if (
-        isNearTop &&
-        scrollTop < prevScrollTopRef &&
-        scrollHeightRef === scrollHeight
-      ) {
-        detectScrollToTop()
-      }
-
       prevScrollTopRef = scrollTop
       scrollHeightRef = scrollHeight
 
@@ -459,11 +464,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       }
       // Clear persistent scroll flag when streaming ends
       persistentManualScrollDuringStreamRef = false
-      // Only clear detach state if NOT paginating (loading older messages)
-      // During pagination, preserve detach state to prevent scroll-jacking
-      if (!props.isPaginating) {
-        isDetachedFromBottomRef = false
-      }
+      isDetachedFromBottomRef = false
       cancelRaf()
       return
     }
@@ -500,10 +501,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
     // Gate auto-scroll on detach state: only allow if user is at bottom OR not detached
     // If user is detached and away from bottom, prevent all auto-scroll
-    // Also prevent during pagination (loading older messages)
     const shouldAutoScroll =
       scrollContainer &&
-      !props.isPaginating && // Don't auto-scroll during pagination
+      !props.isFetchingNextPage && // Don't auto-scroll during pagination
       !isDetachedFromBottomRef && // Early return if detached
       (isStreamingMode
         ? (isAtBottom || isNearBottom) &&
@@ -534,9 +534,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       const isNearBottomForFollowUp =
         currentDistance < SCROLL_CONSTANTS.NEAR_BOTTOM_THRESHOLD
 
-      // Gate follow-up auto-scroll on detach state and pagination
+      // Gate follow-up auto-scroll on detach state
       const stillShouldAutoScroll =
-        !props.isPaginating && // Don't auto-scroll during pagination
+        !props.isFetchingNextPage && // Don't auto-scroll during pagination
         !isDetachedFromBottomRef && // Early return if detached
         (isAtBottomForFollowUp || isNearBottomForFollowUp) &&
         (isAtBottomForFollowUp || !persistentManualScrollDuringStreamRef) &&
@@ -615,7 +615,8 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
         // Gate RAF auto-scroll on detach state and pagination
         if (
-          !props.isPaginating && // Don't auto-scroll during pagination
+          !props.isFetchingNextPage && // Don't auto-scroll during pagination
+          !isPaginationBlocked() && // Don't auto-scroll shortly after pagination (signal read)
           !isDetachedFromBottomRef && // Early return if detached
           (isAtBottomForRaf || isNearBottomForRaf) &&
           (isAtBottomForRaf || !persistentManualScrollDuringStreamRef) &&
@@ -724,6 +725,10 @@ const ChatFeed: Component = () => {
   const { isWaitingForResponse } = useComposeContext()
   const { isLoading: isAuthLoading } = useAuth()
 
+  // Pagination blocking signal - set IMMEDIATELY on button click, BEFORE async fetchNextPage
+  // This prevents scroll-to-bottom during the async gap before isFetchingNextPage updates
+  const [isPaginatingNow, setIsPaginatingNow] = createSignal(false)
+
   // Initialize last assistant message ID on mount or when messages first load
   createEffect(() => {
     if (messages().length > 0 && lastAssistantMessageIdRef === null) {
@@ -804,12 +809,6 @@ const ChatFeed: Component = () => {
   })
 
   const [messagesVisible, setMessagesVisible] = createSignal(false)
-  const [shouldFetchNext, setShouldFetchNext] = createSignal(false)
-  const [isPaginating, setIsPaginating] = createSignal(false) // Flag to prevent scroll-jacking during pagination
-  let fetchingRef = false
-  const detectScrollToTopRef = {
-    current: null as ScrollDetectionFunction | null,
-  }
   const forceScrollToBottomRef = { current: null as ForceScrollFunction | null }
   const messagesScrollViewRef = { current: null as HTMLDivElement | null }
   let manualScrollStateRef = false // Track manual scroll state from child component
@@ -888,77 +887,28 @@ const ChatFeed: Component = () => {
     }
   })
 
-  const handleScrollToTop = () => {
-    // Access query state as getters to maintain SolidJS reactivity
+  // Simple load more handler - user clicks button to load older messages
+  const handleLoadMore = () => {
     if (
       conversationHistory.hasNextPage &&
       !conversationHistory.isLoading &&
-      !conversationHistory.isFetchingNextPage &&
-      !fetchingRef
+      !conversationHistory.isFetchingNextPage
     ) {
-      fetchingRef = true
-      setShouldFetchNext(true)
+      // Set blocking flag IMMEDIATELY, BEFORE the async fetchNextPage call
+      // This prevents scroll-to-bottom during the gap before isFetchingNextPage updates
+      setIsPaginatingNow(true)
+      fetchNextPage()
     }
   }
 
+  // Clear the pagination blocking flag after pagination completes
   createEffect(() => {
-    const fetchOlderMessages = async () => {
-      if (!shouldFetchNext()) return
-
-      // Set pagination flag to prevent scroll-jacking during message load
-      setIsPaginating(true)
-
-      try {
-        const scrollContainer = messagesScrollViewRef.current
-        if (!scrollContainer) {
-          setIsPaginating(false)
-          fetchingRef = false
-          setShouldFetchNext(false)
-          return
-        }
-
-        // Capture scroll state before fetch
-        const prevHeight = scrollContainer.scrollHeight
-        const prevScrollTop = scrollContainer.scrollTop
-
-        await fetchNextPage()
-
-        // Simple scroll restoration using double RAF
-        // Double RAF ensures DOM has fully updated before we restore
-        const restoreScrollPosition = () => {
-          if (!scrollContainer) return
-          const newHeight = scrollContainer.scrollHeight
-          const heightDifference = newHeight - prevHeight
-          if (heightDifference > 0) {
-            scrollContainer.scrollTop = heightDifference + prevScrollTop
-          }
-        }
-
-        // Double RAF - first waits for render, second ensures layout is complete
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            restoreScrollPosition()
-
-            // One more restoration after a short delay to beat any competing scrolls
-            const timeout = setTimeout(() => {
-              restoreScrollPosition()
-              setIsPaginating(false)
-              fetchingRef = false
-              setShouldFetchNext(false)
-            }, 100)
-            addTimeout(timeout)
-          })
-        })
-      } catch (error) {
-        console.error("Error loading more messages:", error)
-        setIsPaginating(false)
-        fetchingRef = false
-        setShouldFetchNext(false)
-      }
-    }
-
-    if (shouldFetchNext()) {
-      fetchOlderMessages()
+    // When isFetchingNextPage transitions from true to false, clear our blocking flag after delay
+    if (!conversationHistory.isFetchingNextPage && isPaginatingNow()) {
+      const timeout = setTimeout(() => {
+        setIsPaginatingNow(false)
+      }, 500)
+      return () => clearTimeout(timeout)
     }
   })
 
@@ -995,12 +945,12 @@ const ChatFeed: Component = () => {
             class="messages-container"
             scrollViewClassName="messages-scroll-view"
             initialScrollBehavior="auto"
-            detectScrollToTop={handleScrollToTop}
-            onScrollToTopRef={detectScrollToTopRef}
             forceScrollToBottomRef={forceScrollToBottomRef}
             scrollContainerRefExternal={messagesScrollViewRef}
             hasOptimisticMessages={hasOptimisticMessages()}
-            isPaginating={isPaginating()}
+            isFetchingNextPage={
+              conversationHistory.isFetchingNextPage || isPaginatingNow()
+            }
             onManualScrollStateChange={(isManualScrolling) => {
               manualScrollStateRef = isManualScrolling
             }}
@@ -1009,11 +959,27 @@ const ChatFeed: Component = () => {
               transition: UI_CONSTANTS.OPACITY_TRANSITION,
             }}
           >
-            {/* Subtle pagination loading indicator at top */}
-            {conversationHistory.isFetchingNextPage && (
-              <div class="flex items-center justify-center py-3 text-muted-foreground">
-                <Loader2 class="h-4 w-4 animate-spin mr-2" />
-                <span class="text-sm">Loading older messages...</span>
+            {/* Load More button at top - user clicks to load older messages */}
+            {conversationHistory.hasNextPage && (
+              <div class="flex items-center justify-center py-3">
+                <button
+                  onClick={handleLoadMore}
+                  disabled={conversationHistory.isFetchingNextPage}
+                  class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  aria-label="Load older messages"
+                >
+                  {conversationHistory.isFetchingNextPage ? (
+                    <>
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      <span>Loading...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronUp class="h-4 w-4" />
+                      <span>Load older messages</span>
+                    </>
+                  )}
+                </button>
               </div>
             )}
 
