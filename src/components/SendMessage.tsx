@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/solid-query"
 import {
   AudioLines,
+  Bot,
   Camera,
   Crown,
   Expand,
@@ -22,6 +23,7 @@ import {
 } from "@/api/LLM"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -79,6 +81,7 @@ export default function SendMessage(props: SendMessageProps) {
     total: number
     currentFile: string
   } | null>(null)
+  const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
   const preferences = useModelPreferences()
@@ -1010,6 +1013,26 @@ export default function SendMessage(props: SendMessageProps) {
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
+
+                  {/* Model switch button */}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setIsModelSwitchOpen(true)}
+                        disabled={isUploading()}
+                        aria-label="Switch model"
+                        class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        onPointerDown={vibrateLight}
+                      >
+                        <Bot class="h-5 w-5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {isUploading() ? "Uploading files..." : "Switch model"}
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
 
                 {/* Removed bottom-center Live Mode button */}
@@ -1194,6 +1217,16 @@ export default function SendMessage(props: SendMessageProps) {
           </Show>
         </div>
       </div>
+
+      {/* Model switch modal */}
+      <ModelSwitchModal
+        isOpen={isModelSwitchOpen()}
+        onClose={() => {
+          setIsModelSwitchOpen(false)
+          // Return focus to message input
+          textAreaRef?.focus()
+        }}
+      />
     </div>
   )
 }
