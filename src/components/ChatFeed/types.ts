@@ -42,8 +42,11 @@ export interface CustomScrollToBottomProps {
   scrollContainerRefExternal?: Ref<HTMLDivElement | null>
   // Messages array to detect optimistic state
   hasOptimisticMessages?: boolean
-  // Flag to prevent scroll-to-bottom during pagination
+  // Flag to prevent scroll-to-bottom during pagination (includes blocking buffer time)
   isFetchingNextPage?: boolean
+  // Raw fetch status from React Query - used for scroll position restoration timing
+  // This fires immediately when fetch completes, before the blocking buffer expires
+  rawIsFetchingNextPage?: boolean
   // Callback to expose manual scroll state to parent
   onManualScrollStateChange?: (isManualScrolling: boolean) => void
 }

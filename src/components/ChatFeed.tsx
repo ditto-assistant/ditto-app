@@ -80,23 +80,65 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let prevScrollTopRef = 0
   let scrollHeightRef = 0
 
-  // Track pagination state changes to block scroll during and after pagination
-  // Using a signal ensures all effects read the CURRENT value, not a captured closure value
+  // Pagination scroll preservation: capture position before loading, restore after
+  let paginationScrollHeightRef = 0
+  let paginationScrollTopRef = 0
+  let prevRawIsFetchingNextPageRef = false
+
+  // Track COMBINED isFetchingNextPage for blocking scroll-to-bottom
   createEffect(() => {
     const currentlyFetching = props.isFetchingNextPage ?? false
 
     if (currentlyFetching && !prevIsFetchingNextPageRef) {
-      // Pagination just started - set blocking flag immediately
+      // Pagination blocking started - set flag
       setIsPaginationBlocked(true)
+      // Capture scroll position when blocking starts (user clicked button)
+      if (scrollContainerRef) {
+        paginationScrollHeightRef = scrollContainerRef.scrollHeight
+        paginationScrollTopRef = scrollContainerRef.scrollTop
+      }
     } else if (!currentlyFetching && prevIsFetchingNextPageRef) {
-      // Pagination just ended - keep blocking for a short time to let scroll effects settle
-      const timeout = setTimeout(() => {
-        setIsPaginationBlocked(false)
-      }, 500)
-      addTimeout(timeout)
+      // Pagination blocking ended - clear flag after a few frames to let scroll settle
+      // Using nested RAFs instead of setTimeout for better alignment with render cycle
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            setIsPaginationBlocked(false)
+          })
+        })
+      })
     }
 
     prevIsFetchingNextPageRef = currentlyFetching
+  })
+
+  // Track RAW isFetchingNextPage for scroll position restoration
+  // This fires immediately when React Query fetch completes (before blocking buffer expires)
+  createEffect(() => {
+    const rawCurrentlyFetching = props.rawIsFetchingNextPage ?? false
+
+    if (!rawCurrentlyFetching && prevRawIsFetchingNextPageRef) {
+      // Fetch just completed - restore scroll position immediately
+      // New content was prepended at top, so add the height difference to scrollTop
+      if (scrollContainerRef && paginationScrollHeightRef > 0) {
+        // Use requestAnimationFrame to ensure DOM has updated with new content
+        requestAnimationFrame(() => {
+          if (!scrollContainerRef) return
+          const newScrollHeight = scrollContainerRef.scrollHeight
+          const heightDifference = newScrollHeight - paginationScrollHeightRef
+
+          // Adjust scroll position to compensate for content added above
+          scrollContainerRef.scrollTop =
+            paginationScrollTopRef + heightDifference
+
+          // Reset refs
+          paginationScrollHeightRef = 0
+          paginationScrollTopRef = 0
+        })
+      }
+    }
+
+    prevRawIsFetchingNextPageRef = rawCurrentlyFetching
   })
 
   // Define clearAllScrollFlags inside this component to access onManualScrollStateChange
@@ -903,12 +945,23 @@ const ChatFeed: Component = () => {
 
   // Clear the pagination blocking flag after pagination completes
   createEffect(() => {
-    // When isFetchingNextPage transitions from true to false, clear our blocking flag after delay
+    // When isFetchingNextPage transitions from true to false, clear our blocking flag after a few frames
     if (!conversationHistory.isFetchingNextPage && isPaginatingNow()) {
-      const timeout = setTimeout(() => {
-        setIsPaginatingNow(false)
-      }, 500)
-      return () => clearTimeout(timeout)
+      // Using nested RAFs instead of setTimeout for better alignment with render cycle
+      let cancelled = false
+      requestAnimationFrame(() => {
+        if (cancelled) return
+        requestAnimationFrame(() => {
+          if (cancelled) return
+          requestAnimationFrame(() => {
+            if (cancelled) return
+            setIsPaginatingNow(false)
+          })
+        })
+      })
+      return () => {
+        cancelled = true
+      }
     }
   })
 
@@ -951,6 +1004,7 @@ const ChatFeed: Component = () => {
             isFetchingNextPage={
               conversationHistory.isFetchingNextPage || isPaginatingNow()
             }
+            rawIsFetchingNextPage={conversationHistory.isFetchingNextPage}
             onManualScrollStateChange={(isManualScrolling) => {
               manualScrollStateRef = isManualScrolling
             }}
