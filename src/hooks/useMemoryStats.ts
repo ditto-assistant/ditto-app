@@ -1,9 +1,5 @@
-import { useQuery } from "@tanstack/solid-query"
-import { getTopSubjects } from "@/api/kg"
 import { Subject } from "@/types/common"
-import { useAuth } from "./useAuth"
-
-const ONE_HOUR_MS = 1000 * 60 * 60
+import { useTopSubjects } from "./useTopSubjects"
 
 export interface MemoryStats {
   topSubjects: Subject[]
@@ -11,52 +7,25 @@ export interface MemoryStats {
   error: string | null
 }
 
-export function createMemoryStats(limit: number = 15): MemoryStats {
-  const { user } = useAuth()
-
-  const query = useQuery<{ topSubjects: Subject[] }, Error>(() => ({
-    queryKey: ["memory-stats", user()?.uid, limit],
-    enabled: !!user()?.uid,
-    staleTime: ONE_HOUR_MS, // 1 hour cache (persisted to IndexedDB)
-    gcTime: ONE_HOUR_MS,
-    refetchOnMount: false, // Don't refetch if data is cached
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    queryFn: async () => {
-      if (!user()?.uid) {
-        return { topSubjects: [] }
-      }
-
-      // Use V1 GET endpoint for HTTP caching support
-      const topSubjectsResult = await getTopSubjects({
-        userID: user()!.uid,
-        limit,
-      })
-
-      let topSubjects: Subject[] = []
-      if (topSubjectsResult.err) {
-        // Don't fail the whole query if subjects fail; log and continue
-        console.warn("Failed to fetch top subjects:", topSubjectsResult.err)
-      } else if (topSubjectsResult.ok) {
-        topSubjects = topSubjectsResult.ok.results
-      }
-
-      return {
-        topSubjects,
-      }
-    },
-  }))
+/**
+ * Memory stats hook that derives from useTopSubjects.
+ * Returns the top 15 subjects for AI context.
+ *
+ * @param _limit - Deprecated, kept for backwards compatibility. Always uses 15.
+ */
+export function createMemoryStats(_limit: number = 15): MemoryStats {
+  const topSubjectsQuery = useTopSubjects()
 
   // Use getters to preserve SolidJS reactivity - NEVER destructure this return value
   return {
     get topSubjects() {
-      return query.data?.topSubjects ?? []
+      return topSubjectsQuery.topSubjects()
     },
     get loading() {
-      return query.isLoading
+      return topSubjectsQuery.isLoading()
     },
     get error() {
-      return query.error ? query.error.message : null
+      return topSubjectsQuery.error()
     },
   }
 }

@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/solid-query"
 import {
   Brain,
   Check,
@@ -12,7 +11,6 @@ import {
 import { Component, createEffect, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
-  getTopSubjects,
   renameSubject,
   searchSubjects,
   updateSubjectDescription,
@@ -22,11 +20,10 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
 import { createMemoryCount } from "@/hooks/useMemoryCount"
+import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { getPlatformInfo } from "@/lib/platform"
 import { Subject } from "@/types/common"
 import "@/components/modals/MemoryNetwork.css"
-
-const ONE_HOUR_MS = 1000 * 60 * 60
 
 interface SubjectsManagementViewProps {
   onSubjectClick: (subject: Subject) => void
@@ -38,36 +35,14 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
   props
 ) => {
   const { user } = useAuth()
-  const limit = 20
 
-  // Use Solid Query for initial subjects load (cached, deduplicated)
-  const initialSubjectsQuery = useQuery(() => ({
-    queryKey: ["top-subjects", user()?.uid, limit],
-    queryFn: async () => {
-      const result = await getTopSubjects({
-        userID: user()!.uid,
-        limit,
-        offset: 0,
-      })
-      if (result.err) {
-        throw new Error(result.err)
-      }
-      return result.ok?.results ?? []
-    },
-    enabled: !!user()?.uid,
-    staleTime: ONE_HOUR_MS,
-    gcTime: ONE_HOUR_MS,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-  }))
+  // Use shared top subjects hook (same query as useMemoryStats)
+  const topSubjectsQuery = useTopSubjects()
 
-  // Local state for pagination and search results (extends initial query data)
-  const [localSubjects, setLocalSubjects] = createSignal<Subject[] | null>(null)
+  // Local state for search results (overrides query data when searching)
+  const [searchResults, setSearchResults] = createSignal<Subject[] | null>(null)
   const [searchQuery, setSearchQuery] = createSignal("")
   const [isSearching, setIsSearching] = createSignal(false)
-  const [offset, setOffset] = createSignal(0)
-  const [hasMore, setHasMore] = createSignal(true)
-  const [loadingMore, setLoadingMore] = createSignal(false)
   const [editingSubjectId, setEditingSubjectId] = createSignal<string | null>(
     null
   )
@@ -81,41 +56,15 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
   let searchTimeoutRef: ReturnType<typeof setTimeout> | null = null
   const { count: totalMemoryCount } = createMemoryCount()
 
-  // Derive subjects: use local state if set (pagination/search), else use query data
-  const subjects = () => localSubjects() ?? initialSubjectsQuery.data ?? []
+  // Derive subjects: use search results if searching, else use query data
+  const subjects = () => searchResults() ?? topSubjectsQuery.subjects()
   const loading = () =>
-    initialSubjectsQuery.isLoading || (isSearching() && subjects().length === 0)
+    topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)
 
-  const loadMoreSubjects = async () => {
-    if (!user()?.uid || loadingMore() || isSearching() || !hasMore()) return
-
-    setLoadingMore(true)
-    try {
-      const newOffset = offset() + limit
-      const result = await getTopSubjects({
-        userID: user()!.uid,
-        limit,
-        offset: newOffset,
-      })
-
-      if (result.err) {
-        toast.error(`Failed to load more subjects: ${result.err}`)
-        return
-      }
-
-      if (result.ok) {
-        // Merge with existing subjects (use localSubjects if set, else query data)
-        const currentSubjects = subjects()
-        setLocalSubjects([...currentSubjects, ...result.ok.results])
-        setHasMore(result.ok.results.length === limit)
-        setOffset(newOffset)
-      }
-    } catch (error) {
-      console.error("Error loading more subjects:", error)
-      toast.error("Failed to load more subjects")
-    } finally {
-      setLoadingMore(false)
-    }
+  // Load more uses the infinite query's fetchNextPage
+  const loadMoreSubjects = () => {
+    if (searchQuery()) return // Don't paginate during search
+    topSubjectsQuery.fetchNextPage()
   }
 
   const performSearch = async (query: string) => {
@@ -136,9 +85,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
       }
 
       if (result.ok) {
-        setLocalSubjects(result.ok.results)
-        setHasMore(false) // Search results don't paginate
-        setOffset(0)
+        setSearchResults(result.ok.results)
       }
     } catch (error) {
       console.error("Error searching subjects:", error)
@@ -161,10 +108,8 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
         performSearch(query)
       }, 300)
     } else {
-      // Reset to query data when search is cleared (null triggers fallback to query data)
-      setLocalSubjects(null)
-      setOffset(0)
-      setHasMore(true)
+      // Reset to query data when search is cleared
+      setSearchResults(null)
     }
 
     return () => {
@@ -204,13 +149,8 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
       if (result.ok) {
         toast.success("Subject renamed successfully!")
-        // Update the subject in the list
-        const updatedSubjects = subjects().map((s) =>
-          s.id === currentEditingId
-            ? { ...s, subjectText: result.ok!.subject.subjectText }
-            : s
-        )
-        setLocalSubjects(updatedSubjects)
+        // Refetch to update the cache
+        topSubjectsQuery.refetch()
         cancelEditing()
       }
     } catch (error) {
@@ -263,13 +203,8 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
       if (result.ok) {
         toast.success("Description updated successfully!")
-        // Update the subject in the list
-        const updatedSubjects = subjects().map((s) =>
-          s.id === currentDescId
-            ? { ...s, description: result.ok!.subject.description }
-            : s
-        )
-        setLocalSubjects(updatedSubjects)
+        // Refetch to update the cache
+        topSubjectsQuery.refetch()
         cancelEditingDescription()
       }
     } catch (error) {
@@ -578,7 +513,13 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
         </Show>
 
         {/* Load More Button */}
-        <Show when={!searchQuery() && hasMore() && !loadingMore()}>
+        <Show
+          when={
+            !searchQuery() &&
+            topSubjectsQuery.hasNextPage() &&
+            !topSubjectsQuery.isFetchingNextPage()
+          }
+        >
           <div class="p-4 border-t border-border">
             <Button variant="outline" onClick={loadMoreSubjects} class="w-full">
               Load More Subjects
@@ -586,7 +527,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
           </div>
         </Show>
 
-        <Show when={loadingMore()}>
+        <Show when={topSubjectsQuery.isFetchingNextPage()}>
           <div class="p-4 text-center">
             <Loader2 class="h-5 w-5 animate-spin text-muted-foreground mx-auto" />
           </div>
