@@ -1,8 +1,8 @@
-# Cmd+Enter Event Propagation Fix
+# Cmd+Enter Event Propagation Fix & Query Cache Optimization
 
 **Author**: Peyton-Spencer\
 **Date**: 2026-01-11\
-**Topics Covered**: Event handling, keyboard shortcuts, SolidJS, event propagation, bug fix
+**Topics Covered**: Event handling, keyboard shortcuts, SolidJS, event propagation, TanStack Query cache management, optimistic UI updates
 
 ---
 
@@ -21,7 +21,11 @@
 
 ## Executive Summary
 
-Fixed a critical event propagation bug where pressing `Cmd+Enter` (or `Ctrl+Enter`) in the Memory Sidebar's description editor was incorrectly triggering a message send in the main Chat Composer. The root cause was a global window listener in `ComposeModal.tsx` that was always active regardless of whether the modal was open, and didn't verify focus was within its own textarea.
+Fixed two related issues in the Memory Subjects sidebar:
+
+1. **Event Propagation Bug**: Pressing `Cmd+Enter` in the Memory Sidebar's description editor was incorrectly triggering a message send in the main Chat Composer. The root cause was a global window listener in `ComposeModal.tsx` that was always active regardless of whether the modal was open.
+
+2. **Cache Update Optimization**: After saving subject name or description changes, the UI wasn't updating immediately because the code was calling `refetch()` instead of updating the query cache directly. Replaced with `setQueryData` for instant UI updates without extra network requests.
 
 [back to top](#table-of-contents)
 
@@ -32,6 +36,8 @@ Fixed a critical event propagation bug where pressing `Cmd+Enter` (or `Ctrl+Ente
 - Identified root cause: `ComposeModal.tsx` had an always-active global `window.addEventListener` for `Cmd+Enter`
 - Fixed `ComposeModal.tsx` to only listen when the modal is open and focus is on its textarea
 - Added defense-in-depth by adding `stopPropagation()` to sidebar keydown handlers
+- Added `updateSubjectInCache` function to `useTopSubjects` hook for direct cache manipulation
+- Replaced `refetch()` calls with `setQueryData` for instant UI updates
 - All changes pass linting with no errors
 
 [back to top](#table-of-contents)
@@ -123,10 +129,64 @@ const handleDescriptionKeyDown = (e: KeyboardEvent) => {
 
 ---
 
+### useTopSubjects.ts - Cache Update Function
+
+Added a new `updateSubjectInCache` function that updates subjects directly in the TanStack Query cache without refetching:
+
+```typescript
+const updateSubjectInCache = (
+  subjectId: string,
+  updates: Partial<Pick<Subject, "subjectText" | "description">>
+) => {
+  const uid = user()?.uid
+  if (!uid) return
+
+  queryClient.setQueryData(
+    ["top-subjects", uid],
+    (oldData) => {
+      if (!oldData) return oldData
+      return {
+        ...oldData,
+        pages: oldData.pages.map((page) => ({
+          ...page,
+          results: page.results.map((subject) =>
+            subject.id === subjectId ? { ...subject, ...updates } : subject
+          ),
+        })),
+      }
+    }
+  )
+}
+```
+
+This handles the nested pages structure of an infinite query, updating the correct subject across all loaded pages.
+
+### SubjectsManagementView.tsx - Using Cache Updates
+
+Replaced `topSubjectsQuery.refetch()` with direct cache updates:
+
+**Before:**
+```typescript
+topSubjectsQuery.refetch()  // Makes an extra GET request
+```
+
+**After:**
+```typescript
+topSubjectsQuery.updateSubjectInCache(currentEditingId, {
+  subjectText: currentEditingText.trim(),
+})
+// UI updates instantly, no network request
+```
+
+[back to top](#table-of-contents)
+
+---
+
 ## Code References
 
 - Frontend: [`src/components/modals/ComposeModal.tsx`](../../src/components/modals/ComposeModal.tsx) - Fixed global keyboard listener to respect modal open state and focus
-- Frontend: [`src/components/modals/MemoriesDashboard/SubjectsManagementView.tsx`](../../src/components/modals/MemoriesDashboard/SubjectsManagementView.tsx) - Added event propagation prevention to keydown handlers
+- Frontend: [`src/components/modals/MemoriesDashboard/SubjectsManagementView.tsx`](../../src/components/modals/MemoriesDashboard/SubjectsManagementView.tsx) - Added event propagation prevention to keydown handlers, replaced refetch with cache updates
+- Frontend: [`src/hooks/useTopSubjects.ts`](../../src/hooks/useTopSubjects.ts) - Added `updateSubjectInCache` function for direct query cache manipulation
 
 [back to top](#table-of-contents)
 
@@ -146,6 +206,12 @@ const handleDescriptionKeyDown = (e: KeyboardEvent) => {
 
 **Solution**: By returning early when `!isOpen()`, the `onCleanup` from a previous reactive run handles removing the old listener, and no new listener is added when closed. When `isOpen()` becomes true, a fresh listener is registered.
 
+### Challenge 3: Updating Infinite Query Cache
+
+**Problem**: After saving subject changes, the UI wasn't updating because `refetch()` was being called, but users expected instant feedback. Also, `refetch()` makes an unnecessary network request.
+
+**Solution**: Created an `updateSubjectInCache` function that uses `queryClient.setQueryData` to update the subject in place. The tricky part was handling the nested pages structure of an infinite query - each page has a `results` array, so we need to map through all pages and update the matching subject.
+
 [back to top](#table-of-contents)
 
 ---
@@ -158,6 +224,8 @@ const handleDescriptionKeyDown = (e: KeyboardEvent) => {
 | Add `activeElement` check | Extra safety to ensure the shortcut only fires when focus is explicitly on the modal's textarea |
 | Add `stopPropagation()` to sidebar handlers | Defense-in-depth pattern prevents events from bubbling to any other listeners |
 | Also add `preventDefault()` to sidebar handlers | Ensures default browser behavior doesn't interfere with custom handling |
+| Use `setQueryData` instead of `refetch()` | Instant UI updates without extra network requests; better UX and performance |
+| Add `updateSubjectInCache` to hook | Encapsulates cache update logic, keeps query key management centralized |
 
 [back to top](#table-of-contents)
 
@@ -200,11 +268,18 @@ Manual verification checklist:
    - ✅ Should cancel editing
    - ✅ Should NOT affect other components
 
+### Iteration Cycles
+
+| Iteration | Focus                  | Changes             | Result    |
+| --------- | ---------------------- | ------------------- | --------- |
+| 1         | Event propagation fix | Gated ComposeModal listener on `isOpen()` and `activeElement`, added `stopPropagation()` to sidebar handlers | Event leak fixed ✅ |
+| 2         | Cache optimization | Added `updateSubjectInCache` to hook, replaced `refetch()` with `setQueryData` | Instant UI updates ✅ |
+
 ### Linting Results
 
 ```
-$ biome lint src/components/modals/ComposeModal.tsx src/components/modals/MemoriesDashboard/SubjectsManagementView.tsx
-Checked 2 files in 26ms. No fixes applied.
+$ biome lint src/hooks/useTopSubjects.ts src/components/modals/ComposeModal.tsx src/components/modals/MemoriesDashboard/SubjectsManagementView.tsx
+Checked 3 files in 29ms. No fixes applied.
 ```
 
 [back to top](#table-of-contents)
@@ -216,5 +291,6 @@ Checked 2 files in 26ms. No fixes applied.
 1. **Manual QA**: Verify the fix in the running application with the test cases listed above
 2. **Consider audit**: Review other global keyboard listeners in the app for similar issues
 3. **Pattern documentation**: Consider adding a guideline about always gating global listeners on component visibility/focus state
+4. **Extend cache pattern**: Apply `updateSubjectInCache` pattern to other mutation operations that need instant feedback
 
 [back to top](#table-of-contents)

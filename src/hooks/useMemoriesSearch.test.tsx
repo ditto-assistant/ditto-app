@@ -167,18 +167,29 @@ describe("memoriesKeys", () => {
     expect(key1).toEqual(key2)
   })
 
-  it("generates correct topSubjectsMemories key", () => {
+  it("generates correct topSubjectsMemories key with IDs", () => {
     const key = memoriesKeys.topSubjectsMemories(
       "user-123",
-      ["subject1", "subject2"],
-      "fallback"
+      ["id1", "id2"],
+      true
     )
     expect(key).toEqual([
       "memories",
       "top-subjects",
       "user-123",
-      "subject1|subject2",
-      "fallback",
+      "id1|id2",
+      "with-fallback",
+    ])
+  })
+
+  it("generates correct topSubjectsMemories key without fallback", () => {
+    const key = memoriesKeys.topSubjectsMemories("user-123", ["id1"], false)
+    expect(key).toEqual([
+      "memories",
+      "top-subjects",
+      "user-123",
+      "id1",
+      "no-fallback",
     ])
   })
 })
@@ -258,9 +269,12 @@ describe("useTopSubjectsMemories", () => {
     queryState.error = null
   })
 
-  it("configures query with subject texts", () => {
+  it("configures query with subjects", () => {
     useTopSubjectsMemories(
-      () => ["subject1", "subject2"],
+      () => [
+        { id: "1", subjectText: "subject1" },
+        { id: "2", subjectText: "subject2" },
+      ],
       () => undefined
     )
 
@@ -282,7 +296,7 @@ describe("useTopSubjectsMemories", () => {
     mocks.useAuth.mockReturnValue({ user: () => null })
 
     useTopSubjectsMemories(
-      () => ["subject1"],
+      () => [{ id: "1", subjectText: "subject1" }],
       () => undefined
     )
 
@@ -296,7 +310,10 @@ describe("useTopSubjectsMemories", () => {
     })
 
     useTopSubjectsMemories(
-      () => ["subject1", "subject2"],
+      () => [
+        { id: "1", subjectText: "subject1" },
+        { id: "2", subjectText: "subject2" },
+      ],
       () => undefined
     )
 
@@ -311,7 +328,7 @@ describe("useTopSubjectsMemories", () => {
 
   it("configures query with fallback prompt parameter", () => {
     useTopSubjectsMemories(
-      () => ["subject1"],
+      () => [{ id: "1", subjectText: "subject1" }],
       () => "fallback prompt"
     )
 

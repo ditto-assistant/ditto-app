@@ -67,6 +67,25 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
     topSubjectsQuery.fetchNextPage()
   }
 
+  // Helper to update a subject in both query cache and search results
+  const updateSubjectLocally = (updatedSubject: Subject) => {
+    // Update query cache
+    topSubjectsQuery.updateSubjectInCache(updatedSubject.id, {
+      subjectText: updatedSubject.subjectText,
+      description: updatedSubject.description,
+    })
+
+    // Also update search results if we're in search mode
+    const currentSearchResults = searchResults()
+    if (currentSearchResults) {
+      setSearchResults(
+        currentSearchResults.map((s) =>
+          s.id === updatedSubject.id ? updatedSubject : s
+        )
+      )
+    }
+  }
+
   const performSearch = async (query: string) => {
     if (!user()?.uid || !query.trim()) return
 
@@ -149,9 +168,8 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
       if (result.ok) {
         toast.success("Subject renamed successfully!")
-        topSubjectsQuery.updateSubjectInCache(currentEditingId, {
-          subjectText: currentEditingText.trim(),
-        })
+        // Use the API response to update cache and search results
+        updateSubjectLocally(result.ok.subject)
         cancelEditing()
       }
     } catch (error) {
@@ -204,9 +222,8 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
       if (result.ok) {
         toast.success("Description updated successfully!")
-        topSubjectsQuery.updateSubjectInCache(currentDescId, {
-          description: currentDescText.trim(),
-        })
+        // Use the API response to update cache and search results
+        updateSubjectLocally(result.ok.subject)
         cancelEditingDescription()
       }
     } catch (error) {

@@ -49,9 +49,13 @@ export default function MemoriesDashboardContent(
 
   let fitGraphRef: (() => void) | null = null
 
-  // Extract subject texts for the cached hook
-  const subjectTexts = createMemo(() =>
-    memoryStats.topSubjects.slice(0, 10).map((s) => s.subjectText)
+  // Extract subjects (id + text) for the cached hook
+  // Using IDs in query key ensures cache stability when subjects are renamed
+  const topSubjectsForMemories = createMemo(() =>
+    memoryStats.topSubjects.slice(0, 10).map((s) => ({
+      id: s.id,
+      subjectText: s.subjectText,
+    }))
   )
 
   // Build fallback prompt for embedding search if not enough results
@@ -68,7 +72,10 @@ export default function MemoriesDashboardContent(
 
   // Use cached hook for top subjects memories (persisted in IndexedDB)
   // IMPORTANT: Don't destructure - access properties directly to maintain reactivity
-  const topSubjectsResult = useTopSubjectsMemories(subjectTexts, fallbackPrompt)
+  const topSubjectsResult = useTopSubjectsMemories(
+    topSubjectsForMemories,
+    fallbackPrompt
+  )
 
   // Search state for manual searches
   const [searchState, setSearchState] = createSignal<{

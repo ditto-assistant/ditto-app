@@ -16,17 +16,18 @@ export const memoriesKeys = {
     ] as const,
   byId: (userID: string, pairID: string) =>
     [...memoriesKeys.all, "byId", userID, pairID] as const,
+  // Use subject IDs for cache key stability (IDs don't change when subjects are renamed)
   topSubjectsMemories: (
     userID: string,
-    subjectTexts: string[],
-    fallbackPrompt?: string
+    subjectIds: string[],
+    hasFallback: boolean
   ) =>
     [
       ...memoriesKeys.all,
       "top-subjects",
       userID,
-      [...subjectTexts].sort().join("|"),
-      fallbackPrompt ?? "",
+      [...subjectIds].sort().join("|"),
+      hasFallback ? "with-fallback" : "no-fallback",
     ] as const,
 }
 
@@ -151,6 +152,11 @@ interface UseTopSubjectsMemoriesResult {
   refetch: () => void
 }
 
+interface SubjectForMemories {
+  id: string
+  subjectText: string
+}
+
 /**
  * Hook to load memories for top subjects with caching.
  * This consolidates the batch load for the Memories Dashboard.
@@ -158,25 +164,32 @@ interface UseTopSubjectsMemoriesResult {
  * IMPORTANT: Pass accessor functions (memos/signals), NOT destructured values.
  * This ensures reactivity when the underlying data changes.
  *
- * @param subjectTextsAccessor - Accessor function returning array of subject texts
+ * The query key uses subject IDs (stable) so renaming a subject doesn't
+ * invalidate the cache and trigger an expensive refetch.
+ *
+ * @param subjectsAccessor - Accessor function returning array of subjects with id and text
  * @param fallbackPromptAccessor - Accessor function returning optional fallback prompt
  */
 export function useTopSubjectsMemories(
-  subjectTextsAccessor: () => string[],
+  subjectsAccessor: () => SubjectForMemories[],
   fallbackPromptAccessor: () => string | undefined
 ): UseTopSubjectsMemoriesResult {
   const { user } = useAuth()
 
   const query = useQuery(() => {
     // Access values inside the reactive context so changes are tracked
-    const subjectTexts = subjectTextsAccessor()
+    const subjects = subjectsAccessor()
     const fallbackPrompt = fallbackPromptAccessor()
+
+    // Use IDs for cache key (stable), texts for API call
+    const subjectIds = subjects.map((s) => s.id)
+    const subjectTexts = subjects.map((s) => s.subjectText)
 
     return {
       queryKey: memoriesKeys.topSubjectsMemories(
         user()?.uid ?? "",
-        subjectTexts,
-        fallbackPrompt
+        subjectIds,
+        !!fallbackPrompt
       ),
       queryFn: async (): Promise<TopSubjectsMemoriesData> => {
         if (!user()?.uid || subjectTexts.length === 0) {

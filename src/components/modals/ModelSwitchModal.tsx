@@ -1,6 +1,7 @@
-import { Check, Eye, Loader2, Zap } from "lucide-solid"
-import { createEffect, createMemo, For, Show } from "solid-js"
+import { Brain, Check, ImageIcon, Loader2, Zap } from "lucide-solid"
+import { createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
+import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
 import {
   Dialog,
   DialogContent,
@@ -9,9 +10,11 @@ import {
 } from "@/components/ui/dialog"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
+
+const LONG_PRESS_DURATION = 400 // ms
 
 interface ModelSwitchModalProps {
   isOpen: boolean
@@ -27,23 +30,22 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const modelPrefs = useModelPreferences()
   const { isMobile } = getPlatformInfo()
 
-  // Sort models: selected first, then by speed/intelligence
-  const sortedModels = createMemo(() => {
+  // Track which model's detail sheet is open (for long press)
+  const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
+
+  // Models sorted by intelligence then speed - stable order, not affected by selection
+  const sortedModels = () => {
     const models = promptModels()
     if (!models.length) return []
 
-    const currentModel = modelPrefs.preferences?.mainModel
     return [...models].sort((a, b) => {
-      // Selected model first
-      if (a.name === currentModel) return -1
-      if (b.name === currentModel) return 1
-      // Then by intelligence (desc), then speed (desc)
+      // Sort by intelligence (desc), then speed (desc)
       if (b.intelligenceLevel !== a.intelligenceLevel) {
         return b.intelligenceLevel - a.intelligenceLevel
       }
       return b.speedLevel - a.speedLevel
     })
-  })
+  }
 
   const handleSelectModel = (modelName: string) => {
     if (modelName === modelPrefs.preferences?.mainModel) {
@@ -56,60 +58,74 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   }
 
   return (
-    <Dialog
-      open={props.isOpen}
-      onOpenChange={(open) => !open && props.onClose()}
-    >
-      <DialogContent
-        hideCloseButton={isMobile}
-        class={cn(
-          "flex flex-col gap-0 p-0 overflow-hidden",
-          isMobile
-            ? "fixed bottom-0 left-0 right-0 top-auto max-h-[70vh] w-full max-w-none rounded-t-2xl rounded-b-none border-t translate-x-0 translate-y-0"
-            : "max-w-md max-h-[60vh]"
-        )}
-        style={
-          isMobile
-            ? {
-                "padding-bottom": "env(safe-area-inset-bottom)",
-              }
-            : undefined
-        }
+    <>
+      <Dialog
+        open={props.isOpen}
+        onOpenChange={(open) => !open && props.onClose()}
       >
-        <DialogHeader class="px-4 py-3 border-b sticky top-0 bg-background z-10">
-          <DialogTitle class="text-base font-semibold">Models</DialogTitle>
-        </DialogHeader>
+        <DialogContent
+          hideCloseButton={isMobile}
+          class={cn(
+            "flex flex-col gap-0 p-0 overflow-hidden",
+            isMobile
+              ? "fixed bottom-0 left-0 right-0 top-auto max-h-[70vh] w-full max-w-none rounded-t-2xl rounded-b-none border-t translate-x-0 translate-y-0"
+              : "max-w-md max-h-[60vh]"
+          )}
+          style={
+            isMobile
+              ? {
+                  "padding-bottom": "env(safe-area-inset-bottom)",
+                }
+              : undefined
+          }
+        >
+          <DialogHeader class="px-4 py-3 border-b sticky top-0 bg-background z-10">
+            <DialogTitle class="text-base font-semibold">Models</DialogTitle>
+          </DialogHeader>
 
-        <div class="flex-1 overflow-y-auto overscroll-contain">
-          <Show
-            when={!isLoadingPromptModels()}
-            fallback={
-              <div class="flex items-center justify-center py-12">
-                <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />
+          <div class="flex-1 overflow-y-auto overscroll-contain">
+            <Show
+              when={!isLoadingPromptModels()}
+              fallback={
+                <div class="flex items-center justify-center py-12">
+                  <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />
+                </div>
+              }
+            >
+              <div class="py-1">
+                <For each={sortedModels()}>
+                  {(model) => (
+                    <ModelItem
+                      model={model}
+                      isSelected={
+                        model.name === modelPrefs.preferences?.mainModel
+                      }
+                      isPending={
+                        modelPrefs.isPending &&
+                        modelPrefs.pendingModel === model.name
+                      }
+                      onSelect={() => handleSelectModel(model.name)}
+                      onLongPress={() => setDetailModel(model)}
+                    />
+                  )}
+                </For>
               </div>
-            }
-          >
-            <div class="py-1">
-              <For each={sortedModels()}>
-                {(model) => (
-                  <ModelItem
-                    model={model}
-                    isSelected={
-                      model.name === modelPrefs.preferences?.mainModel
-                    }
-                    isPending={
-                      modelPrefs.isPending &&
-                      modelPrefs.pendingModel === model.name
-                    }
-                    onSelect={() => handleSelectModel(model.name)}
-                  />
-                )}
-              </For>
-            </div>
-          </Show>
-        </div>
-      </DialogContent>
-    </Dialog>
+            </Show>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Model Detail Sheet (triggered by long-press) */}
+      <ModelDetailSheet
+        model={detailModel()}
+        isOpen={!!detailModel()}
+        onClose={() => setDetailModel(null)}
+        onViewDetails={() => {
+          // Could navigate to full settings, for now just close
+          setDetailModel(null)
+        }}
+      />
+    </>
   )
 }
 
@@ -118,40 +134,121 @@ interface ModelItemProps {
   isSelected: boolean
   isPending: boolean
   onSelect: () => void
+  onLongPress: () => void
 }
 
 function ModelItem(props: ModelItemProps) {
-  const getSpeedLabel = (level: number) => {
-    if (level >= 5) return "Insane"
-    if (level >= 4) return "Fast"
-    if (level >= 3) return "Medium"
-    return "Slow"
+  const { isMobile } = getPlatformInfo()
+  const imageCount = () => props.model.attachableImageCount
+
+  // Long press handling
+  let longPressTimer: ReturnType<typeof setTimeout> | null = null
+  let isLongPress = false
+
+  const handlePointerDown = () => {
+    if (!isMobile) return
+    isLongPress = false
+    longPressTimer = setTimeout(() => {
+      isLongPress = true
+      triggerHaptic(HapticPattern.Medium)
+      props.onLongPress()
+    }, LONG_PRESS_DURATION)
   }
 
-  const hasVision = () => props.model.attachableImageCount > 0
+  const handlePointerUp = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer)
+      longPressTimer = null
+    }
+  }
+
+  const handlePointerLeave = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer)
+      longPressTimer = null
+    }
+  }
+
+  const handleClick = () => {
+    if (isMobile && isLongPress) {
+      isLongPress = false
+      return
+    }
+    props.onSelect()
+  }
+
+  onCleanup(() => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer)
+    }
+  })
 
   return (
     <button
       type="button"
-      onClick={props.onSelect}
+      onClick={handleClick}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={handlePointerLeave}
+      onPointerCancel={handlePointerLeave}
       class={cn(
-        "w-full flex items-center gap-3 px-4 py-3 text-left transition-colors",
+        "w-full flex items-center gap-3 px-4 py-3 text-left transition-colors select-none",
         "hover:bg-accent focus:bg-accent focus:outline-none",
         props.isSelected && "bg-accent/50"
       )}
     >
       <div class="flex-1 min-w-0">
         <div class="font-medium truncate">{props.model.displayName}</div>
-        <div class="flex items-center gap-2 mt-0.5">
-          <span class="text-xs text-muted-foreground flex items-center gap-1">
-            <Zap class="h-3 w-3" />
-            {getSpeedLabel(props.model.speedLevel)}
-          </span>
-          <Show when={hasVision()}>
-            <span class="text-xs text-muted-foreground flex items-center gap-1">
-              <Eye class="h-3 w-3" />
-              Vision
-            </span>
+
+        {/* Stats Row - speed, intelligence, image count */}
+        <div class="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
+          {/* Speed stat */}
+          <div class="flex items-center gap-1" title="Speed">
+            <Zap class="w-3 h-3" />
+            <div class="flex gap-0.5 h-1.5 items-center">
+              <For each={Array.from({ length: 10 }, (_, i) => i)}>
+                {(i) => (
+                  <div
+                    class={cn(
+                      "w-0.5 h-1 rounded-full",
+                      i < props.model.speedLevel
+                        ? "bg-muted-foreground"
+                        : "bg-muted-foreground/30"
+                    )}
+                  />
+                )}
+              </For>
+            </div>
+          </div>
+
+          {/* Intelligence stat */}
+          <div class="flex items-center gap-1" title="Intelligence">
+            <Brain class="w-3 h-3" />
+            <div class="flex gap-0.5 h-1.5 items-center">
+              <For each={Array.from({ length: 10 }, (_, i) => i)}>
+                {(i) => (
+                  <div
+                    class={cn(
+                      "w-0.5 h-1 rounded-full",
+                      i < props.model.intelligenceLevel
+                        ? "bg-muted-foreground"
+                        : "bg-muted-foreground/30"
+                    )}
+                  />
+                )}
+              </For>
+            </div>
+          </div>
+
+          {/* Image attachment count */}
+          <Show when={imageCount() > 0}>
+            <div
+              class="flex items-center gap-1"
+              title={`Supports up to ${imageCount()} image attachments`}
+            >
+              <ImageIcon class="w-3 h-3" />
+              <span class="font-mono">x{imageCount()}</span>
+            </div>
           </Show>
         </div>
       </div>

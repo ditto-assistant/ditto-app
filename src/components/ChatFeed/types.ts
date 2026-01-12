@@ -44,6 +44,8 @@ export interface CustomScrollToBottomProps {
   scrollContainerRefExternal?: Ref<HTMLDivElement | null>
   // Messages array to detect optimistic state
   hasOptimisticMessages?: boolean
+  // Flag to prevent auto-scroll during pagination
+  isPaginating?: boolean
   // Callback to expose manual scroll state to parent
   onManualScrollStateChange?: (isManualScrolling: boolean) => void
 }

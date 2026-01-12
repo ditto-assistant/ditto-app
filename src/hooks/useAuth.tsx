@@ -63,17 +63,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     { initialValue: undefined }
   )
 
-  // Performance timing
-  const authProviderStart = performance.now()
-  console.log(`[PERF] AuthProvider mounting...`)
-
   // Subscribe to auth state changes
   const unsubscribe = auth.onAuthStateChanged(
     (firebaseUser) => {
-      console.log(
-        `[PERF] onAuthStateChanged fired: ${(performance.now() - authProviderStart).toFixed(1)}ms`,
-        firebaseUser ? "user present" : "no user"
-      )
       setUser(firebaseUser)
       setIsLoading(false)
       if (firebaseUser?.photoURL) {
@@ -81,9 +73,6 @@ export const AuthProvider = (props: AuthProviderProps) => {
       }
     },
     (err) => {
-      console.log(
-        `[PERF] onAuthStateChanged error: ${(performance.now() - authProviderStart).toFixed(1)}ms`
-      )
       setError(err as Error)
       setIsLoading(false)
     }

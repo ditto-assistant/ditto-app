@@ -1221,11 +1221,7 @@ export default function SendMessage(props: SendMessageProps) {
       {/* Model switch modal */}
       <ModelSwitchModal
         isOpen={isModelSwitchOpen()}
-        onClose={() => {
-          setIsModelSwitchOpen(false)
-          // Return focus to message input
-          textAreaRef?.focus()
-        }}
+        onClose={() => setIsModelSwitchOpen(false)}
       />
     </div>
   )
