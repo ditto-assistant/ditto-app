@@ -28,11 +28,11 @@ const MobileSkeleton: Component = () => {
   )
 }
 
-/** Widescreen skeleton - main content only (sidebar has its own Suspense boundary) */
+/** Widescreen skeleton - main content only (sidebar handles its own loading inline) */
 const WidescreenSkeleton: Component = () => {
   return (
     <div class="fixed inset-0 flex h-svh overflow-hidden bg-background">
-      {/* Main content area - sidebar will render with its own skeleton via Suspense */}
+      {/* Main content area - sidebar renders immediately with inline loading states */}
       <div class="flex-1 min-w-0 flex flex-col">
         <TopBarSkeleton />
         <ChatFeedSkeleton />
