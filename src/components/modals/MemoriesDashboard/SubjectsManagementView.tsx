@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/solid-query"
 import {
   Brain,
   Check,
@@ -25,6 +26,8 @@ import { getPlatformInfo } from "@/lib/platform"
 import { Subject } from "@/types/common"
 import "@/components/modals/MemoryNetwork.css"
 
+const ONE_HOUR_MS = 1000 * 60 * 60
+
 interface SubjectsManagementViewProps {
   onSubjectClick: (subject: Subject) => void
   onOpenGraph?: () => void
@@ -35,12 +38,36 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
   props
 ) => {
   const { user } = useAuth()
-  const [subjects, setSubjects] = createSignal<Subject[]>([])
-  const [loading, setLoading] = createSignal(true)
+  const limit = 20
+
+  // Use Solid Query for initial subjects load (cached, deduplicated)
+  const initialSubjectsQuery = useQuery(() => ({
+    queryKey: ["top-subjects", user()?.uid, limit],
+    queryFn: async () => {
+      const result = await getTopSubjects({
+        userID: user()!.uid,
+        limit,
+        offset: 0,
+      })
+      if (result.err) {
+        throw new Error(result.err)
+      }
+      return result.ok?.results ?? []
+    },
+    enabled: !!user()?.uid,
+    staleTime: ONE_HOUR_MS,
+    gcTime: ONE_HOUR_MS,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+  }))
+
+  // Local state for pagination and search results (extends initial query data)
+  const [localSubjects, setLocalSubjects] = createSignal<Subject[] | null>(null)
   const [searchQuery, setSearchQuery] = createSignal("")
   const [isSearching, setIsSearching] = createSignal(false)
   const [offset, setOffset] = createSignal(0)
   const [hasMore, setHasMore] = createSignal(true)
+  const [loadingMore, setLoadingMore] = createSignal(false)
   const [editingSubjectId, setEditingSubjectId] = createSignal<string | null>(
     null
   )
@@ -52,48 +79,23 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
   const [saving, setSaving] = createSignal(false)
   const [savingDescription, setSavingDescription] = createSignal(false)
   let searchTimeoutRef: ReturnType<typeof setTimeout> | null = null
-  const limit = 20
   const { count: totalMemoryCount } = createMemoryCount()
 
-  const loadSubjects = async () => {
-    if (!user()?.uid) return
-
-    setLoading(true)
-    try {
-      const result = await getTopSubjects({
-        userID: user()!.uid,
-        limit,
-        offset: 0,
-      })
-
-      if (result.err) {
-        toast.error(`Failed to load subjects: ${result.err}`)
-        return
-      }
-
-      if (result.ok) {
-        setSubjects(result.ok.results)
-        setHasMore(result.ok.results.length === limit)
-        setOffset(0)
-      }
-    } catch (error) {
-      console.error("Error loading subjects:", error)
-      toast.error("Failed to load subjects")
-    } finally {
-      setLoading(false)
-      setIsSearching(false)
-    }
-  }
+  // Derive subjects: use local state if set (pagination/search), else use query data
+  const subjects = () => localSubjects() ?? initialSubjectsQuery.data ?? []
+  const loading = () =>
+    initialSubjectsQuery.isLoading || (isSearching() && subjects().length === 0)
 
   const loadMoreSubjects = async () => {
-    if (!user()?.uid || loading() || isSearching() || !hasMore()) return
+    if (!user()?.uid || loadingMore() || isSearching() || !hasMore()) return
 
-    setLoading(true)
+    setLoadingMore(true)
     try {
+      const newOffset = offset() + limit
       const result = await getTopSubjects({
         userID: user()!.uid,
         limit,
-        offset: offset() + limit,
+        offset: newOffset,
       })
 
       if (result.err) {
@@ -102,15 +104,17 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
       }
 
       if (result.ok) {
-        setSubjects((prev) => [...prev, ...result.ok!.results])
-        setHasMore(result.ok!.results.length === limit)
-        setOffset((prev) => prev + limit)
+        // Merge with existing subjects (use localSubjects if set, else query data)
+        const currentSubjects = subjects()
+        setLocalSubjects([...currentSubjects, ...result.ok.results])
+        setHasMore(result.ok.results.length === limit)
+        setOffset(newOffset)
       }
     } catch (error) {
       console.error("Error loading more subjects:", error)
       toast.error("Failed to load more subjects")
     } finally {
-      setLoading(false)
+      setLoadingMore(false)
     }
   }
 
@@ -132,7 +136,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
       }
 
       if (result.ok) {
-        setSubjects(result.ok.results)
+        setLocalSubjects(result.ok.results)
         setHasMore(false) // Search results don't paginate
         setOffset(0)
       }
@@ -144,12 +148,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
     }
   }
 
-  // Load initial subjects
-  createEffect(() => {
-    loadSubjects()
-  })
-
-  // Debounced search
+  // Debounced search effect
   createEffect(() => {
     if (searchTimeoutRef) {
       clearTimeout(searchTimeoutRef)
@@ -162,9 +161,10 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
         performSearch(query)
       }, 300)
     } else {
-      // Reset to top subjects when search is cleared
+      // Reset to query data when search is cleared (null triggers fallback to query data)
+      setLocalSubjects(null)
       setOffset(0)
-      loadSubjects()
+      setHasMore(true)
     }
 
     return () => {
@@ -205,13 +205,12 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
       if (result.ok) {
         toast.success("Subject renamed successfully!")
         // Update the subject in the list
-        setSubjects((prev) =>
-          prev.map((s) =>
-            s.id === currentEditingId
-              ? { ...s, subject_text: result.ok!.subject.subjectText }
-              : s
-          )
+        const updatedSubjects = subjects().map((s) =>
+          s.id === currentEditingId
+            ? { ...s, subjectText: result.ok!.subject.subjectText }
+            : s
         )
+        setLocalSubjects(updatedSubjects)
         cancelEditing()
       }
     } catch (error) {
@@ -265,13 +264,12 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
       if (result.ok) {
         toast.success("Description updated successfully!")
         // Update the subject in the list
-        setSubjects((prev) =>
-          prev.map((s) =>
-            s.id === currentDescId
-              ? { ...s, description: result.ok!.subject.description }
-              : s
-          )
+        const updatedSubjects = subjects().map((s) =>
+          s.id === currentDescId
+            ? { ...s, description: result.ok!.subject.description }
+            : s
         )
+        setLocalSubjects(updatedSubjects)
         cancelEditingDescription()
       }
     } catch (error) {
@@ -580,7 +578,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
         </Show>
 
         {/* Load More Button */}
-        <Show when={!searchQuery() && hasMore() && !loading()}>
+        <Show when={!searchQuery() && hasMore() && !loadingMore()}>
           <div class="p-4 border-t border-border">
             <Button variant="outline" onClick={loadMoreSubjects} class="w-full">
               Load More Subjects
@@ -588,7 +586,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
           </div>
         </Show>
 
-        <Show when={loading() && subjects().length > 0}>
+        <Show when={loadingMore()}>
           <div class="p-4 text-center">
             <Loader2 class="h-5 w-5 animate-spin text-muted-foreground mx-auto" />
           </div>
