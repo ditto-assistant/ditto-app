@@ -1,4 +1,4 @@
-import { createInfiniteQuery } from "@tanstack/solid-query"
+import { createInfiniteQuery, useQueryClient } from "@tanstack/solid-query"
 import { getTopSubjects } from "@/api/kg"
 import { Subject } from "@/types/common"
 import { useAuth } from "./useAuth"
@@ -23,6 +23,11 @@ export interface TopSubjectsResult {
   error: () => string | null
   /** Refetch the subjects */
   refetch: () => void
+  /** Update a subject in the cache without refetching */
+  updateSubjectInCache: (
+    subjectId: string,
+    updates: Partial<Pick<Subject, "subjectText" | "description">>
+  ) => void
 }
 
 /**
@@ -32,6 +37,7 @@ export interface TopSubjectsResult {
  */
 export function useTopSubjects(): TopSubjectsResult {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
 
   const query = createInfiniteQuery(() => ({
     queryKey: ["top-subjects", user()?.uid],
@@ -67,6 +73,34 @@ export function useTopSubjects(): TopSubjectsResult {
     refetchOnReconnect: false,
   }))
 
+  const updateSubjectInCache = (
+    subjectId: string,
+    updates: Partial<Pick<Subject, "subjectText" | "description">>
+  ) => {
+    const uid = user()?.uid
+    if (!uid) return
+
+    queryClient.setQueryData(
+      ["top-subjects", uid],
+      (
+        oldData:
+          | { pages: { results: Subject[]; nextOffset: number | null }[] }
+          | undefined
+      ) => {
+        if (!oldData) return oldData
+        return {
+          ...oldData,
+          pages: oldData.pages.map((page) => ({
+            ...page,
+            results: page.results.map((subject) =>
+              subject.id === subjectId ? { ...subject, ...updates } : subject
+            ),
+          })),
+        }
+      }
+    )
+  }
+
   return {
     // All subjects from all loaded pages
     subjects: () => query.data?.pages.flatMap((page) => page.results) ?? [],
@@ -78,5 +112,6 @@ export function useTopSubjects(): TopSubjectsResult {
     fetchNextPage: () => query.fetchNextPage(),
     error: () => (query.error ? query.error.message : null),
     refetch: () => query.refetch(),
+    updateSubjectInCache,
   }
 }

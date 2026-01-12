@@ -149,8 +149,9 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
       if (result.ok) {
         toast.success("Subject renamed successfully!")
-        // Refetch to update the cache
-        topSubjectsQuery.refetch()
+        topSubjectsQuery.updateSubjectInCache(currentEditingId, {
+          subjectText: currentEditingText.trim(),
+        })
         cancelEditing()
       }
     } catch (error) {
@@ -203,8 +204,9 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
       if (result.ok) {
         toast.success("Description updated successfully!")
-        // Refetch to update the cache
-        topSubjectsQuery.refetch()
+        topSubjectsQuery.updateSubjectInCache(currentDescId, {
+          description: currentDescText.trim(),
+        })
         cancelEditingDescription()
       }
     } catch (error) {
