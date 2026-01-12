@@ -1,5 +1,5 @@
 import { Route, Router } from "@solidjs/router"
-import { QueryClientProvider } from "@tanstack/solid-query"
+import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import { Brain, Image, Network } from "lucide-solid"
 import {
   Component,
@@ -28,7 +28,6 @@ import UpdateNotification from "@/components/UpdateNotification"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import { ComposeProvider } from "@/contexts/ComposeContext"
-import { MemorySyncProvider } from "@/contexts/MemorySyncContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AuthProvider } from "@/hooks/useAuth"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -50,7 +49,7 @@ import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import Layout from "./components/ui/Layout"
 import { ConversationProvider } from "./hooks/useConversationHistory"
-import { queryClient } from "./lib/queryClient"
+import { persistOptions, queryClient } from "./lib/queryClient"
 
 // Defer service worker registration to avoid blocking Firebase auth
 // Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
@@ -343,7 +342,10 @@ function App() {
   })
 
   return (
-    <QueryClientProvider client={queryClient}>
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={persistOptions}
+    >
       <AuthProvider>
         <MemoryCountProvider>
           <ModelPreferencesProvider>
@@ -356,59 +358,57 @@ function App() {
                         <ServicesProvider>
                           <PromptStorageProvider>
                             <ComposeProvider>
-                              <MemorySyncProvider>
-                                <ReadAloudProvider>
-                                  <MemoryNodeViewerProvider>
-                                    <ModalProvider registry={modalRegistry}>
-                                      <MemoryLinkHandler />
-                                      <ComposeModal />
-                                      <AppErrorBoundary>
-                                        <Router>
+                              <ReadAloudProvider>
+                                <MemoryNodeViewerProvider>
+                                  <ModalProvider registry={modalRegistry}>
+                                    <MemoryLinkHandler />
+                                    <ComposeModal />
+                                    <AppErrorBoundary>
+                                      <Router>
+                                        <Route
+                                          path="/"
+                                          component={(props) => (
+                                            <RouterErrorBoundary>
+                                              {props.children}
+                                            </RouterErrorBoundary>
+                                          )}
+                                        >
+                                          <Route
+                                            path="/login"
+                                            component={() => (
+                                              <Layout class="login-layout">
+                                                <Suspense
+                                                  fallback={
+                                                    <FullScreenSpinner />
+                                                  }
+                                                >
+                                                  <Login />
+                                                </Suspense>
+                                              </Layout>
+                                            )}
+                                          />
                                           <Route
                                             path="/"
-                                            component={(props) => (
-                                              <RouterErrorBoundary>
-                                                {props.children}
-                                              </RouterErrorBoundary>
+                                            component={() => (
+                                              <Suspense
+                                                fallback={<AppSkeleton />}
+                                              >
+                                                <AuthenticatedRoute>
+                                                  <Layout class="main-layout">
+                                                    <HomeScreen />
+                                                  </Layout>
+                                                </AuthenticatedRoute>
+                                              </Suspense>
                                             )}
-                                          >
-                                            <Route
-                                              path="/login"
-                                              component={() => (
-                                                <Layout class="login-layout">
-                                                  <Suspense
-                                                    fallback={
-                                                      <FullScreenSpinner />
-                                                    }
-                                                  >
-                                                    <Login />
-                                                  </Suspense>
-                                                </Layout>
-                                              )}
-                                            />
-                                            <Route
-                                              path="/"
-                                              component={() => (
-                                                <Suspense
-                                                  fallback={<AppSkeleton />}
-                                                >
-                                                  <AuthenticatedRoute>
-                                                    <Layout class="main-layout">
-                                                      <HomeScreen />
-                                                    </Layout>
-                                                  </AuthenticatedRoute>
-                                                </Suspense>
-                                              )}
-                                            />
-                                          </Route>
-                                        </Router>
-                                      </AppErrorBoundary>
-                                      <UpdateNotification />
-                                      <ToasterWrapper />
-                                    </ModalProvider>
-                                  </MemoryNodeViewerProvider>
-                                </ReadAloudProvider>
-                              </MemorySyncProvider>
+                                          />
+                                        </Route>
+                                      </Router>
+                                    </AppErrorBoundary>
+                                    <UpdateNotification />
+                                    <ToasterWrapper />
+                                  </ModalProvider>
+                                </MemoryNodeViewerProvider>
+                              </ReadAloudProvider>
                             </ComposeProvider>
                           </PromptStorageProvider>
                         </ServicesProvider>
@@ -421,7 +421,7 @@ function App() {
           </ModelPreferencesProvider>
         </MemoryCountProvider>
       </AuthProvider>
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   )
 }
 

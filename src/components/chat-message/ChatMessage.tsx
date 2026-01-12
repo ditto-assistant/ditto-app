@@ -14,7 +14,6 @@ import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 import MessageActions from "./MessageActions"
 import MessagePartsRenderer from "./MessagePartsRenderer"
-import SyncIndicator from "./SyncIndicator"
 import TypingIndicator from "./TypingIndicator"
 
 interface ChatMessageProps {
@@ -22,9 +21,6 @@ interface ChatMessageProps {
   timestamp: number | Date
   isUser: boolean
   isOptimistic?: boolean
-  // Sync indicator props
-  showSyncIndicator?: boolean
-  syncStage?: number
   // Action visibility control
   hideActions?: {
     delete?: boolean
@@ -46,8 +42,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const props = mergeProps(
     {
       isOptimistic: false,
-      showSyncIndicator: false,
-      syncStage: 1,
       hideActions: {},
     },
     rawProps
@@ -130,17 +124,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
                 <MarkdownRenderer>{props.content}</MarkdownRenderer>
               </div>
-              {/* Sync Indicator - keep inside bubble when syncing */}
-              <Show when={!props.isUser && props.showSyncIndicator}>
-                <div class="flex items-center mt-2">
-                  <div class="text-xs opacity-70">
-                    <SyncIndicator
-                      isVisible={true}
-                      currentStage={props.syncStage}
-                    />
-                  </div>
-                </div>
-              </Show>
             </CardContent>
           </Card>
         </div>
@@ -195,7 +178,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             <MessageActions
               isUser={props.isUser}
               pairID={props.menuProps.id}
-              showSyncIndicator={props.showSyncIndicator}
               hideActions={props.hideActions}
               onCopy={() => {
                 triggerHaptic(HapticPattern.Light)

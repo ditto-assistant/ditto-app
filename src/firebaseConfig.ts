@@ -62,8 +62,6 @@ export const routes = {
 
   // v4 API - Sync
   kgSyncUser: (userId: string) => `${BASE_URL}/api/v4/users/${userId}/sync`,
-  kgSyncStatus: (userId: string, messageId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/sync/status/${messageId}`,
 }
 
 // Firebase Configuration

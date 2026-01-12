@@ -8,7 +8,6 @@ import ReadAloudButton from "../ReadAloudButton"
 interface MessageActionsProps {
   isUser: boolean
   pairID: string
-  showSyncIndicator: boolean
   hideActions: {
     delete?: boolean
     memories?: boolean
@@ -70,19 +69,11 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           <Button
             variant="ghost"
             size="icon"
-            class={cn(
-              "h-8 w-8 text-foreground/70 hover:bg-background/20",
-              props.showSyncIndicator
-                ? "opacity-50 cursor-not-allowed"
-                : "hover:text-destructive"
-            )}
+            class="h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-destructive"
             onClick={() => {
-              if (!props.showSyncIndicator) {
-                triggerLightHaptic()
-                props.onDelete()
-              }
+              triggerLightHaptic()
+              props.onDelete()
             }}
-            disabled={props.showSyncIndicator}
             aria-label="Delete message"
           >
             <Trash class="h-5 w-5" />

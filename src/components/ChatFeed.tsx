@@ -3,7 +3,6 @@ import "./ChatFeed.css"
 import { ChevronDown, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { useComposeContext } from "@/contexts/ComposeContext"
-import { createMemorySyncContext } from "@/contexts/MemorySyncContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
   OptimisticMemory,
@@ -709,8 +708,6 @@ const ChatFeed: Component = () => {
   const { messages, optimisticMessage, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isMobile, isIOS } = getPlatformInfo()
-  const { syncsInProgress, checkStatuses, isStreaming } =
-    createMemorySyncContext()
   const { isWaitingForResponse } = useComposeContext()
   const { isLoading: isAuthLoading } = useAuth()
 
@@ -801,7 +798,6 @@ const ChatFeed: Component = () => {
   }
   const forceScrollToBottomRef = { current: null as ForceScrollFunction | null }
   const messagesScrollViewRef = { current: null as HTMLDivElement | null }
-  let previousSyncCountRef = 0
   let manualScrollStateRef = false // Track manual scroll state from child component
   let lastAssistantMessageIdRef: string | null = null // Track last assistant message ID for completion detection
   let wasStreamingRef = false // Track previous streaming state
@@ -848,82 +844,6 @@ const ChatFeed: Component = () => {
         }
       }, SCROLL_CONSTANTS.NEW_MESSAGE_SCROLL_DELAY)
       addTimeout(timeout)
-    }
-  })
-
-  // Force scroll to bottom when sync indicators appear (if user is at bottom)
-  // This handles the case where sync indicators appear 1 second after messages complete
-  // and can cause message bubbles to grow slightly, pushing the user's view up if they're at the bottom
-  createEffect(() => {
-    const currentSyncCount = syncsInProgress().size
-    const previousSyncCount = previousSyncCountRef
-
-    // Check if a new sync started (sync count increased)
-    if (
-      currentSyncCount > previousSyncCount &&
-      forceScrollToBottomRef.current
-    ) {
-      // Check if user is currently at or near bottom using ref instead of DOM query
-      const scrollContainer = messagesScrollViewRef.current
-      if (scrollContainer) {
-        const currentDistanceFromBottom =
-          scrollContainer.scrollHeight -
-          scrollContainer.scrollTop -
-          scrollContainer.clientHeight
-
-        // If user is at bottom (within threshold), auto-scroll to accommodate sync indicator
-        // Sync indicators appear 1 second after messages complete and can cause bubble growth
-        // So we should auto-scroll if user is at bottom, regardless of optimistic messages
-        if (
-          currentDistanceFromBottom <
-          SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
-        ) {
-          const scrollAbsoluteBottom = () => {
-            if (!messagesScrollViewRef.current) return
-            const el = messagesScrollViewRef.current
-            // Snap to absolute bottom immediately (ignore manual flags)
-            el.scrollTop = el.scrollHeight
-          }
-
-          // Immediate rAF scroll to catch layout just before/after sync indicator mounts
-          requestAnimationFrame(() => {
-            scrollAbsoluteBottom()
-          })
-
-          // Primary delayed scroll to account for animation + bubble growth
-          const timeout = setTimeout(() => {
-            // Try direct snap first
-            scrollAbsoluteBottom()
-            // Also trigger the internal force scroll as a secondary nudge
-            if (forceScrollToBottomRef.current) {
-              forceScrollToBottomRef.current()
-            }
-          }, SCROLL_CONSTANTS.SYNC_SCROLL_DELAY)
-          addTimeout(timeout)
-
-          // Extra persistence: multiple follow-ups to ensure we stay pinned even if bubble keeps growing
-          SCROLL_CONSTANTS.EXTRA_PERSISTENCE_DELAYS.forEach((delay) => {
-            const persistenceTimeout = setTimeout(() => {
-              scrollAbsoluteBottom()
-            }, delay + SCROLL_CONSTANTS.SYNC_SCROLL_DELAY)
-            addTimeout(persistenceTimeout)
-          })
-        }
-      }
-    }
-
-    // Update the previous sync count
-    previousSyncCountRef = currentSyncCount
-  })
-
-  createEffect(() => {
-    // Don't check sync status while streaming - it causes excessive requests
-    if (
-      !conversationHistory.isLoading &&
-      !isStreaming &&
-      messages().length > 0
-    ) {
-      checkStatuses(messages().map((msg) => msg.id))
     }
   })
 
@@ -1069,10 +989,6 @@ const ChatFeed: Component = () => {
             {/* Render server messages */}
             {messages()
               .map((message, index) => {
-                const syncState = syncsInProgress().get(message.id)
-                const showSync = !!syncState
-                const syncStage = syncState?.stage || 1
-
                 return (
                   <div class="message-pair">
                     {message.input && message.input.length > 0 && (
@@ -1084,8 +1000,6 @@ const ChatFeed: Component = () => {
                           id: message.id,
                           onShowMemories: () => handleShowMemories(message),
                         }}
-                        showSyncIndicator={false}
-                        syncStage={1}
                       />
                     )}
 
@@ -1114,8 +1028,6 @@ const ChatFeed: Component = () => {
                           id: message.id,
                           onShowMemories: () => handleShowMemories(message),
                         }}
-                        showSyncIndicator={showSync}
-                        syncStage={syncStage}
                       />
                     ) : null}
                   </div>
@@ -1137,8 +1049,6 @@ const ChatFeed: Component = () => {
                         onShowMemories: () =>
                           handleShowMemories(optimisticMessage()!),
                       }}
-                      showSyncIndicator={false}
-                      syncStage={1}
                     />
                   )}
 
@@ -1154,8 +1064,6 @@ const ChatFeed: Component = () => {
                     onShowMemories: () =>
                       handleShowMemories(optimisticMessage()!),
                   }}
-                  showSyncIndicator={false}
-                  syncStage={1}
                 />
               </div>
             )}

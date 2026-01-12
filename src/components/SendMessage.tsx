@@ -45,7 +45,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
-import { createMemorySyncContext } from "@/contexts/MemorySyncContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
@@ -110,7 +109,6 @@ export default function SendMessage(props: SendMessageProps) {
     registerSubmitCallback,
     appendToMessage,
   } = useComposeContext()
-  const { triggerSync } = createMemorySyncContext()
   const modal = useModal()
   const openSubscriptionsTab = modal.createOpenHandler("settings", "general")
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
@@ -441,7 +439,6 @@ export default function SendMessage(props: SendMessageProps) {
             console.log("🚀 [SendMessage] Pair ID received")
           }
           finalizeOptimisticMessage(id)
-          triggerSync(id)
         },
         onImagePartial: setImagePartial,
         onImageCompleted: (toolCallId, url, title) => {
