@@ -1,5 +1,5 @@
-import { Copy, Network, Trash } from "lucide-solid"
-import { Component, Show } from "solid-js"
+import { Check, Copy, Network, Trash } from "lucide-solid"
+import { Component, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
@@ -12,13 +12,23 @@ interface MessageActionsProps {
     delete?: boolean
     memories?: boolean
   }
-  onCopy: () => void
+  onCopy: () => Promise<boolean>
   onDelete: () => void
   onShowMemories: () => void
 }
 
 const MessageActions: Component<MessageActionsProps> = (props) => {
+  const [copied, setCopied] = createSignal(false)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
+
+  const handleCopy = async () => {
+    triggerLightHaptic()
+    const success = await props.onCopy()
+    if (success) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    }
+  }
 
   return (
     <div class={cn("flex flex-col gap-2 w-full", props.isUser && "items-end")}>
@@ -41,13 +51,12 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           variant="ghost"
           size="icon"
           class="h-8 w-8 text-foreground/70 hover:bg-background/20"
-          onClick={() => {
-            triggerLightHaptic()
-            props.onCopy()
-          }}
-          aria-label="Copy message"
+          onClick={handleCopy}
+          aria-label={copied() ? "Copied!" : "Copy message"}
         >
-          <Copy class="h-5 w-5" />
+          <Show when={copied()} fallback={<Copy class="h-5 w-5" />}>
+            <Check class="h-5 w-5 text-green-500" />
+          </Show>
         </Button>
 
         <Show when={!props.hideActions.memories}>

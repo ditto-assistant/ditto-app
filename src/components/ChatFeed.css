@@ -47,6 +47,7 @@
   width: 100%;
   height: 100%;
   overflow-y: auto;
+  overflow-x: hidden; /* Prevent horizontal scroll leak */
   position: relative;
 }
 
@@ -139,6 +140,7 @@
 .custom-scroll-view {
   height: 100%;
   overflow-y: auto;
+  overflow-x: hidden; /* Prevent horizontal scroll leak */
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }

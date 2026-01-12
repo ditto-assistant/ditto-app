@@ -69,7 +69,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
 
   return (
     <div
-      class="relative group"
+      class="relative group overflow-hidden max-w-full"
       onKeyDown={handleKeyDown}
       tabIndex={0}
       role="region"

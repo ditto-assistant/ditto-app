@@ -612,18 +612,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         )
       case "application/pdf":
         return (
-          <div
-            class="flex items-center gap-3 p-3 border border-border rounded-md bg-muted/20 hover:bg-muted/30 transition-colors cursor-pointer"
+          <button
+            type="button"
+            class="flex items-center gap-3 p-3 border border-border rounded-md bg-muted/20 hover:bg-muted/40 transition-colors cursor-pointer w-full text-left"
             onClick={(e) => {
-              console.log("[MessagePartsRenderer] PDF clicked:", part.content)
               e.preventDefault()
               e.stopPropagation()
               handleImageClick(part.content)
-              return false
             }}
+            aria-label={`Open PDF: ${part.originalFilename || "document.pdf"}`}
           >
-            <FileText size={20} class="text-muted-foreground" />
-            <div class="flex-1">
+            <FileText size={20} class="text-muted-foreground shrink-0" />
+            <div class="flex-1 min-w-0">
               <p class="text-sm font-medium">PDF Document</p>
               <p class="text-xs text-muted-foreground truncate">
                 {part.originalFilename ||
@@ -631,18 +631,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   "document.pdf"}
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation()
-                handleImageClick(part.content)
-              }}
-              class="shrink-0"
-            >
-              View PDF
-            </Button>
-          </div>
+            <ChevronRight size={16} class="text-muted-foreground shrink-0" />
+          </button>
         )
       case "audio/wav":
       case "audio/mp3":

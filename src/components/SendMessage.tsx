@@ -292,11 +292,8 @@ export default function SendMessage(props: SendMessageProps) {
         updateToast(audio.name, true)
       }
 
-      // Success - dismiss the loading toast
+      // Success - dismiss the loading toast (inline preview indicates success)
       toast.dismiss(toastId)
-      toast.success(
-        `Successfully uploaded ${totalFiles} file${totalFiles > 1 ? "s" : ""}`
-      )
     } catch (error) {
       // Error - dismiss loading toast and show error
       toast.dismiss(toastId)
@@ -688,6 +685,12 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // Helper to reset file input value (enables re-attaching the same file)
+  const resetFileInput = (inputId: string) => {
+    const input = document.getElementById(inputId) as HTMLInputElement
+    if (input) input.value = ""
+  }
+
   const handleClearImage = (idx: number) => {
     setImages((prev) => {
       const removed = prev[idx]
@@ -699,6 +702,8 @@ export default function SendMessage(props: SendMessageProps) {
       }
       return prev.filter((_, i) => i !== idx)
     })
+    // Reset input to allow re-attaching the same file
+    resetFileInput("image-upload")
   }
 
   // Memoized handler functions to prevent unnecessary re-renders
@@ -1151,6 +1156,8 @@ export default function SendMessage(props: SendMessageProps) {
                         setDocuments((prev) =>
                           prev.filter((_, i) => i !== idx())
                         )
+                        // Reset input to allow re-attaching the same file
+                        resetFileInput("pdf-upload")
                       }}
                     >
                       <X class="h-3 w-3" />
@@ -1174,6 +1181,8 @@ export default function SendMessage(props: SendMessageProps) {
                         e.preventDefault()
                         e.stopPropagation()
                         setAudios((prev) => prev.filter((_, i) => i !== idx()))
+                        // Reset input to allow re-attaching the same file
+                        resetFileInput("audio-upload")
                       }}
                     >
                       <X class="h-3 w-3" />

@@ -179,7 +179,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               isUser={props.isUser}
               pairID={props.menuProps.id}
               hideActions={props.hideActions}
-              onCopy={() => {
+              onCopy={async () => {
                 triggerHaptic(HapticPattern.Light)
 
                 // Collect all text content first
@@ -202,18 +202,18 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   textToCopy = props.content
                 }
 
-                // Copy once with single toast
+                // Copy to clipboard - inline feedback handled by MessageActions
                 if (textToCopy) {
-                  navigator.clipboard
-                    .writeText(textToCopy)
-                    .then(() => {
-                      toast.success("Copied to clipboard")
-                    })
-                    .catch((e) => {
-                      console.error("Failed to copy to clipboard", e)
-                      toast.error("Failed to copy to clipboard")
-                    })
+                  try {
+                    await navigator.clipboard.writeText(textToCopy)
+                    return true
+                  } catch (e) {
+                    console.error("Failed to copy to clipboard", e)
+                    toast.error("Failed to copy to clipboard")
+                    return false
+                  }
                 }
+                return false
               }}
               onDelete={onDelete}
               onShowMemories={props.menuProps.onShowMemories}
