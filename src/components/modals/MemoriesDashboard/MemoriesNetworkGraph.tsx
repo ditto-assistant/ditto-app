@@ -1249,8 +1249,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         class="flex flex-col w-full h-full relative"
         data-theme={effectiveTheme()}
       >
-        {/* Unified Header Controls - now part of the graph component - hidden for minimap */}
-        <Show when={context() !== "minimap"}>
+        {/* Unified Header Controls - hidden for minimap and widescreen (widescreen has its own Subjects|Graph|Chats tabs) */}
+        <Show when={context() !== "minimap" && context() !== "widescreen"}>
           <div class="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border bg-background/95">
             {/* Top Row - Compact Controls */}
             <div class="flex items-center justify-between p-3">

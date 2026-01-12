@@ -909,40 +909,45 @@ const ChatFeed: Component = () => {
       setIsPaginating(true)
 
       try {
-        // Get initial scroll position using ref instead of DOM query
         const scrollContainer = messagesScrollViewRef.current
-        let prevHeight = 0
-        let prevScrollTop = 0
-
-        if (scrollContainer) {
-          prevHeight = scrollContainer.scrollHeight
-          prevScrollTop = scrollContainer.scrollTop
+        if (!scrollContainer) {
+          setIsPaginating(false)
+          fetchingRef = false
+          setShouldFetchNext(false)
+          return
         }
+
+        // Capture scroll state before fetch
+        const prevHeight = scrollContainer.scrollHeight
+        const prevScrollTop = scrollContainer.scrollTop
 
         await fetchNextPage()
 
-        // Use requestAnimationFrame for more reliable timing on mobile
+        // Simple scroll restoration using double RAF
+        // Double RAF ensures DOM has fully updated before we restore
+        const restoreScrollPosition = () => {
+          if (!scrollContainer) return
+          const newHeight = scrollContainer.scrollHeight
+          const heightDifference = newHeight - prevHeight
+          if (heightDifference > 0) {
+            scrollContainer.scrollTop = heightDifference + prevScrollTop
+          }
+        }
+
+        // Double RAF - first waits for render, second ensures layout is complete
         requestAnimationFrame(() => {
-          const timeout = setTimeout(() => {
-            if (scrollContainer) {
-              // Get the new scroll height and calculate difference
-              const newHeight = scrollContainer.scrollHeight
-              const heightDifference = newHeight - prevHeight
+          requestAnimationFrame(() => {
+            restoreScrollPosition()
 
-              // Position just below the new content
-              // This preserves the user's scroll position relative to visible content
-              if (heightDifference > 0) {
-                // Set scroll position to maintain view of same content
-                scrollContainer.scrollTop = heightDifference + prevScrollTop
-              }
-            }
-
-            // Clear pagination flag after scroll is restored
-            setIsPaginating(false)
-            fetchingRef = false
-            setShouldFetchNext(false)
-          }, SCROLL_CONSTANTS.FETCH_SCROLL_POSITION_DELAY)
-          addTimeout(timeout)
+            // One more restoration after a short delay to beat any competing scrolls
+            const timeout = setTimeout(() => {
+              restoreScrollPosition()
+              setIsPaginating(false)
+              fetchingRef = false
+              setShouldFetchNext(false)
+            }, 100)
+            addTimeout(timeout)
+          })
         })
       } catch (error) {
         console.error("Error loading more messages:", error)

@@ -771,6 +771,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                               memories={memories() || []}
                               rootNodeConfig={rootNodeConfig()!}
                               context="widescreen"
+                              viewMode="cards"
                               onSearch={undefined}
                               onReset={undefined}
                               searchLoading={false}
