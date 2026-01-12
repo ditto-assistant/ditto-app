@@ -54,6 +54,8 @@ export interface CustomScrollToBottomProps {
   rawIsFetchingNextPage?: boolean
   // Callback to expose manual scroll state to parent
   onManualScrollStateChange?: (isManualScrolling: boolean) => void
+  // Flag indicating pagination restoration is in progress (blocks auto-scroll)
+  isPaginatingNow?: boolean
 }
 
 // Message menu actions interface

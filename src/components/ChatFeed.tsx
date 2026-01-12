@@ -1,4 +1,11 @@
-import { type Component, createEffect, createSignal } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import "./ChatFeed.css"
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
@@ -93,24 +100,14 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   // Set up MutationObserver to detect content being prepended
   const setupScrollPreservation = (container: HTMLDivElement) => {
     if (mutationObserverRef || isObservingRef) {
-      console.log("[MUTATION] Observer already exists, skipping setup")
       return
     }
 
-    console.log("[MUTATION] Setting up observer")
-    mutationObserverRef = new MutationObserver((mutations) => {
+    mutationObserverRef = new MutationObserver(() => {
       const newScrollHeight = container.scrollHeight
-
-      console.log("[MUTATION] Callback fired:", {
-        lastScrollHeightRef,
-        newScrollHeight,
-        lastScrollTopRef,
-        mutationCount: mutations.length,
-      })
 
       // Only process if we have captured scroll position (pagination in progress)
       if (lastScrollHeightRef === 0) {
-        console.log("[MUTATION] Skipping - no captured position")
         return
       }
 
@@ -119,24 +116,11 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         const heightDifference = newScrollHeight - lastScrollHeightRef
         const newScrollTop = lastScrollTopRef + heightDifference
 
-        console.log("[SCROLL RESTORE] MutationObserver restoring:", {
-          oldHeight: lastScrollHeightRef,
-          newHeight: newScrollHeight,
-          heightDifference,
-          oldTop: lastScrollTopRef,
-          newTop: newScrollTop,
-        })
-
         container.scrollTop = newScrollTop
 
         // Reset captured position
         lastScrollHeightRef = 0
         lastScrollTopRef = 0
-      } else {
-        console.log("[MUTATION] Height not increased:", {
-          newScrollHeight,
-          lastScrollHeightRef,
-        })
       }
     })
 
@@ -145,7 +129,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       subtree: true,
     })
     isObservingRef = true
-    console.log("[MUTATION] Observer started")
   }
 
   // Capture scroll position SYNCHRONOUSLY - called by parent before pagination starts
@@ -154,10 +137,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     if (scrollContainerRef) {
       lastScrollHeightRef = scrollContainerRef.scrollHeight
       lastScrollTopRef = scrollContainerRef.scrollTop
-      console.log("[SCROLL] Captured position (sync):", {
-        scrollHeight: lastScrollHeightRef,
-        scrollTop: lastScrollTopRef,
-      })
 
       // Ensure MutationObserver is set up
       setupScrollPreservation(scrollContainerRef)
@@ -191,9 +170,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       // Fallback: reset scroll refs after 2 seconds if MutationObserver didn't restore
       setTimeout(() => {
         if (lastScrollHeightRef !== 0) {
-          console.log(
-            "[SCROLL] Fallback timeout - clearing unrestored scroll refs"
-          )
           lastScrollHeightRef = 0
           lastScrollTopRef = 0
         }
@@ -225,7 +201,13 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
     // Don't scroll to bottom during or shortly after pagination
     // Using isPaginationBlocked() signal ensures we read current value, not captured closure value
-    if (props.isFetchingNextPage || isPaginationBlocked()) return
+    // Also check isPaginatingNow prop to prevent scroll during active pagination restoration
+    if (
+      props.isFetchingNextPage ||
+      isPaginationBlocked() ||
+      props.isPaginatingNow
+    )
+      return
     if (!scrollContainerRef) return
 
     const scrollContainer = scrollContainerRef
@@ -608,6 +590,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     const shouldAutoScroll =
       scrollContainer &&
       !props.isFetchingNextPage && // Don't auto-scroll during pagination
+      !props.isPaginatingNow && // Don't auto-scroll during pagination restoration
       !isDetachedFromBottomRef && // Early return if detached
       (isStreamingMode
         ? (isAtBottom || isNearBottom) &&
@@ -641,6 +624,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       // Gate follow-up auto-scroll on detach state
       const stillShouldAutoScroll =
         !props.isFetchingNextPage && // Don't auto-scroll during pagination
+        !props.isPaginatingNow && // Don't auto-scroll during pagination restoration
         !isDetachedFromBottomRef && // Early return if detached
         (isAtBottomForFollowUp || isNearBottomForFollowUp) &&
         (isAtBottomForFollowUp || !persistentManualScrollDuringStreamRef) &&
@@ -670,6 +654,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
               persistenceDistance < SCROLL_CONSTANTS.NEAR_BOTTOM_THRESHOLD
 
             const extraCheck =
+              !props.isPaginatingNow && // Don't auto-scroll during pagination restoration
               !isDetachedFromBottomRef && // Gate on detach state
               (isAtBottomForPersistence || isNearBottomForPersistence) &&
               (isAtBottomForPersistence ||
@@ -721,6 +706,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         if (
           !props.isFetchingNextPage && // Don't auto-scroll during pagination
           !isPaginationBlocked() && // Don't auto-scroll shortly after pagination (signal read)
+          !props.isPaginatingNow && // Don't auto-scroll during pagination restoration
           !isDetachedFromBottomRef && // Early return if detached
           (isAtBottomForRaf || isNearBottomForRaf) &&
           (isAtBottomForRaf || !persistentManualScrollDuringStreamRef) &&
@@ -840,6 +826,13 @@ const ChatFeed: Component = () => {
   // Pagination blocking signal - set IMMEDIATELY on button click, BEFORE async fetchNextPage
   // This prevents scroll-to-bottom during the async gap before isFetchingNextPage updates
   const [isPaginatingNow, setIsPaginatingNow] = createSignal(false)
+
+  // Memoize reversed messages to prevent recreating array on every render
+  // This is critical for SolidJS <For> to track items by reference
+  const reversedMessages = createMemo(() => {
+    // Reverse a copy to show oldest first (messages come in newest-first order)
+    return [...messages()].reverse()
+  })
 
   // Initialize last assistant message ID on mount or when messages first load
   createEffect(() => {
@@ -1009,17 +1002,18 @@ const ChatFeed: Component = () => {
       !conversationHistory.isLoading &&
       !conversationHistory.isFetchingNextPage
     ) {
-      // CRITICAL: Capture scroll position SYNCHRONOUSLY before any async operations
-      // Store in module-level state that persists across component remounts
+      // CRITICAL: Call the capture function from CustomScrollToBottom
+      // This sets up the MutationObserver which will restore scroll when DOM actually updates
+      if (captureScrollPositionRef.current) {
+        captureScrollPositionRef.current()
+      }
+
+      // Also store in module-level state as backup (for effect-based restoration)
       const scrollContainer = messagesScrollViewRef.current
       if (scrollContainer) {
         paginationScrollCapture.scrollHeight = scrollContainer.scrollHeight
         paginationScrollCapture.scrollTop = scrollContainer.scrollTop
         paginationScrollCapture.isPending = true
-        console.log("[PAGINATION] Captured scroll position (module-level):", {
-          scrollHeight: paginationScrollCapture.scrollHeight,
-          scrollTop: paginationScrollCapture.scrollTop,
-        })
       }
 
       // Set blocking flag IMMEDIATELY, BEFORE the async fetchNextPage call
@@ -1032,7 +1026,10 @@ const ChatFeed: Component = () => {
   // Restore scroll position and clear blocking flag after pagination completes
   createEffect(() => {
     // When isFetchingNextPage transitions from true to false, restore scroll position
-    if (!conversationHistory.isFetchingNextPage && isPaginatingNow()) {
+    const isFetching = conversationHistory.isFetchingNextPage
+    const isPaginating = isPaginatingNow()
+
+    if (!isFetching && isPaginating) {
       // Using nested RAFs to wait for DOM to update with new content
       let cancelled = false
       requestAnimationFrame(() => {
@@ -1041,6 +1038,7 @@ const ChatFeed: Component = () => {
           if (cancelled) return
           // Now DOM should be updated with new messages
           const scrollContainer = messagesScrollViewRef.current
+
           // Use module-level state which persists across component remounts
           if (scrollContainer && paginationScrollCapture.isPending) {
             const newScrollHeight = scrollContainer.scrollHeight
@@ -1048,14 +1046,6 @@ const ChatFeed: Component = () => {
               newScrollHeight - paginationScrollCapture.scrollHeight
             const newScrollTop =
               paginationScrollCapture.scrollTop + heightDifference
-
-            console.log("[PAGINATION] Restoring scroll position:", {
-              oldHeight: paginationScrollCapture.scrollHeight,
-              newHeight: newScrollHeight,
-              heightDifference,
-              oldTop: paginationScrollCapture.scrollTop,
-              newTop: newScrollTop,
-            })
 
             scrollContainer.scrollTop = newScrollTop
 
@@ -1097,16 +1087,22 @@ const ChatFeed: Component = () => {
   return (
     <div class="chat-feed-container">
       {/* Show skeleton during auth or initial conversation loading */}
-      {(isAuthLoading() || conversationHistory.isLoading) && (
+      <Show when={isAuthLoading() || conversationHistory.isLoading}>
         <div class="flex-1 flex flex-col">
           <MessageSkeleton />
         </div>
-      )}
+      </Show>
 
       {/* Main content - only show when not in initial loading state */}
-      {!isAuthLoading() &&
-        !conversationHistory.isLoading &&
-        (messages().length > 0 || optimisticMessage() ? (
+      <Show when={!isAuthLoading() && !conversationHistory.isLoading}>
+        <Show
+          when={messages().length > 0 || optimisticMessage()}
+          fallback={
+            <div class="empty-chat-message">
+              <p>No messages yet. Start a conversation!</p>
+            </div>
+          }
+        >
           <CustomScrollToBottom
             class="messages-container"
             scrollViewClassName="messages-scroll-view"
@@ -1119,6 +1115,7 @@ const ChatFeed: Component = () => {
               conversationHistory.isFetchingNextPage || isPaginatingNow()
             }
             rawIsFetchingNextPage={conversationHistory.isFetchingNextPage}
+            isPaginatingNow={isPaginatingNow()}
             onManualScrollStateChange={(isManualScrolling) => {
               manualScrollStateRef = isManualScrolling
             }}
@@ -1128,7 +1125,7 @@ const ChatFeed: Component = () => {
             }}
           >
             {/* Load More button at top - user clicks to load older messages */}
-            {conversationHistory.hasNextPage && (
+            <Show when={conversationHistory.hasNextPage}>
               <div class="flex items-center justify-center py-3">
                 <button
                   onClick={handleLoadMore}
@@ -1136,117 +1133,114 @@ const ChatFeed: Component = () => {
                   class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   aria-label="Load older messages"
                 >
-                  {conversationHistory.isFetchingNextPage ? (
-                    <>
-                      <Loader2 class="h-4 w-4 animate-spin" />
-                      <span>Loading...</span>
-                    </>
-                  ) : (
-                    <>
-                      <ChevronUp class="h-4 w-4" />
-                      <span>Load older messages</span>
-                    </>
-                  )}
+                  <Show
+                    when={conversationHistory.isFetchingNextPage}
+                    fallback={
+                      <>
+                        <ChevronUp class="h-4 w-4" />
+                        <span>Load older messages</span>
+                      </>
+                    }
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                    <span>Loading...</span>
+                  </Show>
                 </button>
               </div>
-            )}
+            </Show>
 
-            {/* Render server messages */}
-            {messages()
-              .map((message, index) => {
-                return (
-                  <div class="message-pair">
-                    {message.input && message.input.length > 0 && (
-                      <ChatMessage
-                        inputParts={message.input}
-                        timestamp={message.timestamp}
-                        isUser={true}
-                        menuProps={{
-                          id: message.id,
-                          onShowMemories: () => handleShowMemories(message),
-                        }}
-                      />
-                    )}
-
-                    {/* Assistant message (output) - inject seedMemories into outputParts if present */}
-                    {(message.output && message.output.length > 0) ||
-                    (message.seedMemories &&
-                      message.seedMemories.length > 0) ? (
-                      <ChatMessage
-                        outputParts={
-                          message.seedMemories &&
-                          message.seedMemories.length > 0
-                            ? [
-                                {
-                                  type: "seed_memories",
-                                  content: JSON.stringify({
-                                    memories: message.seedMemories,
-                                  }),
-                                },
-                                ...(message.output || []),
-                              ]
-                            : message.output || []
-                        }
-                        timestamp={message.timestamp}
-                        isUser={false}
-                        menuProps={{
-                          id: message.id,
-                          onShowMemories: () => handleShowMemories(message),
-                        }}
-                      />
-                    ) : null}
-                  </div>
-                )
-              })
-              .reverse()}
-
-            {optimisticMessage() && (
-              <div class="message-pair">
-                {optimisticMessage()!.input &&
-                  (optimisticMessage()!.input?.length ?? 0) > 0 && (
+            {/* Render server messages using <For> to preserve component instances */}
+            <For each={reversedMessages()}>
+              {(message) => (
+                <div class="message-pair">
+                  <Show when={message.input && message.input.length > 0}>
                     <ChatMessage
-                      inputParts={optimisticMessage()!.input}
-                      timestamp={optimisticMessage()!.timestamp}
+                      inputParts={message.input}
+                      timestamp={message.timestamp}
+                      isUser={true}
+                      menuProps={{
+                        id: message.id,
+                        onShowMemories: () => handleShowMemories(message),
+                      }}
+                    />
+                  </Show>
+
+                  {/* Assistant message (output) - inject seedMemories into outputParts if present */}
+                  <Show
+                    when={
+                      (message.output && message.output.length > 0) ||
+                      (message.seedMemories && message.seedMemories.length > 0)
+                    }
+                  >
+                    <ChatMessage
+                      outputParts={
+                        message.seedMemories && message.seedMemories.length > 0
+                          ? [
+                              {
+                                type: "seed_memories",
+                                content: JSON.stringify({
+                                  memories: message.seedMemories,
+                                }),
+                              },
+                              ...(message.output || []),
+                            ]
+                          : message.output || []
+                      }
+                      timestamp={message.timestamp}
+                      isUser={false}
+                      menuProps={{
+                        id: message.id,
+                        onShowMemories: () => handleShowMemories(message),
+                      }}
+                    />
+                  </Show>
+                </div>
+              )}
+            </For>
+
+            <Show when={optimisticMessage()}>
+              {(msg) => (
+                <div class="message-pair">
+                  <Show when={msg().input && (msg().input?.length ?? 0) > 0}>
+                    <ChatMessage
+                      inputParts={msg().input}
+                      timestamp={msg().timestamp}
                       isUser={true}
                       isOptimistic={true}
                       menuProps={{
-                        id: optimisticMessage()!.id,
-                        onShowMemories: () =>
-                          handleShowMemories(optimisticMessage()!),
+                        id: msg().id,
+                        onShowMemories: () => handleShowMemories(msg()),
                       }}
                     />
-                  )}
+                  </Show>
 
-                {/* Assistant message (output) - render immediately for streaming */}
-                <ChatMessage
-                  outputParts={optimisticMessage()!.output}
-                  timestamp={optimisticMessage()!.timestamp}
-                  isUser={false}
-                  isOptimistic={true}
-                  imagePartial={optimisticMessage()!.generatedImagePartial}
-                  menuProps={{
-                    id: optimisticMessage()!.id,
-                    onShowMemories: () =>
-                      handleShowMemories(optimisticMessage()!),
-                  }}
-                />
-              </div>
-            )}
+                  {/* Assistant message (output) - render immediately for streaming */}
+                  <ChatMessage
+                    outputParts={msg().output}
+                    timestamp={msg().timestamp}
+                    isUser={false}
+                    isOptimistic={true}
+                    imagePartial={msg().generatedImagePartial}
+                    menuProps={{
+                      id: msg().id,
+                      onShowMemories: () => handleShowMemories(msg()),
+                    }}
+                  />
+                </div>
+              )}
+            </Show>
 
             {/* Show typing indicator when streaming is detected but no optimistic message exists (app reopen scenario) */}
-            {!optimisticMessage() && isWaitingForResponse() && (
+            <Show when={!optimisticMessage() && isWaitingForResponse()}>
               <div class="message-pair">
                 <div class="flex items-start gap-2 px-3 py-2">
                   <TypingIndicator />
                 </div>
               </div>
-            )}
+            </Show>
           </CustomScrollToBottom>
-        ) : (
-          <div class="empty-chat-message">
-            <p>No messages yet. Start a conversation!</p>
-          </div>
-        ))}
+        </Show>
+      </Show>
     </div>
   )
 }

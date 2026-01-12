@@ -85,8 +85,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     createSignal<OptimisticMemory | null>(null)
 
   // Don't destructure - keep as single object to maintain SolidJS store reactivity
+  // Note: Token removed from queryKey to prevent query invalidation when Firebase refreshes token.
+  // Token is still used in queryFn for authorization.
   const query = useInfiniteQuery<ConversationResponse>(() => ({
-    queryKey: ["conversations", user()?.uid, tok()],
+    queryKey: ["conversations", user()?.uid],
     queryFn: async ({ pageParam }) => {
       const token = tok()
       if (!token) {
