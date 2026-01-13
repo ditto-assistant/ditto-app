@@ -43,10 +43,8 @@ export const routes = {
     `${BASE_URL}/api/v4/users/${userId}/pairs/${pairId}`,
   kgDeleteConversation: (userId: string, conversationId: string) =>
     `${BASE_URL}/api/v4/users/${userId}/conversations/${conversationId}`,
-  kgRenameSubject: (userId: string, subjectId: string) =>
+  kgPatchSubject: (userId: string, subjectId: string) =>
     `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}`,
-  kgUpdateSubjectDescription: (userId: string, subjectId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}/description`,
 
   // v4 API - Pairs
   pairDetails: (userId: string) =>

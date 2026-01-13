@@ -171,6 +171,101 @@ export async function getTopSubjects({
   }
 }
 
+// PatchSubjectRequest represents fields that can be updated on a subject
+export interface PatchSubjectRequest {
+  subjectText?: string
+  description?: string
+}
+
+/**
+ * Patch a subject's text and/or description.
+ * At least one field must be provided.
+ * Empty strings are not allowed for either field.
+ */
+export async function patchSubject({
+  userID,
+  subjectId,
+  updates,
+}: {
+  userID: string
+  subjectId: string
+  updates: PatchSubjectRequest
+}): Promise<Result<RenameSubjectResponse>> {
+  // Validate that at least one field is provided
+  if (updates.subjectText === undefined && updates.description === undefined) {
+    return {
+      err: "At least one field (subjectText or description) is required",
+    }
+  }
+
+  // Build the request body with only provided fields
+  const body: PatchSubjectRequest = {}
+
+  if (updates.subjectText !== undefined) {
+    // Sanitize subject text
+    const sanitizedText = sanitizeSubjectText(updates.subjectText)
+    if (!isValidSubjectText(sanitizedText)) {
+      return {
+        err: "Invalid subject text: must be between 1 and 200 characters after sanitization",
+      }
+    }
+    body.subjectText = sanitizedText
+  }
+
+  if (updates.description !== undefined) {
+    // Sanitize description (allow up to 1000 chars)
+    const sanitizedDescription = updates.description
+      .trim()
+      .slice(0, 1000)
+      .replace(/[<>]/g, "")
+      .replace(/[\x00-\x1F\x7F]/g, "")
+
+    if (sanitizedDescription === "") {
+      return { err: "Description cannot be empty" }
+    }
+    body.description = sanitizedDescription
+  }
+
+  try {
+    const response = await fetchWithDittoHeaders(
+      () => routes.kgPatchSubject(userID, subjectId),
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(body),
+      }
+    )
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
+    if (response.ok) {
+      const rawData: unknown = await response.json()
+      const validatedResponse = RenameSubjectResponseSchema.safeParse(rawData)
+      if (!validatedResponse.success) {
+        return {
+          err: `patchSubject: Invalid response data: ${validatedResponse.error.flatten()}`,
+        }
+      }
+      return { ok: validatedResponse.data }
+    } else {
+      return {
+        err: `Unable to update subject. Error: ${response.status}`,
+      }
+    }
+  } catch (error) {
+    return { err: `Unable to update subject. Error: ${error}` }
+  }
+}
+
+/**
+ * Rename a subject (convenience wrapper around patchSubject)
+ * @deprecated Use patchSubject instead
+ */
 export async function renameSubject({
   userID,
   subjectId,
@@ -180,54 +275,17 @@ export async function renameSubject({
   subjectId: string
   newSubjectText: string
 }): Promise<Result<RenameSubjectResponse>> {
-  // Sanitize the input text
-  const sanitizedText = sanitizeSubjectText(newSubjectText)
-
-  // Validate the sanitized text
-  if (!isValidSubjectText(sanitizedText)) {
-    return {
-      err: "Invalid subject text: must be between 1 and 200 characters after sanitization",
-    }
-  }
-
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => routes.kgRenameSubject(userID, subjectId),
-      {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          newSubjectText: sanitizedText,
-        }),
-      }
-    )
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedResponse = RenameSubjectResponseSchema.safeParse(rawData)
-      if (!validatedResponse.success) {
-        return {
-          err: `renameSubject: Invalid response data: ${validatedResponse.error.flatten()}`,
-        }
-      }
-      return { ok: validatedResponse.data }
-    } else {
-      return {
-        err: `Unable to rename subject. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    return { err: `Unable to rename subject. Error: ${error}` }
-  }
+  return patchSubject({
+    userID,
+    subjectId,
+    updates: { subjectText: newSubjectText },
+  })
 }
 
+/**
+ * Update a subject's description (convenience wrapper around patchSubject)
+ * @deprecated Use patchSubject instead
+ */
 export async function updateSubjectDescription({
   userID,
   subjectId,
@@ -237,49 +295,11 @@ export async function updateSubjectDescription({
   subjectId: string
   newDescription: string
 }): Promise<Result<RenameSubjectResponse>> {
-  // Sanitize the input text (descriptions can be longer, so we'll allow up to 1000 chars)
-  const sanitizedDescription = newDescription
-    .trim()
-    .slice(0, 1000) // Limit to 1000 characters
-    .replace(/[<>]/g, "") // Remove potential HTML/XML tags
-    .replace(/[\x00-\x1F\x7F]/g, "") // Remove control characters
-
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => routes.kgUpdateSubjectDescription(userID, subjectId),
-      {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          newDescription: sanitizedDescription,
-        }),
-      }
-    )
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedResponse = RenameSubjectResponseSchema.safeParse(rawData)
-      if (!validatedResponse.success) {
-        return {
-          err: `updateSubjectDescription: Invalid response data: ${validatedResponse.error.flatten()}`,
-        }
-      }
-      return { ok: validatedResponse.data }
-    } else {
-      return {
-        err: `Unable to update subject description. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    return { err: `Unable to update subject description. Error: ${error}` }
-  }
+  return patchSubject({
+    userID,
+    subjectId,
+    updates: { description: newDescription },
+  })
 }
 
 const PairSubjectSchema = z.object({
