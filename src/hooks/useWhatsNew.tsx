@@ -115,6 +115,9 @@ export default function useWhatsNew(): UseWhatsNewReturn {
 
   return {
     openWhatsNew,
-    currentVersion: currentVersion(),
+    // Use getter to preserve reactivity - don't return currentVersion() directly
+    get currentVersion() {
+      return currentVersion()
+    },
   }
 }

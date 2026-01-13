@@ -27,6 +27,12 @@ interface ConversationResponse {
   nextCursor: string
 }
 
+// Query key factory for consistent cache keys
+export const conversationKeys = {
+  all: ["conversations"] as const,
+  list: (uid: string) => [...conversationKeys.all, uid] as const,
+}
+
 import { ContentV2 } from "@/api/getMemories"
 import { ToolCallInfo } from "@/api/LLM"
 
@@ -95,7 +101,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Note: Token removed from queryKey to prevent query invalidation when Firebase refreshes token.
   // Token is still used in queryFn for authorization.
   const query = useInfiniteQuery<ConversationResponse>(() => ({
-    queryKey: ["conversations", user()?.uid],
+    queryKey: conversationKeys.list(user()?.uid ?? ""),
     queryFn: async ({ pageParam }) => {
       const token = tok()
       if (!token) {
@@ -141,7 +147,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       // Only invalidate on deletions - new messages are already in cache via finalizeOptimisticMessage
       if (event.detail?.action === "deleted") {
         queryClient.invalidateQueries({
-          queryKey: ["conversations", user()?.uid, tok()],
+          queryKey: conversationKeys.list(user()?.uid ?? ""),
         })
       }
     }
@@ -244,7 +250,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       }
       // Update the cached data directly without refetching
       queryClient.setQueryData(
-        ["conversations", user()?.uid, tok()],
+        conversationKeys.list(user()?.uid ?? ""),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 

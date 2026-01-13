@@ -1,4 +1,4 @@
-import { JSX, Show } from "solid-js"
+import { JSX, Match, Switch } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth, useAuthToken } from "@/hooks/useAuth"
@@ -16,68 +16,55 @@ export function CheckoutForm(props: CheckoutFormProps): JSX.Element {
   const token = useAuthToken()
 
   return (
-    <Show
-      when={!auth.isLoading() && !token.loading}
-      fallback={<LoadingSpinner />}
-    >
-      <Show
-        when={!auth.error()}
-        fallback={<div>Auth Error: {auth.error()?.message}</div>}
-      >
-        <Show
-          when={!token.error}
-          fallback={<div>Token Error: {token.error?.message}</div>}
+    <Switch>
+      {/* Loading state */}
+      <Match when={auth.isLoading() || token.loading}>
+        <LoadingSpinner />
+      </Match>
+
+      {/* Auth error state */}
+      <Match when={auth.error()}>
+        <div>Auth Error: {auth.error()?.message}</div>
+      </Match>
+
+      {/* Token error state */}
+      <Match when={token.error}>
+        <div>Token Error: {token.error?.message}</div>
+      </Match>
+
+      {/* No user state */}
+      <Match when={!auth.user()}>
+        <div>User not found</div>
+      </Match>
+
+      {/* No email state */}
+      <Match when={!auth.user()?.email}>
+        <div>Email not found</div>
+      </Match>
+
+      {/* Success state - has user with email */}
+      <Match when={auth.user()?.email}>
+        <form
+          action={routes.checkoutSession}
+          method="post"
+          class="checkout-form"
         >
-          <Show when={auth.user()} fallback={<div>User not found</div>}>
-            {(user) => (
-              <Show when={user()?.email} fallback={<div>Email not found</div>}>
-                {(email) => (
-                  <form
-                    action={routes.checkoutSession}
-                    method="post"
-                    class="checkout-form"
-                  >
-                    <input
-                      type="hidden"
-                      name="product_type"
-                      value={"ditto_tokens"}
-                    />
-                    <input
-                      type="hidden"
-                      name="user_id"
-                      value={user()?.uid ?? ""}
-                    />
-                    <input type="hidden" name="email" value={email()} />
-                    <input
-                      type="hidden"
-                      name="success_url"
-                      value={props.successURL}
-                    />
-                    <input
-                      type="hidden"
-                      name="cancel_url"
-                      value={props.cancelURL}
-                    />
-                    <input type="hidden" name="usd" value={props.usd} />
-                    <input
-                      type="hidden"
-                      name="authorization"
-                      value={`Bearer ${token() ?? ""}`}
-                    />
-                    <Button
-                      type="submit"
-                      variant="default"
-                      class="purchase-button"
-                    >
-                      Purchase Tokens
-                    </Button>
-                  </form>
-                )}
-              </Show>
-            )}
-          </Show>
-        </Show>
-      </Show>
-    </Show>
+          <input type="hidden" name="product_type" value={"ditto_tokens"} />
+          <input type="hidden" name="user_id" value={auth.user()?.uid ?? ""} />
+          <input type="hidden" name="email" value={auth.user()?.email ?? ""} />
+          <input type="hidden" name="success_url" value={props.successURL} />
+          <input type="hidden" name="cancel_url" value={props.cancelURL} />
+          <input type="hidden" name="usd" value={props.usd} />
+          <input
+            type="hidden"
+            name="authorization"
+            value={`Bearer ${token() ?? ""}`}
+          />
+          <Button type="submit" variant="default" class="purchase-button">
+            Purchase Tokens
+          </Button>
+        </form>
+      </Match>
+    </Switch>
   )
 }
