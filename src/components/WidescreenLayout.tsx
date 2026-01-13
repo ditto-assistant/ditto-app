@@ -11,11 +11,13 @@ import {
   createMemo,
   createSignal,
   JSX,
+  Match,
   onCleanup,
   Show,
+  Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { ComprehensivePairDetails } from "@/api/kg"
+import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
 import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import SubjectsManagementView from "@/components/modals/MemoriesDashboard/SubjectsManagementView"
@@ -24,10 +26,9 @@ import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useTopSubjectsMemories } from "@/hooks/useMemoriesSearch"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
-import { createMemoryStats } from "@/hooks/useMemoryStats"
 import { useModal } from "@/hooks/useModal"
+import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getMemoryText } from "@/lib/memory-utils"
 import { cn } from "@/lib/utils"
@@ -71,34 +72,65 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   // Auth for API calls
   const { user } = useAuth()
 
-  // Graph view state - for the memory network graph in "graph" mode
-  const memoryStats = createMemoryStats(15)
+  // Graph view state - use NEW lightweight subject graph hook (single API call, no waterfall)
+  const subjectGraphResult = useSubjectGraph(7)
 
-  // Extract subjects (id + text) for the cached hook
-  // Using IDs in query key ensures cache stability when subjects are renamed
-  const topSubjectsForMemories = createMemo(() =>
-    memoryStats.topSubjects.slice(0, 10).map((s) => ({
-      id: s.id,
-      subjectText: s.subjectText,
+  // Convert lightweight graph data to Memory[] format for MemoriesNetworkGraph
+  // This creates "fake" Memory objects with just id and title as the prompt
+  const graphMemories = createMemo((): Memory[] => {
+    const data = subjectGraphResult.data
+    if (!data) return []
+
+    return data.pairs.map((pair) => ({
+      id: pair.id,
+      input: [{ type: "text" as const, content: pair.title }],
+      output: [], // No output for graph view (lazy load on click)
+      timestamp: new Date(),
+      children: [],
+      score: 1,
+      vector_distance: 0,
+      depth: 1,
     }))
-  )
-
-  // Build fallback prompt for embedding search if not enough results
-  const fallbackPrompt = createMemo(() => {
-    if (memoryStats.topSubjects.length === 0) return undefined
-    const subjectsList = memoryStats.topSubjects
-      .slice(0, 10)
-      .map(
-        (subject) => `• ${subject.subjectText} (${subject.pairCount} memories)`
-      )
-      .join("\n")
-    return `Here are my most important memory subjects:\n\n${subjectsList}\n\nThese represent the key topics and themes in my conversations with you.`
   })
 
-  // Use cached hook for top subjects memories (persisted in IndexedDB)
-  const topSubjectsResult = useTopSubjectsMemories(
-    topSubjectsForMemories,
-    fallbackPrompt
+  // Convert lightweight graph subjects to pairDetails format
+  const graphPairDetails = createMemo(
+    (): Record<string, ComprehensivePairDetails> => {
+      const data = subjectGraphResult.data
+      if (!data) return {}
+
+      const details: Record<string, ComprehensivePairDetails> = {}
+
+      // Build a map of subject ID to subject data
+      const subjectMap = new Map(data.subjects.map((s) => [s.id, s]))
+
+      // For each pair, create pairDetails with its linked subjects
+      for (const pair of data.pairs) {
+        const subjects: PairSubject[] = pair.subjectIds
+          .map((subjectId) => {
+            const subject = subjectMap.get(subjectId)
+            if (!subject) return null
+            return {
+              id: subject.id,
+              subjectText: subject.title,
+              pairCount: subject.pairCount,
+              isKeySubject: subject.pairCount >= 3, // Consider subjects with 3+ pairs as "key"
+            }
+          })
+          .filter((s): s is PairSubject => s !== null)
+
+        details[pair.id] = {
+          id: pair.id,
+          title: pair.title,
+          description: "",
+          timestamp: null,
+          timestampFormatted: "",
+          subjects,
+        }
+      }
+
+      return details
+    }
   )
 
   // Search state for manual searches in graph view
@@ -131,16 +163,14 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
       }
     }
 
-    // Otherwise show top subjects data from cached hook
+    // Otherwise show lightweight graph data (single API call, no waterfall!)
     return {
-      memories: topSubjectsResult.data?.memories ?? [],
-      loading: topSubjectsResult.isLoading || memoryStats.loading,
-      error: topSubjectsResult.isError
-        ? topSubjectsResult.error
-        : memoryStats.error,
+      memories: graphMemories(),
+      loading: subjectGraphResult.isLoading,
+      error: subjectGraphResult.error,
       searchTerm: "Top Memory Subjects",
-      isInitialLoad: topSubjectsResult.isLoading && !topSubjectsResult.data,
-      pairDetails: topSubjectsResult.data?.pairDetails ?? {},
+      isInitialLoad: subjectGraphResult.isLoading && !subjectGraphResult.data,
+      pairDetails: graphPairDetails(),
     }
   })
 

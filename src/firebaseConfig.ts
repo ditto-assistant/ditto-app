@@ -37,6 +37,12 @@ export const routes = {
     `${BASE_URL}/api/v4/users/${userId}/kg/subjects/search`,
   kgTopSubjects: (userId: string) =>
     `${BASE_URL}/api/v4/users/${userId}/kg/subjects/top`,
+  kgSubjectPairs: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/pairs`,
+  kgSubjectGraph: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/graph`,
+  kgSubjectById: (userId: string, subjectId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}`,
 
   // v4 API - Memory Management
   kgDeleteMemoryPair: (userId: string, pairId: string) =>

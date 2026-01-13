@@ -14,6 +14,8 @@ build-dev:
 
 # build and serve the development version
 bs: build-dev serve
+bss:
+	bun run build:staging && bun run serve
 
 # Format only staged files
 format:

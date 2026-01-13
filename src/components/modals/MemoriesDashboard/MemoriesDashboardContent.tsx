@@ -1,25 +1,25 @@
 import { Brain, Loader2, Maximize2, RotateCcw, Target } from "lucide-solid"
 import {
-  createEffect,
   createMemo,
   createSignal,
   For,
+  Match,
   Setter,
   Show,
+  Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { ComprehensivePairDetails } from "@/api/kg"
+import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
 import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
-import { createMemoryStats } from "@/hooks/useMemoryStats"
 import { getMemoryText } from "@/lib/memory-utils"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import SubjectsManagementView from "./SubjectsManagementView"
 import "@/components/modals/MemoryNetwork.css"
-import { useTopSubjectsMemories } from "@/hooks/useMemoriesSearch"
 import { createMemoryCount } from "@/hooks/useMemoryCount"
+import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { Subject } from "@/types/common"
 
 interface NetworkState {
@@ -43,39 +43,80 @@ export default function MemoriesDashboardContent(
   props: MemoriesDashboardContentProps
 ) {
   const { user } = useAuth()
-  // IMPORTANT: Don't destructure - access properties directly to maintain reactivity
-  const memoryStats = createMemoryStats(15)
   const { count: totalMemoryCount } = createMemoryCount()
 
   let fitGraphRef: (() => void) | null = null
 
-  // Extract subjects (id + text) for the cached hook
-  // Using IDs in query key ensures cache stability when subjects are renamed
-  const topSubjectsForMemories = createMemo(() =>
-    memoryStats.topSubjects.slice(0, 10).map((s) => ({
-      id: s.id,
-      subjectText: s.subjectText,
-    }))
-  )
+  // Use NEW lightweight subject graph hook (single API call, no waterfall!)
+  const subjectGraphResult = useSubjectGraph(7)
 
-  // Build fallback prompt for embedding search if not enough results
-  const fallbackPrompt = createMemo(() => {
-    if (memoryStats.topSubjects.length === 0) return undefined
-    const subjectsList = memoryStats.topSubjects
-      .slice(0, 10)
-      .map(
-        (subject) => `• ${subject.subjectText} (${subject.pairCount} memories)`
-      )
-      .join("\n")
-    return `Here are my most important memory subjects:\n\n${subjectsList}\n\nThese represent the key topics and themes in my conversations with you.`
+  // Convert lightweight graph data to Memory[] format for MemoriesNetworkGraph
+  const graphMemories = createMemo((): Memory[] => {
+    const data = subjectGraphResult.data
+    if (!data) return []
+
+    return data.pairs.map((pair) => ({
+      id: pair.id,
+      input: [{ type: "text" as const, content: pair.title }],
+      output: [],
+      timestamp: new Date(),
+      children: [],
+      score: 1,
+      vector_distance: 0,
+      depth: 1,
+    }))
   })
 
-  // Use cached hook for top subjects memories (persisted in IndexedDB)
-  // IMPORTANT: Don't destructure - access properties directly to maintain reactivity
-  const topSubjectsResult = useTopSubjectsMemories(
-    topSubjectsForMemories,
-    fallbackPrompt
+  // Convert lightweight graph subjects to pairDetails format
+  const graphPairDetails = createMemo(
+    (): Record<string, ComprehensivePairDetails> => {
+      const data = subjectGraphResult.data
+      if (!data) return {}
+
+      const details: Record<string, ComprehensivePairDetails> = {}
+      const subjectMap = new Map(data.subjects.map((s) => [s.id, s]))
+
+      for (const pair of data.pairs) {
+        const subjects: PairSubject[] = pair.subjectIds
+          .map((subjectId) => {
+            const subject = subjectMap.get(subjectId)
+            if (!subject) return null
+            return {
+              id: subject.id,
+              subjectText: subject.title,
+              pairCount: subject.pairCount,
+              isKeySubject: subject.pairCount >= 3,
+            }
+          })
+          .filter((s): s is PairSubject => s !== null)
+
+        details[pair.id] = {
+          id: pair.id,
+          title: pair.title,
+          description: "",
+          timestamp: null,
+          timestampFormatted: "",
+          subjects,
+        }
+      }
+
+      return details
+    }
   )
+
+  // Get top subjects from lightweight data for the modal
+  const topSubjects = createMemo((): Subject[] => {
+    const data = subjectGraphResult.data
+    if (!data) return []
+
+    return data.subjects.map((s) => ({
+      id: s.id,
+      subjectText: s.title,
+      pairCount: s.pairCount,
+      isKeySubject: s.pairCount >= 3,
+      description: "",
+    }))
+  })
 
   // Search state for manual searches
   const [searchState, setSearchState] = createSignal<{
@@ -116,18 +157,15 @@ export default function MemoriesDashboardContent(
       }
     }
 
-    // Otherwise show top subjects data from cached hook
-    // IMPORTANT: Access properties directly (not destructured) to maintain SolidJS reactivity
+    // Otherwise show lightweight graph data (single API call, no waterfall!)
     return {
-      memories: topSubjectsResult.data?.memories ?? [],
-      loading: topSubjectsResult.isLoading || memoryStats.loading,
-      loadingType: topSubjectsResult.isLoading ? ("initial" as const) : null,
-      error: topSubjectsResult.isError
-        ? topSubjectsResult.error
-        : memoryStats.error,
+      memories: graphMemories(),
+      loading: subjectGraphResult.isLoading,
+      loadingType: subjectGraphResult.isLoading ? ("initial" as const) : null,
+      error: subjectGraphResult.error,
       searchTerm: "Top Memory Subjects",
-      isInitialLoad: topSubjectsResult.isLoading && !topSubjectsResult.data,
-      pairDetails: topSubjectsResult.data?.pairDetails ?? {},
+      isInitialLoad: subjectGraphResult.isLoading && !subjectGraphResult.data,
+      pairDetails: graphPairDetails(),
       showTopSubjectsModal: showTopSubjectsModal(),
       showSearchQueryModal: showSearchQueryModal(),
     }
@@ -284,146 +322,143 @@ export default function MemoriesDashboardContent(
       when={isCompactMode()}
       fallback={
         <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-          {/* Network Visualization */}
+          {/* Network Visualization - Using Switch/Match for mutually exclusive states */}
           <div class="flex-1 relative overflow-hidden">
-            <Show when={memoryStats.loading || networkState().isInitialLoad}>
-              <div class="neural-dashboard-loading absolute inset-0 flex flex-col items-center justify-center z-30">
-                <div class="flex flex-col items-center gap-4 text-center max-w-md p-8">
-                  <div class="relative">
-                    <Brain class="h-16 w-16 text-primary neural-pulse" />
-                    <div class="absolute inset-0 rounded-full border-2 border-primary/30 animate-ping" />
-                    <div
-                      class="absolute inset-0 rounded-full border-2 border-secondary/20 animate-ping"
-                      style={{ "animation-delay": "0.5s" }}
-                    />
+            <Switch>
+              {/* Loading state */}
+              <Match
+                when={
+                  subjectGraphResult.isLoading || networkState().isInitialLoad
+                }
+              >
+                <div class="neural-dashboard-loading absolute inset-0 flex flex-col items-center justify-center z-30">
+                  <div class="flex flex-col items-center gap-4 text-center max-w-md p-8">
+                    <div class="relative">
+                      <Brain class="h-16 w-16 text-primary neural-pulse" />
+                      <div class="absolute inset-0 rounded-full border-2 border-primary/30 animate-ping" />
+                      <div
+                        class="absolute inset-0 rounded-full border-2 border-secondary/20 animate-ping"
+                        style={{ "animation-delay": "0.5s" }}
+                      />
+                    </div>
+                    <div class="space-y-2">
+                      <h3 class="text-xl font-semibold text-foreground neural-glow">
+                        Initializing Memory Network
+                      </h3>
+                      <p class="text-muted-foreground">
+                        Loading your memory subjects and building the knowledge
+                        graph...
+                      </p>
+                      <div class="neural-connection" />
+                    </div>
+                    <LoadingSpinner size={24} inline={true} />
                   </div>
-                  <div class="space-y-2">
-                    <h3 class="text-xl font-semibold text-foreground neural-glow">
-                      Initializing Memory Network
+                </div>
+              </Match>
+
+              {/* Error state */}
+              <Match when={subjectGraphResult.error || networkState().error}>
+                <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
+                  <div class="max-w-md space-y-4">
+                    <div class="w-16 h-16 rounded-full bg-destructive/20 flex items-center justify-center mx-auto neural-glow">
+                      <Target class="h-8 w-8 text-destructive" />
+                    </div>
+                    <h3 class="text-xl font-semibold neural-glow">
+                      Unable to Load Network
                     </h3>
                     <p class="text-muted-foreground">
-                      Loading your memory subjects and building the knowledge
-                      graph...
+                      {subjectGraphResult.error || networkState().error}
                     </p>
                     <div class="neural-connection" />
+                    <Button
+                      onClick={resetToTopSubjects}
+                      variant="outline"
+                      class="neural-dashboard-button"
+                    >
+                      Try Again
+                    </Button>
                   </div>
-                  <LoadingSpinner size={24} inline={true} />
                 </div>
-              </div>
-            </Show>
-            <Show
-              when={
-                !memoryStats.loading &&
-                !networkState().isInitialLoad &&
-                (memoryStats.error || networkState().error)
-              }
-            >
-              <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
-                <div class="max-w-md space-y-4">
-                  <div class="w-16 h-16 rounded-full bg-destructive/20 flex items-center justify-center mx-auto neural-glow">
-                    <Target class="h-8 w-8 text-destructive" />
-                  </div>
-                  <h3 class="text-xl font-semibold neural-glow">
-                    Unable to Load Network
-                  </h3>
-                  <p class="text-muted-foreground">
-                    {memoryStats.error || networkState().error}
-                  </p>
-                  <div class="neural-connection" />
-                  <Button
-                    onClick={resetToTopSubjects}
-                    variant="outline"
-                    class="neural-dashboard-button"
-                  >
-                    Try Again
-                  </Button>
-                </div>
-              </div>
-            </Show>
-            <Show
-              when={
-                !memoryStats.loading &&
-                !networkState().isInitialLoad &&
-                !memoryStats.error &&
-                !networkState().error &&
-                networkState().memories.length === 0 &&
-                !networkState().loading
-              }
-            >
-              <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
-                <div class="max-w-md space-y-4">
-                  <Brain class="h-16 w-16 text-muted-foreground mx-auto neural-pulse" />
-                  <h3 class="text-xl font-semibold neural-glow">
-                    No Neural Pathways Found
-                  </h3>
-                  <p class="text-muted-foreground">
-                    No memories match your search. Try a different term or
-                    return to your top subjects.
-                  </p>
-                  <div class="neural-connection" />
-                  <Button
-                    onClick={resetToTopSubjects}
-                    variant="outline"
-                    class="neural-dashboard-button"
-                  >
-                    <RotateCcw class="h-4 w-4 mr-2" />
-                    Reset to Top Subjects
-                  </Button>
-                </div>
-              </div>
-            </Show>
-            <Show
-              when={
-                !memoryStats.loading &&
-                !networkState().isInitialLoad &&
-                !memoryStats.error &&
-                !networkState().error &&
-                (networkState().memories.length > 0 || networkState().loading)
-              }
-            >
-              <>
-                {/* Loading overlay for searches */}
-                <Show when={networkState().loading}>
-                  <div class="neural-dashboard-loading absolute inset-0 bg-background/80 backdrop-blur-sm z-30 flex items-center justify-center">
-                    <div class="flex flex-col items-center gap-3">
-                      <Loader2 class="h-8 w-8 animate-spin text-primary neural-glow" />
-                      <p class="text-sm text-muted-foreground">
-                        {networkState().loadingType === "search"
-                          ? "Searching neural pathways..."
-                          : networkState().loadingType === "reset"
-                            ? "Loading top subjects..."
-                            : "Loading memory network..."}
-                      </p>
-                      <div class="neural-connection w-32" />
-                    </div>
-                  </div>
-                </Show>
+              </Match>
 
-                {/* Network Graph with integrated controls - hidden during loading */}
-                <Show when={!networkState().loading}>
-                  <MemoriesNetworkGraph
-                    memories={networkState().memories}
-                    rootNodeConfig={rootNodeConfig()}
-                    pairDetails={networkState().pairDetails}
-                    onRootNodeClick={handleRootNodeClick}
-                    viewMode={viewMode()}
-                    onViewModeChange={handleViewModeChange}
-                    showCardViewControls={false}
-                    onSearch={handleSearch}
-                    onReset={resetToTopSubjects}
-                    searchLoading={networkState().loading}
-                    defaultShowLegend={false}
-                    defaultShowNeuralActivity={false}
-                  />
-                </Show>
-              </>
-            </Show>
+              {/* Empty state - no memories */}
+              <Match
+                when={
+                  networkState().memories.length === 0 &&
+                  !networkState().loading
+                }
+              >
+                <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
+                  <div class="max-w-md space-y-4">
+                    <Brain class="h-16 w-16 text-muted-foreground mx-auto neural-pulse" />
+                    <h3 class="text-xl font-semibold neural-glow">
+                      No Neural Pathways Found
+                    </h3>
+                    <p class="text-muted-foreground">
+                      No memories match your search. Try a different term or
+                      return to your top subjects.
+                    </p>
+                    <div class="neural-connection" />
+                    <Button
+                      onClick={resetToTopSubjects}
+                      variant="outline"
+                      class="neural-dashboard-button"
+                    >
+                      <RotateCcw class="h-4 w-4 mr-2" />
+                      Reset to Top Subjects
+                    </Button>
+                  </div>
+                </div>
+              </Match>
+
+              {/* Success state - has data */}
+              <Match
+                when={
+                  networkState().memories.length > 0 || networkState().loading
+                }
+              >
+                <>
+                  {/* Loading overlay for searches */}
+                  <Show when={networkState().loading}>
+                    <div class="neural-dashboard-loading absolute inset-0 bg-background/80 backdrop-blur-sm z-30 flex items-center justify-center">
+                      <div class="flex flex-col items-center gap-3">
+                        <Loader2 class="h-8 w-8 animate-spin text-primary neural-glow" />
+                        <p class="text-sm text-muted-foreground">
+                          {networkState().loadingType === "search"
+                            ? "Searching neural pathways..."
+                            : networkState().loadingType === "reset"
+                              ? "Loading top subjects..."
+                              : "Loading memory network..."}
+                        </p>
+                        <div class="neural-connection w-32" />
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Network Graph with integrated controls */}
+                  <Show when={!networkState().loading}>
+                    <MemoriesNetworkGraph
+                      memories={networkState().memories}
+                      rootNodeConfig={rootNodeConfig()}
+                      pairDetails={networkState().pairDetails}
+                      onRootNodeClick={handleRootNodeClick}
+                      viewMode={viewMode()}
+                      onViewModeChange={handleViewModeChange}
+                      showCardViewControls={false}
+                      onSearch={handleSearch}
+                      onReset={resetToTopSubjects}
+                      searchLoading={networkState().loading}
+                      defaultShowLegend={false}
+                      defaultShowNeuralActivity={false}
+                    />
+                  </Show>
+                </>
+              </Match>
+            </Switch>
           </div>
 
           {/* Top Subjects Modal */}
-          <Show
-            when={showTopSubjectsModal() && memoryStats.topSubjects.length > 0}
-          >
+          <Show when={showTopSubjectsModal() && topSubjects().length > 0}>
             <>
               {/* Backdrop */}
               <div
@@ -463,7 +498,7 @@ export default function MemoriesDashboardContent(
                   </Button>
                 </div>
                 <div class="space-y-2 max-h-60 overflow-y-auto">
-                  <For each={memoryStats.topSubjects.slice(0, 8)}>
+                  <For each={topSubjects().slice(0, 8)}>
                     {(subject) => (
                       <button
                         onClick={() =>

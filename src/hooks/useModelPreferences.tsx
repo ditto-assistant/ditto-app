@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
-import { createContext, useContext } from "solid-js"
+import { createContext, JSX, useContext } from "solid-js"
 import { User } from "@/api/getUser"
 import {
   UserPreferencesUpdate,
@@ -24,9 +24,7 @@ export function useModelPreferences() {
   return context
 }
 
-export function ModelPreferencesProvider(props: {
-  children: import("solid-js").JSX.Element
-}) {
+export function ModelPreferencesProvider(props: { children: JSX.Element }) {
   const value = useModels()
   return (
     <ModelPreferencesContext.Provider value={value}>

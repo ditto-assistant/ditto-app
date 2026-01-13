@@ -75,22 +75,6 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
 const Login = lazy(() => import("@/components/Login"))
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 
-// Note: All heavy modal components are loaded via LazyShow for instant skeleton display
-// This prevents internal data fetches from blocking skeleton rendering
-
-// Simple inline skeleton content - subtle opacity animation, no scaling
-const SimpleSkeleton = () => (
-  <div class="p-4 space-y-4">
-    <div class="h-4 bg-muted/60 rounded w-3/4 animate-[pulse_2s_ease-in-out_infinite]" />
-    <div class="h-4 bg-muted/60 rounded w-1/2 animate-[pulse_2s_ease-in-out_infinite]" />
-    <div class="space-y-3 mt-6">
-      <div class="h-12 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
-      <div class="h-12 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
-      <div class="h-12 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
-    </div>
-  </div>
-)
-
 // Full skeleton modal for Settings which renders its own Modal internally
 const SettingsSkeletonModal = () => (
   <Modal id="settings" title="Settings">
@@ -272,72 +256,58 @@ const ToasterWrapper = () => {
 }
 
 function App() {
-  // PWA viewport height fix - recalculate --vh CSS variable for Android PWA
-  // where 100dvh doesn't update correctly after app refresh/update
   onMount(() => {
-    // Apply platform-specific classes for CSS targeting (iOS vs Android viewport units)
+    const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
 
+    // --- Android PWA viewport height fix ---
+    // Only needed on Android where 100dvh is unreliable
+    // iOS uses dvh which handles keyboard automatically
+    let timeoutId: ReturnType<typeof setTimeout> | null = null
     const updateHeight = () => {
       const vh = window.innerHeight * 0.01
       document.documentElement.style.setProperty("--vh", `${vh}px`)
     }
-
-    // Initial calculation
-    updateHeight()
-
-    // After-update hack: recalculate after browser chrome settles
-    const timeoutId = setTimeout(updateHeight, 500)
-
-    // Event listeners for resize scenarios
-    window.addEventListener("resize", updateHeight)
-    window.addEventListener("orientationchange", updateHeight)
-
-    // VisualViewport API (better for mobile keyboard and chrome adjustments)
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", updateHeight)
+    if (isAndroid) {
+      updateHeight()
+      timeoutId = setTimeout(updateHeight, 500) // After-update hack
+      window.addEventListener("resize", updateHeight)
+      window.addEventListener("orientationchange", updateHeight)
+      window.visualViewport?.addEventListener("resize", updateHeight)
     }
 
-    onCleanup(() => {
-      clearTimeout(timeoutId)
-      window.removeEventListener("resize", updateHeight)
-      window.removeEventListener("orientationchange", updateHeight)
-      if (window.visualViewport) {
-        window.visualViewport.removeEventListener("resize", updateHeight)
-      }
-    })
-  })
-
-  // iOS-specific keyboard handling - separate from Android --vh fix
-  // Detects keyboard open/close and adjusts layout to prevent viewport scrolling
-  onMount(() => {
-    const { isIOS } = getPlatformInfo()
-    if (!isIOS || !window.visualViewport) return
-
-    let initialHeight = window.visualViewport.height
-
+    // --- iOS keyboard handling ---
+    // Detects keyboard open/close for CSS targeting (ios-keyboard-open class)
+    let initialHeight = window.visualViewport?.height ?? 0
     const handleKeyboard = () => {
       const vv = window.visualViewport
       if (!vv) return
 
       const keyboardHeight = initialHeight - vv.height
-      const isKeyboardOpen = keyboardHeight > 150 // MIN_KEYBOARD_HEIGHT threshold
+      const isKeyboardOpen = keyboardHeight > 150
 
-      // Set CSS variable for keyboard height
       document.documentElement.style.setProperty(
         "--ios-keyboard-height",
         isKeyboardOpen ? `${keyboardHeight}px` : "0px"
       )
-
-      // Toggle class for CSS targeting
       document.body.classList.toggle("ios-keyboard-open", isKeyboardOpen)
     }
-
-    window.visualViewport.addEventListener("resize", handleKeyboard)
+    if (isIOS && window.visualViewport) {
+      window.visualViewport.addEventListener("resize", handleKeyboard)
+    }
 
     onCleanup(() => {
-      window.visualViewport?.removeEventListener("resize", handleKeyboard)
-      document.body.classList.remove("ios-keyboard-open")
+      if (isAndroid) {
+        if (timeoutId) clearTimeout(timeoutId)
+        window.removeEventListener("resize", updateHeight)
+        window.removeEventListener("orientationchange", updateHeight)
+        window.visualViewport?.removeEventListener("resize", updateHeight)
+      }
+
+      if (isIOS) {
+        window.visualViewport?.removeEventListener("resize", handleKeyboard)
+        document.body.classList.remove("ios-keyboard-open")
+      }
     })
   })
 

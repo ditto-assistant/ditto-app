@@ -43,20 +43,16 @@ export default function HomeScreen() {
     const openTab = urlParams.get("openTab")
     const tokenSuccess = urlParams.get("tokenSuccess")
     const portalReturn = urlParams.get("portalReturn")
-
     // Exit early if no params to process
     if (!openModal && !tokenSuccess && !portalReturn) {
       return
     }
-
     // Clear URL parameters using non-reactive history API
     window.history.replaceState({}, document.title, window.location.pathname)
-
     // Invalidate user cache after returning from billing portal to show updated subscription status
     if (portalReturn) {
       queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
     }
-
     // Handle token success redirect
     if (tokenSuccess === "true") {
       const openTokenModal = modal.createOpenHandler("tokenCheckout")
@@ -64,7 +60,6 @@ export default function HomeScreen() {
       window.sessionStorage.setItem("token_success", "true")
       return
     }
-
     // Handle modal opening from URL params
     if (openModal) {
       if (openModal === "settings" && openTab) {
@@ -130,8 +125,6 @@ export default function HomeScreen() {
       imageCaptureHandlerRef(imageDataURL)
     }
   }
-
-  // Removed Live Mode handlers
 
   return (
     <>
