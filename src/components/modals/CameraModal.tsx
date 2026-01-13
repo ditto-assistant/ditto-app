@@ -153,6 +153,7 @@ export default function CameraModal(props: CameraModalProps) {
     isMountedRef = true
     return () => {
       isMountedRef = false
+      if (zoomIndicatorTimeout) clearTimeout(zoomIndicatorTimeout)
     }
   })
 

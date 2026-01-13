@@ -1,5 +1,6 @@
 import {
   Accessor,
+  batch,
   Component,
   createContext,
   createEffect,
@@ -138,19 +139,16 @@ export function createMemoryNodeViewer(options?: { optional?: boolean }) {
       return // Don't reopen the same node while it's already open
     }
 
-    // If modal is closed but nodeData still has the same node, clear it first
-    // This ensures SolidJS detects the change when we set it again
+    // If modal is closed but nodeData still has the same node, use batch for atomic updates
     if (!isModalActuallyOpen && currentNodeData?.id === node.id) {
-      context.setNodeData(null)
-      // Force a microtask delay to ensure SolidJS processes the null state
-      Promise.resolve().then(() => {
+      batch(() => {
         context.setNodeData(node)
         if (deleteCallback) {
           context.setOnDelete(() => deleteCallback)
         }
-        isModalOpenRef[1](true)
-        openModal()
       })
+      isModalOpenRef[1](true)
+      openModal()
       return
     }
 

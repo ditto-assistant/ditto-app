@@ -1,5 +1,5 @@
 import { debounce } from "perfect-debounce"
-import { Accessor, createEffect } from "solid-js"
+import { Accessor, createEffect, onCleanup } from "solid-js"
 
 interface UseAutoResizeTextareaOptions {
   value: string
@@ -22,6 +22,8 @@ export function useAutoResizeTextarea(
     // Access options.value to track changes and trigger resize when content changes
     void options.value
 
+    let rafId: number | null = null
+
     const autoResizeTextarea = () => {
       const element = textAreaRef()
       if (!element) return
@@ -43,11 +45,17 @@ export function useAutoResizeTextarea(
     }
 
     const debouncedResize = debounce(() => {
-      requestAnimationFrame(() => {
+      rafId = requestAnimationFrame(() => {
         autoResizeTextarea()
       })
     }, debounceMs)
 
     debouncedResize()
+
+    onCleanup(() => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId)
+      }
+    })
   })
 }

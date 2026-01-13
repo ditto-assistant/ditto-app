@@ -23,31 +23,27 @@ function Avatar(
   )
 }
 
-function AvatarImage({
-  class: className,
-  ...props
-}: ComponentProps<typeof ImagePrimitive.Img>) {
+function AvatarImage(props: ComponentProps<typeof ImagePrimitive.Img>) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <ImagePrimitive.Img
       data-slot="avatar-image"
-      class={cn("aspect-square size-full", className)}
-      {...props}
+      class={cn("aspect-square size-full", local.class)}
+      {...rest}
     />
   )
 }
 
-function AvatarFallback({
-  class: className,
-  ...props
-}: ComponentProps<typeof ImagePrimitive.Fallback>) {
+function AvatarFallback(props: ComponentProps<typeof ImagePrimitive.Fallback>) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <ImagePrimitive.Fallback
       data-slot="avatar-fallback"
       class={cn(
         "bg-muted flex size-full items-center justify-center rounded-full",
-        className
+        local.class
       )}
-      {...props}
+      {...rest}
     />
   )
 }

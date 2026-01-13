@@ -61,23 +61,41 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     const audio = audioRef()
     if (!audio && isSupported()) {
       const newAudio = new Audio()
-      newAudio.addEventListener("playing", () => setIsPlaying(true))
-      newAudio.addEventListener("pause", () => setIsPlaying(false))
-      newAudio.addEventListener("ended", () => {
+
+      const onPlaying = () => setIsPlaying(true)
+      const onPause = () => setIsPlaying(false)
+      const onEnded = () => {
         setIsPlaying(false)
         setCurrentTime(0)
-      })
-      newAudio.addEventListener("error", () => {
+      }
+      const onError = () => {
         setError("Audio playback error")
         setIsPlaying(false)
-      })
-      newAudio.addEventListener("loadedmetadata", () => {
+      }
+      const onLoadedMetadata = () => {
         setDuration(newAudio.duration)
-      })
-      newAudio.addEventListener("timeupdate", () => {
+      }
+      const onTimeUpdate = () => {
         setCurrentTime(newAudio.currentTime)
-      })
+      }
+
+      newAudio.addEventListener("playing", onPlaying)
+      newAudio.addEventListener("pause", onPause)
+      newAudio.addEventListener("ended", onEnded)
+      newAudio.addEventListener("error", onError)
+      newAudio.addEventListener("loadedmetadata", onLoadedMetadata)
+      newAudio.addEventListener("timeupdate", onTimeUpdate)
+
       setAudioRef(newAudio)
+
+      onCleanup(() => {
+        newAudio.removeEventListener("playing", onPlaying)
+        newAudio.removeEventListener("pause", onPause)
+        newAudio.removeEventListener("ended", onEnded)
+        newAudio.removeEventListener("error", onError)
+        newAudio.removeEventListener("loadedmetadata", onLoadedMetadata)
+        newAudio.removeEventListener("timeupdate", onTimeUpdate)
+      })
     }
   })
 

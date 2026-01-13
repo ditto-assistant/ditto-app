@@ -41,8 +41,14 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
     null
   )
   const [open, setOpen] = createSignal(false)
+  let hideTimer: ReturnType<typeof setTimeout> | null = null
 
   const showConfirmationDialog = (newConfig: ConfirmationDialogConfig) => {
+    // Clear any pending hide timer to prevent stale config clearing
+    if (hideTimer) {
+      clearTimeout(hideTimer)
+      hideTimer = null
+    }
     setConfig(newConfig)
     setOpen(true)
   }
@@ -50,7 +56,10 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   const hideConfirmationDialog = () => {
     setOpen(false)
     // Clear config after dialog animation finishes
-    setTimeout(() => setConfig(null), 300)
+    hideTimer = setTimeout(() => {
+      setConfig(null)
+      hideTimer = null
+    }, 300)
   }
 
   const handleCancel = () => {

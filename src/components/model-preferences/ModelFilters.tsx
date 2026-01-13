@@ -71,30 +71,30 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
         // Horizontal Layout (Mobile)
         <div class="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-2 pb-4 mask-linear-x">
           <For each={providers}>
-            {(provider) => {
-              const isSelected = () =>
-                props.activeFilters.vendor === provider.id ||
-                props.activeFilters.provider === provider.id
-              return (
-                <button
-                  onClick={() =>
-                    toggleFilter(
-                      props.filterType === "image" ? "provider" : "vendor",
-                      provider.id
-                    )
-                  }
-                  data-selected={isSelected() ? "" : undefined}
-                  class={cn(
-                    "flex items-center gap-2 h-9 px-4 whitespace-nowrap cursor-pointer rounded-full border transition-colors",
-                    "text-muted-foreground hover:text-foreground hover:bg-muted/50 border-border",
-                    "data-[selected]:bg-primary data-[selected]:text-primary-foreground data-[selected]:border-primary"
-                  )}
-                >
-                  {provider.icon}
-                  {provider.label}
-                </button>
-              )
-            }}
+            {(provider) => (
+              <button
+                onClick={() =>
+                  toggleFilter(
+                    props.filterType === "image" ? "provider" : "vendor",
+                    provider.id
+                  )
+                }
+                data-selected={
+                  props.activeFilters.vendor === provider.id ||
+                  props.activeFilters.provider === provider.id
+                    ? ""
+                    : undefined
+                }
+                class={cn(
+                  "flex items-center gap-2 h-9 px-4 whitespace-nowrap cursor-pointer rounded-full border transition-colors",
+                  "text-muted-foreground hover:text-foreground hover:bg-muted/50 border-border",
+                  "data-[selected]:bg-primary data-[selected]:text-primary-foreground data-[selected]:border-primary"
+                )}
+              >
+                {provider.icon}
+                {provider.label}
+              </button>
+            )}
           </For>
 
           <Show when={navItems.length > 0}>
@@ -127,30 +127,30 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
             Providers
           </h3>
           <For each={providers}>
-            {(provider) => {
-              const isSelected = () =>
-                props.activeFilters.vendor === provider.id ||
-                props.activeFilters.provider === provider.id
-              return (
-                <button
-                  onClick={() =>
-                    toggleFilter(
-                      props.filterType === "image" ? "provider" : "vendor",
-                      provider.id
-                    )
-                  }
-                  data-selected={isSelected() ? "" : undefined}
-                  class={cn(
-                    "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
-                    "text-muted-foreground hover:text-foreground hover:bg-muted/50",
-                    "data-[selected]:bg-muted data-[selected]:text-foreground"
-                  )}
-                >
-                  {provider.icon}
-                  {provider.label}
-                </button>
-              )
-            }}
+            {(provider) => (
+              <button
+                onClick={() =>
+                  toggleFilter(
+                    props.filterType === "image" ? "provider" : "vendor",
+                    provider.id
+                  )
+                }
+                data-selected={
+                  props.activeFilters.vendor === provider.id ||
+                  props.activeFilters.provider === provider.id
+                    ? ""
+                    : undefined
+                }
+                class={cn(
+                  "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                  "text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                  "data-[selected]:bg-muted data-[selected]:text-foreground"
+                )}
+              >
+                {provider.icon}
+                {provider.label}
+              </button>
+            )}
           </For>
         </div>
       </div>

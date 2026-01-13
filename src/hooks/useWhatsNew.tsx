@@ -1,4 +1,4 @@
-import { createEffect, createSignal } from "solid-js"
+import { createEffect, createSignal, onCleanup } from "solid-js"
 import { getUpdateState } from "@/lib/updateService"
 import { useAuth } from "./useAuth"
 import { useModal } from "./useModal"
@@ -97,23 +97,20 @@ export default function useWhatsNew(): UseWhatsNewReturn {
 
   // Check on mount if we should show What's New
   createEffect(() => {
-    const checkForUpdate = async () => {
-      const updateState = getUpdateState()
+    const updateState = getUpdateState()
+    if (!updateState.justUpdated) return
 
-      if (updateState.justUpdated) {
-        // Wait a moment before showing What's New
-        setTimeout(async () => {
-          // Only show if user hasn't seen this version yet
-          if (await shouldShowForVersion(updateState.currentVersion)) {
-            setCurrentVersion(updateState.currentVersion)
-            openWhatsNewModal()
-            await saveDismissedVersion(updateState.currentVersion)
-          }
-        }, 1500)
+    // Wait a moment before showing What's New
+    const timer = setTimeout(async () => {
+      // Only show if user hasn't seen this version yet
+      if (await shouldShowForVersion(updateState.currentVersion)) {
+        setCurrentVersion(updateState.currentVersion)
+        openWhatsNewModal()
+        await saveDismissedVersion(updateState.currentVersion)
       }
-    }
+    }, 1500)
 
-    checkForUpdate()
+    onCleanup(() => clearTimeout(timer))
   })
 
   return {

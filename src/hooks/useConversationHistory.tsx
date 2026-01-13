@@ -10,6 +10,7 @@ import {
   createMemo,
   createSignal,
   JSX,
+  onCleanup,
   useContext,
 } from "solid-js"
 import { Memory } from "@/api/getMemories"
@@ -83,6 +84,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const queryClient = useQueryClient()
   const [optimisticMessage, setOptimisticMessage] =
     createSignal<OptimisticMemory | null>(null)
+  let refetchTimer: ReturnType<typeof setTimeout> | undefined
+
+  // Clean up any pending refetch timer on unmount
+  onCleanup(() => {
+    if (refetchTimer) clearTimeout(refetchTimer)
+  })
 
   // Don't destructure - keep as single object to maintain SolidJS store reactivity
   // Note: Token removed from queryKey to prevent query invalidation when Firebase refreshes token.
@@ -219,8 +226,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             hasToken: !!tok(),
           }
         )
-        setTimeout(() => {
+        refetchTimer = setTimeout(() => {
           query.refetch()
+          refetchTimer = undefined
         }, 1000)
         return prev
       }

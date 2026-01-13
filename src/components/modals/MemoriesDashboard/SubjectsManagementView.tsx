@@ -8,7 +8,14 @@ import {
   Search,
   X,
 } from "lucide-solid"
-import { Component, createEffect, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import {
   renameSubject,
@@ -57,9 +64,14 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
   const { count: totalMemoryCount } = createMemoryCount()
 
   // Derive subjects: use search results if searching, else use query data
-  const subjects = () => searchResults() ?? topSubjectsQuery.subjects()
-  const loading = () =>
-    topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)
+  // Memoized to prevent unnecessary recalculations
+  const subjects = createMemo(
+    () => searchResults() ?? topSubjectsQuery.subjects()
+  )
+  const loading = createMemo(
+    () =>
+      topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)
+  )
 
   // Load more uses the infinite query's fetchNextPage
   const loadMoreSubjects = () => {

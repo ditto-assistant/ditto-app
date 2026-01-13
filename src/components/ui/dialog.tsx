@@ -27,18 +27,16 @@ function DialogClose({
   return <DialogPrimitive.CloseButton data-slot="dialog-close" {...props} />
 }
 
-function DialogOverlay({
-  className,
-  ...props
-}: ComponentProps<typeof DialogPrimitive.Overlay>) {
+function DialogOverlay(props: ComponentProps<typeof DialogPrimitive.Overlay>) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       class={cn(
         "data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-black/50",
-        className
+        local.class
       )}
-      {...props}
+      {...rest}
     />
   )
 }
@@ -87,51 +85,51 @@ function DialogContent(
   )
 }
 
-function DialogHeader(props: ComponentProps<"div"> & { class?: string }) {
+function DialogHeader(props: ComponentProps<"div">) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <div
       data-slot="dialog-header"
-      class={cn("flex flex-col gap-2 text-center sm:text-left", props.class)}
-      {...props}
+      class={cn("flex flex-col gap-2 text-center sm:text-left", local.class)}
+      {...rest}
     />
   )
 }
 
-function DialogFooter(props: ComponentProps<"div"> & { class?: string }) {
+function DialogFooter(props: ComponentProps<"div">) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <div
       data-slot="dialog-footer"
       class={cn(
         "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
-        props.class
+        local.class
       )}
-      {...props}
+      {...rest}
     />
   )
 }
 
-function DialogTitle({
-  className,
-  ...props
-}: ComponentProps<typeof DialogPrimitive.Title>) {
+function DialogTitle(props: ComponentProps<typeof DialogPrimitive.Title>) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      class={cn("text-lg leading-none font-semibold", className)}
-      {...props}
+      class={cn("text-lg leading-none font-semibold", local.class)}
+      {...rest}
     />
   )
 }
 
-function DialogDescription({
-  className,
-  ...props
-}: ComponentProps<typeof DialogPrimitive.Description>) {
+function DialogDescription(
+  props: ComponentProps<typeof DialogPrimitive.Description>
+) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      class={cn("text-muted-foreground text-sm", className)}
-      {...props}
+      class={cn("text-muted-foreground text-sm", local.class)}
+      {...rest}
     />
   )
 }

@@ -8,14 +8,8 @@ export function useImageViewerHandler() {
 
   const handleImageClick = (src: string) => {
     setMediaUrl(src)
-    // Small delay to ensure state is set before opening modal
-    setTimeout(() => {
-      try {
-        openImageViewer()
-      } catch (error) {
-        console.error("🖼️ [ImageViewerHandler] Error opening modal:", error)
-      }
-    }, 10)
+    // SolidJS state updates are synchronous - no delay needed
+    openImageViewer()
   }
 
   return { handleImageClick }

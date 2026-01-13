@@ -13,7 +13,14 @@ import {
   Square,
   X,
 } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import {
   cancelPrompt,
@@ -149,6 +156,8 @@ export default function SendMessage(props: SendMessageProps) {
     // in handleSubmit. We only want to react to actual backend responses.
     if (streamStatusQuery.isPlaceholderData) return
 
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null
+
     if (status.isStreaming && !isWaitingForResponse()) {
       // Backend says streaming, update local state
       setIsWaitingForResponse(true)
@@ -156,13 +165,17 @@ export default function SendMessage(props: SendMessageProps) {
       // Streaming stopped, reset state and refetch conversations
       setIsWaitingForResponse(false)
       refetch().then(() => {
-        setTimeout(() => {
+        scrollTimer = setTimeout(() => {
           window.dispatchEvent(
             new CustomEvent("scrollToBottomAfterStreamComplete")
           )
         }, 300)
       })
     }
+
+    onCleanup(() => {
+      if (scrollTimer) clearTimeout(scrollTimer)
+    })
   })
 
   const handleStopGeneration = () => {

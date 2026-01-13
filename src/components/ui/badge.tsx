@@ -1,6 +1,6 @@
 import { Polymorphic } from "@kobalte/core"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Component, ComponentProps } from "solid-js"
+import { Component, ComponentProps, splitProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
@@ -27,19 +27,17 @@ const badgeVariants = cva(
   }
 )
 
-function Badge({
-  class: className,
-  variant,
-  as,
-  ...props
-}: ComponentProps<"span"> &
-  VariantProps<typeof badgeVariants> & { as?: Component<any> }) {
+function Badge(
+  props: ComponentProps<"span"> &
+    VariantProps<typeof badgeVariants> & { as?: Component<any> }
+) {
+  const [local, rest] = splitProps(props, ["class", "variant", "as"])
   return (
     <Polymorphic
-      as={as || "span"}
+      as={local.as || "span"}
       data-slot="badge"
-      class={cn(badgeVariants({ variant }), className)}
-      {...props}
+      class={cn(badgeVariants({ variant: local.variant }), local.class)}
+      {...rest}
     />
   )
 }

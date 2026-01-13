@@ -240,18 +240,16 @@ export function useCameraAvailability(): CameraInfoResult {
 
   const checkCameraAvailability = async () => {
     if (!navigator.mediaDevices?.enumerateDevices) {
-      // Wrap in promise to avoid synchronous state update in createEffect
-      setTimeout(() => {
-        setInfo((prev) => ({
-          ...prev,
-          hasCamera: false,
-          cameraCount: 0,
-          hasMultipleCameras: false,
-          devices: [],
-          categorized: { frontCameras: [], backCameras: [] },
-          isLoading: false,
-        }))
-      }, 0)
+      // SolidJS handles state updates in effects - no setTimeout needed
+      setInfo((prev) => ({
+        ...prev,
+        hasCamera: false,
+        cameraCount: 0,
+        hasMultipleCameras: false,
+        devices: [],
+        categorized: { frontCameras: [], backCameras: [] },
+        isLoading: false,
+      }))
       return
     }
 
@@ -287,10 +285,8 @@ export function useCameraAvailability(): CameraInfoResult {
 
   // SolidJS: createEffect auto-tracks deps, use onCleanup for cleanup
   createEffect(() => {
-    // Check availability after mount to avoid synchronous state updates
-    const timer = setTimeout(() => {
-      checkCameraAvailability()
-    }, 0)
+    // SolidJS handles state updates in effects - no setTimeout needed
+    checkCameraAvailability()
 
     const handleDeviceChange = () => {
       checkCameraAvailability()
@@ -300,7 +296,6 @@ export function useCameraAvailability(): CameraInfoResult {
 
     // Cleanup function
     return () => {
-      clearTimeout(timer)
       navigator.mediaDevices?.removeEventListener(
         "devicechange",
         handleDeviceChange
