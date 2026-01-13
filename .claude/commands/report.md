@@ -1,4 +1,7 @@
-# Generate HeyDitto Technical Report
+---
+allowed-tools: Bash(git config user.name), Bash(git status:*)
+description: Generate HeyDitto Technical Report
+---
 
 You are tasked with creating a comprehensive report from the current chat conversation about work on HeyDitto (frontend, backend, API, services, database, infrastructure).
 
@@ -16,7 +19,7 @@ You are tasked with creating a comprehensive report from the current chat conver
    ```markdown
    # [Report Title]
 
-   **Author**: [username fetched via: git config user.name]\
+   **Author**: !`git config user.name`\
    **Date**: [Current Date]\
    **Topics Covered**: [List main topics]
 
