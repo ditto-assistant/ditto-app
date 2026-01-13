@@ -68,7 +68,7 @@ export default function PersonalityAssessmentOverlay() {
   const { count: messageCount, loading: memoryCountLoading } =
     createMemoryCount()
   const { assessments, loading, error, refetch } = usePersonalityAssessments(
-    user()?.uid
+    () => user()?.uid
   )
   // Don't destructure solid-query results - access properties directly to maintain reactivity
   const jobStatusQuery = usePersonalityJobStatus(user()?.uid)
@@ -712,7 +712,7 @@ export default function PersonalityAssessmentOverlay() {
   )
 
   const sortedAssessments = createMemo(() => {
-    return [...assessments()].sort((a, b) => {
+    return [...assessments].sort((a, b) => {
       const order = ["big-five", "mbti", "disc"]
       return order.indexOf(a.assessment_id) - order.indexOf(b.assessment_id)
     })
@@ -750,7 +750,7 @@ export default function PersonalityAssessmentOverlay() {
                 {/* Loading State */}
                 <Show
                   when={
-                    loading() || memoryCountLoading || lastSyncQuery.isLoading
+                    loading || memoryCountLoading || lastSyncQuery.isLoading
                   }
                 >
                   <div class="flex items-center justify-center h-64">
@@ -769,10 +769,10 @@ export default function PersonalityAssessmentOverlay() {
                 {/* Error State */}
                 <Show
                   when={
-                    !loading() &&
+                    !loading &&
                     !memoryCountLoading &&
                     !lastSyncQuery.isLoading &&
-                    error()
+                    error
                   }
                 >
                   <div class="flex flex-col items-center justify-center h-64">
@@ -783,7 +783,7 @@ export default function PersonalityAssessmentOverlay() {
                       <h3 class="text-lg font-semibold text-foreground mb-2">
                         Couldn&apos;t load personality insights
                       </h3>
-                      <p class="text-muted-foreground mb-4">{error()}</p>
+                      <p class="text-muted-foreground mb-4">{error}</p>
                       <Button
                         onClick={handleRefresh}
                         class="bg-primary hover:bg-primary/90"
@@ -828,11 +828,11 @@ export default function PersonalityAssessmentOverlay() {
                 {/* First Time - No Personality Insights Yet */}
                 <Show
                   when={
-                    !loading() &&
+                    !loading &&
                     !memoryCountLoading &&
                     !lastSyncQuery.isLoading &&
-                    !error() &&
-                    assessments().length === 0 &&
+                    !error &&
+                    assessments.length === 0 &&
                     !isSyncing()
                   }
                 >
@@ -971,11 +971,11 @@ export default function PersonalityAssessmentOverlay() {
                 {/* Existing Personality Insights */}
                 <Show
                   when={
-                    !loading() &&
+                    !loading &&
                     !memoryCountLoading &&
                     !lastSyncQuery.isLoading &&
-                    !error() &&
-                    assessments().length > 0
+                    !error &&
+                    assessments.length > 0
                   }
                 >
                   <div class="space-y-6">

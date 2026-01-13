@@ -14,6 +14,7 @@ import {
   Match,
   onCleanup,
   Show,
+  Suspense,
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -712,106 +713,130 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
                 <Show when={!isCollapsed()}>
                   {/* Subjects View */}
                   <Show when={sidebarView() === "subjects"}>
-                    <div class="flex-1 overflow-hidden">
-                      <SubjectsManagementView
-                        onSubjectClick={handleSubjectClick}
-                        onOpenGraph={() => setSidebarView("graph")}
-                        onViewPairs={handleViewPairs}
-                      />
-                    </div>
+                    <Suspense
+                      fallback={
+                        <div class="widescreen-sidebar-loading">
+                          <LoadingSpinner size={50} inline={true} />
+                        </div>
+                      }
+                    >
+                      <div class="flex-1 overflow-hidden">
+                        <SubjectsManagementView
+                          onSubjectClick={handleSubjectClick}
+                          onOpenGraph={() => setSidebarView("graph")}
+                          onViewPairs={handleViewPairs}
+                        />
+                      </div>
+                    </Suspense>
                   </Show>
 
                   {/* Graph View */}
                   <Show when={sidebarView() === "graph"}>
-                    <Show
-                      when={
-                        !graphNetworkState().isInitialLoad &&
-                        graphNetworkState().memories.length > 0
-                      }
+                    <Suspense
                       fallback={
                         <div class="widescreen-sidebar-loading">
-                          <Show
-                            when={graphNetworkState().loading}
-                            fallback={
-                              <div class="text-muted-foreground text-center">
-                                <Brain class="h-12 w-12 mx-auto mb-4 opacity-50" />
-                                <p>No memories found</p>
-                              </div>
-                            }
-                          >
-                            <LoadingSpinner size={50} inline={true} />
-                            <div class="text-muted-foreground mt-4">
-                              Loading memory network...
-                            </div>
-                          </Show>
-                        </div>
-                      }
-                    >
-                      <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-                        <div class="flex-1 relative overflow-hidden">
-                          <MemoriesNetworkGraph
-                            memories={graphNetworkState().memories}
-                            rootNodeConfig={graphRootNodeConfig()}
-                            pairDetails={graphNetworkState().pairDetails}
-                            context="widescreen"
-                            onSearch={handleGraphSearch}
-                            onReset={resetGraphToTopSubjects}
-                            searchLoading={graphNetworkState().loading}
-                            defaultShowLegend={false}
-                            defaultShowNeuralActivity={false}
-                          />
-                        </div>
-                      </div>
-                    </Show>
-                  </Show>
-
-                  {/* Chats View */}
-                  <Show when={sidebarView() === "chats"}>
-                    <Show
-                      when={currentRootMemory() && rootNodeConfig()}
-                      fallback={
-                        <div class="widescreen-sidebar-loading">
-                          <div class="text-muted-foreground text-center">
-                            <MessageSquare class="h-12 w-12 mx-auto mb-4 opacity-50" />
-                            <p>Waiting for messages...</p>
-                            <p class="text-sm mt-2">
-                              Click on a message's memory icon to view its
-                              network
-                            </p>
-                          </div>
+                          <LoadingSpinner size={50} inline={true} />
                         </div>
                       }
                     >
                       <Show
-                        when={isReady()}
+                        when={
+                          !graphNetworkState().isInitialLoad &&
+                          graphNetworkState().memories.length > 0
+                        }
                         fallback={
                           <div class="widescreen-sidebar-loading">
-                            <LoadingSpinner size={50} inline={true} />
-                            <div class="text-muted-foreground mt-4">
-                              {loading() || !currentRootMemory()
-                                ? "Loading memory network..."
-                                : "Preparing memory network..."}
-                            </div>
+                            <Show
+                              when={graphNetworkState().loading}
+                              fallback={
+                                <div class="text-muted-foreground text-center">
+                                  <Brain class="h-12 w-12 mx-auto mb-4 opacity-50" />
+                                  <p>No memories found</p>
+                                </div>
+                              }
+                            >
+                              <LoadingSpinner size={50} inline={true} />
+                              <div class="text-muted-foreground mt-4">
+                                Loading memory network...
+                              </div>
+                            </Show>
                           </div>
                         }
                       >
                         <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
                           <div class="flex-1 relative overflow-hidden">
                             <MemoriesNetworkGraph
-                              memories={memories() || []}
-                              rootNodeConfig={rootNodeConfig()!}
+                              memories={graphNetworkState().memories}
+                              rootNodeConfig={graphRootNodeConfig()}
+                              pairDetails={graphNetworkState().pairDetails}
                               context="widescreen"
-                              viewMode="cards"
-                              onSearch={undefined}
-                              onReset={undefined}
-                              searchLoading={false}
+                              onSearch={handleGraphSearch}
+                              onReset={resetGraphToTopSubjects}
+                              searchLoading={graphNetworkState().loading}
                               defaultShowLegend={false}
                               defaultShowNeuralActivity={false}
                             />
                           </div>
                         </div>
                       </Show>
-                    </Show>
+                    </Suspense>
+                  </Show>
+
+                  {/* Chats View */}
+                  <Show when={sidebarView() === "chats"}>
+                    <Suspense
+                      fallback={
+                        <div class="widescreen-sidebar-loading">
+                          <LoadingSpinner size={50} inline={true} />
+                        </div>
+                      }
+                    >
+                      <Show
+                        when={currentRootMemory() && rootNodeConfig()}
+                        fallback={
+                          <div class="widescreen-sidebar-loading">
+                            <div class="text-muted-foreground text-center">
+                              <MessageSquare class="h-12 w-12 mx-auto mb-4 opacity-50" />
+                              <p>Waiting for messages...</p>
+                              <p class="text-sm mt-2">
+                                Click on a message's memory icon to view its
+                                network
+                              </p>
+                            </div>
+                          </div>
+                        }
+                      >
+                        <Show
+                          when={isReady()}
+                          fallback={
+                            <div class="widescreen-sidebar-loading">
+                              <LoadingSpinner size={50} inline={true} />
+                              <div class="text-muted-foreground mt-4">
+                                {loading() || !currentRootMemory()
+                                  ? "Loading memory network..."
+                                  : "Preparing memory network..."}
+                              </div>
+                            </div>
+                          }
+                        >
+                          <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                            <div class="flex-1 relative overflow-hidden">
+                              <MemoriesNetworkGraph
+                                memories={memories() || []}
+                                rootNodeConfig={rootNodeConfig()!}
+                                context="widescreen"
+                                viewMode="cards"
+                                onSearch={undefined}
+                                onReset={undefined}
+                                searchLoading={false}
+                                defaultShowLegend={false}
+                                defaultShowNeuralActivity={false}
+                              />
+                            </div>
+                          </div>
+                        </Show>
+                      </Show>
+                    </Suspense>
                   </Show>
                 </Show>
               </div>

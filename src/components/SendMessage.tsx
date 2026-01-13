@@ -31,6 +31,7 @@ import {
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
+import { usePersonalityAssessments } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -66,7 +67,6 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { PersonalityStorage } from "@/lib/personalityStorage"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
 import type { AudioMimeType } from "@/types/content"
@@ -124,6 +124,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const memoryStats = createMemoryStats()
+  const personality = usePersonalityAssessments(() => authUser()?.uid)
   const [paymentError, setPaymentError] = createSignal(false)
   const [autoScroll, setAutoScroll] = createSignal(false)
   const { info: cameraInfo } = useCameraAvailability()
@@ -515,7 +516,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
           addSeedMemories(seedMemories)
         },
-        personalitySummary: PersonalityStorage.getPersonalitySummary(userID),
+        personalitySummary: personality.personalitySummary,
         memoryStats: stringifyTopSubjects(memoryStats.topSubjects),
       })
 

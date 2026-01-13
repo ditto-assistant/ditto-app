@@ -8,7 +8,6 @@ import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import WidescreenLayout from "@/components/WidescreenLayout"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { usePersonalityPreload } from "@/hooks/usePersonalityPreload"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
@@ -28,8 +27,6 @@ export default function HomeScreen() {
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Removed Live Mode modal state
-
-  usePersonalityPreload(() => user()?.uid)
 
   // Prefetch lazy-loaded modal chunks after app is interactive
   onMount(() => prefetchModals())
