@@ -186,7 +186,7 @@ export default function MemoriesDashboardContent(
     }
   }
 
-  // Handle manual search - single combined API call (lightweight response)
+  // Handle manual search - single combined API call with full Memory objects
   const handleSearch = async (term: string) => {
     if (!user()?.uid) {
       toast.error("User not authenticated")
@@ -203,68 +203,21 @@ export default function MemoriesDashboardContent(
         error: null,
       }))
 
-      // Single combined API call - returns lightweight data (pairIds, subjects, links)
+      // Single combined API call - returns full Memory objects and pair details
       const result = await searchMemoriesWithDetails(user()!.uid, [term])
 
       if (result.err) {
         throw new Error(result.err)
       }
 
-      // Convert lightweight response to Memory[] and pairDetails for graph
-      const { pairIds, subjects, links } = result.ok ?? {
-        pairIds: [],
-        subjects: [],
-        links: {},
-      }
+      const { memories, details } = result.ok ?? { memories: [], details: {} }
 
-      // Build subject lookup
-      const subjectMap = new Map(subjects.map((s) => [s.id, s]))
-
-      // Convert to Memory[] format for graph
-      const memories: Memory[] = pairIds.map((pairId) => ({
-        id: pairId,
-        input: [{ type: "text" as const, content: "Memory" }],
-        output: [],
-        timestamp: new Date(),
-        children: [],
-        score: 1,
-        vector_distance: 0,
-        depth: 1,
-      }))
-
-      // Build pairDetails from lightweight data
-      const pairDetails: Record<string, ComprehensivePairDetails> = {}
-      for (const pairId of pairIds) {
-        // Find subjects for this pair
-        const pairSubjects: PairSubject[] = []
-        for (const [subjectId, linkedPairs] of Object.entries(links)) {
-          if (linkedPairs.includes(pairId)) {
-            const subject = subjectMap.get(subjectId)
-            if (subject) {
-              pairSubjects.push({
-                id: subject.id,
-                subjectText: subject.name,
-                pairCount: linkedPairs.length,
-                isKeySubject: subject.type === "key",
-              })
-            }
-          }
-        }
-        pairDetails[pairId] = {
-          id: pairId,
-          title: "Memory",
-          description: "",
-          timestamp: null,
-          timestampFormatted: "",
-          subjects: pairSubjects,
-        }
-      }
-
+      // Details are already transformed by Zod schema with timestampFormatted
       setSearchState({
         isSearching: false,
         searchTerm: term,
         memories,
-        pairDetails,
+        pairDetails: details,
         error: null,
       })
     } catch (error) {

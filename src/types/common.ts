@@ -3,11 +3,6 @@ import { z } from "zod"
 // Discriminated union for proper TypeScript narrowing
 export type Result<T> = { ok: T; err?: never } | { ok?: never; err: string }
 
-type FetchHook<T> = Result<T> & {
-  loading: boolean
-  refetch: () => void
-}
-
 // Add UpdateServiceState to common types
 export interface UpdateServiceState {
   status:
@@ -21,18 +16,6 @@ export interface UpdateServiceState {
   lastCheckedVersion?: string
   needsRefresh: boolean
   justUpdated: boolean
-}
-
-// WhatsNew related types (internal use)
-interface WhatsNewFeature {
-  type: "new" | "improved" | "fixed"
-  title: string
-  description: string
-}
-
-interface WhatsNewSection {
-  title: string
-  features: WhatsNewFeature[]
 }
 
 // Add window interfaces

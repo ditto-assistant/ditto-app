@@ -191,9 +191,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
       }))
 
       // Single combined API call - no waterfall
-      const result = await searchMemoriesWithDetails(user()!.uid, [term], {
-        stripImages: false,
-      })
+      const result = await searchMemoriesWithDetails(user()!.uid, [term])
 
       if (result.err) {
         throw new Error(result.err)

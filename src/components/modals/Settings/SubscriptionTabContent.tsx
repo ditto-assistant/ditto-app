@@ -21,10 +21,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { routes } from "@/firebaseConfig"
-import { useAuth, useAuthToken } from "@/hooks/useAuth"
+import { useAuth } from "@/hooks/useAuth"
 import { useFontSize } from "@/hooks/useFontSize"
 import { useModal } from "@/hooks/useModal"
 import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
+import { useToken } from "@/hooks/useToken"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import useWhatsNew from "@/hooks/useWhatsNew"
@@ -134,7 +135,7 @@ const SubscriptionTabContent: Component = () => {
   const [isEditingName, setIsEditingName] = createSignal(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
-  const token = useAuthToken()
+  const token = useToken()
   const { createOpenHandler, createCloseHandler } = useModal()
   const openTokenModal = createOpenHandler("tokenCheckout")
   const closeSettingsModal = createCloseHandler("settings")
@@ -175,7 +176,7 @@ const SubscriptionTabContent: Component = () => {
       <Match
         when={
           auth.isLoading() ||
-          token.loading ||
+          token.isLoading ||
           subscriptionQuery.isLoading ||
           userQuery.isLoading
         }
@@ -354,7 +355,7 @@ const SubscriptionTabContent: Component = () => {
                         <input
                           type="hidden"
                           name="authorization"
-                          value={`Bearer ${token()}`}
+                          value={`Bearer ${token.data}`}
                         />
                         <Button type="submit" variant="outline" size="sm">
                           Manage Subscription
@@ -380,7 +381,7 @@ const SubscriptionTabContent: Component = () => {
                               isSelected={tier.prices.some(
                                 (p) => p.lookupKey === selectedPlan()
                               )}
-                              authToken={token() || ""}
+                              authToken={token.data || ""}
                               userID={uid}
                               email={email}
                               checkoutURL={routes.checkoutSession}

@@ -37,17 +37,14 @@ export type PersonalityLastSync = {
   status: string | null
 }
 
-export async function getPersonalityJobStatus(
-  userID: string
-): Promise<PersonalityJobStatus | Error> {
+export async function getPersonalityJobStatus(): Promise<
+  PersonalityJobStatus | Error
+> {
   try {
-    const response = await fetchWithDittoHeaders(
-      () => routes.personalityJobStatus(userID),
-      {
-        method: "GET",
-        headers: { Accept: "application/json" },
-      }
-    )
+    const response = await fetchWithDittoHeaders(routes.personalityJobStatus, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
 
     if (response.status === 401) {
       return new Error("User not logged in")
@@ -75,17 +72,14 @@ export async function getPersonalityJobStatus(
   }
 }
 
-async function getPersonalityRateLimit(
-  userID: string
-): Promise<PersonalityRateLimit | Error> {
+async function getPersonalityRateLimit(): Promise<
+  PersonalityRateLimit | Error
+> {
   try {
-    const response = await fetchWithDittoHeaders(
-      () => routes.personalityRateLimit(userID),
-      {
-        method: "GET",
-        headers: { Accept: "application/json" },
-      }
-    )
+    const response = await fetchWithDittoHeaders(routes.personalityRateLimit, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
 
     if (response.status === 401) {
       return new Error("User not logged in")
@@ -117,14 +111,14 @@ async function getPersonalityRateLimit(
  * Combined function that fetches both job status and rate limit.
  * Provides backwards compatibility with the old getPersonalityLastSync function.
  */
-export async function getPersonalityLastSync(
-  userID: string
-): Promise<PersonalityLastSync | Error> {
+export async function getPersonalityLastSync(): Promise<
+  PersonalityLastSync | Error
+> {
   try {
     // Fetch both endpoints in parallel
     const [jobStatusResult, rateLimitResult] = await Promise.all([
-      getPersonalityJobStatus(userID),
-      getPersonalityRateLimit(userID),
+      getPersonalityJobStatus(),
+      getPersonalityRateLimit(),
     ])
 
     if (jobStatusResult instanceof Error) {

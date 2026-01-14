@@ -2,11 +2,9 @@ import { User } from "firebase/auth"
 import {
   Accessor,
   createContext,
-  createResource,
   createSignal,
   JSX,
   onCleanup,
-  Resource,
   useContext,
 } from "solid-js"
 import { auth } from "../lib/firebase"
@@ -18,7 +16,6 @@ type AuthContextType = {
   error: Accessor<Error | null>
   signOut: () => Promise<void>
   getToken: () => Promise<string | undefined>
-  token: Resource<string | undefined>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -34,15 +31,6 @@ export const useAuth = () => {
   return context
 }
 
-/**
- * Access the authentication token.
- * Returns the token resource from AuthProvider (single instance for entire app).
- */
-export const useAuthToken = () => {
-  const { token } = useAuth()
-  return token
-}
-
 interface AuthProviderProps {
   children: JSX.Element
 }
@@ -51,17 +39,6 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const [user, setUser] = createSignal<User | null>(null)
   const [isLoading, setIsLoading] = createSignal(true)
   const [error, setError] = createSignal<Error | null>(null)
-
-  // Single token resource for entire app
-  // initialValue prevents Suspense trigger during loading
-  const [token] = createResource(
-    user,
-    async (u) => {
-      if (!u) return undefined
-      return u.getIdToken()
-    },
-    { initialValue: undefined }
-  )
 
   // Subscribe to auth state changes
   const unsubscribe = auth.onAuthStateChanged(
@@ -97,7 +74,6 @@ export const AuthProvider = (props: AuthProviderProps) => {
     error,
     signOut,
     getToken,
-    token,
   }
 
   return (

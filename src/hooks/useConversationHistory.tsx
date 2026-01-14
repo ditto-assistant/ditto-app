@@ -20,7 +20,8 @@ import {
   type MemoryUpdatedEventDetail,
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
-import { useAuth, useAuthToken } from "./useAuth"
+import { useAuth } from "./useAuth"
+import { useToken } from "./useToken"
 
 interface ConversationResponse {
   items: Memory[]
@@ -85,8 +86,7 @@ interface ConversationContextType {
 const ConversationContext = createContext<ConversationContextType | null>(null)
 
 export function ConversationProvider(props: { children: JSX.Element }) {
-  const { user } = useAuth()
-  const tok = useAuthToken()
+  const { user, getToken } = useAuth()
   const queryClient = useQueryClient()
   const [optimisticMessage, setOptimisticMessage] =
     createSignal<OptimisticMemory | null>(null)
@@ -103,8 +103,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const query = useInfiniteQuery<ConversationResponse>(() => ({
     queryKey: conversationKeys.list(user()?.uid ?? ""),
     queryFn: async ({ pageParam }) => {
-      const token = tok()
-      if (!token) {
+      const tok = await getToken()
+      if (!tok) {
         throw new Error("No token found")
       }
       if (!user()?.uid) {
@@ -119,7 +119,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       }
       const response = await fetch(url.toString(), {
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${tok}`,
         },
       })
       if (!response.ok) {
@@ -130,7 +130,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     initialPageParam: "",
     getNextPageParam: (lastPage: ConversationResponse) =>
       lastPage.nextCursor || undefined,
-    enabled: !!user()?.uid && !!tok(),
+    enabled: !!user()?.uid,
     staleTime: 5 * 60 * 1000, // 5 minutes - conversations don't update frequently
   }))
 
@@ -152,7 +152,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       }
     }
 
-    if (user()?.uid && tok()) {
+    if (user()?.uid) {
       return onMemoryUpdated(handleMemoryUpdate)
     }
   })
@@ -229,7 +229,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           {
             finalizedPairId,
             userId: user()?.uid,
-            hasToken: !!tok(),
           }
         )
         refetchTimer = setTimeout(() => {

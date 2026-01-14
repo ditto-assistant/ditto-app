@@ -1,7 +1,8 @@
 import { JSX, Match, Switch } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
-import { useAuth, useAuthToken } from "@/hooks/useAuth"
+import { useAuth } from "@/hooks/useAuth"
+import { useToken } from "@/hooks/useToken"
 import { routes } from "../firebaseConfig"
 import "./CheckoutForm.css"
 
@@ -13,12 +14,12 @@ interface CheckoutFormProps {
 
 export function CheckoutForm(props: CheckoutFormProps): JSX.Element {
   const auth = useAuth()
-  const token = useAuthToken()
+  const token = useToken()
 
   return (
     <Switch>
       {/* Loading state */}
-      <Match when={auth.isLoading() || token.loading}>
+      <Match when={auth.isLoading() || token.isLoading}>
         <LoadingSpinner />
       </Match>
 
@@ -58,7 +59,7 @@ export function CheckoutForm(props: CheckoutFormProps): JSX.Element {
           <input
             type="hidden"
             name="authorization"
-            value={`Bearer ${token() ?? ""}`}
+            value={`Bearer ${token.data ?? ""}`}
           />
           <Button type="submit" variant="default" class="purchase-button">
             Purchase Tokens

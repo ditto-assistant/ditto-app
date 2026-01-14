@@ -154,48 +154,74 @@ export async function getMemoryById(
 }
 
 // ============================================================================
-// Combined Search with Details (lightweight response)
+// Combined Search with Details (full response)
 // ============================================================================
 
-// Subject summary in the lightweight response
-const SubjectSummarySchema = z.object({
+// Schema for pair subject in search response
+const SearchWithDetailsPairSubjectSchema = z.object({
   id: z.string(),
-  name: z.string(),
-  type: z.enum(["key", "regular"]),
+  subjectText: z.string(),
+  description: z.string().optional(),
+  pairCount: z.number().default(0),
+  isKeySubject: z.boolean(),
 })
 
-export type SubjectSummary = z.infer<typeof SubjectSummarySchema>
+// Helper to format timestamp
+function formatTimestamp(timestamp: string | null): string {
+  if (!timestamp) return ""
+  try {
+    return new Date(timestamp).toLocaleString()
+  } catch {
+    return ""
+  }
+}
 
-// Lightweight response schema (~20KB vs ~4MB)
-const SearchMemoriesLightResponseSchema = z.object({
-  pairIds: z.array(z.string()),
-  subjects: z.array(SubjectSummarySchema),
-  links: z.record(z.string(), z.array(z.string())), // subjectId -> pairIds
+// Schema for pair details in search response
+const SearchWithDetailsPairSchema = z
+  .object({
+    id: z.string(),
+    firestorePairId: z.string().optional(),
+    title: z.string().nullable().optional(),
+    description: z.string().nullable().optional(),
+    timestamp: z.string().nullable(),
+    subjects: z.array(SearchWithDetailsPairSubjectSchema).default([]),
+  })
+  .transform((data) => ({
+    ...data,
+    title: data.title ?? "Memory",
+    description: data.description ?? "",
+    timestampFormatted: formatTimestamp(data.timestamp),
+  }))
+
+// Full response schema with memories and details
+const SearchWithDetailsResponseSchema = z.object({
+  memories: z.array(MemorySchema),
+  details: z.record(z.string(), SearchWithDetailsPairSchema),
 })
 
-export type SearchMemoriesLightResponse = z.infer<
-  typeof SearchMemoriesLightResponseSchema
+export type SearchWithDetailsResponse = z.infer<
+  typeof SearchWithDetailsResponseSchema
 >
 
 /**
- * Search memories and get lightweight metadata in a single request.
- * Returns pairIds, subjects, and links (~20KB vs ~4MB full response).
+ * Search memories and get full memory objects with pair details in a single request.
+ * Returns complete Memory objects and comprehensive pair details.
  *
  * @example
  * const result = await searchMemoriesWithDetails("userId", ["cooking recipes"])
- * // result.ok.pairIds contains all matching pair IDs
- * // result.ok.subjects contains subject metadata
- * // result.ok.links maps subjectId -> pairIds
+ * // result.ok.memories contains full Memory objects
+ * // result.ok.details contains pair details keyed by firestorePairId
  */
 export async function searchMemoriesWithDetails(
   userID: string,
   queries: string[],
   options: {
     alreadyFoundPairIDs?: string[]
+    stripImages?: boolean
   } = {}
-): Promise<Result<SearchMemoriesLightResponse>> {
+): Promise<Result<SearchWithDetailsResponse>> {
   if (!queries || queries.length === 0) {
-    return { ok: { pairIds: [], subjects: [], links: {} } }
+    return { ok: { memories: [], details: {} } }
   }
 
   try {
@@ -210,6 +236,10 @@ export async function searchMemoriesWithDetails(
       // Sort pair IDs alphabetically for consistent cache keys
       const sortedPairIDs = [...options.alreadyFoundPairIDs].sort()
       url.searchParams.set("alreadyFoundPairIDs", sortedPairIDs.join(","))
+    }
+
+    if (options.stripImages) {
+      url.searchParams.set("stripImages", "true")
     }
 
     const response = await fetchWithDittoHeaders(() => url.toString(), {
@@ -232,7 +262,7 @@ export async function searchMemoriesWithDetails(
 
     if (response.ok) {
       const data = await response.json()
-      const validated = SearchMemoriesLightResponseSchema.safeParse(data)
+      const validated = SearchWithDetailsResponseSchema.safeParse(data)
       if (!validated.success) {
         console.error(
           "searchMemoriesWithDetails validation error:",

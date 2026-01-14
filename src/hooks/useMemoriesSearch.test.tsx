@@ -16,11 +16,37 @@ const mockUser = {
   email: "test@example.com",
 }
 
-// Lightweight response format
-const mockLightResponse = {
-  pairIds: ["pair-1"],
-  subjects: [{ id: "subj-1", name: "React", type: "key" as const }],
-  links: { "subj-1": ["pair-1"] },
+// Full response format with Memory objects and details
+const mockFullResponse = {
+  memories: [
+    {
+      id: "pair-1",
+      input: [{ type: "text" as const, content: "User question" }],
+      output: [{ type: "text" as const, content: "Assistant response" }],
+      timestamp: new Date("2024-01-01"),
+      children: [],
+      score: 1,
+      vector_distance: 0,
+      depth: 1,
+    },
+  ],
+  details: {
+    "pair-1": {
+      id: "pair-1",
+      firestorePairId: "pair-1",
+      title: "Test Memory",
+      description: "A test memory",
+      timestamp: "2024-01-01T00:00:00Z",
+      subjects: [
+        {
+          id: "subj-1",
+          subjectText: "React",
+          pairCount: 1,
+          isKeySubject: true,
+        },
+      ],
+    },
+  },
 }
 
 // ============================================================================
@@ -32,13 +58,32 @@ const { mocks, queryState } = vi.hoisted(() => {
     searchMemoriesWithDetails: vi.fn(() =>
       Promise.resolve({
         ok: {
-          pairIds: [] as string[],
-          subjects: [] as {
+          memories: [] as Array<{
             id: string
-            name: string
-            type: "key" | "regular"
-          }[],
-          links: {} as Record<string, string[]>,
+            input: Array<{ type: "text"; content: string }>
+            output: Array<{ type: "text"; content: string }>
+            timestamp: Date
+            children: unknown[]
+            score: number
+            vector_distance: number
+            depth: number
+          }>,
+          details: {} as Record<
+            string,
+            {
+              id: string
+              firestorePairId?: string
+              title?: string | null
+              description?: string | null
+              timestamp: string | null
+              subjects: Array<{
+                id: string
+                subjectText: string
+                pairCount: number
+                isKeySubject: boolean
+              }>
+            }
+          >,
         },
       })
     ),
@@ -188,7 +233,7 @@ describe("useSearchMemoriesWithDetails", () => {
 
   it("calls searchMemoriesWithDetails with correct parameters", async () => {
     mocks.searchMemoriesWithDetails.mockResolvedValueOnce({
-      ok: mockLightResponse,
+      ok: mockFullResponse,
     })
 
     useSearchMemoriesWithDetails(["react"])

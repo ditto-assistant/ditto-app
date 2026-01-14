@@ -1,8 +1,8 @@
-import { createQuery, useQueryClient } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createMemo } from "solid-js"
 import { z } from "zod"
 import { routes } from "@/firebaseConfig"
-import { auth } from "@/lib/firebase"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { formatPersonalitySummary } from "@/lib/personalityUtils"
 import { PersonalityAssessment } from "../types/assessmentTypes"
 
@@ -97,38 +97,25 @@ const PersonalityAssessmentsResponseSchema = z.object({
   results: z.array(PersonalityAssessmentAPISchema),
 })
 
-async function fetchAssessmentsFromAPI(
-  userId: string
-): Promise<PersonalityAssessment[]> {
-  const user = auth.currentUser
-  if (!user) {
-    throw new Error("User not authenticated")
-  }
-
-  const token = await user.getIdToken()
-
-  const response = await fetch(routes.personalityAssessments(userId), {
+async function fetchAssessmentsFromAPI(): Promise<PersonalityAssessment[]> {
+  const response = await fetchWithDittoHeaders(routes.personalityAssessments, {
     method: "GET",
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${token}`,
     },
   })
-
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}))
     throw new Error(
       errorData.error || `HTTP ${response.status}: ${response.statusText}`
     )
   }
-
   const rawData: unknown = await response.json()
   const validated = PersonalityAssessmentsResponseSchema.safeParse(rawData)
   if (!validated.success) {
     console.error("Personality assessments validation error:", validated.error)
     throw new Error("Invalid response format from server")
   }
-
   return validated.data.results.map((r) => r.data)
 }
 
@@ -139,9 +126,9 @@ async function fetchAssessmentsFromAPI(
 export function usePersonalityAssessments(userId: () => string | undefined) {
   const queryClient = useQueryClient()
 
-  const query = createQuery(() => ({
+  const query = useQuery(() => ({
     queryKey: personalityKeys.assessments(userId() ?? ""),
-    queryFn: () => fetchAssessmentsFromAPI(userId()!),
+    queryFn: fetchAssessmentsFromAPI,
     enabled: !!userId(),
     staleTime: TWENTY_FOUR_HOURS,
     gcTime: TWENTY_FOUR_HOURS,
