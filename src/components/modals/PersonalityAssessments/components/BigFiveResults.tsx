@@ -1,9 +1,9 @@
+import { Slider as SliderPrimitive } from "@kobalte/core/slider"
 import { ArrowLeft, ChevronLeft, ChevronRight, TrendingUp } from "lucide-solid"
-import { createSignal, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Slider } from "@/components/ui/slider"
 import { AssessmentAnswer } from "../types/assessmentTypes"
 
 interface BigFiveResults {
@@ -184,13 +184,19 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
 
               {/* Slider */}
               <div class="px-2">
-                <Slider
+                <SliderPrimitive
                   value={[currentAnswerIndex()]}
                   minValue={0}
                   maxValue={Math.max(0, totalAnswers() - 1)}
                   step={1}
                   onChange={(value) => setCurrentAnswerIndex(value[0])}
-                />
+                  class="relative flex w-full touch-none items-center select-none"
+                >
+                  <SliderPrimitive.Track class="bg-muted relative grow overflow-hidden rounded-full h-3 w-full">
+                    <SliderPrimitive.Fill class="bg-primary absolute h-full" />
+                  </SliderPrimitive.Track>
+                  <SliderPrimitive.Thumb class="border-primary bg-background ring-ring/50 block size-7 shrink-0 rounded-full border-2 shadow-md transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden" />
+                </SliderPrimitive>
               </div>
 
               {/* Navigation Buttons */}

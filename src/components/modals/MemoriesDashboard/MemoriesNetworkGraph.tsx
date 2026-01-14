@@ -1,3 +1,4 @@
+import { Slider as SliderPrimitive } from "@kobalte/core/slider"
 import {
   ArrowLeft,
   BarChart3,
@@ -1930,18 +1931,21 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               {/* Navigation Controls */}
               <div class="p-3 border-t border-border flex-shrink-0">
                 {/* Slider */}
-                <div class="slider-container mb-2">
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(0, rankedMemories().length - 1)}
-                    value={currentCardIndex()}
-                    onInput={(e) =>
-                      setCurrentCardIndex(parseInt(e.currentTarget.value))
-                    }
-                    class="w-full slider"
+                <div class="px-2 mb-2">
+                  <SliderPrimitive
+                    value={[currentCardIndex()]}
+                    minValue={0}
+                    maxValue={Math.max(0, rankedMemories().length - 1)}
+                    step={1}
+                    onChange={(value) => setCurrentCardIndex(value[0])}
+                    class="relative flex w-full touch-none items-center select-none"
                     aria-label="Navigate memory cards"
-                  />
+                  >
+                    <SliderPrimitive.Track class="bg-muted relative grow overflow-hidden rounded-full h-3 w-full">
+                      <SliderPrimitive.Fill class="bg-primary absolute h-full" />
+                    </SliderPrimitive.Track>
+                    <SliderPrimitive.Thumb class="border-primary bg-background ring-ring/50 block size-7 shrink-0 rounded-full border-2 shadow-md transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden" />
+                  </SliderPrimitive>
                 </div>
 
                 {/* Card Counter */}
