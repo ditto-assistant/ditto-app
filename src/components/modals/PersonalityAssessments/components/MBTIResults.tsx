@@ -1,8 +1,9 @@
-import { ArrowLeft, User } from "lucide-solid"
-import { For } from "solid-js"
+import { ArrowLeft, ChevronDown, User } from "lucide-solid"
+import { createSignal, For, Show } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { AssessmentAnswer } from "../types/assessmentTypes"
 
 interface MBTIResults {
   personality_type: string
@@ -17,11 +18,13 @@ interface MBTIResults {
 
 interface MBTIResultsProps {
   results: MBTIResults
-  answers: Record<string, unknown>
+  answers: AssessmentAnswer[]
   onBack: () => void
 }
 
 const MBTIResults = (props: MBTIResultsProps) => {
+  const [showAnswers, setShowAnswers] = createSignal(false)
+
   const getDimensionName = (dimId: string) => {
     switch (dimId) {
       case "ei":
@@ -157,7 +160,7 @@ const MBTIResults = (props: MBTIResultsProps) => {
             <div class="grid grid-cols-2 gap-4 text-center">
               <div class="p-4 bg-muted/30 rounded-lg">
                 <div class="text-2xl font-bold text-purple-600">
-                  {Object.keys(props.answers || {}).length}
+                  {(props.answers || []).length}
                 </div>
                 <div class="text-sm text-muted-foreground">
                   Questions Answered
@@ -173,6 +176,43 @@ const MBTIResults = (props: MBTIResultsProps) => {
               </div>
             </div>
           </CardContent>
+        </Card>
+
+        {/* How Ditto Answered */}
+        <Card>
+          <CardHeader
+            class="cursor-pointer"
+            onClick={() => setShowAnswers(!showAnswers())}
+          >
+            <div class="flex items-center justify-between">
+              <CardTitle class="text-lg">How Ditto Answered</CardTitle>
+              <ChevronDown
+                class={`h-5 w-5 transition-transform ${showAnswers() ? "rotate-180" : ""}`}
+              />
+            </div>
+          </CardHeader>
+          <Show when={showAnswers()}>
+            <CardContent class="space-y-4 max-h-96 overflow-y-auto">
+              <For each={props.answers}>
+                {(answer) => (
+                  <div class="p-3 bg-muted/30 rounded-lg space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="text-sm font-medium">Q{answer.id}</span>
+                      <Badge variant="outline">{answer.value}/5</Badge>
+                    </div>
+                    <Show when={answer.question}>
+                      <p class="text-sm text-muted-foreground">
+                        {answer.question}
+                      </p>
+                    </Show>
+                    <p class="text-xs text-muted-foreground/70 italic">
+                      {answer.justification}
+                    </p>
+                  </div>
+                )}
+              </For>
+            </CardContent>
+          </Show>
         </Card>
       </div>
     </div>

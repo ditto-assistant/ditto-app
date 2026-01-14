@@ -80,7 +80,14 @@ const PersonalityAssessmentDataSchema = z.object({
   description: z.string(),
   completed_at: z.string().nullable(),
   results: AssessmentResultsSchema,
-  answers: z.record(z.string(), z.unknown()),
+  answers: z.array(
+    z.object({
+      id: z.number(),
+      value: z.number(),
+      justification: z.string(),
+      question: z.string(),
+    })
+  ),
   questions_answered: z.number(),
   started_at: z.number(),
   completed: z.boolean(),
