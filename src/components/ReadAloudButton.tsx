@@ -1,5 +1,5 @@
 import { Loader2, Volume, Volume2 } from "lucide-solid"
-import { Component, Show } from "solid-js"
+import { Component, Match, Show, Switch } from "solid-js"
 import { ReadTarget } from "@/api/readAloud"
 import { Button } from "@/components/ui/button"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -78,14 +78,22 @@ const ReadAloudButton: Component<ReadAloudButtonProps> = (props) => {
         disabled={isLoading()}
       >
         <div class={iconSizes[size()]}>
-          <Show
-            when={!(isLoading() && isThisAudioLoaded())}
-            fallback={<Loader2 class="animate-spin" />}
-          >
-            <Show when={isThisAudioPlaying()} fallback={<Volume />}>
+          <Switch>
+            {/* Loading state */}
+            <Match when={isLoading() && isThisAudioLoaded()}>
+              <Loader2 class="animate-spin" />
+            </Match>
+
+            {/* Playing state */}
+            <Match when={isThisAudioPlaying()}>
               <Volume2 />
-            </Show>
-          </Show>
+            </Match>
+
+            {/* Idle state (fallback) */}
+            <Match when={true}>
+              <Volume />
+            </Match>
+          </Switch>
         </div>
       </Button>
     </Show>

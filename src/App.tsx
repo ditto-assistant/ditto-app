@@ -1,4 +1,5 @@
 import { Route, Router } from "@solidjs/router"
+import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import { Brain, Image, Network } from "lucide-solid"
 import {
@@ -14,7 +15,6 @@ import {
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import ComposeModal from "@/components/modals/ComposeModal"
-import LazyModal from "@/components/modals/LazyModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
 import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
@@ -391,6 +391,7 @@ function App() {
           </ModelPreferencesProvider>
         </MemoryCountProvider>
       </AuthProvider>
+      <SolidQueryDevtools initialIsOpen={false} />
     </PersistQueryClientProvider>
   )
 }

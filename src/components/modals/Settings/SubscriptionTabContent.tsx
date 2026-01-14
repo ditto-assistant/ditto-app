@@ -1,6 +1,14 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { Check, CreditCard, Edit3, LogOut, X } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { User } from "@/api/getUser"
 import { updateUserName } from "@/api/updateUserName"
@@ -163,14 +171,15 @@ const SubscriptionTabContent: Component = () => {
   }
 
   return (
-    <Show
-      when={
-        !auth.isLoading() &&
-        !token.loading &&
-        !subscriptionQuery.isLoading &&
-        !userQuery.isLoading
-      }
-      fallback={
+    <Switch>
+      <Match
+        when={
+          auth.isLoading() ||
+          token.loading ||
+          subscriptionQuery.isLoading ||
+          userQuery.isLoading
+        }
+      >
         <div class="p-4 space-y-6">
           <Card>
             <CardHeader>
@@ -182,16 +191,13 @@ const SubscriptionTabContent: Component = () => {
             </CardContent>
           </Card>
         </div>
-      }
-    >
-      <Show
-        when={auth.user()}
-        fallback={
-          <div data-subscription-section class="p-4">
-            Please log in to manage your subscription.
-          </div>
-        }
-      >
+      </Match>
+      <Match when={!auth.user()}>
+        <div data-subscription-section class="p-4">
+          Please log in to manage your subscription.
+        </div>
+      </Match>
+      <Match when={auth.user()}>
         {(authUser) => {
           const uid = authUser().uid
           const email = authUser().email
@@ -431,8 +437,8 @@ const SubscriptionTabContent: Component = () => {
             </div>
           )
         }}
-      </Show>
-    </Show>
+      </Match>
+    </Switch>
   )
 }
 

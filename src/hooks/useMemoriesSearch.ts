@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import { ComprehensivePairDetails } from "@/api/kg"
-import { Memory, searchMemoriesWithDetails } from "@/api/memories"
+import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
+import {
+  Memory,
+  SearchMemoriesLightResponse,
+  SubjectSummary,
+  searchMemoriesWithDetails,
+} from "@/api/memories"
 import { useAuth } from "./useAuth"
 
 // Query keys for consistent caching
@@ -16,19 +21,6 @@ export const memoriesKeys = {
     ] as const,
   byId: (userID: string, pairID: string) =>
     [...memoriesKeys.all, "byId", userID, pairID] as const,
-  // Use subject IDs for cache key stability (IDs don't change when subjects are renamed)
-  topSubjectsMemories: (
-    userID: string,
-    subjectIds: string[],
-    hasFallback: boolean
-  ) =>
-    [
-      ...memoriesKeys.all,
-      "top-subjects",
-      userID,
-      [...subjectIds].sort().join("|"),
-      hasFallback ? "with-fallback" : "no-fallback",
-    ] as const,
 }
 
 const ONE_HOUR_MS = 1000 * 60 * 60
@@ -46,6 +38,60 @@ interface UseSearchMemoriesWithDetailsResult {
   search: (query: string) => void
   reset: () => void
   searchTerm: string
+}
+
+/**
+ * Convert lightweight API response to the legacy format for backwards compatibility.
+ */
+function convertLightResponseToLegacy(
+  response: SearchMemoriesLightResponse
+): MemoriesWithDetails {
+  const { pairIds, subjects, links } = response
+  const subjectMap = new Map<string, SubjectSummary>(
+    subjects.map((s) => [s.id, s])
+  )
+
+  // Convert to Memory[] format
+  const memories: Memory[] = pairIds.map((pairId) => ({
+    id: pairId,
+    input: [{ type: "text" as const, content: "Memory" }],
+    output: [],
+    timestamp: new Date(),
+    children: [],
+    score: 1,
+    vector_distance: 0,
+    depth: 1,
+  }))
+
+  // Build pairDetails from lightweight data
+  const pairDetails: Record<string, ComprehensivePairDetails> = {}
+  for (const pairId of pairIds) {
+    // Find subjects for this pair
+    const pairSubjects: PairSubject[] = []
+    for (const [subjectId, linkedPairs] of Object.entries(links)) {
+      if (linkedPairs.includes(pairId)) {
+        const subject = subjectMap.get(subjectId)
+        if (subject) {
+          pairSubjects.push({
+            id: subject.id,
+            subjectText: subject.name,
+            pairCount: linkedPairs.length,
+            isKeySubject: subject.type === "key",
+          })
+        }
+      }
+    }
+    pairDetails[pairId] = {
+      id: pairId,
+      title: "Memory",
+      description: "",
+      timestamp: null,
+      timestampFormatted: "",
+      subjects: pairSubjects,
+    }
+  }
+
+  return { memories, pairDetails }
 }
 
 /**
@@ -76,11 +122,10 @@ export function useSearchMemoriesWithDetails(
         return { memories: [], pairDetails: {} }
       }
 
-      // Single combined API call - no waterfall
+      // Single combined API call - returns lightweight data
       const result = await searchMemoriesWithDetails(
         user()!.uid,
-        currentQuery(),
-        { stripImages: false }
+        currentQuery()
       )
 
       if (result.err) {
@@ -91,10 +136,7 @@ export function useSearchMemoriesWithDetails(
         return { memories: [], pairDetails: {} }
       }
 
-      return {
-        memories: result.ok.memories,
-        pairDetails: result.ok.details,
-      }
+      return convertLightResponseToLegacy(result.ok)
     },
     enabled: !!user()?.uid && currentQuery().length > 0,
     staleTime: ONE_HOUR_MS,
@@ -136,123 +178,5 @@ export function useSearchMemoriesWithDetails(
     get searchTerm() {
       return searchTerm()
     },
-  }
-}
-
-interface TopSubjectsMemoriesData {
-  memories: Memory[]
-  pairDetails: Record<string, ComprehensivePairDetails>
-}
-
-interface UseTopSubjectsMemoriesResult {
-  data: TopSubjectsMemoriesData | null
-  isLoading: boolean
-  isError: boolean
-  error: string | null
-  refetch: () => void
-}
-
-interface SubjectForMemories {
-  id: string
-  subjectText: string
-}
-
-/**
- * Hook to load memories for top subjects with caching.
- * This consolidates the batch load for the Memories Dashboard.
- *
- * IMPORTANT: Pass accessor functions (memos/signals), NOT destructured values.
- * This ensures reactivity when the underlying data changes.
- *
- * The query key uses subject IDs (stable) so renaming a subject doesn't
- * invalidate the cache and trigger an expensive refetch.
- *
- * @param subjectsAccessor - Accessor function returning array of subjects with id and text
- * @param fallbackPromptAccessor - Accessor function returning optional fallback prompt
- */
-export function useTopSubjectsMemories(
-  subjectsAccessor: () => SubjectForMemories[],
-  fallbackPromptAccessor: () => string | undefined
-): UseTopSubjectsMemoriesResult {
-  const { user } = useAuth()
-
-  const query = useQuery(() => {
-    // Access values inside the reactive context so changes are tracked
-    const subjects = subjectsAccessor()
-    const fallbackPrompt = fallbackPromptAccessor()
-
-    // Use IDs for cache key (stable), texts for API call
-    const subjectIds = subjects.map((s) => s.id)
-    const subjectTexts = subjects.map((s) => s.subjectText)
-
-    return {
-      queryKey: memoriesKeys.topSubjectsMemories(
-        user()?.uid ?? "",
-        subjectIds,
-        !!fallbackPrompt
-      ),
-      queryFn: async (): Promise<TopSubjectsMemoriesData> => {
-        if (!user()?.uid || subjectTexts.length === 0) {
-          return { memories: [], pairDetails: {} }
-        }
-
-        // Single combined API call for batch search
-        const result = await searchMemoriesWithDetails(
-          user()!.uid,
-          subjectTexts,
-          { stripImages: false }
-        )
-
-        let allMemories: Memory[] = []
-        let pairDetails: Record<string, ComprehensivePairDetails> = {}
-
-        if (result.ok) {
-          allMemories = result.ok.memories
-          pairDetails = result.ok.details
-        } else if (result.err) {
-          console.warn("Failed to load memories:", result.err)
-        }
-
-        // Fallback search if not enough results
-        if (allMemories.length < 5 && fallbackPrompt) {
-          const fallbackResult = await searchMemoriesWithDetails(
-            user()!.uid,
-            [fallbackPrompt],
-            {
-              stripImages: false,
-              alreadyFoundPairIDs: allMemories.map((m) => m.id),
-            }
-          )
-
-          if (fallbackResult.ok) {
-            allMemories = [...allMemories, ...fallbackResult.ok.memories]
-            // Merge pair details
-            pairDetails = { ...pairDetails, ...fallbackResult.ok.details }
-          }
-        }
-
-        return { memories: allMemories, pairDetails }
-      },
-      enabled: !!user()?.uid && subjectTexts.length > 0,
-      staleTime: ONE_HOUR_MS,
-      gcTime: ONE_HOUR_MS,
-    }
-  })
-
-  // Use getters to preserve SolidJS reactivity
-  return {
-    get data() {
-      return query.data ?? null
-    },
-    get isLoading() {
-      return query.isLoading
-    },
-    get isError() {
-      return query.isError
-    },
-    get error() {
-      return query.error?.message ?? null
-    },
-    refetch: query.refetch,
   }
 }

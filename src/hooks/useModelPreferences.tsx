@@ -88,7 +88,9 @@ function useModels() {
 
       return modelPreferences
     },
-    enabled: !!user(), // Allow parallel loading with user data
+    // Wait for userQuery to complete before running this query
+    // Otherwise we read stale/undefined userQuery.data and return defaults
+    enabled: !!user() && !userQuery.isLoading,
     placeholderData: (prev) => prev as ModelPreferences | undefined,
   }))
 

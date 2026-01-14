@@ -5,7 +5,9 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
@@ -82,18 +84,19 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
             >
               <Eye size={14} class="shrink-0" />
               <div class="flex-1 min-w-0 flex flex-col gap-0.5">
-                <Show when={!isLoading()} fallback={<span>Loading...</span>}>
-                  <Show
-                    when={nodeData().preview}
-                    fallback={
-                      <span class="text-xs">
-                        View Memory {props.pairID.slice(-8)}
-                      </span>
-                    }
-                  >
+                <Switch>
+                  <Match when={isLoading()}>
+                    <span>Loading...</span>
+                  </Match>
+                  <Match when={nodeData().preview}>
                     <span class="truncate text-xs">{nodeData().preview}</span>
-                  </Show>
-                </Show>
+                  </Match>
+                  <Match when={true}>
+                    <span class="text-xs">
+                      View Memory {props.pairID.slice(-8)}
+                    </span>
+                  </Match>
+                </Switch>
                 <Show when={nodeData().timestamp}>
                   <span class="text-xs text-muted-foreground">
                     {nodeData().timestamp}

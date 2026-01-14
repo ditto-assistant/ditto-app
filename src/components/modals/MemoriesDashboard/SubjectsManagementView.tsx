@@ -14,7 +14,9 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import {
@@ -307,262 +309,273 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
       {/* Subjects List */}
       <div class="flex-1 overflow-y-auto">
-        <Show when={loading() && subjects().length === 0}>
-          <div class="flex flex-col items-center justify-center h-full p-8">
-            <Loader2 class="h-8 w-8 animate-spin text-primary mb-4" />
-            <p class="text-muted-foreground">Loading subjects...</p>
-          </div>
-        </Show>
-        <Show when={!loading() && subjects().length === 0}>
-          <div class="flex flex-col items-center justify-center h-full p-8 text-center">
-            <Brain class="h-12 w-12 text-muted-foreground mb-4 opacity-50" />
-            <p class="text-muted-foreground">
-              {searchQuery()
-                ? `No subjects found for "${searchQuery()}"`
-                : "No subjects found"}
-            </p>
-            <Show when={searchQuery()}>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setSearchQuery("")}
-                class="mt-4"
-              >
-                Clear Search
-              </Button>
-            </Show>
-          </div>
-        </Show>
-        <Show when={subjects().length > 0}>
-          <div class="p-4 space-y-2">
-            <For each={subjects()}>
-              {(subject) => (
-                <div
-                  class="subject-card group bg-card border border-border rounded-lg p-4 hover:border-primary/30 transition-all cursor-pointer"
-                  onClick={() => {
-                    // Don't trigger subject click if we're editing this subject
-                    if (
-                      editingSubjectId() === subject.id ||
-                      editingDescriptionId() === subject.id
-                    ) {
-                      return
-                    }
-                    props.onSubjectClick(subject)
-                  }}
+        <Switch>
+          {/* Loading state */}
+          <Match when={loading() && subjects().length === 0}>
+            <div class="flex flex-col items-center justify-center h-full p-8">
+              <Loader2 class="h-8 w-8 animate-spin text-primary mb-4" />
+              <p class="text-muted-foreground">Loading subjects...</p>
+            </div>
+          </Match>
+
+          {/* Empty state */}
+          <Match when={subjects().length === 0}>
+            <div class="flex flex-col items-center justify-center h-full p-8 text-center">
+              <Brain class="h-12 w-12 text-muted-foreground mb-4 opacity-50" />
+              <p class="text-muted-foreground">
+                {searchQuery()
+                  ? `No subjects found for "${searchQuery()}"`
+                  : "No subjects found"}
+              </p>
+              <Show when={searchQuery()}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSearchQuery("")}
+                  class="mt-4"
                 >
-                  <div class="flex items-start justify-between gap-3">
-                    <div class="flex-1 min-w-0">
-                      <Show
-                        when={editingSubjectId() === subject.id}
-                        fallback={
-                          <div class="flex items-center gap-2 mb-1">
-                            <h3 class="font-semibold text-foreground truncate flex-1">
-                              {subject.subjectText}
-                            </h3>
-                            <button
-                              onClick={(e: MouseEvent) => {
-                                e.stopPropagation()
-                                startEditing(subject)
-                              }}
-                              onMouseDown={(e: MouseEvent) =>
-                                e.stopPropagation()
-                              }
-                              class="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1 hover:bg-muted rounded"
-                            >
-                              <Edit2 class="h-3.5 w-3.5 text-muted-foreground" />
-                            </button>
-                          </div>
-                        }
-                      >
-                        <div
-                          class="flex items-center gap-2 mb-2"
-                          onClick={(e: MouseEvent) => e.stopPropagation()}
-                        >
-                          <Input
-                            value={editingText()}
-                            onInput={(
-                              e: InputEvent & {
-                                currentTarget: HTMLInputElement
-                              }
-                            ) => setEditingText(e.currentTarget.value)}
-                            onKeyDown={handleKeyDown}
-                            onClick={(e: MouseEvent) => e.stopPropagation()}
-                            class="flex-1"
-                            autofocus
-                            disabled={saving()}
-                          />
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={(e: MouseEvent) => {
-                              e.stopPropagation()
-                              saveEdit()
-                            }}
-                            disabled={saving()}
-                            class="h-8 w-8 p-0"
-                          >
-                            <Check class="h-4 w-4" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={(e: MouseEvent) => {
-                              e.stopPropagation()
-                              cancelEditing()
-                            }}
-                            disabled={saving()}
-                            class="h-8 w-8 p-0"
-                          >
-                            <X class="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </Show>
-                      <Show
-                        when={editingDescriptionId() === subject.id}
-                        fallback={
-                          <div class="flex items-start gap-2 mb-2 group/desc">
-                            <Show
-                              when={subject.description}
-                              fallback={
-                                <p class="text-sm text-muted-foreground/50 italic flex-1">
-                                  No description
-                                </p>
-                              }
-                            >
-                              <p class="text-sm text-muted-foreground line-clamp-2 flex-1">
-                                {subject.description}
-                              </p>
-                            </Show>
-                            <button
-                              onClick={(e: MouseEvent) => {
-                                e.stopPropagation()
-                                startEditingDescription(subject)
-                              }}
-                              onMouseDown={(e: MouseEvent) =>
-                                e.stopPropagation()
-                              }
-                              class="opacity-100 md:opacity-0 md:group-hover/desc:opacity-100 transition-opacity p-1 hover:bg-muted rounded flex-shrink-0"
-                              title="Edit description"
-                            >
-                              <Edit2 class="h-3 w-3 text-muted-foreground" />
-                            </button>
-                          </div>
-                        }
-                      >
-                        <div
-                          class="mb-2"
-                          onClick={(e: MouseEvent) => e.stopPropagation()}
-                        >
-                          <Textarea
-                            value={editingDescriptionText()}
-                            onInput={(
-                              e: InputEvent & {
-                                currentTarget: HTMLTextAreaElement
-                              }
-                            ) =>
-                              setEditingDescriptionText(e.currentTarget.value)
-                            }
-                            onKeyDown={handleDescriptionKeyDown}
-                            onClick={(e: MouseEvent) => e.stopPropagation()}
-                            class="text-sm min-h-[60px] resize-none"
-                            placeholder="Add a description..."
-                            autofocus
-                            disabled={savingDescription()}
-                          />
-                          <div class="flex items-center gap-2 mt-2">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={(e: MouseEvent) => {
-                                e.stopPropagation()
-                                saveDescriptionEdit()
-                              }}
-                              disabled={savingDescription()}
-                              class="h-7 px-2 text-xs"
-                            >
-                              <Check class="h-3 w-3 mr-1" />
-                              Save
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={(e: MouseEvent) => {
-                                e.stopPropagation()
-                                cancelEditingDescription()
-                              }}
-                              disabled={savingDescription()}
-                              class="h-7 px-2 text-xs"
-                            >
-                              <X class="h-3 w-3 mr-1" />
-                              Cancel
-                            </Button>
-                            <span class="text-xs text-muted-foreground ml-auto">
-                              {getPlatformInfo().isMac ? "⌘" : "Ctrl"}+Enter to
-                              save, Esc to cancel
-                            </span>
-                          </div>
-                        </div>
-                      </Show>
-                      <div class="flex items-center gap-4 text-xs text-muted-foreground">
-                        <span>
-                          {subject.pairCount || 0}{" "}
-                          {(subject.pairCount || 0) === 1
-                            ? "memory"
-                            : "memories"}
-                        </span>
+                  Clear Search
+                </Button>
+              </Show>
+            </div>
+          </Match>
+
+          {/* Content state - has subjects */}
+          <Match when={subjects().length > 0}>
+            <div class="p-4 space-y-2">
+              <For each={subjects()}>
+                {(subject) => (
+                  <div
+                    class="subject-card group bg-card border border-border rounded-lg p-4 hover:border-primary/30 transition-all cursor-pointer"
+                    onClick={() => {
+                      // Don't trigger subject click if we're editing this subject
+                      if (
+                        editingSubjectId() === subject.id ||
+                        editingDescriptionId() === subject.id
+                      ) {
+                        return
+                      }
+                      props.onSubjectClick(subject)
+                    }}
+                  >
+                    <div class="flex items-start justify-between gap-3">
+                      <div class="flex-1 min-w-0">
                         <Show
-                          when={
-                            subject.similarity !== undefined && searchQuery()
+                          when={editingSubjectId() === subject.id}
+                          fallback={
+                            <div class="flex items-center gap-2 mb-1">
+                              <h3 class="font-semibold text-foreground truncate flex-1">
+                                {subject.subjectText}
+                              </h3>
+                              <button
+                                onClick={(e: MouseEvent) => {
+                                  e.stopPropagation()
+                                  startEditing(subject)
+                                }}
+                                onMouseDown={(e: MouseEvent) =>
+                                  e.stopPropagation()
+                                }
+                                class="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1 hover:bg-muted rounded"
+                              >
+                                <Edit2 class="h-3.5 w-3.5 text-muted-foreground" />
+                              </button>
+                            </div>
                           }
                         >
-                          <span class="text-primary">
-                            {((subject.similarity ?? 0) * 100).toFixed(0)}%
-                            match
-                          </span>
+                          <div
+                            class="flex items-center gap-2 mb-2"
+                            onClick={(e: MouseEvent) => e.stopPropagation()}
+                          >
+                            <Input
+                              value={editingText()}
+                              onInput={(
+                                e: InputEvent & {
+                                  currentTarget: HTMLInputElement
+                                }
+                              ) => setEditingText(e.currentTarget.value)}
+                              onKeyDown={handleKeyDown}
+                              onClick={(e: MouseEvent) => e.stopPropagation()}
+                              class="flex-1"
+                              autofocus
+                              disabled={saving()}
+                            />
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={(e: MouseEvent) => {
+                                e.stopPropagation()
+                                saveEdit()
+                              }}
+                              disabled={saving()}
+                              class="h-8 w-8 p-0"
+                            >
+                              <Check class="h-4 w-4" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={(e: MouseEvent) => {
+                                e.stopPropagation()
+                                cancelEditing()
+                              }}
+                              disabled={saving()}
+                              class="h-8 w-8 p-0"
+                            >
+                              <X class="h-4 w-4" />
+                            </Button>
+                          </div>
                         </Show>
+                        <Show
+                          when={editingDescriptionId() === subject.id}
+                          fallback={
+                            <div class="flex items-start gap-2 mb-2 group/desc">
+                              <Show
+                                when={subject.description}
+                                fallback={
+                                  <p class="text-sm text-muted-foreground/50 italic flex-1">
+                                    No description
+                                  </p>
+                                }
+                              >
+                                <p class="text-sm text-muted-foreground line-clamp-2 flex-1">
+                                  {subject.description}
+                                </p>
+                              </Show>
+                              <button
+                                onClick={(e: MouseEvent) => {
+                                  e.stopPropagation()
+                                  startEditingDescription(subject)
+                                }}
+                                onMouseDown={(e: MouseEvent) =>
+                                  e.stopPropagation()
+                                }
+                                class="opacity-100 md:opacity-0 md:group-hover/desc:opacity-100 transition-opacity p-1 hover:bg-muted rounded flex-shrink-0"
+                                title="Edit description"
+                              >
+                                <Edit2 class="h-3 w-3 text-muted-foreground" />
+                              </button>
+                            </div>
+                          }
+                        >
+                          <div
+                            class="mb-2"
+                            onClick={(e: MouseEvent) => e.stopPropagation()}
+                          >
+                            <Textarea
+                              value={editingDescriptionText()}
+                              onInput={(
+                                e: InputEvent & {
+                                  currentTarget: HTMLTextAreaElement
+                                }
+                              ) =>
+                                setEditingDescriptionText(e.currentTarget.value)
+                              }
+                              onKeyDown={handleDescriptionKeyDown}
+                              onClick={(e: MouseEvent) => e.stopPropagation()}
+                              class="text-sm min-h-[60px] resize-none"
+                              placeholder="Add a description..."
+                              autofocus
+                              disabled={savingDescription()}
+                            />
+                            <div class="flex items-center gap-2 mt-2">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={(e: MouseEvent) => {
+                                  e.stopPropagation()
+                                  saveDescriptionEdit()
+                                }}
+                                disabled={savingDescription()}
+                                class="h-7 px-2 text-xs"
+                              >
+                                <Check class="h-3 w-3 mr-1" />
+                                Save
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={(e: MouseEvent) => {
+                                  e.stopPropagation()
+                                  cancelEditingDescription()
+                                }}
+                                disabled={savingDescription()}
+                                class="h-7 px-2 text-xs"
+                              >
+                                <X class="h-3 w-3 mr-1" />
+                                Cancel
+                              </Button>
+                              <span class="text-xs text-muted-foreground ml-auto">
+                                {getPlatformInfo().isMac ? "⌘" : "Ctrl"}+Enter
+                                to save, Esc to cancel
+                              </span>
+                            </div>
+                          </div>
+                        </Show>
+                        <div class="flex items-center gap-4 text-xs text-muted-foreground">
+                          <span>
+                            {subject.pairCount || 0}{" "}
+                            {(subject.pairCount || 0) === 1
+                              ? "memory"
+                              : "memories"}
+                          </span>
+                          <Show
+                            when={
+                              subject.similarity !== undefined && searchQuery()
+                            }
+                          >
+                            <span class="text-primary">
+                              {((subject.similarity ?? 0) * 100).toFixed(0)}%
+                              match
+                            </span>
+                          </Show>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={(e: MouseEvent) => {
+                            e.stopPropagation()
+                            props.onViewPairs(subject)
+                          }}
+                          class="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity h-8"
+                        >
+                          View
+                        </Button>
+                        <ChevronRight class="h-4 w-4 text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity" />
                       </div>
                     </div>
-                    <div class="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={(e: MouseEvent) => {
-                          e.stopPropagation()
-                          props.onViewPairs(subject)
-                        }}
-                        class="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity h-8"
-                      >
-                        View
-                      </Button>
-                      <ChevronRight class="h-4 w-4 text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity" />
-                    </div>
                   </div>
-                </div>
-              )}
-            </For>
-          </div>
-        </Show>
+                )}
+              </For>
+            </div>
 
-        {/* Load More Button */}
-        <Show
-          when={
-            !searchQuery() &&
-            topSubjectsQuery.hasNextPage() &&
-            !topSubjectsQuery.isFetchingNextPage()
-          }
-        >
-          <div class="p-4 border-t border-border">
-            <Button variant="outline" onClick={loadMoreSubjects} class="w-full">
-              Load More Subjects
-            </Button>
-          </div>
-        </Show>
+            {/* Load More Button */}
+            <Show
+              when={
+                !searchQuery() &&
+                topSubjectsQuery.hasNextPage() &&
+                !topSubjectsQuery.isFetchingNextPage()
+              }
+            >
+              <div class="p-4 border-t border-border">
+                <Button
+                  variant="outline"
+                  onClick={loadMoreSubjects}
+                  class="w-full"
+                >
+                  Load More Subjects
+                </Button>
+              </div>
+            </Show>
 
-        <Show when={topSubjectsQuery.isFetchingNextPage()}>
-          <div class="p-4 text-center">
-            <Loader2 class="h-5 w-5 animate-spin text-muted-foreground mx-auto" />
-          </div>
-        </Show>
+            <Show when={topSubjectsQuery.isFetchingNextPage()}>
+              <div class="p-4 text-center">
+                <Loader2 class="h-5 w-5 animate-spin text-muted-foreground mx-auto" />
+              </div>
+            </Show>
+          </Match>
+        </Switch>
       </div>
     </div>
   )

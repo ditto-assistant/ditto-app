@@ -9,7 +9,7 @@ import {
   signInWithPopup,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
-import { createEffect, createSignal, Show } from "solid-js"
+import { createEffect, createSignal, Match, Show, Switch } from "solid-js"
 import { toast } from "sonner-solid"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
@@ -349,129 +349,9 @@ const Login = () => {
         </div>
 
         <div class="space-y-6 px-8 py-10">
-          <Show
-            when={isPasswordReset()}
-            fallback={
-              <>
-                <form
-                  onSubmit={
-                    isCreatingAccount() ? handleSignUpClick : handleSignIn
-                  }
-                >
-                  <Show when={isCreatingAccount()}>
-                    <div class="grid grid-cols-2 gap-4 mb-6">
-                      <Input
-                        type="text"
-                        placeholder="First Name"
-                        value={firstName()}
-                        onChange={(e) => setFirstName(e.currentTarget.value)}
-                        class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                        required
-                      />
-                      <Input
-                        type="text"
-                        placeholder="Last Name"
-                        value={lastName()}
-                        onChange={(e) => setLastName(e.currentTarget.value)}
-                        class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                        required
-                      />
-                    </div>
-                  </Show>
-
-                  <div class="space-y-6">
-                    <Input
-                      type="email"
-                      placeholder="Email"
-                      value={email()}
-                      onChange={(e) => setEmail(e.currentTarget.value)}
-                      class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                      required
-                    />
-
-                    <PasswordInput
-                      placeholder="Password"
-                      value={password()}
-                      onChange={(e) => setPassword(e.currentTarget.value)}
-                      showPassword={showPassword()}
-                      togglePasswordVisibility={togglePasswordVisibility}
-                      required
-                    />
-
-                    <Show when={isCreatingAccount()}>
-                      <PasswordInput
-                        placeholder="Re-type Password"
-                        value={retypePassword()}
-                        onChange={(e) =>
-                          setRetypePassword(e.currentTarget.value)
-                        }
-                        showPassword={showPassword()}
-                        togglePasswordVisibility={togglePasswordVisibility}
-                        required
-                      />
-                    </Show>
-
-                    <div class="pt-2">
-                      <Button
-                        type="submit"
-                        class="h-12 w-full rounded-lg text-base font-semibold shadow-md transition-all duration-200 hover:bg-primary/90 hover:shadow-lg"
-                      >
-                        {isCreatingAccount() ? "Sign Up" : "Sign In"}
-                      </Button>
-                    </div>
-                  </div>
-                </form>
-
-                <Show when={!isCreatingAccount()}>
-                  <div class="text-center">
-                    <button
-                      type="button"
-                      onClick={() => setIsPasswordReset(true)}
-                      class="text-sm font-medium text-link transition-colors hover:text-link/90"
-                    >
-                      Forgot your password?
-                    </button>
-                  </div>
-                </Show>
-              </>
-            }
-          >
-            <Show
-              when={resetEmailSent()}
-              fallback={
-                <>
-                  <p class="text-sm text-muted-foreground text-center">
-                    Enter your email address and we&apos;ll send you a link to
-                    reset your password.
-                  </p>
-                  <form onSubmit={handlePasswordReset}>
-                    <Input
-                      type="email"
-                      placeholder="Email"
-                      value={email()}
-                      onChange={(e) => setEmail(e.currentTarget.value)}
-                      class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                      required
-                    />
-                    <div class="pt-2">
-                      <Button
-                        type="submit"
-                        class="h-12 w-full rounded-lg text-base font-semibold shadow-md transition-all duration-200 hover:bg-primary/90 hover:shadow-lg"
-                      >
-                        Send Reset Email
-                      </Button>
-                    </div>
-                  </form>
-                  <Button
-                    variant="ghost"
-                    onClick={() => setIsPasswordReset(false)}
-                    class="w-full"
-                  >
-                    Back to Sign In
-                  </Button>
-                </>
-              }
-            >
+          <Switch>
+            {/* Password reset success */}
+            <Match when={isPasswordReset() && resetEmailSent()}>
               <div class="text-center space-y-4">
                 <div class="flex items-center justify-center w-16 h-16 mx-auto rounded-full bg-green-100 dark:bg-green-900/20">
                   <svg
@@ -508,8 +388,123 @@ const Login = () => {
                   Back to Sign In
                 </Button>
               </div>
-            </Show>
-          </Show>
+            </Match>
+
+            {/* Password reset form */}
+            <Match when={isPasswordReset()}>
+              <p class="text-sm text-muted-foreground text-center">
+                Enter your email address and we&apos;ll send you a link to reset
+                your password.
+              </p>
+              <form onSubmit={handlePasswordReset}>
+                <Input
+                  type="email"
+                  placeholder="Email"
+                  value={email()}
+                  onChange={(e) => setEmail(e.currentTarget.value)}
+                  class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
+                  required
+                />
+                <div class="pt-2">
+                  <Button
+                    type="submit"
+                    class="h-12 w-full rounded-lg text-base font-semibold shadow-md transition-all duration-200 hover:bg-primary/90 hover:shadow-lg"
+                  >
+                    Send Reset Email
+                  </Button>
+                </div>
+              </form>
+              <Button
+                variant="ghost"
+                onClick={() => setIsPasswordReset(false)}
+                class="w-full"
+              >
+                Back to Sign In
+              </Button>
+            </Match>
+
+            {/* Sign in/Sign up form (default) */}
+            <Match when={true}>
+              <form
+                onSubmit={
+                  isCreatingAccount() ? handleSignUpClick : handleSignIn
+                }
+              >
+                <Show when={isCreatingAccount()}>
+                  <div class="grid grid-cols-2 gap-4 mb-6">
+                    <Input
+                      type="text"
+                      placeholder="First Name"
+                      value={firstName()}
+                      onChange={(e) => setFirstName(e.currentTarget.value)}
+                      class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
+                      required
+                    />
+                    <Input
+                      type="text"
+                      placeholder="Last Name"
+                      value={lastName()}
+                      onChange={(e) => setLastName(e.currentTarget.value)}
+                      class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
+                      required
+                    />
+                  </div>
+                </Show>
+
+                <div class="space-y-6">
+                  <Input
+                    type="email"
+                    placeholder="Email"
+                    value={email()}
+                    onChange={(e) => setEmail(e.currentTarget.value)}
+                    class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
+                    required
+                  />
+
+                  <PasswordInput
+                    placeholder="Password"
+                    value={password()}
+                    onChange={(e) => setPassword(e.currentTarget.value)}
+                    showPassword={showPassword()}
+                    togglePasswordVisibility={togglePasswordVisibility}
+                    required
+                  />
+
+                  <Show when={isCreatingAccount()}>
+                    <PasswordInput
+                      placeholder="Re-type Password"
+                      value={retypePassword()}
+                      onChange={(e) => setRetypePassword(e.currentTarget.value)}
+                      showPassword={showPassword()}
+                      togglePasswordVisibility={togglePasswordVisibility}
+                      required
+                    />
+                  </Show>
+
+                  <div class="pt-2">
+                    <Button
+                      type="submit"
+                      class="h-12 w-full rounded-lg text-base font-semibold shadow-md transition-all duration-200 hover:bg-primary/90 hover:shadow-lg"
+                    >
+                      {isCreatingAccount() ? "Sign Up" : "Sign In"}
+                    </Button>
+                  </div>
+                </div>
+              </form>
+
+              <Show when={!isCreatingAccount()}>
+                <div class="text-center">
+                  <button
+                    type="button"
+                    onClick={() => setIsPasswordReset(true)}
+                    class="text-sm font-medium text-link transition-colors hover:text-link/90"
+                  >
+                    Forgot your password?
+                  </button>
+                </div>
+              </Show>
+            </Match>
+          </Switch>
 
           <Show when={!isCreatingAccount() && !isPasswordReset()}>
             <div class="relative py-2">

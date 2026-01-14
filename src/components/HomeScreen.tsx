@@ -26,8 +26,6 @@ export default function HomeScreen() {
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
-  // Removed Live Mode modal state
-
   // Prefetch lazy-loaded modal chunks after app is interactive
   onMount(() => prefetchModals())
 

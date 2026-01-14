@@ -4,7 +4,9 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import "./ChatFeed.css"
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-solid"
@@ -1084,25 +1086,35 @@ const ChatFeed: Component = () => {
     }
   })
 
+  // Memoized loading state for cleaner Switch/Match conditions
+  const isLoading = createMemo(
+    () => isAuthLoading() || conversationHistory.isLoading
+  )
+
+  // Memoized check for whether we have content to display
+  const hasContent = createMemo(
+    () => messages().length > 0 || !!optimisticMessage()
+  )
+
   return (
     <div class="chat-feed-container">
-      {/* Show skeleton during auth or initial conversation loading */}
-      <Show when={isAuthLoading() || conversationHistory.isLoading}>
-        <div class="flex-1 flex flex-col">
-          <MessageSkeleton />
-        </div>
-      </Show>
+      <Switch>
+        {/* Loading state - show skeleton during auth or initial conversation loading */}
+        <Match when={isLoading()}>
+          <div class="flex-1 flex flex-col">
+            <MessageSkeleton />
+          </div>
+        </Match>
 
-      {/* Main content - only show when not in initial loading state */}
-      <Show when={!isAuthLoading() && !conversationHistory.isLoading}>
-        <Show
-          when={messages().length > 0 || optimisticMessage()}
-          fallback={
-            <div class="empty-chat-message">
-              <p>No messages yet. Start a conversation!</p>
-            </div>
-          }
-        >
+        {/* Empty state - no messages and not loading */}
+        <Match when={!hasContent()}>
+          <div class="empty-chat-message">
+            <p>No messages yet. Start a conversation!</p>
+          </div>
+        </Match>
+
+        {/* Content state - has messages */}
+        <Match when={hasContent()}>
           <CustomScrollToBottom
             class="messages-container"
             scrollViewClassName="messages-scroll-view"
@@ -1239,8 +1251,8 @@ const ChatFeed: Component = () => {
               </div>
             </Show>
           </CustomScrollToBottom>
-        </Show>
-      </Show>
+        </Match>
+      </Switch>
     </div>
   )
 }

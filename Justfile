@@ -3,6 +3,11 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 start:
 	bun run start
 
+# Run dev server connected to staging infrastructure
+start-staging:
+	vite --mode staging
+alias ss := start-staging
+
 build:
 	bun run build
 

@@ -9,6 +9,7 @@
         "@solidjs/router": "^0.15.4",
         "@tanstack/query-async-storage-persister": "^5.90.18",
         "@tanstack/solid-query": "^5.90.19",
+        "@tanstack/solid-query-devtools": "^5.91.2",
         "@tanstack/solid-query-persist-client": "^5.90.19",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
@@ -671,9 +672,13 @@
 
     "@tanstack/query-core": ["@tanstack/query-core@5.90.16", "", {}, "sha512-MvtWckSVufs/ja463/K4PyJeqT+HMlJWtw6PrCpywznd2NSgO3m4KwO9RqbFqGg6iDE8vVMFWMeQI4Io3eEYww=="],
 
+    "@tanstack/query-devtools": ["@tanstack/query-devtools@5.92.0", "", {}, "sha512-N8D27KH1vEpVacvZgJL27xC6yPFUy0Zkezn5gnB3L3gRCxlDeSuiya7fKge8Y91uMTnC8aSxBQhcK6ocY7alpQ=="],
+
     "@tanstack/query-persist-client-core": ["@tanstack/query-persist-client-core@5.91.15", "", { "dependencies": { "@tanstack/query-core": "5.90.16" } }, "sha512-vnPSfQVo41EKJN8v20nkhWNZPyB1dMJIy5icOvCGzcCJzsmRefYY1owtr63ICOcjOiPPTuNEfPsdjdBhkzYnmA=="],
 
     "@tanstack/solid-query": ["@tanstack/solid-query@5.90.19", "", { "dependencies": { "@tanstack/query-core": "5.90.16" }, "peerDependencies": { "solid-js": "^1.6.0" } }, "sha512-H13RCELym1RhBQymIvHCOnvwYPa1xXckUNg/fXV0RYDEdq80Xn2GFkqyFj4r34h0ermnYi6AVkmbny/6AtkHTg=="],
+
+    "@tanstack/solid-query-devtools": ["@tanstack/solid-query-devtools@5.91.2", "", { "dependencies": { "@tanstack/query-devtools": "5.92.0" }, "peerDependencies": { "@tanstack/solid-query": "^5.90.17", "solid-js": "^1.6.0" } }, "sha512-BKlX7ASXXcFSr+yINaMA925jip9RVre8iLlKFE043Akb2lpI5hRnFz2rFZ9Q1n5dh3QhTIepAmlvHvVTzjt1jw=="],
 
     "@tanstack/solid-query-persist-client": ["@tanstack/solid-query-persist-client@5.90.19", "", { "dependencies": { "@tanstack/query-persist-client-core": "5.91.15" }, "peerDependencies": { "@tanstack/solid-query": "^5.90.19", "solid-js": "^1.6.0" } }, "sha512-LKWbRKhDX5TC6SFJrGAg+0+mshCOEQ0NWxFwWkzvPLyk+/Owsgfva3R2qxO+2VKyUhjmARnaL4EZj80IDzZFRQ=="],
 

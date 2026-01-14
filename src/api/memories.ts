@@ -3,7 +3,6 @@ import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
 import { StoredContentType } from "@/types/content"
-import { ComprehensivePairDetails, PairSubject } from "./kg"
 
 // ============================================================================
 // Content Types (shared across memories API)
@@ -155,67 +154,48 @@ export async function getMemoryById(
 }
 
 // ============================================================================
-// Combined Search with Details (eliminates waterfall pattern)
+// Combined Search with Details (lightweight response)
 // ============================================================================
 
-// Schema for pair subject in the combined response
-const SearchWithDetailsPairSubjectSchema = z.object({
+// Subject summary in the lightweight response
+const SubjectSummarySchema = z.object({
   id: z.string(),
-  subjectText: z.string(),
-  description: z.string().optional(),
-  pairCount: z.number().default(0),
-  isKeySubject: z.boolean(),
+  name: z.string(),
+  type: z.enum(["key", "regular"]),
 })
 
-// Schema for pair details in the combined response
-const SearchWithDetailsPairSchema = z
-  .object({
-    id: z.string(),
-    firestorePairId: z.string().optional(),
-    title: z.string().nullable().optional(),
-    description: z.string().nullable().optional(),
-    timestamp: z.string().nullable(),
-    subjects: z.array(SearchWithDetailsPairSubjectSchema).default([]),
-  })
-  .transform((data) => ({
-    ...data,
-    title: data.title ?? "Memory Pair",
-    description: data.description ?? "",
-    timestampFormatted: data.timestamp
-      ? new Date(data.timestamp).toLocaleString()
-      : "",
-  }))
+export type SubjectSummary = z.infer<typeof SubjectSummarySchema>
 
-// Combined response schema
-const SearchWithDetailsResponseSchema = z.object({
-  memories: z.array(MemorySchema),
-  details: z.record(z.string(), SearchWithDetailsPairSchema),
+// Lightweight response schema (~20KB vs ~4MB)
+const SearchMemoriesLightResponseSchema = z.object({
+  pairIds: z.array(z.string()),
+  subjects: z.array(SubjectSummarySchema),
+  links: z.record(z.string(), z.array(z.string())), // subjectId -> pairIds
 })
 
-export type SearchWithDetailsResponse = {
-  memories: Memory[]
-  details: Record<string, ComprehensivePairDetails>
-}
+export type SearchMemoriesLightResponse = z.infer<
+  typeof SearchMemoriesLightResponseSchema
+>
 
 /**
- * Search memories AND get comprehensive pair details in a single request.
- * This eliminates the waterfall pattern of search -> collect IDs -> get details.
+ * Search memories and get lightweight metadata in a single request.
+ * Returns pairIds, subjects, and links (~20KB vs ~4MB full response).
  *
  * @example
  * const result = await searchMemoriesWithDetails("userId", ["cooking recipes"])
- * // result.ok.memories contains the memory tree
- * // result.ok.details is a map of pairId -> ComprehensivePairDetails
+ * // result.ok.pairIds contains all matching pair IDs
+ * // result.ok.subjects contains subject metadata
+ * // result.ok.links maps subjectId -> pairIds
  */
 export async function searchMemoriesWithDetails(
   userID: string,
   queries: string[],
   options: {
-    stripImages?: boolean
     alreadyFoundPairIDs?: string[]
   } = {}
-): Promise<Result<SearchWithDetailsResponse>> {
+): Promise<Result<SearchMemoriesLightResponse>> {
   if (!queries || queries.length === 0) {
-    return { ok: { memories: [], details: {} } }
+    return { ok: { pairIds: [], subjects: [], links: {} } }
   }
 
   try {
@@ -225,10 +205,6 @@ export async function searchMemoriesWithDetails(
     // Sort queries alphabetically for consistent cache keys
     const sortedQueries = [...queries].sort()
     url.searchParams.set("queries", sortedQueries.join(","))
-
-    if (options.stripImages) {
-      url.searchParams.set("stripImages", "true")
-    }
 
     if (options.alreadyFoundPairIDs && options.alreadyFoundPairIDs.length > 0) {
       // Sort pair IDs alphabetically for consistent cache keys
@@ -256,7 +232,7 @@ export async function searchMemoriesWithDetails(
 
     if (response.ok) {
       const data = await response.json()
-      const validated = SearchWithDetailsResponseSchema.safeParse(data)
+      const validated = SearchMemoriesLightResponseSchema.safeParse(data)
       if (!validated.success) {
         console.error(
           "searchMemoriesWithDetails validation error:",
