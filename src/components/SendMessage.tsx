@@ -13,14 +13,7 @@ import {
   Square,
   X,
 } from "lucide-solid"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   cancelPrompt,
@@ -108,7 +101,6 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
-    refetch,
   } = useConversationHistory()
   const {
     message,
@@ -146,38 +138,30 @@ export default function SendMessage(props: SendMessageProps) {
     staleTime: 0, // Always refetch when enabled
   }))
 
-  // Sync query result with waiting state
-  // Only react to real backend responses, not placeholder data
-  createEffect(() => {
-    const status = streamStatusQuery.data
-    if (!status) return
+  // Detect orphaned streams on page load/refresh
+  // Uses on() to only track query data changes - callback body is untracked
+  // This prevents stale cached data from resetting local state after handleSubmit
+  // Completion is handled by the prompt() callback, not this effect
+  createEffect(
+    on(
+      () => streamStatusQuery.data,
+      (status) => {
+        if (!status) return
 
-    // Skip syncing when using placeholder data - this prevents the effect from
-    // immediately resetting isWaitingForResponse after the optimistic UI update
-    // in handleSubmit. We only want to react to actual backend responses.
-    if (streamStatusQuery.isPlaceholderData) return
+        // Skip placeholder data - only react to real backend responses
+        if (streamStatusQuery.isPlaceholderData) return
 
-    let scrollTimer: ReturnType<typeof setTimeout> | null = null
-
-    if (status.isStreaming && !isWaitingForResponse()) {
-      // Backend says streaming, update local state
-      setIsWaitingForResponse(true)
-    } else if (!status.isStreaming && isWaitingForResponse()) {
-      // Streaming stopped, reset state and refetch conversations
-      setIsWaitingForResponse(false)
-      refetch().then(() => {
-        scrollTimer = setTimeout(() => {
-          window.dispatchEvent(
-            new CustomEvent("scrollToBottomAfterStreamComplete")
-          )
-        }, 300)
-      })
-    }
-
-    onCleanup(() => {
-      if (scrollTimer) clearTimeout(scrollTimer)
-    })
-  })
+        // Only sync FROM backend: detect existing stream on page load/refresh
+        // If backend says streaming but we don't know about it locally, sync up
+        if (status.isStreaming && !isWaitingForResponse()) {
+          setIsWaitingForResponse(true)
+        }
+        // NOTE: We intentionally do NOT reset state when !status.isStreaming
+        // Completion is handled by the prompt() callback in handleSubmit
+      },
+      { defer: true } // Don't run on initial mount before query fetches
+    )
+  )
 
   const handleStopGeneration = () => {
     if (isWaitingForResponse()) {
