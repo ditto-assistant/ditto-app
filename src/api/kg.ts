@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { routes } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { formatTimestamp } from "@/lib/time"
 import {
   Result,
   Subject,
@@ -310,16 +311,6 @@ const PairSubjectSchema = z.object({
   isKeySubject: z.boolean(),
 })
 export type PairSubject = z.infer<typeof PairSubjectSchema>
-
-// Helper to format timestamp
-function formatTimestamp(timestamp: string | null): string {
-  if (!timestamp) return ""
-  try {
-    return new Date(timestamp).toLocaleString()
-  } catch {
-    return ""
-  }
-}
 
 const ComprehensivePairDetailsItemSchema = z
   .object({

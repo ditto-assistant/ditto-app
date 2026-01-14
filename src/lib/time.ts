@@ -40,3 +40,27 @@ export function formatChatTimestamp(timestamp: number | Date): string {
     )
   }
 }
+
+/**
+ * Format seconds to MM:SS display format for media players
+ * Used in audio/video controls for time display
+ */
+export function formatMediaTime(seconds: number): string {
+  if (!isFinite(seconds) || isNaN(seconds)) return "0:00"
+  const mins = Math.floor(seconds / 60)
+  const secs = Math.floor(seconds % 60)
+  return `${mins}:${secs.toString().padStart(2, "0")}`
+}
+
+/**
+ * Format a timestamp string for display
+ * Returns empty string for null/invalid timestamps
+ */
+export function formatTimestamp(timestamp: string | null): string {
+  if (!timestamp) return ""
+  try {
+    return new Date(timestamp).toLocaleString()
+  } catch {
+    return ""
+  }
+}

@@ -1,75 +1,29 @@
 import { z } from "zod"
+// Import shared model schemas
+import {
+  ImageModelSchema,
+  LLMModelSchema,
+  PageParamsSchema,
+  PaginatedResponseSchema,
+} from "@/api/schemas/model"
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
-import { Model } from "@/types/llm"
 
-// Common schema for pagination
-const PaginatedResponseSchema = <T extends z.ZodTypeAny>(itemsSchema: T) =>
-  z.object({
-    items: z.array(itemsSchema).nullable(),
-    page: z.number(),
-    nextPage: z.number(),
-    prevPage: z.number().optional(),
-    pageSize: z.number(),
-  })
+// Re-export types for backwards compatibility
+export type {
+  ImageModel,
+  LLMModel,
+  PageParams,
+  PaginatedImageModels,
+  PaginatedLLMModels,
+} from "@/api/schemas/model"
 
-// Base schema for common model capabilities (shared between image and LLM models)
-const BaseModelCapabilitiesSchema = z.object({
-  name: z.string() as z.ZodType<Model>,
-  displayName: z.string(),
-  description: z.string(),
-  version: z.string(),
-  provider: z.string(),
-  modelFamily: z.string(),
-  modelFamilyDisplayName: z.string(),
-  modelFlavor: z.string(),
-  speedLevel: z.number(),
-  intelligenceLevel: z.number(),
-  creativityLevel: z.number(),
-  staminaLevel: z.number(),
-  characterClass: z.string(),
-  personality: z.string(),
-  specialAbility: z.string(),
-  strengths: z.string(),
-  weaknesses: z.string(),
-  avatarStyle: z.string(),
-  minimumTier: z.number().optional().default(0),
-})
-
-// Schema for image model capabilities
-const ImageModelSchema = BaseModelCapabilitiesSchema.extend({
-  imageSize: z.string(),
-  imageOrientation: z.string(),
-  cost: z.number(),
-})
-
-// Schema for LLM model capabilities with additional fields
-const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
-  minimumTier: z.number().optional().default(0),
-  supportsTools: z.boolean(),
-  isDateTagged: z.boolean(),
-  attachableImageCount: z.number(),
-  costPerMillionInputTokens: z.number(),
-  costPerMillionOutputTokens: z.number(),
-})
-
-export type ImageModel = z.infer<typeof ImageModelSchema>
-export type LLMModel = z.infer<typeof LLMModelSchema>
-export type PaginatedImageModels = z.infer<
-  ReturnType<typeof PaginatedResponseSchema<typeof ImageModelSchema>>
->
-export type PaginatedLLMModels = z.infer<
-  ReturnType<typeof PaginatedResponseSchema<typeof LLMModelSchema>>
->
-
-// Request parameters schema for pagination
-const PageParamsSchema = z.object({
-  page: z.number().optional().default(0),
-  pageSize: z.number().optional().default(10),
-})
-
-export type PageParams = z.infer<typeof PageParamsSchema>
+import type {
+  PageParams,
+  PaginatedImageModels,
+  PaginatedLLMModels,
+} from "@/api/schemas/model"
 
 /**
  * Fetches available prompt (LLM) models with pagination support

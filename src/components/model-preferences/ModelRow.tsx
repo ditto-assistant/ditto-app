@@ -1,45 +1,13 @@
-import { Bolt, Info, Loader2, Microchip, ZapIcon } from "lucide-solid"
+import { Info, Loader2, ZapIcon } from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
-import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
+import { getVendorIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
 import { getCostMeter, getIntelligenceMeter, getSpeedMeter } from "./meters"
 import "./ModelRow.css"
-
-// Vendor color mappings for visual consistency
-const VENDOR_COLORS: Record<Vendor, string> = {
-  google: "#4285F4",
-  openai: "#00A67E",
-  anthropic: "#5436DA",
-  mistral: "#7A88FF",
-  meta: "#0668E1",
-  cerebras: "#FF4B4B",
-  xai: "#000000",
-}
-
-const getVendorIcon = (vendor: Vendor) => {
-  switch (vendor) {
-    case "google":
-      return <SiGoogle />
-    case "openai":
-      return <SiOpenai />
-    case "anthropic":
-      return <SiAnthropic />
-    case "xai":
-      return <SiX />
-    case "mistral":
-      return <Bolt />
-    case "meta":
-      return <Bolt />
-    case "cerebras":
-      return <Microchip />
-    default:
-      return null
-  }
-}
 
 interface ModelRowProps {
   model: LLMModel | ImageModel

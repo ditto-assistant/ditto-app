@@ -1,58 +1,14 @@
-import {
-  Bolt,
-  Brain,
-  ImageIcon,
-  Loader2,
-  Microchip,
-  Play,
-  Zap,
-} from "lucide-solid"
+import { Brain, ImageIcon, Loader2, Play, Zap } from "lucide-solid"
 import { Component, createSignal, For, onCleanup, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
 import { ModelQuickPeek } from "@/components/model-preferences/ModelQuickPeek"
-import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
+import { getVendorIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
 import "./ModelCard.css"
-
-// Vendor color mappings for gradients
-const VENDOR_COLORS: Record<Vendor, string> = {
-  google: "#4285F4",
-  openai: "#00A67E",
-  anthropic: "#5436DA",
-  mistral: "#7A88FF",
-  meta: "#0668E1",
-  cerebras: "#FF4B4B",
-  xai: "#000000",
-}
-
-const getVendorIcon = (vendor: Vendor, className?: string) => {
-  const props = {
-    class: cn("w-full h-full text-white opacity-90", className),
-  }
-
-  switch (vendor) {
-    case "google":
-      return <SiGoogle {...props} />
-    case "openai":
-      return <SiOpenai {...props} />
-    case "anthropic":
-      return <SiAnthropic {...props} />
-    case "xai":
-      return <SiX {...props} />
-    case "mistral":
-      return <Bolt {...props} />
-    case "meta":
-      return <Bolt {...props} />
-    case "cerebras":
-      return <Microchip {...props} />
-    default:
-      return null
-  }
-}
 
 interface ModelCardProps {
   model: LLMModel | ImageModel

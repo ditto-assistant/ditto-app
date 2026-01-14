@@ -2,16 +2,7 @@ import { Route, Router } from "@solidjs/router"
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import { Brain, Image, Network } from "lucide-solid"
-import {
-  Component,
-  createResource,
-  JSX,
-  lazy,
-  onCleanup,
-  onMount,
-  Show,
-  Suspense,
-} from "solid-js"
+import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import ComposeModal from "@/components/modals/ComposeModal"
@@ -45,6 +36,7 @@ import { ModelPreferencesProvider } from "@/hooks/useModelPreferences"
 import { PromptStorageProvider } from "@/hooks/usePromptStorage"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { ServicesProvider } from "@/hooks/useServices"
+import { LazyShow } from "@/lib/LazyShow"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import Layout from "./components/ui/Layout"
@@ -137,25 +129,6 @@ const MemoryNetworkSkeletonModal = () => (
     </div>
   </Modal>
 )
-
-/**
- * LazyShow - Load a component lazily with Show for fallback handling.
- * Uses createResource to load the module and Show to display the fallback
- * until the module is loaded.
- */
-function LazyShow<T extends Component>(props: {
-  load: () => Promise<{ default: T }>
-  fallback: JSX.Element
-  children: (Comp: T) => JSX.Element
-}) {
-  const [mod] = createResource(props.load)
-
-  return (
-    <Show when={mod()} fallback={props.fallback}>
-      {(m) => props.children(m().default)}
-    </Show>
-  )
-}
 
 const modalRegistry: ModalRegistry = {
   imageViewer: {

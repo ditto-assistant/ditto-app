@@ -14,15 +14,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useReadAloud } from "@/hooks/useReadAloud"
+import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
-
-// Format seconds to MM:SS display format
-const formatTime = (seconds: number): string => {
-  if (!isFinite(seconds) || isNaN(seconds)) return "0:00"
-  const mins = Math.floor(seconds / 60)
-  const secs = Math.floor(seconds % 60)
-  return `${mins}:${secs.toString().padStart(2, "0")}`
-}
 
 /**
  * AudioControlsOverlay - Fixed bottom overlay for audio playback controls
@@ -186,7 +179,7 @@ const AudioControlsOverlay: Component = () => {
           {/* Scrubber Row */}
           <div class="flex items-center gap-2 w-full">
             <span class="text-[11px] font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem] text-right">
-              {formatTime(currentTime())}
+              {formatMediaTime(currentTime())}
             </span>
 
             <div class="flex-1 min-w-0">
@@ -217,7 +210,7 @@ const AudioControlsOverlay: Component = () => {
             </div>
 
             <span class="text-[11px] font-medium text-foreground/70 whitespace-nowrap min-w-[2.5rem]">
-              {formatTime(duration())}
+              {formatMediaTime(duration())}
             </span>
           </div>
         </div>

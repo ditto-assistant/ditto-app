@@ -1,9 +1,7 @@
 import { marked } from "marked"
 import { createMemo, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import { fetchSingleMemory } from "@/api/getSingleMemory"
-import { useAuth } from "@/hooks/useAuth"
-import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
+import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import "./MarkdownRenderer.css"
 
 // Helper function to escape HTML in code content to prevent XSS
@@ -89,8 +87,8 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const cssClass = () => props.class || props.className || ""
   let containerRef: HTMLDivElement | undefined
 
-  // Get auth for handling memory links
-  const { user } = useAuth()
+  // Use the shared memory viewer hook for handling memory links
+  const { viewMemory } = useMemoryViewer()
 
   // Use createMemo for reactive markdown parsing
   const htmlContent = createMemo(() => {
@@ -111,27 +109,13 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       e.stopPropagation()
 
       const pairID = memoryButton.dataset.pairid
-      const userID = user()?.uid
 
-      if (!userID) {
-        toast.error("Please log in to view memories")
-        return
-      }
-
-      // Add loading state
+      // Add loading state to button for visual feedback
       memoryButton.classList.add("loading")
 
       try {
-        const result = await fetchSingleMemory(userID, pairID)
-        if ("err" in result) {
-          toast.error(result.err)
-        } else {
-          // Set pending memory in store - MemoryLinkHandler will pick it up and open modal
-          setPendingMemory(result.ok)
-        }
-      } catch (error) {
-        toast.error("Failed to load memory")
-        console.error("Error loading memory:", error)
+        // Use the shared viewMemory function from the hook
+        await viewMemory(pairID)
       } finally {
         memoryButton.classList.remove("loading")
       }

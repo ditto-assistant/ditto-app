@@ -1,5 +1,6 @@
 import { Accessor, createMemo, createSignal } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
+import { useAutoFetchAllPages } from "@/hooks/utils/queryHelpers"
 import { useServices } from "./useServices"
 import { useUser } from "./useUser"
 
@@ -141,17 +142,8 @@ export function useAllServices(): AllServicesData {
   })
 
   // Automatically fetch all pages when more are available
-  createMemo(() => {
-    if (promptModels.hasNextPage && !promptModels.isFetchingNextPage) {
-      promptModels.fetchNextPage()
-    }
-  })
-
-  createMemo(() => {
-    if (imageModels.hasNextPage && !imageModels.isFetchingNextPage) {
-      imageModels.fetchNextPage()
-    }
-  })
+  useAutoFetchAllPages(promptModels)
+  useAutoFetchAllPages(imageModels)
 
   // Group prompt models by model family
   const groupedPromptModels = createMemo(() => {

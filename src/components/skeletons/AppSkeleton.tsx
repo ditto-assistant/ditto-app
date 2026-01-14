@@ -1,5 +1,6 @@
 import { Component, Show } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import MessageSkeleton from "./MessageSkeleton"
 
 /**
  * App skeleton shown during initial load.
@@ -66,27 +67,11 @@ const TopBarSkeleton: Component = () => {
 }
 
 /** ChatFeed skeleton - message bubbles */
-const ChatFeedSkeleton: Component = () => {
-  return (
-    <main class="flex-1 min-h-0 overflow-hidden p-4">
-      <div class="flex flex-col gap-4 max-w-3xl mx-auto">
-        {/* Skeleton message bubbles */}
-        <div class="flex justify-end">
-          <div class="h-12 w-48 rounded-2xl bg-muted/40 animate-pulse" />
-        </div>
-        <div class="flex justify-start">
-          <div class="h-24 w-64 rounded-2xl bg-muted/40 animate-pulse" />
-        </div>
-        <div class="flex justify-end">
-          <div class="h-10 w-36 rounded-2xl bg-muted/40 animate-pulse" />
-        </div>
-        <div class="flex justify-start">
-          <div class="h-16 w-56 rounded-2xl bg-muted/40 animate-pulse" />
-        </div>
-      </div>
-    </main>
-  )
-}
+const ChatFeedSkeleton: Component = () => (
+  <main class="flex-1 min-h-0 overflow-hidden">
+    <MessageSkeleton />
+  </main>
+)
 
 /** SendMessage skeleton - input area */
 const SendMessageSkeleton: Component = () => {

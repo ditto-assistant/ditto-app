@@ -1,29 +1,9 @@
-import { Bolt, Brain, Coins, ImageIcon, Loader2, Zap } from "lucide-solid"
+import { Brain, Coins, ImageIcon, Loader2, Zap } from "lucide-solid"
 import { Component, createMemo, Show } from "solid-js"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
-import { cn } from "@/lib/utils"
+import { getVendorIcon } from "@/lib/vendor-utils"
 import { Model, Vendor } from "@/types/llm"
-
-// Helper for provider icons (duplicated from ModelCard to keep components self-contained or could be util)
-const getVendorIcon = (vendor: Vendor, className?: string) => {
-  const props = { class: cn("w-full h-full text-foreground", className) }
-  switch (vendor) {
-    case "google":
-      return <SiGoogle {...props} />
-    case "openai":
-      return <SiOpenai {...props} />
-    case "anthropic":
-      return <SiAnthropic {...props} />
-    case "xai":
-      return <SiX {...props} />
-    case "mistral":
-      return <Bolt {...props} />
-    default:
-      return null
-  }
-}
 
 export const SelectedModel: Component = () => {
   // Don't destructure - maintain SolidJS getter reactivity

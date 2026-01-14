@@ -27,6 +27,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import { formatMediaTime } from "@/lib/time"
 import MarkdownRenderer from "../MarkdownRenderer"
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
@@ -110,12 +111,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       setCurrentTime(newTime)
     }
 
-    const formatTime = (time: number) => {
-      const minutes = Math.floor(time / 60)
-      const seconds = Math.floor(time % 60)
-      return `${minutes}:${seconds.toString().padStart(2, "0")}`
-    }
-
     return (
       <div class="flex items-center gap-3 p-3 border border-border rounded-md bg-muted/20">
         <audio ref={audioRef} src={audioProps.url} preload="metadata" />
@@ -138,7 +133,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </div>
           <div class="flex items-center gap-2">
             <span class="text-xs text-muted-foreground w-10 text-right">
-              {formatTime(currentTime())}
+              {formatMediaTime(currentTime())}
             </span>
             <input
               type="range"
@@ -150,7 +145,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               aria-label="Audio progress"
             />
             <span class="text-xs text-muted-foreground w-10">
-              {formatTime(duration())}
+              {formatMediaTime(duration())}
             </span>
           </div>
         </div>

@@ -1,10 +1,7 @@
 import { ExternalLink, Eye, FileText, Loader2 } from "lucide-solid"
 import { createSignal, Show } from "solid-js"
-import { toast } from "sonner-solid"
-import { fetchSingleMemory } from "@/api/getSingleMemory"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { useAuth } from "@/hooks/useAuth"
-import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
+import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 
 interface MemoryResultCardProps {
   result: {
@@ -22,39 +19,17 @@ interface MemoryResultCardProps {
 }
 
 export function MemoryResultCard(props: MemoryResultCardProps) {
-  const { user } = useAuth()
-  const [isLoading, setIsLoading] = createSignal(false)
+  const { viewMemory, isLoading } = useMemoryViewer()
   const [isExpanded, setIsExpanded] = createSignal(false)
 
-  const handleViewMemory = async () => {
-    const currentUser = user()
-    if (!props.result.id || !currentUser?.uid) return
-
-    setIsLoading(true)
-    try {
-      const memoryResult = await fetchSingleMemory(
-        currentUser.uid,
-        props.result.id
-      )
-
-      if (memoryResult.err) {
-        toast.error(memoryResult.err)
-        console.error(memoryResult.err)
-        return
-      }
-
-      if (memoryResult.ok) {
-        setPendingMemory(memoryResult.ok)
-      }
-    } catch (error) {
-      console.error("Error fetching memory:", error)
-      const errorMessage =
-        error instanceof Error ? error.message : "Failed to load memory"
-      toast.error(errorMessage)
-    } finally {
-      setIsLoading(false)
-    }
+  const handleViewMemory = () => {
+    if (!props.result.id) return
+    viewMemory(props.result.id)
   }
+
+  // Create a helper to check loading state for this card's memory
+  const isMemoryLoading = () =>
+    props.result.id ? isLoading(props.result.id) : false
 
   // Memory type - show preview and button to view
   const MemoryCard = () => {
@@ -69,14 +44,14 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
         <div class="flex items-start gap-2">
           <button
             onClick={handleViewMemory}
-            disabled={isLoading()}
+            disabled={isMemoryLoading()}
             class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
             aria-label="View memory details"
           >
-            <Show when={isLoading()} fallback={<Eye size={14} />}>
+            <Show when={isMemoryLoading()} fallback={<Eye size={14} />}>
               <Loader2 size={14} class="animate-spin" />
             </Show>
-            {isLoading() ? "Loading..." : "View"}
+            {isMemoryLoading() ? "Loading..." : "View"}
           </button>
           <div class="flex-1 min-w-0 flex flex-col gap-0.5">
             <Show

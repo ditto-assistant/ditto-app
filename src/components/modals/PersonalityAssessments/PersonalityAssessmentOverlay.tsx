@@ -38,6 +38,8 @@ import Modal from "@/components/modals/Modal"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import ErrorState from "@/components/ui/ErrorState"
+import Spinner from "@/components/ui/Spinner"
 import { useAuth } from "@/hooks/useAuth"
 import { createMemoryCount } from "@/hooks/useMemoryCount"
 import {
@@ -761,7 +763,7 @@ export default function PersonalityAssessmentOverlay() {
                       <CardContent class="p-6">
                         <div class="flex items-center gap-4">
                           <div class="relative">
-                            <div class="w-12 h-12 border-4 border-muted border-t-primary rounded-full animate-spin"></div>
+                            <Spinner size="lg" />
                             <Brain class="absolute inset-0 m-auto h-6 w-6 text-primary" />
                           </div>
                           <div class="flex-1">
@@ -791,7 +793,7 @@ export default function PersonalityAssessmentOverlay() {
                     <div class="flex items-center justify-center h-64">
                       <div class="flex flex-col items-center gap-4">
                         <div class="relative">
-                          <div class="w-16 h-16 border-4 border-muted border-t-primary rounded-full animate-spin"></div>
+                          <Spinner size="xl" />
                           <Sparkles class="absolute inset-0 m-auto h-6 w-6 text-primary" />
                         </div>
                         <p class="text-muted-foreground font-medium">
@@ -803,24 +805,15 @@ export default function PersonalityAssessmentOverlay() {
 
                   {/* Error state */}
                   <Match when={error}>
-                    <div class="flex flex-col items-center justify-center h-64">
-                      <div class="text-center max-w-md">
-                        <div class="w-16 h-16 bg-red-100 dark:bg-red-900/20 rounded-full flex items-center justify-center mx-auto mb-4">
-                          <AlertCircle class="h-8 w-8 text-red-500" />
-                        </div>
-                        <h3 class="text-lg font-semibold text-foreground mb-2">
-                          Couldn&apos;t load personality insights
-                        </h3>
-                        <p class="text-muted-foreground mb-4">{error}</p>
-                        <Button
-                          onClick={handleRefresh}
-                          class="bg-primary hover:bg-primary/90"
-                        >
-                          <RefreshCw class="h-4 w-4 mr-2" />
-                          Try Again
-                        </Button>
-                      </div>
-                    </div>
+                    <ErrorState
+                      class="h-64"
+                      iconBgClass="bg-red-100 dark:bg-red-900/20"
+                      icon={<AlertCircle class="h-8 w-8 text-red-500" />}
+                      title="Couldn't load personality insights"
+                      message={error || "An unknown error occurred"}
+                      onRetry={handleRefresh}
+                      retryLabel="Try Again"
+                    />
                   </Match>
 
                   {/* Empty state - no assessments and not syncing */}

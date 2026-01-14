@@ -1,68 +1,14 @@
-import { z } from "zod"
+// Import shared model schemas
+import { LLMModelSchema } from "@/api/schemas/model"
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
 import { Model } from "@/types/llm"
 
-// Schema for LLM model capabilities
-const LLMModelSchema = z.object({
-  name: z.string(),
-  displayName: z.string(),
-  description: z.string(),
-  version: z.string(),
-  provider: z.string(),
-  modelFamily: z.string(),
-  modelFamilyDisplayName: z.string(),
-  modelFlavor: z.string(),
-  speedLevel: z.number(),
-  intelligenceLevel: z.number(),
-  creativityLevel: z.number(),
-  staminaLevel: z.number(),
-  characterClass: z.string(),
-  personality: z.string(),
-  specialAbility: z.string(),
-  strengths: z.string(),
-  weaknesses: z.string(),
-  avatarStyle: z.string(),
-  supportsTools: z.boolean(),
-  isDateTagged: z.boolean(),
-  isDisabled: z.boolean().optional(),
-  attachableImageCount: z.number(),
-  minimumTier: z.number().optional().default(0),
-  costPerMillionInputTokens: z.number(),
-  costPerMillionOutputTokens: z.number(),
-})
+// Re-export type for backwards compatibility
+export type { LLMModel } from "@/api/schemas/model"
 
-// Schema for image model capabilities
-const ImageModelSchema = z.object({
-  name: z.string(),
-  displayName: z.string(),
-  description: z.string(),
-  version: z.string(),
-  provider: z.string(),
-  modelFamily: z.string(),
-  modelFamilyDisplayName: z.string(),
-  modelFlavor: z.string(),
-  imageSize: z.string(),
-  imageOrientation: z.string(),
-  speedLevel: z.number(),
-  intelligenceLevel: z.number(),
-  isDateTagged: z.boolean(),
-  isDisabled: z.boolean().optional(),
-  creativityLevel: z.number(),
-  staminaLevel: z.number(),
-  characterClass: z.string(),
-  personality: z.string(),
-  specialAbility: z.string(),
-  strengths: z.string(),
-  weaknesses: z.string(),
-  avatarStyle: z.string(),
-  minimumTier: z.number().optional().default(0),
-  cost: z.number(),
-})
-
-export type LLMModel = z.infer<typeof LLMModelSchema>
-type ImageModel = z.infer<typeof ImageModelSchema>
+import type { LLMModel } from "@/api/schemas/model"
 
 /**
  * Fetches a specific LLM model by ID

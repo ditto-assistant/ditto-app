@@ -1,5 +1,6 @@
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { ErrorPaymentRequired } from "@/types/errors"
 import {
   MemoryPreferences,
   PreferredModels,
@@ -7,9 +8,6 @@ import {
   User,
   UserSchema,
 } from "./getUser"
-
-// Special error for payment required
-export const ErrorPaymentRequired = new Error("Payment required")
 
 // Type definitions for preference updates
 export type UserPreferencesUpdate = {

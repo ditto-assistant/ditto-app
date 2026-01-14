@@ -1,74 +1,14 @@
 import { z } from "zod"
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { formatTimestamp } from "@/lib/time"
 import { Result } from "@/types/common"
-import { StoredContentType } from "@/types/content"
 
-// ============================================================================
-// Content Types (shared across memories API)
-// ============================================================================
+// Import shared types
+import type { Memory } from "@/types/memory"
 
-type ContentTypeV2 = StoredContentType
-
-interface ToolCallData {
-  id: string
-  name: string
-  args: Record<string, unknown>
-  rawArguments?: string // Raw streaming text before JSON parsing
-}
-
-interface ToolCallResponse {
-  id: string
-  output: string // JSON string or plain text
-}
-
-// Zod schema for create_image tool result metadata
-const CreateImageResultSchema = z.object({
-  title: z.string(),
-})
-
-type CreateImageResult = z.infer<typeof CreateImageResultSchema>
-
-export interface ContentV2 {
-  type: ContentTypeV2
-  content: string
-  // optional fields present in some tool/file responses
-  toolCall?: ToolCallData
-  toolCallResponse?: ToolCallResponse
-  annotations?: unknown
-  id?: string
-  originalFilename?: string
-  // image-specific properties
-  alt?: string
-  // reasoning-specific properties
-  isStreaming?: boolean
-}
-
-// ============================================================================
-// Memory Types
-// ============================================================================
-
-export interface Memory {
-  id: string
-  score: number
-  timestamp: Date
-  vector_distance: number
-  depth: number
-  similarity?: number // For KG pairs data
-  children?: Memory[]
-  // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
-  input?: ContentV2[]
-  output?: ContentV2[]
-  seedMemories?: Array<{
-    pairID: string
-    parent?: string
-    preview?: string
-    timestamp?: string
-  }> // Seed memory IDs (pairIDs only) used as context
-  // Image support fields
-  hasImages?: boolean
-  imageUrls?: string[]
-}
+// Re-export types for backwards compatibility
+export type { ContentV2, Memory } from "@/types/memory"
 
 // ============================================================================
 // V3 Memories API
@@ -165,16 +105,6 @@ const SearchWithDetailsPairSubjectSchema = z.object({
   pairCount: z.number().default(0),
   isKeySubject: z.boolean(),
 })
-
-// Helper to format timestamp
-function formatTimestamp(timestamp: string | null): string {
-  if (!timestamp) return ""
-  try {
-    return new Date(timestamp).toLocaleString()
-  } catch {
-    return ""
-  }
-}
 
 // Schema for pair details in search response
 const SearchWithDetailsPairSchema = z

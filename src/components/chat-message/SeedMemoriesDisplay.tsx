@@ -9,15 +9,12 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
-import { fetchSingleMemory } from "@/api/getSingleMemory"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { useAuth } from "@/hooks/useAuth"
-import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
+import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 
 interface SeedMemoriesDisplayProps {
   memories: Array<{
@@ -41,7 +38,7 @@ interface MemoryNodeProps {
   depth: number
   memoryMap: Accessor<Map<string, MemoryNodeData>>
   expandedNodes: Accessor<Set<string>>
-  loadingIds: Accessor<Set<string>>
+  isLoading: (pairID: string) => boolean
   onToggleExpansion: (pairID: string) => void
   onViewMemory: (pairID: string) => void
 }
@@ -52,7 +49,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
   const hasChildren = () => (node()?.children.length ?? 0) > 0
   // Read signals inside reactive expressions, not outside
   const isNodeExpanded = () => props.expandedNodes().has(props.pairID)
-  const isLoading = () => props.loadingIds().has(props.pairID)
+  const isNodeLoading = () => props.isLoading(props.pairID)
 
   return (
     <Show when={node()}>
@@ -78,14 +75,14 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
             </Show>
             <button
               onClick={() => props.onViewMemory(props.pairID)}
-              disabled={isLoading()}
+              disabled={isNodeLoading()}
               class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-1 text-left min-w-0"
               aria-label="View memory details"
             >
               <Eye size={14} class="shrink-0" />
               <div class="flex-1 min-w-0 flex flex-col gap-0.5">
                 <Switch>
-                  <Match when={isLoading()}>
+                  <Match when={isNodeLoading()}>
                     <span>Loading...</span>
                   </Match>
                   <Match when={nodeData().preview}>
@@ -114,7 +111,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     depth={props.depth + 1}
                     memoryMap={props.memoryMap}
                     expandedNodes={props.expandedNodes}
-                    loadingIds={props.loadingIds}
+                    isLoading={props.isLoading}
                     onToggleExpansion={props.onToggleExpansion}
                     onViewMemory={props.onViewMemory}
                   />
@@ -129,10 +126,9 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
 }
 
 export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
-  const { user } = useAuth()
+  const { viewMemory, isLoading } = useMemoryViewer()
   const [isExpanded, setIsExpanded] = createSignal(false) // Default to collapsed
   const [expandedNodes, setExpandedNodes] = createSignal<Set<string>>(new Set())
-  const [loadingIds, setLoadingIds] = createSignal<Set<string>>(new Set())
 
   // Build parent/child tree structure
   const memoryTree = createMemo(() => {
@@ -163,40 +159,6 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
     const roots = Array.from(memoryMap.values()).filter((m) => !m.parent)
     return { roots, memoryMap }
   })
-
-  const handleViewMemory = async (pairID: string) => {
-    const currentUser = user()
-    if (!currentUser?.uid) {
-      toast.error("You must be logged in to view memories")
-      return
-    }
-
-    setLoadingIds((prev) => new Set(prev).add(pairID))
-    try {
-      const memoryResult = await fetchSingleMemory(currentUser.uid, pairID)
-
-      if (memoryResult.err) {
-        toast.error(memoryResult.err)
-        console.error(memoryResult.err)
-        return
-      }
-
-      if (memoryResult.ok) {
-        setPendingMemory(memoryResult.ok)
-      }
-    } catch (error) {
-      console.error("Error fetching memory:", error)
-      const errorMessage =
-        error instanceof Error ? error.message : "Failed to load memory"
-      toast.error(errorMessage)
-    } finally {
-      setLoadingIds((prev) => {
-        const next = new Set(prev)
-        next.delete(pairID)
-        return next
-      })
-    }
-  }
 
   const toggleNodeExpansion = (pairID: string) => {
     setExpandedNodes((prev) => {
@@ -250,9 +212,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                     depth={0}
                     memoryMap={memoryMapAccessor}
                     expandedNodes={expandedNodes}
-                    loadingIds={loadingIds}
+                    isLoading={isLoading}
                     onToggleExpansion={toggleNodeExpansion}
-                    onViewMemory={handleViewMemory}
+                    onViewMemory={viewMemory}
                   />
                 )}
               </For>

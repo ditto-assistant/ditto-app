@@ -1,7 +1,16 @@
-import { useInfiniteQuery } from "@tanstack/solid-query"
 import { createContext, useContext } from "solid-js"
-import { getImageModels, getPromptModels, PageParams } from "@/api/services"
+import { getImageModels, getPromptModels } from "@/api/services"
 import { useAuth } from "@/hooks/useAuth"
+import { createPaginatedQuery } from "@/hooks/utils/queryHelpers"
+
+// Extract query hooks for proper type inference
+function usePromptModelsQuery(userId: () => string | undefined) {
+  return createPaginatedQuery("promptModels", getPromptModels, userId)
+}
+
+function useImageModelsQuery(userId: () => string | undefined) {
+  return createPaginatedQuery("imageModels", getImageModels, userId)
+}
 
 // Define hook function types using ReturnType for proper inference
 type PromptModelsQuery = ReturnType<typeof usePromptModelsQuery>
@@ -13,67 +22,6 @@ type ServicesContextType = {
 }
 
 const ServicesContext = createContext<ServicesContextType | null>(null)
-
-// Extract query hooks for proper type inference
-function usePromptModelsQuery(userId: () => string | undefined) {
-  return useInfiniteQuery(() => ({
-    queryKey: ["promptModels", userId()],
-    queryFn: async ({ pageParam = 1 }) => {
-      const params: PageParams = {
-        page: pageParam as number,
-        pageSize: 20,
-      }
-      const result = await getPromptModels(params)
-      if (result.err) {
-        throw new Error(result.err)
-      }
-      return result.ok
-    },
-    initialPageParam: 1,
-    getPreviousPageParam: (page) => page?.prevPage,
-    getNextPageParam: (page) => {
-      if (!page || !page.items) {
-        return undefined
-      }
-      if (page.items.length < page.pageSize) {
-        return undefined // there are no more pages
-      }
-      return page.nextPage
-    },
-    enabled: !!userId(),
-    placeholderData: (prev) => prev ?? undefined,
-  }))
-}
-
-function useImageModelsQuery(userId: () => string | undefined) {
-  return useInfiniteQuery(() => ({
-    queryKey: ["imageModels", userId()],
-    queryFn: async ({ pageParam = 1 }) => {
-      const params: PageParams = {
-        page: pageParam as number,
-        pageSize: 20,
-      }
-      const result = await getImageModels(params)
-      if (result.err) {
-        throw new Error(result.err)
-      }
-      return result.ok
-    },
-    initialPageParam: 1,
-    getPreviousPageParam: (page) => page?.prevPage,
-    getNextPageParam: (page) => {
-      if (!page || !page.items) {
-        return undefined
-      }
-      if (page.items.length < page.pageSize) {
-        return undefined // there are no more pages
-      }
-      return page.nextPage
-    },
-    enabled: !!userId(),
-    placeholderData: (prev) => prev ?? undefined,
-  }))
-}
 
 export function ServicesProvider(props: {
   children: import("solid-js").JSX.Element

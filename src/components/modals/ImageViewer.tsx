@@ -18,6 +18,7 @@ import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { useImageViewer } from "@/hooks/useImageViewer"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
 
 type MediaType = "image" | "pdf" | "audio" | "video"
@@ -135,12 +136,6 @@ function MediaViewer(props: MediaViewerProps) {
     const newTime = (parseFloat(e.currentTarget.value) / 100) * duration()
     audio.currentTime = newTime
     setCurrentTime(newTime)
-  }
-
-  const formatTime = (time: number) => {
-    const minutes = Math.floor(time / 60)
-    const seconds = Math.floor(time % 60)
-    return `${minutes}:${seconds.toString().padStart(2, "0")}`
   }
 
   // Download button for the header
@@ -322,7 +317,7 @@ function MediaViewer(props: MediaViewerProps) {
               </button>
 
               <div class="audio-progress-container">
-                <span class="audio-time">{formatTime(currentTime())}</span>
+                <span class="audio-time">{formatMediaTime(currentTime())}</span>
                 <input
                   type="range"
                   min="0"
@@ -332,7 +327,7 @@ function MediaViewer(props: MediaViewerProps) {
                   class="audio-progress"
                   aria-label="Audio progress"
                 />
-                <span class="audio-time">{formatTime(duration())}</span>
+                <span class="audio-time">{formatMediaTime(duration())}</span>
               </div>
 
               <div class="audio-info">

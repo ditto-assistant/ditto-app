@@ -1,63 +1,23 @@
 import { z } from "zod"
-import { StoredContentType } from "@/types/content"
 
-export type ContentTypeV2 = StoredContentType
+// Re-export shared types for backwards compatibility
+export type {
+  ContentTypeV2,
+  ContentV2,
+  Memory,
+  ToolCallData,
+  ToolCallResponse,
+} from "@/types/memory"
 
-export interface ToolCallData {
-  id: string
-  name: string
-  args: Record<string, unknown>
-  rawArguments?: string // Raw streaming text before JSON parsing
-}
-
-export interface ToolCallResponse {
-  id: string
-  output: string // JSON string or plain text
-}
+// Import Memory type for use in internal interfaces
+import type { Memory } from "@/types/memory"
 
 // Zod schema for create_image tool result metadata
 export const CreateImageResultSchema = z.object({
   title: z.string(),
 })
 
-type CreateImageResult = z.infer<typeof CreateImageResultSchema>
-
-export interface ContentV2 {
-  type: ContentTypeV2
-  content: string
-  // optional fields present in some tool/file responses
-  toolCall?: ToolCallData
-  toolCallResponse?: ToolCallResponse
-  annotations?: unknown
-  id?: string
-  originalFilename?: string
-  // image-specific properties
-  alt?: string
-  // reasoning-specific properties
-  isStreaming?: boolean
-}
-
-export interface Memory {
-  id: string
-  score: number
-  timestamp: Date
-  vector_distance: number
-  depth: number
-  similarity?: number // For KG pairs data
-  children?: Memory[]
-  // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
-  input?: ContentV2[]
-  output?: ContentV2[]
-  seedMemories?: Array<{
-    pairID: string
-    parent?: string
-    preview?: string
-    timestamp?: string
-  }> // Seed memory IDs (pairIDs only) used as context
-  // Image support fields
-  hasImages?: boolean
-  imageUrls?: string[]
-}
+export type CreateImageResult = z.infer<typeof CreateImageResultSchema>
 
 interface ParamsLongTermMemoriesV2 {
   pairID?: string

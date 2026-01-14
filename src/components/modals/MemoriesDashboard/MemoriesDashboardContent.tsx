@@ -12,6 +12,7 @@ import { toast } from "sonner-solid"
 import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
 import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
 import { getMemoryText } from "@/lib/memory-utils"
@@ -322,25 +323,18 @@ export default function MemoriesDashboardContent(
               {/* Error state */}
               <Match when={subjectGraphResult.error || networkState().error}>
                 <div class="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
-                  <div class="max-w-md space-y-4">
-                    <div class="w-16 h-16 rounded-full bg-destructive/20 flex items-center justify-center mx-auto neural-glow">
-                      <Target class="h-8 w-8 text-destructive" />
-                    </div>
-                    <h3 class="text-xl font-semibold neural-glow">
-                      Unable to Load Network
-                    </h3>
-                    <p class="text-muted-foreground">
-                      {subjectGraphResult.error || networkState().error}
-                    </p>
-                    <div class="neural-connection" />
-                    <Button
-                      onClick={resetToTopSubjects}
-                      variant="outline"
-                      class="neural-dashboard-button"
-                    >
-                      Try Again
-                    </Button>
-                  </div>
+                  <ErrorState
+                    class="max-w-md"
+                    icon={<Target class="h-8 w-8 text-destructive" />}
+                    title="Unable to Load Network"
+                    message={
+                      subjectGraphResult.error ||
+                      networkState().error ||
+                      "An unknown error occurred"
+                    }
+                    onRetry={resetToTopSubjects}
+                    retryLabel="Try Again"
+                  />
                 </div>
               </Match>
 
