@@ -284,3 +284,92 @@ export async function searchMemoriesWithDetails(
     }
   }
 }
+
+// ============================================================================
+// Top Memory Subjects (full response)
+// ============================================================================
+
+// Schema for graph subject (lightweight)
+const GraphSubjectSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  pairCount: z.number(),
+})
+export type GraphSubject = z.infer<typeof GraphSubjectSchema>
+
+// Full response schema for top memory subjects
+const TopMemorySubjectsResponseSchema = z.object({
+  memories: z.array(MemorySchema),
+  details: z.record(z.string(), SearchWithDetailsPairSchema),
+  subjects: z.array(GraphSubjectSchema),
+})
+
+export type TopMemorySubjectsResponse = z.infer<
+  typeof TopMemorySubjectsResponseSchema
+>
+
+/**
+ * Get top memory subjects with full Memory objects.
+ * This returns complete Memory content so users can click on memory nodes
+ * and see the full conversation in the graph view.
+ *
+ * @example
+ * const result = await getTopMemorySubjects("userId", 7)
+ * // result.ok.memories contains full Memory objects
+ * // result.ok.details contains pair details keyed by firestorePairId
+ * // result.ok.subjects contains top subjects for graph rendering
+ */
+export async function getTopMemorySubjects(
+  userID: string,
+  options: {
+    limit?: number
+    stripImages?: boolean
+  } = {}
+): Promise<Result<TopMemorySubjectsResponse>> {
+  try {
+    const url = new URL(
+      `${BASE_URL}/api/v4/users/${userID}/memories/top-subjects`
+    )
+
+    if (options.limit && options.limit !== 7) {
+      url.searchParams.set("limit", String(options.limit))
+    }
+
+    if (options.stripImages) {
+      url.searchParams.set("stripImages", "true")
+    }
+
+    const response = await fetchWithDittoHeaders(() => url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
+
+    if (response.status === 401) {
+      return { err: "User not logged in" }
+    }
+
+    if (response.status === 403) {
+      return { err: "Cannot access another user's data" }
+    }
+
+    if (response.ok) {
+      const data = await response.json()
+      const validated = TopMemorySubjectsResponseSchema.safeParse(data)
+      if (!validated.success) {
+        console.error("getTopMemorySubjects validation error:", validated.error)
+        return { err: "Invalid response from server" }
+      }
+      return { ok: validated.data }
+    } else {
+      const errorText = await response.text()
+      return {
+        err: `Unable to get top memory subjects. Error: ${response.status} - ${errorText}`,
+      }
+    }
+  } catch (error) {
+    console.error("Error getting top memory subjects:", error)
+    return {
+      err: `Unable to get top memory subjects. Error: ${error instanceof Error ? error.message : error}`,
+    }
+  }
+}

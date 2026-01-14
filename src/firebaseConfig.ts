@@ -44,6 +44,10 @@ export const routes = {
   kgSubjectById: (userId: string, subjectId: string) =>
     `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}`,
 
+  // v4 API - Memories
+  memoriesTopSubjects: (userId: string) =>
+    `${BASE_URL}/api/v4/users/${userId}/memories/top-subjects`,
+
   // v4 API - Memory Management
   kgDeleteMemoryPair: (userId: string, pairId: string) =>
     `${BASE_URL}/api/v4/users/${userId}/pairs/${pairId}`,

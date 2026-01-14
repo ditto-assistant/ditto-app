@@ -73,64 +73,22 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   // Auth for API calls
   const { user } = useAuth()
 
-  // Graph view state - use NEW lightweight subject graph hook (single API call, no waterfall)
+  // Graph view state - use subject graph hook with full Memory objects
   const subjectGraphResult = useSubjectGraph(7)
 
-  // Convert lightweight graph data to Memory[] format for MemoriesNetworkGraph
-  // This creates "fake" Memory objects with just id and title as the prompt
+  // Use full Memory objects directly from the response
   const graphMemories = createMemo((): Memory[] => {
     const data = subjectGraphResult.data
     if (!data) return []
-
-    return data.pairs.map((pair) => ({
-      id: pair.id,
-      input: [{ type: "text" as const, content: pair.title }],
-      output: [], // No output for graph view (lazy load on click)
-      timestamp: new Date(),
-      children: [],
-      score: 1,
-      vector_distance: 0,
-      depth: 1,
-    }))
+    return data.memories
   })
 
-  // Convert lightweight graph subjects to pairDetails format
+  // Use pair details directly from the response (already has timestampFormatted)
   const graphPairDetails = createMemo(
     (): Record<string, ComprehensivePairDetails> => {
       const data = subjectGraphResult.data
       if (!data) return {}
-
-      const details: Record<string, ComprehensivePairDetails> = {}
-
-      // Build a map of subject ID to subject data
-      const subjectMap = new Map(data.subjects.map((s) => [s.id, s]))
-
-      // For each pair, create pairDetails with its linked subjects
-      for (const pair of data.pairs) {
-        const subjects: PairSubject[] = pair.subjectIds
-          .map((subjectId) => {
-            const subject = subjectMap.get(subjectId)
-            if (!subject) return null
-            return {
-              id: subject.id,
-              subjectText: subject.title,
-              pairCount: subject.pairCount,
-              isKeySubject: subject.pairCount >= 3, // Consider subjects with 3+ pairs as "key"
-            }
-          })
-          .filter((s): s is PairSubject => s !== null)
-
-        details[pair.id] = {
-          id: pair.id,
-          title: pair.title,
-          description: "",
-          timestamp: null,
-          timestampFormatted: "",
-          subjects,
-        }
-      }
-
-      return details
+      return data.details
     }
   )
 

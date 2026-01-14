@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/solid-query"
+import { GraphSubject, getSubjectById } from "@/api/kg"
 import {
-  GraphPair,
-  GraphSubject,
-  getSubjectById,
-  getSubjectGraph,
-  SubjectGraphResponse,
-} from "@/api/kg"
-import { getMemoryById, Memory } from "@/api/memories"
+  getMemoryById,
+  getTopMemorySubjects,
+  GraphSubject as MemGraphSubject,
+  Memory,
+  TopMemorySubjectsResponse,
+} from "@/api/memories"
 import { Subject } from "@/types/common"
 import { useAuth } from "./useAuth"
 
@@ -24,7 +24,7 @@ export const subjectGraphKeys = {
 const TEN_MINUTES_MS = 1000 * 60 * 10
 
 interface UseSubjectGraphResult {
-  data: SubjectGraphResponse | null
+  data: TopMemorySubjectsResponse | null
   isLoading: boolean
   isError: boolean
   error: string | null
@@ -32,9 +32,9 @@ interface UseSubjectGraphResult {
 }
 
 /**
- * Hook to fetch lightweight graph data for the memory network.
- * Returns subjects (id, title, pairCount) and pairs (id, title, subjectIds).
- * This is optimized for rendering - full content is fetched on demand.
+ * Hook to fetch full graph data for the memory network.
+ * Returns full Memory objects, pair details with subjects, and top subjects.
+ * This returns complete content so users can click on memory nodes and see full data.
  *
  * @param limit - Max subjects to include (default 7, max 15)
  */
@@ -43,21 +43,18 @@ export function useSubjectGraph(limit = 7): UseSubjectGraphResult {
 
   const query = useQuery(() => ({
     queryKey: subjectGraphKeys.graph(user()?.uid ?? "", limit),
-    queryFn: async (): Promise<SubjectGraphResponse> => {
+    queryFn: async (): Promise<TopMemorySubjectsResponse> => {
       if (!user()?.uid) {
-        return { subjects: [], pairs: [] }
+        return { memories: [], details: {}, subjects: [] }
       }
 
-      const result = await getSubjectGraph({
-        userID: user()!.uid,
-        limit,
-      })
+      const result = await getTopMemorySubjects(user()!.uid, { limit })
 
       if (result.err) {
         throw new Error(result.err)
       }
 
-      return result.ok ?? { subjects: [], pairs: [] }
+      return result.ok ?? { memories: [], details: {}, subjects: [] }
     },
     enabled: !!user()?.uid,
     staleTime: TEN_MINUTES_MS,
@@ -197,4 +194,4 @@ export function useMemoryById(
 }
 
 // Re-export types for convenience
-export type { GraphSubject, GraphPair, SubjectGraphResponse }
+export type { GraphSubject, TopMemorySubjectsResponse }
