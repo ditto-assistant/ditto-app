@@ -190,8 +190,6 @@ export async function uploadImage(
       return presignedResponse
     }
 
-    console.log("Uploading to:", presignedResponse.uploadURL)
-
     // Upload file to S3 using presigned URL
     const uploadResponse = await fetch(presignedResponse.uploadURL, {
       method: "PUT",

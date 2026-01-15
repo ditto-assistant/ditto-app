@@ -1,5 +1,4 @@
 const MODE = import.meta.env.MODE
-// const MODE = "staging"
 
 function getBaseURL(dittoEnv: string) {
   switch (dittoEnv) {

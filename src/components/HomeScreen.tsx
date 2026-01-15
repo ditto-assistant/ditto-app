@@ -69,7 +69,6 @@ export default function HomeScreen() {
   createEffect(() => {
     const forceReloadLazy = localStorage.getItem("force-reload-lazy") === "true"
     if (forceReloadLazy) {
-      console.log("App mounted after update - clearing force-reload-lazy flag")
       localStorage.removeItem("force-reload-lazy")
 
       // Force aggressive viewport recalculation after PWA update

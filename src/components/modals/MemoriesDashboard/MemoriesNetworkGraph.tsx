@@ -518,13 +518,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
     if (isMobile) {
       // Use debounced handler for mobile to prevent double-clicks
       const debouncedMobileClick = debounce((nodeId: string) => {
-        console.log("Node clicked (mobile):", nodeId)
         processNodeClick(nodeId)
       }, MOBILE_CLICK_DEBOUNCE_MS)
       debouncedMobileClick(nodeId)
     } else {
       // Process immediately for desktop
-      console.log("Node clicked (desktop):", nodeId)
       processNodeClick(nodeId)
     }
   }
@@ -1565,10 +1563,6 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 onShowChatMessage={(memory) => {
                   // Store the current node stats before opening chat
                   const currentModal = selectedNodeForModal()
-                  console.log(
-                    "Opening chat message, selectedNodeForModal:",
-                    currentModal
-                  )
 
                   // Store in state for reliability
                   setPreviousNodeStats(currentModal)
@@ -1605,15 +1599,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             >
               {(() => {
                 const subjectData = selectedKeySubject()!
-                console.log(
-                  "Rendering key subject modal for:",
-                  subjectData.subject
-                )
                 const subject = subjectData.subject
                 const subjectName = subject.subjectText
                 const subjectDescription = subject.description
-
-                /* Connected Memory Pairs section removed */
 
                 return (
                   <>
@@ -1682,8 +1670,6 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                           </div>
                         </div>
                       </div>
-
-                      {/* Connected Memory Pairs section removed to avoid modal overflow */}
                     </div>
                   </>
                 )
@@ -1748,7 +1734,6 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                         <Show when={previousNodeStats()}>
                           <button
                             onClick={() => {
-                              console.log("Going back to node stats")
                               setIsAnimatingBack(true)
                               setTimeout(() => {
                                 setShowChatMessage(null)

@@ -29,7 +29,6 @@ export default function Settings() {
   const closeModal = createCloseHandler("settings")
 
   const handleLogout = () => {
-    console.log("logging out")
     const hasSeenTOS = localStorage.getItem("hasSeenTOS")
     localStorage.clear()
     if (hasSeenTOS) {
@@ -89,7 +88,6 @@ export default function Settings() {
 
       // Then delete the Firebase user account
       await deleteUser(currentUser)
-      console.log("Account deleted")
       clearStorage()
       closeModal()
     } catch (error: unknown) {

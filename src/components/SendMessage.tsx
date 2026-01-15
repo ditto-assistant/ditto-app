@@ -35,8 +35,6 @@ import {
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
-// Backend now fetches personality - see backend/pkg/api/v2/chatv2.go
-// import { usePersonalityAssessments } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -66,7 +64,6 @@ import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 // Backend now fetches top subjects - see backend/pkg/api/v2/chatv2.go
-// import { createMemoryStats, stringifyTopSubjects } from "@/hooks/useMemoryStats"
 import { useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -74,7 +71,7 @@ import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo } from "@/lib/platform"
-import { cn, validateFileSizeCallback } from "@/lib/utils"
+import { cn, devLog, validateFileSizeCallback } from "@/lib/utils"
 import type { AudioMimeType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
 
@@ -127,10 +124,6 @@ export default function SendMessage(props: SendMessageProps) {
   const openSubscriptionsTab = modal.createOpenHandler("settings", "general")
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
-  // Backend now fetches top subjects - see backend/pkg/api/v2/chatv2.go
-  // const memoryStats = createMemoryStats()
-  // Backend now fetches personality - see backend/pkg/api/v2/chatv2.go
-  // const personality = usePersonalityAssessments(() => authUser()?.uid)
   const [paymentError, setPaymentError] = createSignal(false)
   const [autoScroll, setAutoScroll] = createSignal(false)
   const { info: cameraInfo } = useCameraAvailability()
@@ -181,7 +174,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleStopGeneration = () => {
     if (isWaitingForResponse()) {
-      console.log("🛑 [SendMessage] Stopping response generation")
+      devLog("🛑 [SendMessage] Stopping response generation")
       cancelPrompt()
       toast.info("Response generation stopped")
       setIsWaitingForResponse(false)
@@ -495,9 +488,6 @@ export default function SendMessage(props: SendMessageProps) {
           }
           addSeedMemories(seedMemories)
         },
-        // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
-        // personalitySummary: personality.personalitySummary,
-        // memoryStats: stringifyTopSubjects(memoryStats.topSubjects),
       })
 
       if (process.env.NODE_ENV === "development") {

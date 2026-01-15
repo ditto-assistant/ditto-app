@@ -35,7 +35,6 @@ export async function cancelPrompt(): Promise<boolean> {
     }
 
     if (response.status === 404) {
-      console.log("🛑 [LLM] No active stream to cancel")
       return false
     }
 
@@ -45,7 +44,6 @@ export async function cancelPrompt(): Promise<boolean> {
       )
     }
 
-    console.log("🛑 [LLM] Prompt stream cancelled successfully")
     return true
   } catch (error) {
     console.error("🛑 [LLM] Error cancelling prompt:", error)
