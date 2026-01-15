@@ -59,8 +59,8 @@ interface ConversationContextType {
   optimisticMessage: Accessor<OptimisticMemory | null>
   isLoading: InfiniteQueryResult["isLoading"]
   isFetchingNextPage: InfiniteQueryResult["isFetchingNextPage"]
-  hasNextPage: Accessor<boolean>
-  hasUnrevealedPages: Accessor<boolean>
+  hasNextPage: boolean
+  hasUnrevealedPages: boolean
   fetchNextPage: () => void
   refetch: InfiniteQueryResult["refetch"]
   addOptimisticMessage: (input: PromptV2Content[]) => string
@@ -156,18 +156,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return visiblePages.flatMap((page) => page.items)
   })
 
-  // Check if there are more cached pages to reveal
-  const hasUnrevealedPages = createMemo(() => {
+  // Helper to check if there are more cached pages to reveal
+  // Not a memo - computed fresh each call to ensure reactive tracking
+  const checkHasUnrevealedPages = () => {
     const totalPages = query.data?.pages.length ?? 0
     return visiblePageCount() < totalPages
-  })
-
-  // Combined hasNextPage for both cached and server pages
-  const hasMore = createMemo(() => hasUnrevealedPages() || query.hasNextPage)
+  }
 
   // Smart "load more" that reveals cached pages first, then fetches from server
   const loadMore = () => {
-    if (hasUnrevealedPages()) {
+    if (checkHasUnrevealedPages()) {
       setVisiblePageCount((prev) => prev + 1)
     } else if (query.hasNextPage) {
       query.fetchNextPage()
@@ -761,8 +759,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     get isFetchingNextPage() {
       return query.isFetchingNextPage
     },
-    hasNextPage: hasMore,
-    hasUnrevealedPages,
+    get hasNextPage() {
+      // Compute fresh: has unrevealed cached pages OR has more on server
+      const totalPages = query.data?.pages.length ?? 0
+      return visiblePageCount() < totalPages || query.hasNextPage
+    },
+    get hasUnrevealedPages() {
+      // Compute fresh: more cached pages than currently visible
+      const totalPages = query.data?.pages.length ?? 0
+      return visiblePageCount() < totalPages
+    },
     fetchNextPage: loadMore,
     refetch: query.refetch,
     addOptimisticMessage,
