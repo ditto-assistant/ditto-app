@@ -17,32 +17,12 @@ const avatarCache = new Map<string, string>()
  */
 // Helper to preload avatars in the background
 export const preloadAvatar = (photoURL: string | null | undefined) => {
-  if (!photoURL) return
+  if (!photoURL || avatarCache.has(photoURL)) return
 
-  // Only preload if we don't have it cached already
-  if (!avatarCache.has(photoURL)) {
-    // Create a hidden image element to trigger loading
-    const img = new Image()
-    img.src = photoURL
-    img.crossOrigin = "anonymous"
-
-    // Add to cache on successful load
-    img.onload = () => {
-      avatarCache.set(photoURL, photoURL)
-
-      // Store in service worker cache too
-      if (hasServiceWorker) {
-        caches
-          .open("images")
-          .then((cache) => {
-            fetch(photoURL, { method: "GET" })
-              .then((response) => cache.put(photoURL, response))
-              .catch(() => {})
-          })
-          .catch(() => {})
-      }
-    }
-  }
+  const img = new Image()
+  img.crossOrigin = "anonymous"
+  img.onload = () => avatarCache.set(photoURL, photoURL)
+  img.src = photoURL
 }
 
 export function useUserAvatar(

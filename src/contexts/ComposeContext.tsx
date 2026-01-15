@@ -33,13 +33,17 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
   const [isInitialized, setIsInitialized] = createSignal(false)
+  // Track if user has typed - prevents draft API response from overwriting user input
+  const [userHasTyped, setUserHasTyped] = createSignal(false)
 
   // Initialize with saved prompt data only once when promptData first loads
   // Use createEffect to reactively wait for promptData to be available
   createEffect(() => {
     const data = promptStorage.promptData
-    if (!isInitialized() && data) {
-      if (data.prompt && localMessage() === "") {
+    // Mark as initialized once we have a response (even if empty)
+    if (!isInitialized() && data !== undefined) {
+      // Only populate draft if user hasn't typed and message is still empty
+      if (!userHasTyped() && localMessage() === "" && data?.prompt) {
         setLocalMessage(data.prompt)
       }
       setIsInitialized(true)
@@ -54,6 +58,10 @@ export function ComposeProvider(props: { children: JSX.Element }) {
 
   // Custom setter that updates local state immediately and debounces storage
   const setMessage = (msg: string) => {
+    // Mark that user has typed - prevents draft from overwriting
+    if (!userHasTyped() && msg !== "") {
+      setUserHasTyped(true)
+    }
     setLocalMessage(msg)
     debouncedSave(msg)
   }
@@ -61,6 +69,10 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // Function to append text to existing message
   const appendToMessage = (textToAppend: string) => {
     const newMessage = localMessage() + textToAppend
+    // Mark that user has typed if appending non-empty content
+    if (!userHasTyped() && textToAppend.trim() !== "") {
+      setUserHasTyped(true)
+    }
     setLocalMessage(newMessage)
     debouncedSave(newMessage)
   }

@@ -104,7 +104,9 @@ const PersonalityAssessmentsResponseSchema = z.object({
   results: z.array(PersonalityAssessmentAPISchema),
 })
 
-async function fetchAssessmentsFromAPI(): Promise<PersonalityAssessment[]> {
+export async function fetchAssessmentsFromAPI(): Promise<
+  PersonalityAssessment[]
+> {
   const response = await fetchWithDittoHeaders(routes.personalityAssessments, {
     method: "GET",
     headers: {

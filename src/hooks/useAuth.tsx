@@ -8,6 +8,7 @@ import {
   useContext,
 } from "solid-js"
 import { auth } from "../lib/firebase"
+import { prefetchQueries } from "../lib/prefetchQueries"
 import { preloadAvatar } from "./useUserAvatar"
 
 type AuthContextType = {
@@ -45,8 +46,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
     (firebaseUser) => {
       setUser(firebaseUser)
       setIsLoading(false)
-      if (firebaseUser?.photoURL) {
-        preloadAvatar(firebaseUser.photoURL)
+      if (firebaseUser) {
+        if (firebaseUser.photoURL) {
+          preloadAvatar(firebaseUser.photoURL)
+        }
+        // Prefetch modal queries after auth ready
+        prefetchQueries(firebaseUser.uid)
       }
     },
     (err) => {

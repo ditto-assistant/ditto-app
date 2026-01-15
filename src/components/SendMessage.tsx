@@ -916,21 +916,23 @@ export default function SendMessage(props: SendMessageProps) {
                   value={message()}
                   onInput={handleTextareaChange}
                   placeholder={
-                    isAuthLoading() ? "Signing in..." : "Message Ditto"
+                    isWaitingForResponse()
+                      ? "Ditto is typing..."
+                      : isAuthLoading()
+                        ? "Signing in..."
+                        : "Message Ditto"
                   }
-                  disabled={isUploading() || isAuthLoading()}
+                  disabled={isUploading()}
                   class={textareaClass()}
                   style={{
                     "background-color":
                       effectiveTheme() === "light" ? "#ffffff" : undefined,
-                    opacity:
-                      isUploading() || isAuthLoading()
-                        ? 0.6
-                        : isWaitingForResponse()
-                          ? 0.85
-                          : 1,
-                    cursor:
-                      isUploading() || isAuthLoading() ? "not-allowed" : "text",
+                    opacity: isUploading()
+                      ? 0.6
+                      : isWaitingForResponse()
+                        ? 0.85
+                        : 1,
+                    cursor: isUploading() ? "not-allowed" : "text",
                   }}
                 />
               </div>
