@@ -72,6 +72,3 @@ export function useMemoryCount(): MemoryCountData {
       }),
   }
 }
-
-// Backward compatibility alias (deprecated)
-export const createMemoryCount = useMemoryCount

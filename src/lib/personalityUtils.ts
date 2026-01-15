@@ -3,7 +3,7 @@ import type { PersonalityAssessment } from "@/components/modals/PersonalityAsses
 /**
  * Get the most recent assessment for each type
  */
-export function getLatestAssessments(
+function getLatestAssessments(
   assessments: PersonalityAssessment[]
 ): Record<string, PersonalityAssessment> {
   const latest: Record<string, PersonalityAssessment> = {}

@@ -73,12 +73,12 @@ const getStoredBackLens = (): CameraType => {
 const [cameraGroup, setCameraGroupSignal] = createSignal<"front" | "back">(
   getStoredCameraGroup()
 )
-const [preferredBackLens, setPreferredBackLensSignal] =
+const [_preferredBackLens, _setPreferredBackLensSignal] =
   createSignal<CameraType>(getStoredBackLens())
 
 // Internal getters/setters for camera preferences
-const getCameraGroup = () => cameraGroup()
-const setCameraGroup = (group: "front" | "back") => {
+const _getCameraGroup = () => cameraGroup()
+const _setCameraGroup = (group: "front" | "back") => {
   setCameraGroupSignal(group)
   try {
     localStorage.setItem(CAMERA_GROUP_KEY, group)

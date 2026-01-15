@@ -32,36 +32,6 @@ function isValidSubjectText(text: string): boolean {
   return text.length > 0 && text.length <= 200
 }
 
-/**
- * Converts Zod validation errors to user-friendly messages
- * @param errorData - The flattened Zod error data
- * @returns A readable error message
- */
-function formatValidationError(errorData: {
-  formErrors?: string[]
-  fieldErrors?: Record<string, string[] | undefined>
-}): string {
-  const { formErrors, fieldErrors } = errorData
-
-  const messages: string[] = []
-
-  if (formErrors && formErrors.length > 0) {
-    messages.push(...formErrors)
-  }
-
-  if (fieldErrors && Object.keys(fieldErrors).length > 0) {
-    for (const [field, errors] of Object.entries(fieldErrors)) {
-      if (Array.isArray(errors) && errors.length > 0) {
-        messages.push(`${field}: ${errors.join(", ")}`)
-      }
-    }
-  }
-
-  return messages.length > 0
-    ? messages.join("; ")
-    : "Invalid data format received from server"
-}
-
 const RenameSubjectResponseSchema = z.object({
   success: z.boolean(),
   subject: SubjectSchema,
@@ -76,7 +46,6 @@ const GetTopSubjectsResponseSchema = z.object({
     offset: z.number(),
   }),
 })
-type GetTopSubjectsResponse = z.infer<typeof GetTopSubjectsResponseSchema>
 
 export async function searchSubjects({
   userID,
@@ -173,7 +142,7 @@ export async function getTopSubjects({
 }
 
 // PatchSubjectRequest represents fields that can be updated on a subject
-export interface PatchSubjectRequest {
+interface PatchSubjectRequest {
   subjectText?: string
   description?: string
 }
@@ -183,7 +152,7 @@ export interface PatchSubjectRequest {
  * At least one field must be provided.
  * Empty strings are not allowed for either field.
  */
-export async function patchSubject({
+async function patchSubject({
   userID,
   subjectId,
   updates,
@@ -348,206 +317,6 @@ export type ComprehensivePairDetailsResponse = Record<
   string,
   ComprehensivePairDetails
 >
-
-// Schema for subject pairs response (lightweight - just IDs)
-const SubjectPairsResponseSchema = z.object({
-  pairIds: z.array(z.string()),
-})
-
-// Schema for lightweight graph subject
-const GraphSubjectSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  pairCount: z.number(),
-})
-export type GraphSubject = z.infer<typeof GraphSubjectSchema>
-
-// Schema for lightweight graph pair
-const GraphPairSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  subjectIds: z.array(z.string()),
-})
-export type GraphPair = z.infer<typeof GraphPairSchema>
-
-// Schema for subject graph response
-const SubjectGraphResponseSchema = z.object({
-  subjects: z.array(GraphSubjectSchema),
-  pairs: z.array(GraphPairSchema),
-})
-export type SubjectGraphResponse = z.infer<typeof SubjectGraphResponseSchema>
-
-/**
- * Get lightweight graph data for top subjects.
- * Returns subjects (id, title, pairCount) and pairs (id, title, subjectIds).
- * This is optimized for rendering the memory network graph without loading full content.
- *
- * @param userID - The user ID
- * @param limit - Max subjects to include (default 7, max 15)
- * @returns Result containing subjects and pairs with their links
- */
-/**
- * Get a single subject by its ID.
- * Used for lazy loading subject details when user taps on a graph node.
- *
- * @param userID - The user ID
- * @param subjectId - The subject UUID
- * @returns Result containing the full subject details
- */
-export async function getSubjectById({
-  userID,
-  subjectId,
-}: {
-  userID: string
-  subjectId: string
-}): Promise<Result<Subject>> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => routes.kgSubjectById(userID, subjectId),
-      {
-        method: "GET",
-        headers: { Accept: "application/json" },
-      }
-    )
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.status === 403) {
-      return { err: "Cannot access another user's data" }
-    }
-
-    if (response.status === 404) {
-      return { err: "Subject not found" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedData = SubjectSchema.safeParse(rawData)
-      if (!validatedData.success) {
-        return {
-          err: `getSubjectById: Invalid response data: ${validatedData.error}`,
-        }
-      }
-      return { ok: validatedData.data }
-    } else {
-      return {
-        err: `Unable to get subject. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    return { err: `Unable to get subject. Error: ${error}` }
-  }
-}
-
-export async function getSubjectGraph({
-  userID,
-  limit = 7,
-}: {
-  userID: string
-  limit?: number
-}): Promise<Result<SubjectGraphResponse>> {
-  try {
-    const url = new URL(routes.kgSubjectGraph(userID))
-    if (limit !== 7) {
-      url.searchParams.set("limit", String(limit))
-    }
-
-    const response = await fetchWithDittoHeaders(() => url.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.status === 403) {
-      return { err: "Cannot access another user's data" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedData = SubjectGraphResponseSchema.safeParse(rawData)
-      if (!validatedData.success) {
-        return {
-          err: `getSubjectGraph: Invalid response data: ${validatedData.error}`,
-        }
-      }
-      return { ok: validatedData.data }
-    } else {
-      return {
-        err: `Unable to get subject graph. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    return { err: `Unable to get subject graph. Error: ${error}` }
-  }
-}
-
-/**
- * Get Firestore pair IDs linked to given subject IDs.
- * This is a lightweight endpoint that only returns IDs, not full memory content.
- * Use this to build a graph structure, then fetch individual memory details on demand.
- *
- * @param userID - The user ID
- * @param subjectIds - Array of subject UUIDs to get pairs for
- * @returns Result containing array of Firestore pair IDs
- */
-export async function getPairIDsBySubjectIDs({
-  userID,
-  subjectIds,
-}: {
-  userID: string
-  subjectIds: string[]
-}): Promise<Result<string[]>> {
-  if (subjectIds.length === 0) {
-    return { ok: [] }
-  }
-
-  try {
-    const url = new URL(routes.kgSubjectPairs(userID))
-    // Sort subject IDs alphabetically for consistent cache keys
-    const sortedSubjectIds = [...subjectIds].sort()
-    url.searchParams.set("subjectIds", sortedSubjectIds.join(","))
-
-    const response = await fetchWithDittoHeaders(() => url.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.status === 403) {
-      return { err: "Cannot access another user's data" }
-    }
-
-    if (response.status === 400) {
-      const errorData = await response.json()
-      return { err: errorData.error || "Bad request" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const validatedData = SubjectPairsResponseSchema.safeParse(rawData)
-      if (!validatedData.success) {
-        return {
-          err: `getPairIDsBySubjectIDs: Invalid response data: ${validatedData.error}`,
-        }
-      }
-      return { ok: validatedData.data.pairIds }
-    } else {
-      return {
-        err: `Unable to get pair IDs for subjects. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    return { err: `Unable to get pair IDs for subjects. Error: ${error}` }
-  }
-}
 
 /**
  * Get comprehensive pair details using GET request for HTTP caching.

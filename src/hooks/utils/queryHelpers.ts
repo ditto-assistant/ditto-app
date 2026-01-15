@@ -48,19 +48,6 @@ export function createPaginatedQuery<T>(
 }
 
 /**
- * Unwraps a Result type, throwing an error if the result contains an error.
- *
- * @param result - Result object with ok or err property
- * @returns The unwrapped data from the ok property
- * @throws Error if result contains an error or no data
- */
-export function unwrapResult<T>(result: { ok?: T; err?: string }): T {
-  if (result.err) throw new Error(result.err)
-  if (result.ok === undefined) throw new Error("No data returned")
-  return result.ok
-}
-
-/**
  * Automatically fetches all pages of an infinite query when more pages are available.
  * Uses createMemo for reactive tracking of query state.
  *

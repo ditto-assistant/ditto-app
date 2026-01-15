@@ -17,8 +17,8 @@ import {
   OptimisticMemory,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
+import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
-import { useReducedMotion } from "@/hooks/useReducedMotion"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
 import {

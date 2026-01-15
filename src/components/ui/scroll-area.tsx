@@ -25,7 +25,7 @@ function ScrollBar(
     orientation?: "vertical" | "horizontal"
   }
 ) {
-  const [local, rest] = splitProps(props, ["class", "orientation"])
+  const [_local, _rest] = splitProps(props, ["class", "orientation"])
   // This is a placeholder since native scrollbars are used
   return null
 }

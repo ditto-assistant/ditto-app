@@ -1,11 +1,5 @@
 // src/lib/queryKeys.ts
 
-export { personalityKeys } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
-export { conversationKeys } from "@/hooks/useConversationHistory"
-export { memoriesKeys } from "@/hooks/useMemoriesSearch"
-// Re-export existing factories for backwards compatibility
-export { subjectGraphKeys } from "@/hooks/useSubjectGraph"
-
 // Centralized query keys for hooks that don't have factories yet
 export const queryKeys = {
   // User-related

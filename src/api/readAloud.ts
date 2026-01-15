@@ -1,11 +1,6 @@
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
-interface ReadAloudJSONResponse {
-  url: string
-  transcript?: string
-}
-
 export type ReadTarget = "prompt" | "response"
 
 export async function requestReadAloud(

@@ -4,9 +4,6 @@ import { fetchWithDittoHeaders, waitForAuthReady } from "@/lib/fetch"
 import { auth } from "@/lib/firebase"
 
 // Response schemas
-const UploadImageResponseSchema = z.string()
-type UploadImageResponse = z.infer<typeof UploadImageResponseSchema>
-
 const UploadFileResponseSchema = z.object({
   fileID: z.string(),
   downloadURL: z.string(),
@@ -52,11 +49,6 @@ export type DeleteConversationResponse = z.infer<
 >
 
 // Request schemas
-const UploadImageRequestSchema = z.object({
-  base64Image: z.string(),
-})
-type UploadImageRequest = z.infer<typeof UploadImageRequestSchema>
-
 const CreatePresignedUploadRequestSchema = z.object({
   contentType: z.string().optional(),
   fileSize: z.number().optional(),

@@ -264,5 +264,3 @@ function ModelItem(props: ModelItemProps) {
     </button>
   )
 }
-
-export default ModelSwitchModal

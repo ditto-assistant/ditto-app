@@ -12,8 +12,9 @@ import { Model } from "@/types/llm"
 
 /**
  * Base schema for common model capabilities shared between image and LLM models.
+ * Used internally to extend LLMModelSchema and ImageModelSchema.
  */
-export const BaseModelCapabilitiesSchema = z.object({
+const BaseModelCapabilitiesSchema = z.object({
   name: z.string() as z.ZodType<Model>,
   displayName: z.string(),
   description: z.string(),
@@ -59,8 +60,9 @@ export type LLMModel = z.infer<typeof LLMModelSchema>
 
 /**
  * Schema for image generation model capabilities.
+ * Used internally to define ImageModel type.
  */
-export const ImageModelSchema = BaseModelCapabilitiesSchema.extend({
+const ImageModelSchema = BaseModelCapabilitiesSchema.extend({
   imageSize: z.string(),
   imageOrientation: z.string(),
   isDateTagged: z.boolean(),
@@ -87,10 +89,6 @@ export const PaginatedResponseSchema = <T extends z.ZodTypeAny>(
     prevPage: z.number().optional(),
     pageSize: z.number(),
   })
-
-export type PaginatedImageModels = z.infer<
-  ReturnType<typeof PaginatedResponseSchema<typeof ImageModelSchema>>
->
 
 export type PaginatedLLMModels = z.infer<
   ReturnType<typeof PaginatedResponseSchema<typeof LLMModelSchema>>

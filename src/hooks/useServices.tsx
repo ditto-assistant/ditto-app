@@ -15,6 +15,3 @@ export function usePromptModelsQuery() {
     () => user()?.uid
   )
 }
-
-// Re-export type for consumers
-export type PromptModelsQuery = ReturnType<typeof usePromptModelsQuery>

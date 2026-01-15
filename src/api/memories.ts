@@ -8,7 +8,7 @@ import { Result } from "@/types/common"
 import type { Memory } from "@/types/memory"
 
 // Re-export types for backwards compatibility
-export type { ContentV2, Memory } from "@/types/memory"
+export type { Memory } from "@/types/memory"
 
 // ============================================================================
 // V3 Memories API
@@ -225,7 +225,6 @@ const GraphSubjectSchema = z.object({
   title: z.string(),
   pairCount: z.number(),
 })
-export type GraphSubject = z.infer<typeof GraphSubjectSchema>
 
 // Full response schema for top memory subjects
 const TopMemorySubjectsResponseSchema = z.object({

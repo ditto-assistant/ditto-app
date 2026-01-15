@@ -29,7 +29,7 @@ interface ConversationResponse {
 }
 
 // Query key factory for consistent cache keys
-export const conversationKeys = {
+const conversationKeys = {
   all: ["conversations"] as const,
   list: (uid: string) => [...conversationKeys.all, uid] as const,
 }

@@ -13,3 +13,11 @@ export function useMediaQuery(query: string): Accessor<boolean | undefined> {
     return () => media.removeEventListener("change", listener)
   })
 }
+
+/**
+ * Hook to detect user's preference for reduced motion.
+ * Respects the prefers-reduced-motion CSS media query.
+ */
+export function useReducedMotion() {
+  return useMediaQuery("(prefers-reduced-motion: reduce)")
+}

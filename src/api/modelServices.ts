@@ -1,14 +1,11 @@
 // Import shared model schemas
+
+import type { LLMModel } from "@/api/schemas/model"
 import { LLMModelSchema } from "@/api/schemas/model"
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
 import { Model } from "@/types/llm"
-
-// Re-export type for backwards compatibility
-export type { LLMModel } from "@/api/schemas/model"
-
-import type { LLMModel } from "@/api/schemas/model"
 
 /**
  * Fetches a specific LLM model by ID
