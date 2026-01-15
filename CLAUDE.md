@@ -50,6 +50,19 @@
   - Modal windows automatically close when not needed, avoiding state persistence issues
 - **Component Composition**: UI built through composition of smaller components
 
+## Solid Query
+
+- **Suspense by default**: Unlike React Query, Solid Query suspends automatically when accessing `.data` inside a Suspense boundary. Always guard `.data` access with `.isLoading` check to prevent unintended suspension:
+  ```typescript
+  // ❌ Triggers suspension - blocks entire component tree
+  const value = createMemo(() => query.data?.property)
+
+  // ✅ Safe - returns default while loading, no suspension
+  const value = createMemo(() => query.isLoading ? null : query.data?.property)
+  ```
+- **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`)
+- See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns
+
 ## Code Style Guidelines
 
 - **Formatting**: 2 spaces, double quotes, ES5 trailing commas

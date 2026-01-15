@@ -78,15 +78,21 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   const subjectGraphResult = useSubjectGraph(7)
 
   // Use full Memory objects directly from the response
+  // IMPORTANT: Guard .data access with .isLoading check to prevent Suspense from
+  // blocking the entire layout. Without this guard, accessing .data while loading
+  // triggers suspension of DesktopLayout, which blocks ChatFeed from rendering.
   const graphMemories = createMemo((): Memory[] => {
+    if (subjectGraphResult.isLoading) return []
     const data = subjectGraphResult.data
     if (!data) return []
     return data.memories
   })
 
   // Use pair details directly from the response (already has timestampFormatted)
+  // Same guard pattern to prevent suspension
   const graphPairDetails = createMemo(
     (): Record<string, ComprehensivePairDetails> => {
+      if (subjectGraphResult.isLoading) return {}
       const data = subjectGraphResult.data
       if (!data) return {}
       return data.details
@@ -124,12 +130,15 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     }
 
     // Otherwise show lightweight graph data (single API call, no waterfall!)
+    // IMPORTANT: Avoid accessing .data without .isLoading guard to prevent suspension.
+    // Use graphMemories().length as proxy since graphMemories() is already guarded.
     return {
       memories: graphMemories(),
       loading: subjectGraphResult.isLoading,
       error: subjectGraphResult.error,
       searchTerm: "Top Memory Subjects",
-      isInitialLoad: subjectGraphResult.isLoading && !subjectGraphResult.data,
+      isInitialLoad:
+        subjectGraphResult.isLoading && graphMemories().length === 0,
       pairDetails: graphPairDetails(),
     }
   })
