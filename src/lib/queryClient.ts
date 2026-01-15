@@ -186,18 +186,4 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister,
   maxAge: ONE_HOUR_MS,
   buster: CACHE_BUSTER,
-  dehydrateOptions: {
-    shouldDehydrateQuery: (query) => {
-      // Don't persist the conversations infinite query - we want fresh data on app load
-      // This prevents loading ALL previously fetched pages (including pagination)
-      // Instead, we'll fetch just the most recent messages on app load
-      if (
-        Array.isArray(query.queryKey) &&
-        query.queryKey[0] === "conversations"
-      ) {
-        return false
-      }
-      return query.state.status === "success"
-    },
-  },
 }

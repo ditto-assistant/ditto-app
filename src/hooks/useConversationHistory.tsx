@@ -10,6 +10,7 @@ import {
   createMemo,
   createSignal,
   JSX,
+  on,
   onCleanup,
   useContext,
 } from "solid-js"
@@ -58,8 +59,9 @@ interface ConversationContextType {
   optimisticMessage: Accessor<OptimisticMemory | null>
   isLoading: InfiniteQueryResult["isLoading"]
   isFetchingNextPage: InfiniteQueryResult["isFetchingNextPage"]
-  hasNextPage: InfiniteQueryResult["hasNextPage"]
-  fetchNextPage: InfiniteQueryResult["fetchNextPage"]
+  hasNextPage: Accessor<boolean>
+  hasUnrevealedPages: Accessor<boolean>
+  fetchNextPage: () => void
   refetch: InfiniteQueryResult["refetch"]
   addOptimisticMessage: (input: PromptV2Content[]) => string
   updateOptimisticResponse: (responseChunk: string) => void
@@ -134,10 +136,43 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     staleTime: 5 * 60 * 1000, // 5 minutes - conversations don't update frequently
   }))
 
-  // Access query.data inside createMemo to maintain reactivity
-  const messages = createMemo(
-    () => query.data?.pages.flatMap((page) => page.items) || []
+  // Progressive reveal: track how many pages to display (start with 1 = newest page only)
+  const [visiblePageCount, setVisiblePageCount] = createSignal(1)
+
+  // Reset visiblePageCount when user changes
+  createEffect(
+    on(
+      () => user()?.uid,
+      () => {
+        setVisiblePageCount(1)
+      }
+    )
   )
+
+  // Access query.data inside createMemo, only including visible pages
+  const messages = createMemo(() => {
+    const pages = query.data?.pages ?? []
+    const visiblePages = pages.slice(0, visiblePageCount())
+    return visiblePages.flatMap((page) => page.items)
+  })
+
+  // Check if there are more cached pages to reveal
+  const hasUnrevealedPages = createMemo(() => {
+    const totalPages = query.data?.pages.length ?? 0
+    return visiblePageCount() < totalPages
+  })
+
+  // Combined hasNextPage for both cached and server pages
+  const hasMore = createMemo(() => hasUnrevealedPages() || query.hasNextPage)
+
+  // Smart "load more" that reveals cached pages first, then fetches from server
+  const loadMore = () => {
+    if (hasUnrevealedPages()) {
+      setVisiblePageCount((prev) => prev + 1)
+    } else if (query.hasNextPage) {
+      query.fetchNextPage()
+    }
+  }
 
   // Listen for memory updates (deletions) and invalidate conversation query
   createEffect(() => {
@@ -726,10 +761,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     get isFetchingNextPage() {
       return query.isFetchingNextPage
     },
-    get hasNextPage() {
-      return query.hasNextPage
-    },
-    fetchNextPage: query.fetchNextPage,
+    hasNextPage: hasMore,
+    hasUnrevealedPages,
+    fetchNextPage: loadMore,
     refetch: query.refetch,
     addOptimisticMessage,
     updateOptimisticResponse,
