@@ -10,9 +10,11 @@ This skill provides guidance on SolidJS-specific patterns used in the Ditto fron
 ## Quick Navigation
 
 - **[Reactivity Fundamentals](reactivity.md)** - Understanding signals, stores, and reactive contexts
+- **[Explicit Dependency Tracking](explicit-tracking.md)** - Using `on()` to control what triggers effects (like React's useEffect deps)
 - **[State Management Patterns](state-patterns.md)** - Choosing the right state primitive for your use case
 - **[Common Anti-Patterns](anti-patterns.md)** - Patterns that look correct but break reactivity
 - **[Advanced Primitives](advanced-primitives.md)** - Secondary primitives: createSelector, createDeferred, useTransition, etc.
+- **[External Interop](external-interop.md)** - Using `from` and `observable` for browser APIs and RxJS
 - **[Performance Patterns](performance.md)** - Code splitting, lazy loading, and bundle optimization
 - **[Testing SolidJS](testing.md)** - Unit testing reactive code with vitest
 
@@ -41,6 +43,7 @@ SolidJS uses **fine-grained reactivity** - only the exact DOM nodes that depend 
 | Large list with single selection | `createSelector` | `createSelector(selectedId)` |
 | Timing-sensitive blocking flags | `createSignal` | Never use plain refs for this! |
 | Deferred expensive computation | `createDeferred` | `createDeferred(searchTerm)` |
+| External subscriptions (browser APIs) | `from` | `from((set) => { ... return cleanup })` |
 
 ## Common Gotchas
 
@@ -53,6 +56,7 @@ SolidJS uses **fine-grained reactivity** - only the exact DOM nodes that depend 
 
 ## Related Reports
 
+- [2025-01-14 - SendMessage Streaming State Bug Audit](../../../docs/audits/2025-01-14-sendmessage-streaming-state-bug/00-summary.md) - Case study: `on()` fixing circular dependency between query and signal
 - [2026-01-11 - SolidJS Collapsible Cards Reactivity Fix](../../../docs/reports/2026-01-11-solidjs-collapsible-cards-reactivity.md) - Detailed case study of debugging reactivity issues
 - [2026-01-11 - Skeleton/Suspense/Code Splitting Architecture](../../../docs/reports/2026-01-11-skeleton-suspense-code-splitting-architecture.md) - LazyShow pattern, skeleton components
 - [2026-01-10 - SolidJS Code Splitting Implementation](../../../docs/reports/2026-01-10-solidjs-code-splitting-implementation.md) - Route-level and component splitting strategies

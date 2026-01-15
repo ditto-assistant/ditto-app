@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { createContext, createEffect, useContext } from "solid-js"
+import { createEffect } from "solid-js"
 import {
   ConversationCountResponse,
   getConversationCount,
@@ -7,34 +7,20 @@ import {
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { useAuth } from "./useAuth"
 
-const ONE_HOUR_MS = 1000 * 60 * 60
-
-interface MemoryCountContextValue {
+export interface MemoryCountData {
   count: number
   loading: boolean
   error: string | null
   refetch: () => void
 }
 
-const MemoryCountContext = createContext<MemoryCountContextValue | undefined>(
-  undefined
-)
-
-export function createMemoryCount(): MemoryCountContextValue {
-  const context = useContext(MemoryCountContext)
-  if (context === undefined) {
-    throw new Error(
-      "createMemoryCount must be used within a MemoryCountProvider"
-    )
-  }
-  return context
-}
-
-interface MemoryCountProviderProps {
-  children: import("solid-js").JSX.Element
-}
-
-export function MemoryCountProvider(props: MemoryCountProviderProps) {
+/**
+ * Hook to fetch and track memory count with real-time updates.
+ * Call directly in components that display memory count.
+ * Query only executes when component mounts.
+ * Includes event listener for real-time invalidation.
+ */
+export function useMemoryCount(): MemoryCountData {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -52,8 +38,7 @@ export function MemoryCountProvider(props: MemoryCountProviderProps) {
       return result
     },
     enabled: !!user()?.uid,
-    staleTime: ONE_HOUR_MS, // 1 hour cache (persisted to IndexedDB)
-    gcTime: ONE_HOUR_MS,
+    staleTime: 5 * 1000, // 5 seconds (persisted to IndexedDB)
     refetchOnWindowFocus: false, // Don't refetch if data is cached
     refetchOnMount: false,
   }))
@@ -70,8 +55,8 @@ export function MemoryCountProvider(props: MemoryCountProviderProps) {
     }
   })
 
-  // Use getters to maintain reactivity - solid-query properties are reactive
-  const contextValue: MemoryCountContextValue = {
+  // Use getters to maintain SolidJS reactivity
+  return {
     get count() {
       return query.data?.count ?? 0
     },
@@ -86,10 +71,7 @@ export function MemoryCountProvider(props: MemoryCountProviderProps) {
         queryKey: ["memory-count", user()?.uid],
       }),
   }
-
-  return (
-    <MemoryCountContext.Provider value={contextValue}>
-      {props.children}
-    </MemoryCountContext.Provider>
-  )
 }
+
+// Backward compatibility alias (deprecated)
+export const createMemoryCount = useMemoryCount

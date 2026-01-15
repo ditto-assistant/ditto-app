@@ -60,8 +60,6 @@ export const queryKeys = {
     all: ["services"] as const,
     promptModels: (uid: string) =>
       [...queryKeys.services.all, "prompt", uid] as const,
-    imageModels: (uid: string) =>
-      [...queryKeys.services.all, "image", uid] as const,
   },
 
   // Subscription
@@ -84,5 +82,18 @@ export const queryKeys = {
     all: ["whatsNew"] as const,
     dismissedVersions: (uid: string) =>
       [...queryKeys.whatsNew.all, "dismissed", uid] as const,
+  },
+
+  // Memory Network
+  memoryNetwork: {
+    all: ["memoryNetwork"] as const,
+    memories: (memoryId: string) =>
+      [...queryKeys.memoryNetwork.all, "memories", memoryId] as const,
+    pairDetails: (pairIds: string[]) =>
+      [
+        ...queryKeys.memoryNetwork.all,
+        "pairDetails",
+        ...pairIds.sort(),
+      ] as const,
   },
 } as const

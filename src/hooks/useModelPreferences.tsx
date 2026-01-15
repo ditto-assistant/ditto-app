@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
-import { createContext, JSX, useContext } from "solid-js"
 import { User } from "@/api/getUser"
 import {
   UserPreferencesUpdate,
@@ -10,30 +9,14 @@ import { ModelPreferences } from "@/types/llm"
 import { useAuth } from "./useAuth"
 import { useUser } from "./useUser"
 
-const ModelPreferencesContext = createContext<
-  ReturnType<typeof useModels> | undefined
->(undefined)
-
+/**
+ * Hook for accessing and updating model preferences.
+ *
+ * This hook uses solid-query's cache as the shared datastore - any component
+ * calling useModelPreferences() will read from the same cached data via the
+ * query key ["modelPreferences", userId]. No context provider is needed.
+ */
 export function useModelPreferences() {
-  const context = useContext(ModelPreferencesContext)
-  if (context === undefined) {
-    throw new Error(
-      "useModelPreferences must be used within a ModelPreferencesProvider"
-    )
-  }
-  return context
-}
-
-export function ModelPreferencesProvider(props: { children: JSX.Element }) {
-  const value = useModels()
-  return (
-    <ModelPreferencesContext.Provider value={value}>
-      {props.children}
-    </ModelPreferencesContext.Provider>
-  )
-}
-
-function useModels() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 

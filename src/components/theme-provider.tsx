@@ -33,22 +33,19 @@ const defaultTheme = "system"
 const storageKey = "ditto-ui-theme"
 
 export function ThemeProvider(props: ThemeProviderProps) {
-  const userData = useUser()
+  const user = useUser()
   const updatePreferences = useUserPreferences()
-
-  // Reactive OS dark mode preference - updates when user changes OS theme
   const prefersDark = useMediaQuery("(prefers-color-scheme: dark)")
-
   // Local theme state - only used when user manually changes theme before preferences load
   const [localTheme, setLocalTheme] = createSignal<Theme>(
     (localStorage.getItem(storageKey) as Theme) || defaultTheme
   )
-
   // Derive effective theme: user preferences take priority over local state
-  const theme = createMemo(
-    () => userData.data?.preferences?.theme || localTheme()
+  const theme = createMemo(() =>
+    user.isLoading
+      ? localTheme()
+      : user.data?.preferences?.theme || localTheme()
   )
-
   // Resolve "system" to actual light/dark value (reactive to OS changes)
   const effectiveTheme = createMemo(() => {
     const currentTheme = theme()
@@ -57,7 +54,6 @@ export function ThemeProvider(props: ThemeProviderProps) {
     }
     return currentTheme
   })
-
   // Apply theme class to document and update theme-color meta tag
   createEffect(() => {
     const root = window.document.documentElement
@@ -102,17 +98,9 @@ export function ThemeProvider(props: ThemeProviderProps) {
     theme,
     effectiveTheme,
     setTheme: (newTheme: Theme) => {
-      // Update local state for immediate feedback
       setLocalTheme(newTheme)
-
-      // Persist to localStorage as fallback
       localStorage.setItem(storageKey, newTheme)
-
-      // Update user preferences in the API
-      const user = userData.data
-      if (user) {
-        updatePreferences.mutate({ theme: newTheme })
-      }
+      updatePreferences.mutate({ theme: newTheme })
     },
   }
 

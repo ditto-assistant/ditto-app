@@ -70,9 +70,6 @@ export const ModelPreferencesModal: Component = () => {
                     imageSupport: false,
                     vendor: null,
                     modelFamily: null,
-                    provider: null,
-                    dimensions: null,
-                    quality: null,
                   })
                 }
               />

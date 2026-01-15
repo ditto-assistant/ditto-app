@@ -41,7 +41,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
 import Spinner from "@/components/ui/Spinner"
 import { useAuth } from "@/hooks/useAuth"
-import { createMemoryCount } from "@/hooks/useMemoryCount"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   usePersonalityJobStatus,
   usePersonalityLastSync,
@@ -69,8 +69,7 @@ interface LastSyncStatus {
 
 export default function PersonalityAssessmentOverlay() {
   const { user } = useAuth()
-  const { count: messageCount, loading: memoryCountLoading } =
-    createMemoryCount()
+  const { count: messageCount, loading: memoryCountLoading } = useMemoryCount()
   const { assessments, loading, error, refetch } = usePersonalityAssessments(
     () => user()?.uid
   )

@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { debounce } from "perfect-debounce"
-import { createContext, JSX, useContext } from "solid-js"
 import { getPromptDraft, savePromptDraft } from "@/api/userDrafts"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -8,37 +7,19 @@ interface PromptData {
   prompt: string
 }
 
-interface PromptStorageContextType {
+export interface PromptStorageData {
   promptData: PromptData | null
   isLoading: boolean
   error: Error | null
   savePrompt: (prompt: string) => void
 }
 
-const PromptStorageContext = createContext<
-  PromptStorageContextType | undefined
->(undefined)
-
-export function usePromptStorage() {
-  const context = useContext(PromptStorageContext)
-  if (context === undefined) {
-    throw new Error(
-      "usePromptStorage must be used within a PromptStorageProvider"
-    )
-  }
-  return context
-}
-
-export function PromptStorageProvider(props: { children: JSX.Element }) {
-  const value = usePromptStorageData()
-  return (
-    <PromptStorageContext.Provider value={value}>
-      {props.children}
-    </PromptStorageContext.Provider>
-  )
-}
-
-function usePromptStorageData(): PromptStorageContextType {
+/**
+ * Hook to manage prompt draft storage with debounced saves.
+ * Call directly in ComposeContext or SendMessage.
+ * Query only executes when component mounts.
+ */
+export function usePromptStorage(): PromptStorageData {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const debounceSave = debounce(async (userId: string, prompt: string) => {

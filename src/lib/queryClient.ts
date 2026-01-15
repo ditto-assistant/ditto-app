@@ -16,62 +16,34 @@ let dbUnavailable = false
 let dbChecked = false
 let dbPromise: Promise<IDBDatabase> | null = null
 
-// Defer IndexedDB access to avoid competing with Firebase auth for IndexedDB
-// Firebase uses IndexedDB for auth persistence and needs priority access
-let deferredUntil: Promise<void> | null = null
-
-function getDeferredAccess(): Promise<void> {
-  if (deferredUntil) return deferredUntil
-
-  deferredUntil = new Promise((resolve) => {
-    // Use requestIdleCallback if available, otherwise setTimeout
-    // This ensures Firebase auth has had time to initialize first
-    const defer = window.requestIdleCallback || ((cb) => setTimeout(cb, 500))
-    defer(() => resolve())
-  })
-
-  return deferredUntil
+// Performance tracking
+const perfLog = (label: string, startTime?: number) => {
+  if (startTime !== undefined) {
+    const duration = performance.now() - startTime
+    console.log(`[QueryClient Perf] ${label}: ${duration.toFixed(2)}ms`)
+    return duration
+  } else {
+    console.log(`[QueryClient Perf] ${label}`)
+    return performance.now()
+  }
 }
 
 /**
  * Check if IndexedDB is available and working.
  * Some browsers/extensions block IndexedDB entirely.
  */
-async function checkIndexedDBAvailable(): Promise<boolean> {
+function checkIndexedDBAvailable() {
   if (dbChecked) return !dbUnavailable
-
+  const startTime = perfLog("IndexedDB availability check start")
   // Wait for deferred access to ensure Firebase auth initializes first
-  await getDeferredAccess()
-
+  const deferredStart = perfLog("Waiting for deferred access")
+  perfLog("Deferred access wait complete", deferredStart)
   dbChecked = true
-
-  // Check if indexedDB global exists
   if (typeof indexedDB === "undefined") {
     dbUnavailable = true
+    perfLog("IndexedDB availability check complete (unavailable)", startTime)
     console.warn(
       "IndexedDB not available in this browser. Query cache persistence disabled."
-    )
-    return false
-  }
-
-  // Try to open a test database to verify IndexedDB actually works
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open("__idb_test__", 1)
-      request.onerror = () => reject(request.error)
-      request.onsuccess = () => {
-        request.result.close()
-        // Clean up test database
-        indexedDB.deleteDatabase("__idb_test__")
-        resolve()
-      }
-    })
-    return true
-  } catch (err) {
-    dbUnavailable = true
-    console.warn(
-      "IndexedDB is blocked or unavailable. Query cache persistence disabled.",
-      err instanceof Error ? err.message : err
     )
     return false
   }
@@ -82,20 +54,29 @@ async function checkIndexedDBAvailable(): Promise<boolean> {
  * Caches the connection promise to avoid repeated opens.
  */
 async function openDatabase(): Promise<IDBDatabase> {
+  const startTime = perfLog("openDatabase start")
+
   // Check availability first (only runs once)
-  const available = await checkIndexedDBAvailable()
+  const available = checkIndexedDBAvailable()
   if (!available) {
+    perfLog("openDatabase complete (unavailable)", startTime)
     throw new Error("IndexedDB unavailable")
   }
 
-  if (dbPromise) return dbPromise
+  if (dbPromise) {
+    perfLog("openDatabase complete (cached)", startTime)
+    return dbPromise
+  }
 
+  const openStart = perfLog("Opening IndexedDB connection")
   dbPromise = new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION)
 
     request.onerror = () => {
       dbPromise = null
       dbUnavailable = true
+      perfLog("IndexedDB open error", openStart)
+      perfLog("openDatabase complete (error)", startTime)
       reject(request.error)
     }
 
@@ -104,14 +85,18 @@ async function openDatabase(): Promise<IDBDatabase> {
       db.onclose = () => {
         dbPromise = null
       }
+      perfLog("IndexedDB connection opened", openStart)
+      perfLog("openDatabase complete (success)", startTime)
       resolve(db)
     }
 
     request.onupgradeneeded = (event) => {
+      const upgradeStart = perfLog("IndexedDB upgrade needed")
       const db = (event.target as IDBOpenDBRequest).result
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME)
       }
+      perfLog("IndexedDB upgrade complete", upgradeStart)
     }
   })
 
@@ -125,49 +110,108 @@ async function openDatabase(): Promise<IDBDatabase> {
  */
 const indexedDBStorage = {
   getItem: async (key: string): Promise<string | null> => {
-    if (dbUnavailable) return null
+    const startTime = perfLog(`getItem(${key}) start`)
+    if (dbUnavailable) {
+      perfLog(`getItem(${key}) complete (unavailable)`, startTime)
+      return null
+    }
     try {
+      const dbStart = perfLog(`getItem(${key}) - opening database`)
       const db = await openDatabase()
+      perfLog(`getItem(${key}) - database opened`, dbStart)
+
+      const readStart = perfLog(`getItem(${key}) - reading from store`)
       return new Promise((resolve, reject) => {
         const transaction = db.transaction(STORE_NAME, "readonly")
         const store = transaction.objectStore(STORE_NAME)
         const request = store.get(key)
-        request.onsuccess = () => resolve(request.result ?? null)
-        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const result = request.result ?? null
+          const dataSize = result ? new Blob([result]).size : 0
+          perfLog(
+            `getItem(${key}) - read complete (${(dataSize / 1024).toFixed(2)}KB)`,
+            readStart
+          )
+          perfLog(`getItem(${key}) complete`, startTime)
+          resolve(result)
+        }
+        request.onerror = () => {
+          perfLog(`getItem(${key}) - read error`, readStart)
+          perfLog(`getItem(${key}) complete (error)`, startTime)
+          reject(request.error)
+        }
       })
     } catch {
+      perfLog(`getItem(${key}) complete (exception)`, startTime)
       return null
     }
   },
 
   setItem: async (key: string, value: string): Promise<void> => {
-    if (dbUnavailable) return
+    const startTime = perfLog(`setItem(${key}) start`)
+    if (dbUnavailable) {
+      perfLog(`setItem(${key}) complete (unavailable)`, startTime)
+      return
+    }
     try {
+      const dbStart = perfLog(`setItem(${key}) - opening database`)
       const db = await openDatabase()
+      perfLog(`setItem(${key}) - database opened`, dbStart)
+
+      const dataSize = new Blob([value]).size
+      const writeStart = perfLog(
+        `setItem(${key}) - writing to store (${(dataSize / 1024).toFixed(2)}KB)`
+      )
       return new Promise((resolve, reject) => {
         const transaction = db.transaction(STORE_NAME, "readwrite")
         const store = transaction.objectStore(STORE_NAME)
         const request = store.put(value, key)
-        request.onsuccess = () => resolve()
-        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          perfLog(`setItem(${key}) - write complete`, writeStart)
+          perfLog(`setItem(${key}) complete`, startTime)
+          resolve()
+        }
+        request.onerror = () => {
+          perfLog(`setItem(${key}) - write error`, writeStart)
+          perfLog(`setItem(${key}) complete (error)`, startTime)
+          reject(request.error)
+        }
       })
     } catch {
+      perfLog(`setItem(${key}) complete (exception)`, startTime)
       // Silently fail
     }
   },
 
   removeItem: async (key: string): Promise<void> => {
-    if (dbUnavailable) return
+    const startTime = perfLog(`removeItem(${key}) start`)
+    if (dbUnavailable) {
+      perfLog(`removeItem(${key}) complete (unavailable)`, startTime)
+      return
+    }
     try {
+      const dbStart = perfLog(`removeItem(${key}) - opening database`)
       const db = await openDatabase()
+      perfLog(`removeItem(${key}) - database opened`, dbStart)
+
+      const deleteStart = perfLog(`removeItem(${key}) - deleting from store`)
       return new Promise((resolve, reject) => {
         const transaction = db.transaction(STORE_NAME, "readwrite")
         const store = transaction.objectStore(STORE_NAME)
         const request = store.delete(key)
-        request.onsuccess = () => resolve()
-        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          perfLog(`removeItem(${key}) - delete complete`, deleteStart)
+          perfLog(`removeItem(${key}) complete`, startTime)
+          resolve()
+        }
+        request.onerror = () => {
+          perfLog(`removeItem(${key}) - delete error`, deleteStart)
+          perfLog(`removeItem(${key}) complete (error)`, startTime)
+          reject(request.error)
+        }
       })
     } catch {
+      perfLog(`removeItem(${key}) complete (exception)`, startTime)
       // Silently fail
     }
   },
@@ -179,6 +223,7 @@ const indexedDBStorage = {
  * gcTime must be >= maxAge (persister) to avoid garbage collection
  * discarding the cache before it expires in IndexedDB
  */
+const queryClientStart = perfLog("QueryClient creation start")
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -189,6 +234,7 @@ export const queryClient = new QueryClient({
     },
   },
 })
+perfLog("QueryClient creation complete", queryClientStart)
 
 /**
  * Async storage persister using native IndexedDB.
@@ -198,10 +244,12 @@ export const queryClient = new QueryClient({
  *
  * @public - Used by App.tsx for query persistence
  */
+const persisterStart = perfLog("Persister creation start")
 export const persister = createAsyncStoragePersister({
   storage: indexedDBStorage,
   key: "ditto-solid-query",
 })
+perfLog("Persister creation complete", persisterStart)
 
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister,
@@ -221,4 +269,9 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
       return query.state.status === "success"
     },
   },
+}
+
+// Log when rehydration is expected to start (when PersistQueryClientProvider mounts)
+if (typeof window !== "undefined") {
+  perfLog("=== QueryClient Rehydration Process Starting ===")
 }

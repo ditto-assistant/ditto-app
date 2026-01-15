@@ -101,7 +101,8 @@ export async function prompt(opts: {
       timestamp?: string
     }>
   }) => void
-  personalitySummary: string
+  // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
+  personalitySummary?: string
   memoryStats?: string
 }): Promise<string> {
   const deviceID = getDeviceID()
@@ -114,10 +115,12 @@ export async function prompt(opts: {
   if (!tok.ok) throw new Error("Unable to get token")
 
   try {
+    // Backend now fetches personalitySummary and memoryStats concurrently
+    // See backend/pkg/api/v2/chatv2.go for the errgroup implementation
     const body = {
       userID: tok.ok.userID,
       input: opts.input,
-      personalitySummary: opts.personalitySummary,
+      personalitySummary: opts.personalitySummary ?? "",
       timezoneOffset,
       deviceID,
       memoryStats: opts.memoryStats ?? "",

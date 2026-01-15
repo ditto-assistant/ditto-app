@@ -1,7 +1,7 @@
 import { Accessor, createMemo, createSignal } from "solid-js"
-import { ImageModel, LLMModel } from "@/api/services"
+import { LLMModel } from "@/api/services"
 import { useAutoFetchAllPages } from "@/hooks/utils/queryHelpers"
-import { useServices } from "./useServices"
+import { usePromptModelsQuery } from "./useServices"
 import { useUser } from "./useUser"
 
 /**
@@ -13,9 +13,6 @@ export interface FilterValues {
   imageSupport: boolean
   vendor: string | null
   modelFamily: string | null
-  provider?: string | null
-  dimensions?: string | null
-  quality?: string | null
 }
 
 /**
@@ -24,34 +21,19 @@ export interface FilterValues {
 export interface AllServicesData {
   // Original data (Accessors from createMemo)
   promptModels: Accessor<LLMModel[]>
-  imageModels: Accessor<ImageModel[]>
 
   // Grouped data by family (Accessors from createMemo)
   groupedPromptModels: Accessor<Record<string, LLMModel[]>>
-  groupedImageModels: Accessor<
-    Record<
-      string,
-      {
-        square: ImageModel[]
-        landscape: ImageModel[]
-        portrait: ImageModel[]
-      }
-    >
-  >
 
   // Filtered data (Accessors from createMemo)
   filteredPromptModels: Accessor<LLMModel[]>
-  filteredImageModels: Accessor<ImageModel[]>
 
   // Loading states (Accessors from createMemo)
   isLoadingPromptModels: Accessor<boolean>
-  isLoadingImageModels: Accessor<boolean>
 
   // Filter handling (Signal accessors and setters)
   promptFilters: Accessor<FilterValues>
-  imageFilters: Accessor<FilterValues>
   setPromptFilters: (filters: FilterValues) => void
-  setImageFilters: (filters: FilterValues) => void
 }
 
 /**
@@ -92,7 +74,7 @@ function compareModelsByFamily<
 export function useAllServices(): AllServicesData {
   // We need user data for filtering by subscription tier (unused but kept for future)
   const _userQuery = useUser()
-  const { promptModels, imageModels } = useServices()
+  const promptModels = usePromptModelsQuery()
 
   // Filter states
   const [promptFilters, setPromptFilters] = createSignal<FilterValues>({
@@ -103,17 +85,6 @@ export function useAllServices(): AllServicesData {
     modelFamily: null,
   })
 
-  const [imageFilters, setImageFilters] = createSignal<FilterValues>({
-    provider: null,
-    dimensions: null,
-    quality: null,
-    modelFamily: null,
-    speed: null, // Required by interface but not used for images
-    pricing: null, // Required by interface but not used for images
-    imageSupport: false, // Required by interface but not used for images
-    vendor: null, // Required by interface but not used for images
-  })
-
   // Loading states - use createMemo for reactivity
   const isLoadingPromptModels = createMemo(
     () =>
@@ -122,28 +93,14 @@ export function useAllServices(): AllServicesData {
       !promptModels.data
   )
 
-  const isLoadingImageModels = createMemo(
-    () =>
-      imageModels.isLoading ||
-      imageModels.isFetchingNextPage ||
-      !imageModels.data
-  )
-
   // Get all prompt models by flattening the pages
   const allPromptModels = createMemo(() => {
     if (!promptModels.data) return []
     return promptModels.data.pages.flatMap((page) => page?.items ?? [])
   })
 
-  // Get all image models by flattening the pages
-  const allImageModels = createMemo(() => {
-    if (!imageModels.data) return []
-    return imageModels.data.pages.flatMap((page) => page?.items ?? [])
-  })
-
   // Automatically fetch all pages when more are available
   useAutoFetchAllPages(promptModels)
-  useAutoFetchAllPages(imageModels)
 
   // Group prompt models by model family
   const groupedPromptModels = createMemo(() => {
@@ -159,46 +116,6 @@ export function useAllServices(): AllServicesData {
       }
 
       acc[family].push(model)
-      return acc
-    }, {})
-  })
-
-  // Group image models by family and orientation
-  const groupedImageModels = createMemo(() => {
-    const models = allImageModels()
-    if (models.length === 0) return {}
-
-    return models.reduce<
-      Record<
-        string,
-        {
-          square: ImageModel[]
-          landscape: ImageModel[]
-          portrait: ImageModel[]
-        }
-      >
-    >((acc, model) => {
-      // Group by family first
-      const family = model.modelFamilyDisplayName || model.provider
-
-      if (!acc[family]) {
-        acc[family] = {
-          square: [],
-          landscape: [],
-          portrait: [],
-        }
-      }
-
-      // Then by orientation
-      const orientation = model.imageOrientation.toLowerCase()
-      if (
-        orientation === "square" ||
-        orientation === "landscape" ||
-        orientation === "portrait"
-      ) {
-        acc[family][orientation].push(model)
-      }
-
       return acc
     }, {})
   })
@@ -274,74 +191,21 @@ export function useAllServices(): AllServicesData {
     return filtered
   })
 
-  // Filter image models based on active image filters
-  const filteredImageModels = createMemo(() => {
-    const models = allImageModels()
-    const filters = imageFilters()
-    if (models.length === 0) return []
-
-    let filtered = [...models]
-
-    // Apply image filters
-    if (filters.provider) {
-      filtered = filtered.filter(
-        (model) => model.provider.toLowerCase() === filters.provider
-      )
-    }
-
-    if (filters.dimensions) {
-      filtered = filtered.filter(
-        (model) => model.imageOrientation.toLowerCase() === filters.dimensions
-      )
-    }
-
-    if (filters.quality) {
-      if (filters.quality === "hd") {
-        filtered = filtered.filter((model) =>
-          model.modelFlavor.toLowerCase().includes("hd")
-        )
-      } else {
-        filtered = filtered.filter(
-          (model) => !model.modelFlavor.toLowerCase().includes("hd")
-        )
-      }
-    }
-
-    if (filters.modelFamily) {
-      filtered = filtered.filter(
-        (model) =>
-          (model.modelFamilyDisplayName || model.provider) ===
-          filters.modelFamily
-      )
-    }
-
-    // Sort image models by family version in descending order (newer models first)
-    filtered.sort(compareModelsByFamily)
-
-    return filtered
-  })
-
   return {
     // Original data
     promptModels: allPromptModels,
-    imageModels: allImageModels,
 
     // Grouped data
     groupedPromptModels,
-    groupedImageModels,
 
     // Filtered data
     filteredPromptModels,
-    filteredImageModels,
 
     // Loading states
     isLoadingPromptModels,
-    isLoadingImageModels,
 
     // Filter states
     promptFilters,
-    imageFilters,
     setPromptFilters,
-    setImageFilters,
   }
 }

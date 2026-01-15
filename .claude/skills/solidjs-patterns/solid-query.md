@@ -436,6 +436,81 @@ function UserProfile(props) {
 }
 ```
 
+### Mistake 4b: Accessing `.data` Without Checking `.isLoading` (Triggers Suspense!)
+
+**CRITICAL**: In solid-query, queries suspend by DEFAULT inside Suspense boundaries.
+Unlike React Query where you opt-in with `suspense: true`, solid-query opts you IN automatically.
+
+When you access `query.data` while the query is loading AND you're inside a Suspense boundary,
+**the query will suspend and show the Suspense fallback**.
+
+```typescript
+// ❌ WRONG: Accessing .data without checking .isLoading triggers Suspense!
+const showSalesPitch = createMemo(
+  () => paymentError() || (user.data?.balance ?? 1_000_000_000) <= 0
+)
+// When user query is loading, this accesses user.data -> SUSPENDS -> whole app skeleton!
+```
+
+```typescript
+// ✅ CORRECT: Guard .data access with .isLoading check
+const showSalesPitch = createMemo(
+  () => paymentError() ||
+    (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
+)
+// When loading, returns safe default (false) without accessing .data -> NO SUSPENSION
+```
+
+**The Pattern**: Always check `.isLoading` before accessing `.data`:
+```typescript
+// For boolean decisions
+query.isLoading ? defaultValue : query.data?.someProperty
+
+// For rendering
+<Show when={!query.isLoading && query.data}>
+  {(data) => <Component data={data()} />}
+</Show>
+```
+
+**Alternative approaches**:
+
+1. **Inner Suspense boundaries** - isolate suspension to specific components:
+```typescript
+function App() {
+  return (
+    <Suspense fallback={<AppSkeleton />}>  {/* Catches lazy() chunk loading */}
+      <Layout>
+        <ChatFeed />
+        <Suspense fallback={<SendMessageSkeleton />}>  {/* Catches user query suspension */}
+          <SendMessage />
+        </Suspense>
+      </Layout>
+    </Suspense>
+  )
+}
+```
+
+2. **Switch/Match for explicit state handling**:
+```typescript
+function SendMessage() {
+  const userQuery = createQuery(/* ... */)
+
+  return (
+    <Switch>
+      <Match when={userQuery.isPending}>
+        <SendMessageSkeleton />
+      </Match>
+      <Match when={userQuery.data}>
+        <ActualSendMessageUI user={userQuery.data!} />
+      </Match>
+    </Switch>
+  )
+}
+```
+
+**Preferred approach**: Guard `.data` access with `.isLoading` check. It's the simplest fix
+and keeps the UI responsive without needing extra Suspense boundaries.
+
 ### Mistake 5: Stale Query Keys
 
 ```typescript

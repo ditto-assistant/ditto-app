@@ -8,7 +8,7 @@ import { Badge } from "../ui/badge"
 interface ModelFiltersProps {
   activeFilters: FilterValues
   setActiveFilters: (filters: FilterValues) => void
-  filterType: "prompt" | "image"
+  filterType: "prompt"
   groupedModels: Record<string, unknown>
   orientation?: "vertical" | "horizontal"
 }
@@ -73,17 +73,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
           <For each={providers}>
             {(provider) => (
               <button
-                onClick={() =>
-                  toggleFilter(
-                    props.filterType === "image" ? "provider" : "vendor",
-                    provider.id
-                  )
-                }
+                onClick={() => toggleFilter("vendor", provider.id)}
                 data-selected={
-                  props.activeFilters.vendor === provider.id ||
-                  props.activeFilters.provider === provider.id
-                    ? ""
-                    : undefined
+                  props.activeFilters.vendor === provider.id ? "" : undefined
                 }
                 class={cn(
                   "flex items-center gap-2 h-9 px-4 whitespace-nowrap cursor-pointer rounded-full border transition-colors",
@@ -129,17 +121,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
           <For each={providers}>
             {(provider) => (
               <button
-                onClick={() =>
-                  toggleFilter(
-                    props.filterType === "image" ? "provider" : "vendor",
-                    provider.id
-                  )
-                }
+                onClick={() => toggleFilter("vendor", provider.id)}
                 data-selected={
-                  props.activeFilters.vendor === provider.id ||
-                  props.activeFilters.provider === provider.id
-                    ? ""
-                    : undefined
+                  props.activeFilters.vendor === provider.id ? "" : undefined
                 }
                 class={cn(
                   "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",

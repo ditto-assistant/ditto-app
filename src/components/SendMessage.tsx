@@ -22,6 +22,7 @@ import {
   on,
   onCleanup,
   Show,
+  Suspense,
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -34,7 +35,8 @@ import {
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
-import { usePersonalityAssessments } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
+// Backend now fetches personality - see backend/pkg/api/v2/chatv2.go
+// import { usePersonalityAssessments } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -63,7 +65,8 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
-import { createMemoryStats, stringifyTopSubjects } from "@/hooks/useMemoryStats"
+// Backend now fetches top subjects - see backend/pkg/api/v2/chatv2.go
+// import { createMemoryStats, stringifyTopSubjects } from "@/hooks/useMemoryStats"
 import { useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -78,7 +81,6 @@ import { ErrorPaymentRequired } from "@/types/errors"
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
-  onStop: () => void
 }
 
 export default function SendMessage(props: SendMessageProps) {
@@ -125,8 +127,10 @@ export default function SendMessage(props: SendMessageProps) {
   const openSubscriptionsTab = modal.createOpenHandler("settings", "general")
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
-  const memoryStats = createMemoryStats()
-  const personality = usePersonalityAssessments(() => authUser()?.uid)
+  // Backend now fetches top subjects - see backend/pkg/api/v2/chatv2.go
+  // const memoryStats = createMemoryStats()
+  // Backend now fetches personality - see backend/pkg/api/v2/chatv2.go
+  // const personality = usePersonalityAssessments(() => authUser()?.uid)
   const [paymentError, setPaymentError] = createSignal(false)
   const [autoScroll, setAutoScroll] = createSignal(false)
   const { info: cameraInfo } = useCameraAvailability()
@@ -134,7 +138,9 @@ export default function SendMessage(props: SendMessageProps) {
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
   const showSalesPitch = createMemo(
-    () => paymentError() || (user.data?.balance ?? 1_000_000_000) <= 0
+    () =>
+      paymentError() ||
+      (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
   )
 
   // Check stream status using query with placeholder data (non-blocking)
@@ -179,7 +185,9 @@ export default function SendMessage(props: SendMessageProps) {
       cancelPrompt()
       toast.info("Response generation stopped")
       setIsWaitingForResponse(false)
-      props.onStop()
+      if (!user.isLoading) {
+        user.refetch()
+      }
     }
   }
 
@@ -487,8 +495,9 @@ export default function SendMessage(props: SendMessageProps) {
           }
           addSeedMemories(seedMemories)
         },
-        personalitySummary: personality.personalitySummary,
-        memoryStats: stringifyTopSubjects(memoryStats.topSubjects),
+        // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
+        // personalitySummary: personality.personalitySummary,
+        // memoryStats: stringifyTopSubjects(memoryStats.topSubjects),
       })
 
       if (process.env.NODE_ENV === "development") {
@@ -505,7 +514,9 @@ export default function SendMessage(props: SendMessageProps) {
         toast.error("Please upgrade to a paid plan to continue")
         setPaymentError(true)
         setIsWaitingForResponse(false)
-        props.onStop()
+        if (!user.isLoading) {
+          user.refetch()
+        }
       } else if (
         error instanceof Error &&
         error.message === "Request cancelled"
@@ -560,7 +571,9 @@ export default function SendMessage(props: SendMessageProps) {
         blobUrlsRef.clear()
         // Reset waiting state on error (but not on cancellation)
         setIsWaitingForResponse(false)
-        props.onStop()
+        if (!user.isLoading) {
+          user.refetch()
+        }
       }
     }
   }
@@ -819,48 +832,56 @@ export default function SendMessage(props: SendMessageProps) {
         </Show>
 
         <div class="px-3 py-2 relative w-full" onPaste={handlePaste}>
-          {showSalesPitch() ? (
-            <Card class="w-full border-none shadow-none bg-transparent">
-              <CardHeader class="p-3 pb-1">
-                <CardTitle class="text-base font-semibold">
-                  Out of Ditto Tokens
-                </CardTitle>
-              </CardHeader>
-              <CardContent class="p-3 pt-1 pb-2 text-sm">
-                {(user?.data?.planTier ?? 0) > 0 ? (
-                  <>
-                    You&apos;ve run out of tokens. Upgrade your plan to keep
-                    using{" "}
-                    <Badge variant="outline" class="font-medium ml-1">
-                      {preferences.preferences?.mainModel || ""}
-                    </Badge>
-                  </>
-                ) : (
-                  <>
-                    Subscribe to keep using{" "}
-                    <Badge variant="outline" class="font-medium ml-1">
-                      {preferences.preferences?.mainModel || ""}
-                    </Badge>
-                  </>
-                )}
-              </CardContent>
-              <CardFooter class="p-3 pt-0">
-                <Button
-                  type="button"
-                  variant="default"
-                  size="sm"
-                  class="w-full justify-start"
-                  onClick={openSubscriptionsTab}
-                >
-                  <Crown class="mr-2 h-4 w-4" />
-                  {(user?.data?.planTier ?? 0) > 0
-                    ? "Manage Subscription"
-                    : "Subscribe to a Plan"}
-                </Button>
-              </CardFooter>
-            </Card>
-          ) : (
-            // Regular send message UI
+          <Show
+            when={!showSalesPitch()}
+            fallback={
+              <Card class="w-full border-none shadow-none bg-transparent">
+                <CardHeader class="p-3 pb-1">
+                  <CardTitle class="text-base font-semibold">
+                    Out of Ditto Tokens
+                  </CardTitle>
+                </CardHeader>
+                <CardContent class="p-3 pt-1 pb-2 text-sm">
+                  <Show
+                    when={user?.data?.planTier ?? 0}
+                    fallback={
+                      <>
+                        Subscribe to keep using{" "}
+                        <Badge variant="outline" class="font-medium ml-1">
+                          {preferences.preferences?.mainModel || ""}
+                        </Badge>
+                      </>
+                    }
+                  >
+                    <>
+                      You&apos;ve run out of tokens. Upgrade your plan to keep
+                      using{" "}
+                      <Badge variant="outline" class="font-medium ml-1">
+                        {preferences.preferences?.mainModel || ""}
+                      </Badge>
+                    </>
+                  </Show>
+                </CardContent>
+                <CardFooter class="p-3 pt-0">
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    class="w-full justify-start"
+                    onClick={openSubscriptionsTab}
+                  >
+                    <Crown class="mr-2 h-4 w-4" />
+                    <Show
+                      when={user?.data?.planTier ?? 0}
+                      fallback={<>Subscribe to a Plan</>}
+                    >
+                      Manage Subscription
+                    </Show>
+                  </Button>
+                </CardFooter>
+              </Card>
+            }
+          >
             <>
               {/* Upload progress bar */}
               <Show when={uploadProgress()}>
@@ -1107,7 +1128,7 @@ export default function SendMessage(props: SendMessageProps) {
                 aria-label="Upload audio"
               />
             </>
-          )}
+          </Show>
 
           {/* Media previews */}
           <Show
@@ -1204,10 +1225,12 @@ export default function SendMessage(props: SendMessageProps) {
       </div>
 
       {/* Model switch modal */}
-      <ModelSwitchModal
-        isOpen={isModelSwitchOpen()}
-        onClose={() => setIsModelSwitchOpen(false)}
-      />
+      <Suspense>
+        <ModelSwitchModal
+          isOpen={isModelSwitchOpen()}
+          onClose={() => setIsModelSwitchOpen(false)}
+        />
+      </Suspense>
     </div>
   )
 }

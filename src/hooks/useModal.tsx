@@ -5,6 +5,7 @@ import {
   ErrorBoundary,
   For,
   JSX,
+  Suspense,
   useContext,
 } from "solid-js"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -199,11 +200,13 @@ export function ModalProvider(props: ModalProviderProps) {
   return (
     <ModalContext.Provider value={contextValue}>
       {props.children}
-      {/* Render modals with ErrorBoundary to catch chunk load failures */}
+      {/* Render modals with ErrorBoundary and Suspense to prevent blocking on data queries */}
       <ErrorBoundary fallback={modalErrorFallback}>
-        <For each={Object.entries(modals())}>
-          {([id, modal]) => modal.component()}
-        </For>
+        <Suspense>
+          <For each={Object.entries(modals())}>
+            {([id, modal]) => modal.component()}
+          </For>
+        </Suspense>
       </ErrorBoundary>
     </ModalContext.Provider>
   )

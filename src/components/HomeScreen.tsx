@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, onMount } from "solid-js"
+import { createEffect, createSignal, onMount, Suspense } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
 import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
@@ -9,13 +9,11 @@ import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
-import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
-  const userQuery = useUser()
   const modal = useModal()
   const { showTOS, setShowTOS } = useTOSCheck()
   const { openWhatsNew } = useWhatsNew()
@@ -128,17 +126,21 @@ export default function HomeScreen() {
         chatFeed={<ChatFeed />}
         sendMessage={
           /* Keep SendMessage mounted when camera is open to preserve attachment state */
-          <div style={{ display: isCameraOpen() ? "none" : "block" }}>
-            <SendMessage
-              onCameraOpen={handleCameraOpen}
-              onImageCapture={(handler) => {
-                imageCaptureHandlerRef = handler
-              }}
-              onStop={() => {
-                userQuery.refetch()
-              }}
-            />
-          </div>
+          /* Inner Suspense prevents user/model queries from triggering outer AppSkeleton */
+          <Suspense
+            fallback={
+              <div class="w-full h-20 bg-background/80 backdrop-blur-md border-t border-border" />
+            }
+          >
+            <div style={{ display: isCameraOpen() ? "none" : "block" }}>
+              <SendMessage
+                onCameraOpen={handleCameraOpen}
+                onImageCapture={(handler) => {
+                  imageCaptureHandlerRef = handler
+                }}
+              />
+            </div>
+          </Suspense>
         }
       />
 

@@ -30,7 +30,6 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const promptStorage = usePromptStorage()
   const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
-
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
   const [isInitialized, setIsInitialized] = createSignal(false)

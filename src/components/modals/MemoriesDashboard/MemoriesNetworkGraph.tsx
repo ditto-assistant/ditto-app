@@ -41,6 +41,7 @@ import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getMemoryText } from "@/lib/memory-utils"
@@ -348,10 +349,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
     })
   })
 
-  // Minimize overlays on mobile (widescreen is handled by initial state)
+  // Minimize overlays on mobile (reactive - responds to window resize)
+  const isSmallScreen = useMediaQuery("(max-width: 768px)")
+
   createEffect(() => {
-    const isSmall = window.matchMedia("(max-width: 768px)").matches
-    if (isSmall) {
+    if (isSmallScreen()) {
       setShowLegend(false)
       setShowNeuralActivity(false)
     }

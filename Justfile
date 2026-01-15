@@ -5,7 +5,7 @@ start:
 
 # Run dev server connected to staging infrastructure
 start-staging:
-	vite --mode staging
+	bun run vite --mode staging
 alias ss := start-staging
 
 build:

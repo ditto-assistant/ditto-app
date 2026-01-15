@@ -19,7 +19,7 @@ import { getMemoryText } from "@/lib/memory-utils"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import SubjectsManagementView from "./SubjectsManagementView"
 import "@/components/modals/MemoryNetwork.css"
-import { createMemoryCount } from "@/hooks/useMemoryCount"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { Subject } from "@/types/common"
 
@@ -44,7 +44,7 @@ export default function MemoriesDashboardContent(
   props: MemoriesDashboardContentProps
 ) {
   const { user } = useAuth()
-  const { count: totalMemoryCount } = createMemoryCount()
+  const { count: totalMemoryCount } = useMemoryCount()
 
   let fitGraphRef: (() => void) | null = null
 

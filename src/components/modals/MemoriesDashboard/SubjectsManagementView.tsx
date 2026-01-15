@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
-import { createMemoryCount } from "@/hooks/useMemoryCount"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { getPlatformInfo } from "@/lib/platform"
 import { Subject } from "@/types/common"
@@ -63,7 +63,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
   const [saving, setSaving] = createSignal(false)
   const [savingDescription, setSavingDescription] = createSignal(false)
   let searchTimeoutRef: ReturnType<typeof setTimeout> | null = null
-  const { count: totalMemoryCount } = createMemoryCount()
+  const { count: totalMemoryCount } = useMemoryCount()
 
   // Derive subjects: use search results if searching, else use query data
   // Memoized to prevent unnecessary recalculations
