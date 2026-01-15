@@ -1,24 +1,15 @@
-import { createRenderEffect, createSignal, onCleanup } from "solid-js"
+import { Accessor, from } from "solid-js"
 
-export function useMediaQuery(query: string): () => boolean {
-  const getInitialValue = () => {
-    if (typeof window !== "undefined") {
-      return window.matchMedia(query).matches
+export function useMediaQuery(query: string): Accessor<boolean | undefined> {
+  return from((set) => {
+    if (typeof window === "undefined") {
+      set(false)
+      return () => {}
     }
-    return false
-  }
-
-  const [matches, setMatches] = createSignal(getInitialValue())
-
-  // Use createRenderEffect instead of createEffect for synchronous execution.
-  // This is appropriate for DOM event listener setup which should happen
-  // immediately during render, not deferred to the next microtask.
-  createRenderEffect(() => {
     const media = window.matchMedia(query)
-    const listener = () => setMatches(media.matches)
+    set(media.matches)
+    const listener = () => set(media.matches)
     media.addEventListener("change", listener)
-    onCleanup(() => media.removeEventListener("change", listener))
+    return () => media.removeEventListener("change", listener)
   })
-
-  return matches
 }

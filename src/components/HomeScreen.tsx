@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, onMount } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
+import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import WidescreenLayout from "@/components/WidescreenLayout"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
@@ -123,7 +123,7 @@ export default function HomeScreen() {
 
   return (
     <>
-      <WidescreenLayout
+      <LayoutSelector
         topBar={<TopBar />}
         chatFeed={<ChatFeed />}
         sendMessage={

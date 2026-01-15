@@ -5,7 +5,7 @@ import {
   Settings,
   UserCheck,
 } from "lucide-solid"
-import { Component, createMemo, JSX, Show } from "solid-js"
+import { Component, JSX, Show } from "solid-js"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,17 +19,8 @@ import { cn } from "@/lib/utils"
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
-  const { theme } = useTheme()
+  const { effectiveTheme } = useTheme()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
-
-  // Calculate effective theme
-  const effectiveTheme = createMemo(() =>
-    theme() === "system"
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : theme()
-  )
 
   return (
     <header

@@ -9,17 +9,7 @@ import "./MemoryNetwork.css"
 
 export default function MemoryNetworkModal() {
   const { memories, loading, currentRootMemory } = useMemoryNetwork()
-  const { theme } = useTheme()
-
-  // Calculate effective theme for rendering (same as MemoriesNetworkGraph)
-  const effectiveTheme = () => {
-    const currentTheme = theme()
-    return currentTheme === "system"
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : currentTheme
-  }
+  const { effectiveTheme } = useTheme()
 
   const isReady = () =>
     !loading() && currentRootMemory() && memories() !== undefined

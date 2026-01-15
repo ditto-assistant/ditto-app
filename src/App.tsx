@@ -293,7 +293,7 @@ function App() {
         <MemoryCountProvider>
           <ModelPreferencesProvider>
             <ImageViewerProvider>
-              <ThemeProvider defaultTheme="system" storageKey="ditto-ui-theme">
+              <ThemeProvider>
                 <FontSizeProvider>
                   <ConfirmationDialogProvider>
                     <MemoryNetworkProvider>

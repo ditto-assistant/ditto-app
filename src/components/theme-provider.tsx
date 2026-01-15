@@ -7,14 +7,13 @@ import {
   onMount,
   useContext,
 } from "solid-js"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 
 type Theme = "dark" | "light" | "system"
 
 type ThemeProviderProps = {
   children: JSX.Element
-  defaultTheme?: Theme
-  storageKey?: string
 }
 
 type ThemeProviderState = {
@@ -30,14 +29,15 @@ const initialState: ThemeProviderState = {
 }
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState)
+const defaultTheme = "system"
+const storageKey = "ditto-ui-theme"
 
 export function ThemeProvider(props: ThemeProviderProps) {
-  const defaultTheme = props.defaultTheme || "system"
-  const storageKey = props.storageKey || "ditto-ui-theme"
-
-  // Get user preferences from API
   const userData = useUser()
   const updatePreferences = useUserPreferences()
+
+  // Reactive OS dark mode preference - updates when user changes OS theme
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)")
 
   // Local theme state - only used when user manually changes theme before preferences load
   const [localTheme, setLocalTheme] = createSignal<Theme>(
@@ -49,13 +49,11 @@ export function ThemeProvider(props: ThemeProviderProps) {
     () => userData.data?.preferences?.theme || localTheme()
   )
 
-  // Resolve "system" to actual light/dark value
+  // Resolve "system" to actual light/dark value (reactive to OS changes)
   const effectiveTheme = createMemo(() => {
     const currentTheme = theme()
     if (currentTheme === "system") {
-      return window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
+      return prefersDark() ? "dark" : "light"
     }
     return currentTheme
   })
@@ -63,19 +61,10 @@ export function ThemeProvider(props: ThemeProviderProps) {
   // Apply theme class to document and update theme-color meta tag
   createEffect(() => {
     const root = window.document.documentElement
+    const resolved = effectiveTheme()
 
     root.classList.remove("light", "dark")
-
-    let resolvedTheme: "light" | "dark"
-    if (theme() === "system") {
-      resolvedTheme = window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-    } else {
-      resolvedTheme = theme() as "light" | "dark"
-    }
-
-    root.classList.add(resolvedTheme)
+    root.classList.add(resolved)
 
     // Update theme-color meta tag for iOS safe area
     const themeColorMeta = document.querySelector('meta[name="theme-color"]')
@@ -85,7 +74,7 @@ export function ThemeProvider(props: ThemeProviderProps) {
       // This affects the iOS status bar and home indicator safe area colors
       themeColorMeta.setAttribute(
         "content",
-        resolvedTheme === "light" ? "#ffffff" : "#121212"
+        resolved === "light" ? "#ffffff" : "#121212"
       )
     }
   })

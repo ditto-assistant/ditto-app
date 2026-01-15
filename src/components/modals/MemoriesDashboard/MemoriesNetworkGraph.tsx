@@ -191,17 +191,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
   }
   const [currentCardIndex, setCurrentCardIndex] = createSignal(0)
   const { isMobile } = getPlatformInfo()
-  const { theme } = useTheme()
-
-  // Calculate effective theme for rendering (after theme hook)
-  const effectiveTheme = createMemo(() => {
-    if (theme() === "system") {
-      return window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-    }
-    return theme()
-  })
+  const { effectiveTheme } = useTheme()
 
   // Use external pair details if provided, otherwise fall back to context
   const pairDetails = () => props.pairDetails || contextPairDetails()
@@ -311,7 +301,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
     rootNodeConfig: props.rootNodeConfig,
     pairDetails: pairDetails(),
     networkStats: networkStats(),
-    theme: theme(),
+    effectiveTheme: effectiveTheme(),
   })
 
   // Memoize ranked memories for card view
@@ -549,16 +539,14 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
     lastBuiltHashRef = currentDataHash()
     const buildNetwork = () => {
       // Read current data from getter to avoid stale closures while keeping deps minimal
-      const { memories, rootNodeConfig, pairDetails, networkStats, theme } =
-        getBuildData()
+      const {
+        memories,
+        rootNodeConfig,
+        pairDetails,
+        networkStats,
+        effectiveTheme,
+      } = getBuildData()
 
-      let effectiveTheme = theme
-      if (theme === "system") {
-        effectiveTheme = window.matchMedia("(prefers-color-scheme: dark)")
-          .matches
-          ? "dark"
-          : "light"
-      }
       const nodeFontColor = effectiveTheme === "dark" ? "#FFFFFF" : "#000000"
 
       const container = containerRef

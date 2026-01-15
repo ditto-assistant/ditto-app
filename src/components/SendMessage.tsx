@@ -13,7 +13,17 @@ import {
   Square,
   X,
 } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  on,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import {
   cancelPrompt,
@@ -205,14 +215,6 @@ export default function SendMessage(props: SendMessageProps) {
     // Initialize progress tracking
     let currentFileIndex = 0
 
-    // Create a loading toast with percentage
-    const toastId = toast.loading(
-      `Uploading ${totalFiles} file${totalFiles > 1 ? "s" : ""}... 0%`,
-      {
-        description: "Starting upload...",
-      }
-    )
-
     // Update visual progress state
     setUploadProgress({ current: 0, total: totalFiles, currentFile: "" })
 
@@ -221,21 +223,11 @@ export default function SendMessage(props: SendMessageProps) {
         currentFileIndex++
       }
 
-      const percentage = Math.round((currentFileIndex / totalFiles) * 100)
-      const progressText = `Uploading ${totalFiles} file${totalFiles > 1 ? "s" : ""}... ${percentage}%`
-
       // Update visual progress state
       setUploadProgress({
         current: currentFileIndex,
         total: totalFiles,
         currentFile: isComplete ? "" : fileName,
-      })
-
-      toast.loading(progressText, {
-        id: toastId,
-        description: isComplete
-          ? `Completed ${currentFileIndex} of ${totalFiles}`
-          : `Uploading: ${fileName}`,
       })
     }
 
@@ -298,12 +290,7 @@ export default function SendMessage(props: SendMessageProps) {
 
         updateToast(audio.name, true)
       }
-
-      // Success - dismiss the loading toast (inline preview indicates success)
-      toast.dismiss(toastId)
     } catch (error) {
-      // Error - dismiss loading toast and show error
-      toast.dismiss(toastId)
       throw error
     } finally {
       setIsUploading(false)
@@ -578,16 +565,12 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  // Cleanup blob URLs when images are removed or component unmounts
-  createEffect(() => {
-    const blobUrls = blobUrlsRef
-    return () => {
-      // Revoke all blob URLs on unmount
-      blobUrls.forEach((url) => {
-        URL.revokeObjectURL(url)
-      })
-      blobUrls.clear()
-    }
+  // Cleanup blob URLs when component unmounts
+  onCleanup(() => {
+    blobUrlsRef.forEach((url) => {
+      URL.revokeObjectURL(url)
+    })
+    blobUrlsRef.clear()
   })
 
   // Manage blob URLs for File objects
@@ -713,7 +696,6 @@ export default function SendMessage(props: SendMessageProps) {
     resetFileInput("image-upload")
   }
 
-  // Memoized handler functions to prevent unnecessary re-renders
   const handleKeyDown = (e: KeyboardEvent) => {
     if (isMobile) {
       if (e.key === "Enter") {
@@ -1039,8 +1021,6 @@ export default function SendMessage(props: SendMessageProps) {
                   </Tooltip>
                 </div>
 
-                {/* Removed bottom-center Live Mode button */}
-
                 <div class="flex items-center gap-1.5">
                   {/* Send/Stop button */}
                   <Tooltip>
@@ -1084,15 +1064,16 @@ export default function SendMessage(props: SendMessageProps) {
                       </Show>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {showSalesPitch()
-                        ? "You need tokens to use this model"
-                        : isAuthLoading()
-                          ? "Signing in..."
-                          : isUploading()
-                            ? "Uploading files..."
-                            : isWaitingForResponse()
-                              ? "Stop generation"
-                              : "Send message"}
+                      <Switch fallback={<>Send message</>}>
+                        <Match when={showSalesPitch()}>
+                          You need tokens to use this model
+                        </Match>
+                        <Match when={isAuthLoading()}>Signing in...</Match>
+                        <Match when={isUploading()}>Uploading files...</Match>
+                        <Match when={isWaitingForResponse()}>
+                          Stop generation
+                        </Match>
+                      </Switch>
                     </TooltipContent>
                   </Tooltip>
                 </div>
@@ -1149,17 +1130,17 @@ export default function SendMessage(props: SendMessageProps) {
                       <img
                         src={imageUrl()}
                         alt="Preview"
-                        class="w-12 h-12 object-cover"
+                        class="w-24 h-24 object-cover"
                       />
                       <Button
                         variant="ghost"
                         size="icon"
                         type="button"
                         aria-label="Remove image"
-                        class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
+                        class="absolute right-0 top-0 h-7 w-7 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                         onClick={createImageClearHandler(idx())}
                       >
-                        <X class="h-3 w-3" />
+                        <X class="h-4 w-4" />
                       </Button>
                     </div>
                   )

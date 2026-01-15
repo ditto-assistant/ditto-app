@@ -11,14 +11,12 @@ import {
   createMemo,
   createSignal,
   JSX,
-  Match,
   onCleanup,
   Show,
   Suspense,
-  Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
+import { ComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import SubjectsManagementView from "@/components/modals/MemoriesDashboard/SubjectsManagementView"
@@ -26,7 +24,6 @@ import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useModal } from "@/hooks/useModal"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
@@ -37,14 +34,17 @@ import { Subject } from "@/types/common"
 import "./WidescreenLayout.css"
 import "@/components/modals/MemoryNetwork.css"
 
-interface WidescreenLayoutProps {
+interface DesktopLayoutProps {
   topBar: JSX.Element
   chatFeed: JSX.Element
   sendMessage: JSX.Element
 }
 
-export default function WidescreenLayout(props: WidescreenLayoutProps) {
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+/**
+ * Desktop/widescreen layout with memory network sidebar attached to chat.
+ * Only rendered on screens >= 1280px width.
+ */
+export default function DesktopLayout(props: DesktopLayoutProps) {
   const {
     memories,
     loading,
@@ -54,7 +54,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     setCurrentRootMemory,
   } = createMemoryNetwork()
   const { messages } = useConversationHistory()
-  const { theme } = useTheme()
+  const { effectiveTheme } = useTheme()
   const modal = useModal()
   let lastAutoLoadedMessageIdRef: string | null = null
   let userSelectedMemoryRef: Memory | null = null
@@ -74,6 +74,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   const { user } = useAuth()
 
   // Graph view state - use subject graph hook with full Memory objects
+  // This hook is only called in DesktopLayout, not on mobile
   const subjectGraphResult = useSubjectGraph(7)
 
   // Use full Memory objects directly from the response
@@ -208,16 +209,6 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     await handleGraphSearch(subject.subjectText)
   }
 
-  // Calculate effective theme
-  const effectiveTheme = () => {
-    const currentTheme = theme()
-    return currentTheme === "system"
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : currentTheme
-  }
-
   // Find the latest message with output (most recent assistant message)
   const getLatestMessage = (): Memory | null => {
     if (messages().length === 0) return null
@@ -231,14 +222,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     return prompt
   }
 
-  // Track if user manually selected a memory (via clicking on a message)
-  // This is handled by checking if currentRootMemory differs from latest message
-  // We'll check this in the auto-load effect instead to avoid race conditions
-
-  // Don't render memory network for optimistic messages - wait for complete response
-
   // Helper to preserve scroll position during layout changes
-  // Saves scroll ratio before action, restores after layout settles
   const withScrollPreservation = (action: () => void) => {
     const scrollContainer = document.querySelector(
       ".messages-scroll-view"
@@ -253,7 +237,6 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     action()
 
     // Restore scroll position after layout settles
-    // Use double RAF to ensure layout has fully recalculated after state change
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         const container = document.querySelector(
@@ -269,28 +252,16 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   }
 
   // Listen for memories modal opening in widescreen mode
-  // Toggle sidebar: if dashboard is showing and expanded, collapse; otherwise expand and show dashboard
-  // SolidJS: createEffect auto-tracks reactive dependencies
-  // Track active interval outside the effect to ensure proper cleanup
   let modalCheckInterval: ReturnType<typeof setInterval> | null = null
 
   createEffect(() => {
-    // Always read isWidescreen() at the top level to track it as a dependency
-    const widescreen = isWidescreen()
-
-    // Clear any existing interval first (important for proper cleanup on dependency change)
+    // Clear any existing interval first
     if (modalCheckInterval !== null) {
       clearInterval(modalCheckInterval)
       modalCheckInterval = null
     }
 
-    if (!widescreen) return
-
     const checkModalState = () => {
-      // Double-check we're still in widescreen mode inside the interval callback
-      // This prevents race conditions when transitioning from widescreen to non-widescreen
-      if (!isWidescreen()) return
-
       const modalState = modal.getModalState("memories")
       if (modalState) {
         // Close the modal since we're handling it in sidebar
@@ -313,10 +284,9 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     // Check immediately
     checkModalState()
 
-    // Set up interval to check modal state (since modal state changes aren't directly observable)
+    // Set up interval to check modal state
     modalCheckInterval = setInterval(checkModalState, 100)
 
-    // Use onCleanup for proper SolidJS cleanup when effect re-runs or component unmounts
     onCleanup(() => {
       if (modalCheckInterval !== null) {
         clearInterval(modalCheckInterval)
@@ -325,11 +295,11 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     })
   })
 
-  // Auto-load latest message's memory network in widescreen mode
+  // Auto-load latest message's memory network
   // Only load when we have a complete message with output (assistant response)
   // Only auto-load when in "chats" view
   createEffect(() => {
-    if (!isWidescreen() || sidebarView() !== "chats") return
+    if (sidebarView() !== "chats") return
 
     const latestMessage = getLatestMessage()
     if (!latestMessage || !latestMessage.id) {
@@ -341,18 +311,16 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     }
 
     // Don't load if this is an optimistic message without complete output yet
-    // Wait for the complete response - check if output exists and has content
     const hasCompleteOutput =
       latestMessage.output && latestMessage.output.length > 0
     if (latestMessage.id.startsWith("optimistic-") && !hasCompleteOutput) {
-      // Clear current memory if it's the optimistic one without output
       if (currentRootMemory()?.id === latestMessage.id) {
         setCurrentRootMemory(null)
       }
       return
     }
 
-    // Check if user manually selected a different memory (currentRootMemory differs from latest)
+    // Check if user manually selected a different memory
     const currentMem = currentRootMemory()
     const isManualSelection =
       currentMem &&
@@ -360,7 +328,6 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
       currentMem.id !== lastAutoLoadedMessageIdRef
 
     if (isManualSelection) {
-      // User manually selected a memory, track it and don't auto-switch
       userSelectedMemoryRef = currentMem
       return
     }
@@ -374,10 +341,7 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
       userSelectedMemoryRef = null
     }
 
-    // Auto-load latest message if:
-    // 1. No current root memory is set, OR
-    // 2. Current root memory is different from latest message (auto-update to latest), OR
-    // 3. We have the same message but haven't loaded memories yet
+    // Auto-load latest message
     const shouldLoad =
       !currentMem ||
       currentMem.id !== latestMessage.id ||
@@ -396,36 +360,27 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     }
   })
 
-  // Derive isReady from current state instead of using effect
+  // Derive isReady from current state
   const isReady = () =>
-    isWidescreen() && currentRootMemory() && !loading() && memories().length > 0
+    currentRootMemory() && !loading() && memories().length > 0
 
-  // Switch to chats view when a memory network is opened from a message while in subjects/graph view
+  // Switch to chats view when a memory network is opened from a message
   let previousRootMemoryRef: Memory | null = null
   createEffect(() => {
-    if (!isWidescreen()) return
-
     const currentMem = currentRootMemory()
-    // Only switch if:
-    // 1. We have a currentRootMemory
-    // 2. We're currently in subjects or graph view (not already in chats)
-    // 3. The currentRootMemory is different from the previous one (new selection)
     if (
       currentMem &&
       sidebarView() !== "chats" &&
       currentMem.id !== previousRootMemoryRef?.id
     ) {
-      // Use setTimeout to avoid calling setState synchronously within effect
       const timeoutId = setTimeout(() => {
         setSidebarView("chats")
-        // Track that this was a manual selection
         userSelectedMemoryRef = currentMem
       }, 0)
 
       return () => clearTimeout(timeoutId)
     }
 
-    // Update the previous ref
     previousRootMemoryRef = currentMem
   })
 
@@ -444,14 +399,12 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
     const containerRect = container.getBoundingClientRect()
     const newWidth = containerRect.right - e.clientX
 
-    // Constrain between min and max widths
     const minWidth = 450
     const maxWidth = Math.min(800, containerRect.width * 0.5)
 
     if (newWidth >= minWidth && newWidth <= maxWidth) {
       setSidebarWidth(newWidth)
     } else if (newWidth < minWidth) {
-      // Auto-collapse if dragged too small
       setIsCollapsed(true)
       setIsResizing(false)
     }
@@ -525,281 +478,260 @@ export default function WidescreenLayout(props: WidescreenLayoutProps) {
   }
 
   return (
-    <Show
-      when={isWidescreen()}
-      fallback={
-        // Standard mobile/tablet layout - simple flex column
-        // TopBar has fixed height (no more audio controls in it to cause layout shift)
-        // Audio controls now render via AudioControlsOverlay portal
-        <>
-          <div class="app fixed inset-0 touch-pan-y flex flex-col">
-            {/* TopBar - fixed height, no longer expands */}
-            <div class="shrink-0">{props.topBar}</div>
-            {/* ChatFeed fills remaining space with its own scroll */}
-            {/* overflow-hidden is CRITICAL to constrain child height for scrolling */}
-            <main class="flex-1 min-h-0 overflow-hidden">{props.chatFeed}</main>
-            {/* SendMessage at bottom */}
-            <footer class="shrink-0">{props.sendMessage}</footer>
-          </div>
-        </>
-      }
-    >
-      {/* Widescreen layout with memory network sidebar attached to chat */}
-      <div class="widescreen-layout fixed inset-0 flex h-svh overflow-hidden">
-        {/* Background gradient */}
-        <div class="widescreen-background absolute inset-0" />
+    <div class="widescreen-layout fixed inset-0 flex h-svh overflow-hidden">
+      {/* Background gradient */}
+      <div class="widescreen-background absolute inset-0" />
 
-        {/* Main content area - fullscreen */}
-        <div class="widescreen-main flex-1 min-w-0">
-          <div class="widescreen-chat-container">
-            <main class="widescreen-chat-content">
-              {props.topBar}
-              {props.chatFeed}
-              <footer>{props.sendMessage}</footer>
-            </main>
+      {/* Main content area - fullscreen */}
+      <div class="widescreen-main flex-1 min-w-0">
+        <div class="widescreen-chat-container">
+          <main class="widescreen-chat-content">
+            {props.topBar}
+            {props.chatFeed}
+            <footer>{props.sendMessage}</footer>
+          </main>
 
-            {/* Memory Network Sidebar - Attached to chat feed */}
-            {/* Resize Handle with centered collapse button */}
-            <Show when={!isCollapsed()}>
-              <div
-                ref={resizeHandleRef}
-                class={cn(
-                  "widescreen-resize-handle",
-                  isResizing() && "widescreen-resize-handle-active"
-                )}
-                onMouseDown={handleResizeStart}
-                style={{ cursor: "col-resize" }}
-              >
-                <div class="widescreen-resize-handle-grip">
-                  <GripVertical class="h-4 w-4" />
-                </div>
-                {/* Collapse button centered in resize handle */}
-                <button
-                  class="widescreen-resize-handle-collapse"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    triggerHaptic(HapticPattern.Light)
-                    toggleCollapse()
-                  }}
-                  aria-label="Collapse sidebar"
-                >
-                  <ChevronRight class="h-4 w-4" />
-                </button>
-              </div>
-            </Show>
-
-            {/* Sidebar */}
-            <aside
-              ref={sidebarRef}
-              aria-label="Memory network"
+          {/* Memory Network Sidebar - Attached to chat feed */}
+          {/* Resize Handle with centered collapse button */}
+          <Show when={!isCollapsed()}>
+            <div
+              ref={resizeHandleRef}
               class={cn(
-                "widescreen-sidebar",
-                isCollapsed() && "widescreen-sidebar-collapsed"
+                "widescreen-resize-handle",
+                isResizing() && "widescreen-resize-handle-active"
               )}
-              style={{
-                width: isCollapsed() ? "0px" : `${sidebarWidth()}px`,
-                "min-width": isCollapsed() ? "0px" : `${sidebarWidth()}px`,
-              }}
+              onMouseDown={handleResizeStart}
+              style={{ cursor: "col-resize" }}
             >
-              <div
-                class="widescreen-sidebar-content"
-                data-theme={effectiveTheme()}
+              <div class="widescreen-resize-handle-grip">
+                <GripVertical class="h-4 w-4" />
+              </div>
+              {/* Collapse button centered in resize handle */}
+              <button
+                class="widescreen-resize-handle-collapse"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  triggerHaptic(HapticPattern.Light)
+                  toggleCollapse()
+                }}
+                aria-label="Collapse sidebar"
               >
-                {/* Header with 3-way view toggle */}
-                <Show when={!isCollapsed()}>
-                  <div class="widescreen-sidebar-header">
-                    <div class="widescreen-sidebar-toggle-group">
-                      <button
-                        class={cn(
-                          "widescreen-sidebar-toggle-button",
-                          sidebarView() === "subjects" &&
-                            "widescreen-sidebar-toggle-button-active"
-                        )}
-                        onClick={() => {
-                          triggerHaptic(HapticPattern.Light)
-                          setSidebarView("subjects")
-                          setCurrentRootMemory(null)
-                          userSelectedMemoryRef = null
-                        }}
-                        aria-label="Show subjects list"
-                      >
-                        <List class="h-3.5 w-3.5" />
-                        <span>Subjects</span>
-                      </button>
-                      <button
-                        class={cn(
-                          "widescreen-sidebar-toggle-button",
-                          sidebarView() === "graph" &&
-                            "widescreen-sidebar-toggle-button-active"
-                        )}
-                        onClick={() => {
-                          triggerHaptic(HapticPattern.Light)
-                          setSidebarView("graph")
-                        }}
-                        aria-label="Show memory graph"
-                      >
-                        <Network class="h-3.5 w-3.5" />
-                        <span>Graph</span>
-                      </button>
-                      <button
-                        class={cn(
-                          "widescreen-sidebar-toggle-button",
-                          sidebarView() === "chats" &&
-                            "widescreen-sidebar-toggle-button-active"
-                        )}
-                        onClick={() => {
-                          triggerHaptic(HapticPattern.Light)
-                          setSidebarView("chats")
-                          // Auto-load latest message when switching to chats view
-                          const latestMessage = getLatestMessage()
-                          if (latestMessage) {
-                            lastAutoLoadedMessageIdRef = null
-                          }
-                        }}
-                        aria-label="Show chat memories"
-                      >
-                        <MessageSquare class="h-3.5 w-3.5" />
-                        <span>Chats</span>
-                      </button>
-                    </div>
+                <ChevronRight class="h-4 w-4" />
+              </button>
+            </div>
+          </Show>
+
+          {/* Sidebar */}
+          <aside
+            ref={sidebarRef}
+            aria-label="Memory network"
+            class={cn(
+              "widescreen-sidebar",
+              isCollapsed() && "widescreen-sidebar-collapsed"
+            )}
+            style={{
+              width: isCollapsed() ? "0px" : `${sidebarWidth()}px`,
+              "min-width": isCollapsed() ? "0px" : `${sidebarWidth()}px`,
+            }}
+          >
+            <div
+              class="widescreen-sidebar-content"
+              data-theme={effectiveTheme()}
+            >
+              {/* Header with 3-way view toggle */}
+              <Show when={!isCollapsed()}>
+                <div class="widescreen-sidebar-header">
+                  <div class="widescreen-sidebar-toggle-group">
+                    <button
+                      class={cn(
+                        "widescreen-sidebar-toggle-button",
+                        sidebarView() === "subjects" &&
+                          "widescreen-sidebar-toggle-button-active"
+                      )}
+                      onClick={() => {
+                        triggerHaptic(HapticPattern.Light)
+                        setSidebarView("subjects")
+                        setCurrentRootMemory(null)
+                        userSelectedMemoryRef = null
+                      }}
+                      aria-label="Show subjects list"
+                    >
+                      <List class="h-3.5 w-3.5" />
+                      <span>Subjects</span>
+                    </button>
+                    <button
+                      class={cn(
+                        "widescreen-sidebar-toggle-button",
+                        sidebarView() === "graph" &&
+                          "widescreen-sidebar-toggle-button-active"
+                      )}
+                      onClick={() => {
+                        triggerHaptic(HapticPattern.Light)
+                        setSidebarView("graph")
+                      }}
+                      aria-label="Show memory graph"
+                    >
+                      <Network class="h-3.5 w-3.5" />
+                      <span>Graph</span>
+                    </button>
+                    <button
+                      class={cn(
+                        "widescreen-sidebar-toggle-button",
+                        sidebarView() === "chats" &&
+                          "widescreen-sidebar-toggle-button-active"
+                      )}
+                      onClick={() => {
+                        triggerHaptic(HapticPattern.Light)
+                        setSidebarView("chats")
+                        // Auto-load latest message when switching to chats view
+                        const latestMessage = getLatestMessage()
+                        if (latestMessage) {
+                          lastAutoLoadedMessageIdRef = null
+                        }
+                      }}
+                      aria-label="Show chat memories"
+                    >
+                      <MessageSquare class="h-3.5 w-3.5" />
+                      <span>Chats</span>
+                    </button>
                   </div>
+                </div>
+              </Show>
+
+              {/* Content based on selected view */}
+              <Show when={!isCollapsed()}>
+                {/* Subjects View */}
+                <Show when={sidebarView() === "subjects"}>
+                  <Suspense
+                    fallback={
+                      <div class="widescreen-sidebar-loading">
+                        <LoadingSpinner size={50} inline={true} />
+                      </div>
+                    }
+                  >
+                    <div class="flex-1 overflow-hidden">
+                      <SubjectsManagementView
+                        onSubjectClick={handleSubjectClick}
+                        onOpenGraph={() => setSidebarView("graph")}
+                        onViewPairs={handleViewPairs}
+                      />
+                    </div>
+                  </Suspense>
                 </Show>
 
-                {/* Content based on selected view */}
-                <Show when={!isCollapsed()}>
-                  {/* Subjects View */}
-                  <Show when={sidebarView() === "subjects"}>
-                    <Suspense
+                {/* Graph View */}
+                <Show when={sidebarView() === "graph"}>
+                  <Suspense
+                    fallback={
+                      <div class="widescreen-sidebar-loading">
+                        <LoadingSpinner size={50} inline={true} />
+                      </div>
+                    }
+                  >
+                    <Show
+                      when={
+                        !graphNetworkState().isInitialLoad &&
+                        graphNetworkState().memories.length > 0
+                      }
                       fallback={
                         <div class="widescreen-sidebar-loading">
-                          <LoadingSpinner size={50} inline={true} />
+                          <Show
+                            when={graphNetworkState().loading}
+                            fallback={
+                              <div class="text-muted-foreground text-center">
+                                <Brain class="h-12 w-12 mx-auto mb-4 opacity-50" />
+                                <p>No memories found</p>
+                              </div>
+                            }
+                          >
+                            <LoadingSpinner size={50} inline={true} />
+                            <div class="text-muted-foreground mt-4">
+                              Loading memory network...
+                            </div>
+                          </Show>
                         </div>
                       }
                     >
-                      <div class="flex-1 overflow-hidden">
-                        <SubjectsManagementView
-                          onSubjectClick={handleSubjectClick}
-                          onOpenGraph={() => setSidebarView("graph")}
-                          onViewPairs={handleViewPairs}
-                        />
+                      <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                        <div class="flex-1 relative overflow-hidden">
+                          <MemoriesNetworkGraph
+                            memories={graphNetworkState().memories}
+                            rootNodeConfig={graphRootNodeConfig()}
+                            pairDetails={graphNetworkState().pairDetails}
+                            context="widescreen"
+                            onSearch={handleGraphSearch}
+                            onReset={resetGraphToTopSubjects}
+                            searchLoading={graphNetworkState().loading}
+                            defaultShowLegend={false}
+                            defaultShowNeuralActivity={false}
+                          />
+                        </div>
                       </div>
-                    </Suspense>
-                  </Show>
+                    </Show>
+                  </Suspense>
+                </Show>
 
-                  {/* Graph View */}
-                  <Show when={sidebarView() === "graph"}>
-                    <Suspense
+                {/* Chats View */}
+                <Show when={sidebarView() === "chats"}>
+                  <Suspense
+                    fallback={
+                      <div class="widescreen-sidebar-loading">
+                        <LoadingSpinner size={50} inline={true} />
+                      </div>
+                    }
+                  >
+                    <Show
+                      when={currentRootMemory() && rootNodeConfig()}
                       fallback={
                         <div class="widescreen-sidebar-loading">
-                          <LoadingSpinner size={50} inline={true} />
+                          <div class="text-muted-foreground text-center">
+                            <MessageSquare class="h-12 w-12 mx-auto mb-4 opacity-50" />
+                            <p>Waiting for messages...</p>
+                            <p class="text-sm mt-2">
+                              Click on a message's memory icon to view its
+                              network
+                            </p>
+                          </div>
                         </div>
                       }
                     >
                       <Show
-                        when={
-                          !graphNetworkState().isInitialLoad &&
-                          graphNetworkState().memories.length > 0
-                        }
+                        when={isReady()}
                         fallback={
                           <div class="widescreen-sidebar-loading">
-                            <Show
-                              when={graphNetworkState().loading}
-                              fallback={
-                                <div class="text-muted-foreground text-center">
-                                  <Brain class="h-12 w-12 mx-auto mb-4 opacity-50" />
-                                  <p>No memories found</p>
-                                </div>
-                              }
-                            >
-                              <LoadingSpinner size={50} inline={true} />
-                              <div class="text-muted-foreground mt-4">
-                                Loading memory network...
-                              </div>
-                            </Show>
+                            <LoadingSpinner size={50} inline={true} />
+                            <div class="text-muted-foreground mt-4">
+                              {loading() || !currentRootMemory()
+                                ? "Loading memory network..."
+                                : "Preparing memory network..."}
+                            </div>
                           </div>
                         }
                       >
                         <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
                           <div class="flex-1 relative overflow-hidden">
                             <MemoriesNetworkGraph
-                              memories={graphNetworkState().memories}
-                              rootNodeConfig={graphRootNodeConfig()}
-                              pairDetails={graphNetworkState().pairDetails}
+                              memories={memories() || []}
+                              rootNodeConfig={rootNodeConfig()!}
                               context="widescreen"
-                              onSearch={handleGraphSearch}
-                              onReset={resetGraphToTopSubjects}
-                              searchLoading={graphNetworkState().loading}
+                              viewMode="cards"
+                              onSearch={undefined}
+                              onReset={undefined}
+                              searchLoading={false}
                               defaultShowLegend={false}
                               defaultShowNeuralActivity={false}
                             />
                           </div>
                         </div>
                       </Show>
-                    </Suspense>
-                  </Show>
-
-                  {/* Chats View */}
-                  <Show when={sidebarView() === "chats"}>
-                    <Suspense
-                      fallback={
-                        <div class="widescreen-sidebar-loading">
-                          <LoadingSpinner size={50} inline={true} />
-                        </div>
-                      }
-                    >
-                      <Show
-                        when={currentRootMemory() && rootNodeConfig()}
-                        fallback={
-                          <div class="widescreen-sidebar-loading">
-                            <div class="text-muted-foreground text-center">
-                              <MessageSquare class="h-12 w-12 mx-auto mb-4 opacity-50" />
-                              <p>Waiting for messages...</p>
-                              <p class="text-sm mt-2">
-                                Click on a message's memory icon to view its
-                                network
-                              </p>
-                            </div>
-                          </div>
-                        }
-                      >
-                        <Show
-                          when={isReady()}
-                          fallback={
-                            <div class="widescreen-sidebar-loading">
-                              <LoadingSpinner size={50} inline={true} />
-                              <div class="text-muted-foreground mt-4">
-                                {loading() || !currentRootMemory()
-                                  ? "Loading memory network..."
-                                  : "Preparing memory network..."}
-                              </div>
-                            </div>
-                          }
-                        >
-                          <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-                            <div class="flex-1 relative overflow-hidden">
-                              <MemoriesNetworkGraph
-                                memories={memories() || []}
-                                rootNodeConfig={rootNodeConfig()!}
-                                context="widescreen"
-                                viewMode="cards"
-                                onSearch={undefined}
-                                onReset={undefined}
-                                searchLoading={false}
-                                defaultShowLegend={false}
-                                defaultShowNeuralActivity={false}
-                              />
-                            </div>
-                          </div>
-                        </Show>
-                      </Show>
-                    </Suspense>
-                  </Show>
+                    </Show>
+                  </Suspense>
                 </Show>
-              </div>
-            </aside>
-          </div>
+              </Show>
+            </div>
+          </aside>
         </div>
       </div>
-    </Show>
+    </div>
   )
 }
