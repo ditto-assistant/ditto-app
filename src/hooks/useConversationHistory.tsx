@@ -166,8 +166,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Smart "load more" that reveals cached pages first, then fetches from server
   const loadMore = () => {
     if (checkHasUnrevealedPages()) {
+      // Reveal one more cached page
       setVisiblePageCount((prev) => prev + 1)
     } else if (query.hasNextPage) {
+      // Fetch from server AND increment visiblePageCount so new page is shown
+      // (slice handles visiblePageCount > pages.length gracefully)
+      setVisiblePageCount((prev) => prev + 1)
       query.fetchNextPage()
     }
   }
