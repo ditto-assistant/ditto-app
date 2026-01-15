@@ -2,16 +2,21 @@ import { marked } from "marked"
 import { createMemo, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import "./MarkdownRenderer.css"
 
-// Helper function to escape HTML in code content to prevent XSS
-const escapeHtml = (text: string) =>
-  text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;")
+// Reusable elements for HTML escaping/unescaping (avoids allocation on each call)
+const escapeDiv = document.createElement("div")
+const escapeHtml = (text: string) => {
+  escapeDiv.textContent = text
+  return escapeDiv.innerHTML
+}
+
+const unescapeTextarea = document.createElement("textarea")
+const unescapeHtml = (html: string) => {
+  unescapeTextarea.innerHTML = html
+  return unescapeTextarea.value
+}
 
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
@@ -85,7 +90,6 @@ interface MarkdownRendererProps {
 
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const cssClass = () => props.class || props.className || ""
-  let containerRef: HTMLDivElement | undefined
 
   // Use the shared memory viewer hook for handling memory links
   const { viewMemory } = useMemoryViewer()
@@ -137,9 +141,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       e.stopPropagation()
 
       // Decode the HTML entities back to original code
-      const textarea = document.createElement("textarea")
-      textarea.innerHTML = button.dataset.code
-      const code = textarea.value
+      const code = unescapeHtml(button.dataset.code)
 
       // Use appropriate icon size based on button type
       const iconSize = isInline ? "10" : "16"
@@ -147,6 +149,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       navigator.clipboard
         .writeText(code)
         .then(() => {
+          triggerHaptic(HapticPattern.Light)
           // Visual feedback - temporarily change icon to checkmark
           const originalHTML = button.innerHTML
           button.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
@@ -168,7 +171,6 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   return (
     <Show when={hasContent()}>
       <div
-        ref={containerRef}
         class={`markdown-content ${cssClass()}`}
         innerHTML={htmlContent()}
         onClick={handleClick}
