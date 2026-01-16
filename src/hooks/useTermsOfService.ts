@@ -1,11 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   acceptTermsOfService,
-  checkTOSAcceptanceStatus,
-  fetchTermsOfService,
   TermsOfService,
+  TermsOfServiceSchema,
   TOSAcceptanceStatus,
+  TOSAcceptanceStatusSchema,
 } from "@/api/tos"
+import { useAuth } from "@/hooks/useAuth"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 
 interface UseTermsOfServiceResult {
   tos: TermsOfService | null
@@ -18,60 +20,43 @@ interface UseTermsOfServiceResult {
 
 /**
  * Hook to fetch and manage the Terms of Service from the API
- * @param userId - Optional user ID to check acceptance status
  * @param version - Optional version to fetch a specific TOS version
  * @returns Result containing tos data, loading state, error, and management functions
  */
-export function useTermsOfService(
-  userId?: string,
-  version?: string
-): UseTermsOfServiceResult {
+export function useTermsOfService(version?: string): UseTermsOfServiceResult {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  // Query to fetch the Terms of Service
-  // Don't destructure - access properties directly to maintain SolidJS reactivity
-  const tosQuery = useQuery(() => ({
+  const tosQuery = useDittoQuery({
     queryKey: ["termsOfService", version],
-    queryFn: async () => {
-      const result = await fetchTermsOfService(version)
-      if (result instanceof Error) {
-        throw result
-      }
-      return result
-    },
+    url: version
+      ? `/api/v2/terms-of-service/${version}`
+      : `/api/v2/terms-of-service`,
+    schema: TermsOfServiceSchema,
+    requiresAuth: false,
     staleTime: 24 * 60 * 60 * 1000, // 24 hours - TOS documents are immutable
-    gcTime: 24 * 60 * 60 * 1000, // match staleTime to prevent early GC
-  }))
+    gcTime: 24 * 60 * 60 * 1000,
+  })
 
-  // Query to check TOS acceptance status
-  // Don't destructure - access properties directly to maintain SolidJS reactivity
-  const statusQuery = useQuery(() => ({
-    queryKey: ["tosStatus", userId],
-    queryFn: async () => {
-      if (!userId) throw new Error("User ID is required to check status")
-
-      const result = await checkTOSAcceptanceStatus(userId)
-      if (result instanceof Error) {
-        throw result
-      }
-      return result
-    },
-    enabled: !!userId,
+  const statusQuery = useDittoQuery({
+    queryKey: ["tosStatus"],
+    url: (userId) => `/api/v2/users/${userId}/tos-status`,
+    schema: TOSAcceptanceStatusSchema,
     refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  }))
+  })
 
   // Mutation to accept the Terms of Service
   const acceptMutation = useMutation(() => ({
     mutationFn: async ({ uid, tosId }: { uid: string; tosId: number }) => {
       const result = await acceptTermsOfService(uid, tosId)
-      if (result instanceof Error) {
-        throw result
+      if (result.err || !result.ok) {
+        throw new Error(result.err ?? "Failed to accept Terms of Service")
       }
-      return result.success
+      return result.ok.success
     },
     onSuccess: (success) => {
       if (!success) return
+      const userId = user()?.uid
       // Directly set the TOS status as accepted instead of refetching
       // This avoids race conditions where the refetch returns stale data
       queryClient.setQueryData<TOSAcceptanceStatus>(
@@ -87,6 +72,7 @@ export function useTermsOfService(
 
   // Helper function to accept TOS
   const handleAcceptTOS = async (tosId: number): Promise<boolean> => {
+    const userId = user()?.uid
     if (!userId) return false
 
     try {

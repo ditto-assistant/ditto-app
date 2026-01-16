@@ -1,9 +1,9 @@
 import { z } from "zod"
-import { BASE_URL } from "@/firebaseConfig"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { Result } from "@/types/common"
 
 // Define the Terms of Service schema
-const TermsOfServiceSchema = z.object({
+export const TermsOfServiceSchema = z.object({
   id: z.number(),
   content: z.string(),
   version: z.string(),
@@ -11,10 +11,15 @@ const TermsOfServiceSchema = z.object({
 })
 
 // Define the TOS acceptance status schema
-const TOSAcceptanceStatusSchema = z.object({
+export const TOSAcceptanceStatusSchema = z.object({
   has_accepted: z.boolean(),
   tos_version: z.string().optional(),
   accepted_at: z.string().optional(),
+})
+
+// Define the accept TOS response schema
+const AcceptTOSResponseSchema = z.object({
+  success: z.boolean(),
 })
 
 // Export types from the schemas
@@ -26,42 +31,11 @@ export type TOSAcceptanceStatus = z.infer<typeof TOSAcceptanceStatusSchema>
  * @param version - Optional specific version to fetch
  * @returns Result containing TermsOfService or error
  */
-export async function fetchTermsOfService(
-  version?: string
-): Promise<TermsOfService | Error> {
-  try {
-    const url = version
-      ? `${BASE_URL}/api/v2/terms-of-service/${version}`
-      : `${BASE_URL}/api/v2/terms-of-service`
-
-    // Use static URL - this is an unauthenticated endpoint
-    const response = await fetchWithDittoHeaders(url, {
-      headers: { "Content-Type": "application/json" },
-    })
-
-    if (!response.ok) {
-      return new Error(
-        `Failed to fetch Terms of Service: ${response.statusText}`
-      )
-    }
-
-    const rawData: unknown = await response.json()
-    const result = TermsOfServiceSchema.safeParse(rawData)
-
-    if (result.success) {
-      return result.data
-    } else {
-      console.error("Validation error:", result.error.flatten())
-      return new Error(
-        `Invalid Terms of Service data. Error: ${result.error.message}`
-      )
-    }
-  } catch (error) {
-    console.error("Error fetching Terms of Service:", error)
-    return new Error(
-      error instanceof Error ? error.message : "Unknown error occurred"
-    )
-  }
+export function fetchTermsOfService(version?: string) {
+  const url = version
+    ? `/api/v2/terms-of-service/${version}`
+    : `/api/v2/terms-of-service`
+  return fetchDittoAPI(url, TermsOfServiceSchema)
 }
 
 /**
@@ -69,44 +43,13 @@ export async function fetchTermsOfService(
  * @param userId - The user ID to check
  * @returns Result containing TOSAcceptanceStatus or error
  */
-export async function checkTOSAcceptanceStatus(
+export function checkTOSAcceptanceStatus(
   userId: string
-): Promise<TOSAcceptanceStatus | Error> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => `${BASE_URL}/api/v2/users/${userId}/tos-status`,
-      {
-        headers: { "Content-Type": "application/json" },
-      }
-    )
-
-    if (response.status === 401) {
-      return new Error("User not logged in")
-    }
-
-    if (!response.ok) {
-      return new Error(
-        `Failed to check TOS acceptance status: ${response.statusText}`
-      )
-    }
-
-    const rawData: unknown = await response.json()
-    const result = TOSAcceptanceStatusSchema.safeParse(rawData)
-
-    if (result.success) {
-      return result.data
-    } else {
-      console.error("Validation error:", result.error.flatten())
-      return new Error(
-        `Invalid TOS acceptance data. Error: ${result.error.message}`
-      )
-    }
-  } catch (error) {
-    console.error("Error checking TOS acceptance status:", error)
-    return new Error(
-      error instanceof Error ? error.message : "Unknown error occurred"
-    )
-  }
+): Promise<Result<TOSAcceptanceStatus>> {
+  return fetchDittoAPI(
+    `/api/v2/users/${userId}/tos-status`,
+    TOSAcceptanceStatusSchema
+  )
 }
 
 /**
@@ -115,39 +58,16 @@ export async function checkTOSAcceptanceStatus(
  * @param tosId - The ID of the Terms of Service being accepted
  * @returns Result indicating success or error
  */
-export async function acceptTermsOfService(
+export function acceptTermsOfService(
   userId: string,
   tosId: number
-): Promise<{ success: boolean } | Error> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => `${BASE_URL}/api/v2/terms-of-service/accept`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userID: userId,
-          tosID: tosId,
-        }),
-      }
-    )
-
-    if (response.status === 401) {
-      return new Error("User not logged in")
+): Promise<Result<{ success: boolean }>> {
+  return fetchDittoAPI(
+    `/api/v2/terms-of-service/accept`,
+    AcceptTOSResponseSchema,
+    {
+      method: "POST",
+      body: { userID: userId, tosID: tosId },
     }
-
-    if (!response.ok) {
-      return new Error(
-        `Failed to accept Terms of Service: ${response.statusText}`
-      )
-    }
-
-    const data = await response.json()
-    return { success: data.success === true }
-  } catch (error) {
-    console.error("Error accepting Terms of Service:", error)
-    return new Error(
-      error instanceof Error ? error.message : "Unknown error occurred"
-    )
-  }
+  )
 }

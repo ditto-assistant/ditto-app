@@ -1,6 +1,5 @@
 import { createEffect, createSignal, onCleanup } from "solid-js"
 import { getUpdateState } from "@/lib/updateService"
-import { useAuth } from "./useAuth"
 import { useModal } from "./useModal"
 import {
   useSaveWhatsNewDismissedVersions,
@@ -26,10 +25,7 @@ export default function useWhatsNew(): UseWhatsNewReturn {
   const { createOpenHandler } = useModal()
   const openWhatsNewModal = createOpenHandler("whatsNew")
   const [currentVersion, setCurrentVersion] = createSignal<string | null>(null)
-  const { user } = useAuth()
-  // SolidJS: user is a signal, call it to get the value
-  const uid = () => user()?.uid
-  const dismissedVersionsQuery = useWhatsNewDismissedVersions(uid)
+  const dismissedVersionsQuery = useWhatsNewDismissedVersions()
   // Access data reactively - don't destructure query result in SolidJS
   const dismissedVersions = () => dismissedVersionsQuery.data ?? []
   const saveDismissedVersions = useSaveWhatsNewDismissedVersions()
@@ -54,20 +50,8 @@ export default function useWhatsNew(): UseWhatsNewReturn {
       if (currentVersions.includes(version)) return
 
       const newDismissedVersions = [...currentVersions, version]
-
-      // Save to localStorage first as a fallback
       localStorage.setItem(STORAGE_KEY, JSON.stringify(newDismissedVersions))
-
-      // Save to API if user is authenticated
-      const currentUid = uid()
-      if (currentUid) {
-        try {
-          await saveDismissedVersions.mutateAsync(newDismissedVersions)
-        } catch (error) {
-          console.error("Error saving dismissed version to API:", error)
-          // Continue - localStorage already saved
-        }
-      }
+      await saveDismissedVersions.mutateAsync(newDismissedVersions)
     } catch (error) {
       console.error("Error saving dismissed version:", error)
     }

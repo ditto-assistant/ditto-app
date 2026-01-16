@@ -1,4 +1,4 @@
-import { createInfiniteQuery, useQueryClient } from "@tanstack/solid-query"
+import { useInfiniteQuery, useQueryClient } from "@tanstack/solid-query"
 import { getTopSubjects } from "@/api/kg"
 import { Subject } from "@/types/common"
 import { useAuth } from "./useAuth"
@@ -39,24 +39,17 @@ export function useTopSubjects(): TopSubjectsResult {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  const query = createInfiniteQuery(() => ({
+  const query = useInfiniteQuery(() => ({
     queryKey: ["top-subjects", user()?.uid],
     queryFn: async ({ pageParam = 0 }) => {
       if (!user()?.uid) {
         return { results: [] as Subject[], nextOffset: null }
       }
-
       const result = await getTopSubjects({
-        userID: user()!.uid,
         limit: PAGE_SIZE,
         offset: pageParam,
       })
-
-      if (result.err) {
-        throw new Error(result.err)
-      }
-
-      const subjects = result.ok?.results ?? []
+      const subjects = result.results ?? []
       return {
         results: subjects,
         nextOffset:

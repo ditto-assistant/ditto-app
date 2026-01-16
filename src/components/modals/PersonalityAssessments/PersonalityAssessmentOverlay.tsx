@@ -12,7 +12,6 @@ import {
   Loader2,
   X as LucideX,
   MessageSquare,
-  RefreshCw,
   Sparkles,
   Star,
   Target,
@@ -37,7 +36,7 @@ import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import Modal from "@/components/modals/Modal"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
 import Spinner from "@/components/ui/Spinner"
 import { useAuth } from "@/hooks/useAuth"
@@ -46,6 +45,7 @@ import {
   usePersonalityJobStatus,
   usePersonalityLastSync,
 } from "@/hooks/usePersonalitySyncStatus"
+import { formatDateTime, formatShortDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { BigFivePentagon } from "./components/BigFivePentagon"
 import BigFiveResults from "./components/BigFiveResults"
@@ -70,20 +70,13 @@ interface LastSyncStatus {
 export default function PersonalityAssessmentOverlay() {
   const { user } = useAuth()
   const { count: messageCount, loading: memoryCountLoading } = useMemoryCount()
-  const { assessments, loading, error, refetch } = usePersonalityAssessments(
-    () => user()?.uid
-  )
-  // Don't destructure solid-query results - access properties directly to maintain reactivity
-  const jobStatusQuery = usePersonalityJobStatus(user()?.uid)
-  const lastSyncQuery = usePersonalityLastSync(user()?.uid)
+  const { assessments, loading, error, refetch } = usePersonalityAssessments()
+  const jobStatusQuery = usePersonalityJobStatus()
+  const lastSyncQuery = usePersonalityLastSync()
   const [selectedAssessment, setSelectedAssessment] =
     createSignal<PersonalityAssessment | null>(null)
   const [showInfoModal, setShowInfoModal] = createSignal(false)
-  // Track which personality cards are expanded (all start collapsed)
-  // Using createStore for fine-grained reactivity per card
   const [expandedCards, setExpandedCards] = createStore<boolean[]>([])
-
-  // Toggle a card's expanded/collapsed state
   const toggleCard = (index: number) => {
     setExpandedCards(index, (prev) => !prev)
   }
@@ -98,32 +91,26 @@ export default function PersonalityAssessmentOverlay() {
     () => jobStatusQuery.data?.status.errorMessage || null
   )
 
-  // Use rate limit data from v4 API, fallback to job status if not available
+  // Combine rate limit data with job status for full sync status
   const lastSyncStatus = createMemo((): LastSyncStatus | null => {
-    const lastSyncData = lastSyncQuery.data
+    const lastSyncData = lastSyncQuery.data?.rateLimit
     const jobStatusData = jobStatusQuery.data
-    if (lastSyncData) {
-      return {
-        canSync: lastSyncData.canSync,
-        lastSyncTime: lastSyncData.lastSyncTime || null,
-        hoursUntilNextSync: lastSyncData.hoursUntilNextSync,
-        isProcessing: lastSyncData.isProcessing,
-        status: lastSyncData.status || undefined,
-      }
+    const jobStatus = jobStatusData?.status
+
+    // Need at least one data source
+    if (!lastSyncData && !jobStatusData) return null
+
+    const isProcessing =
+      jobStatus?.status === "processing" || jobStatus?.status === "pending"
+
+    return {
+      canSync: lastSyncData?.canRun ?? !isProcessing,
+      lastSyncTime:
+        lastSyncData?.lastAssessmentTime ?? jobStatus?.startedAt ?? null,
+      hoursUntilNextSync: lastSyncData?.hoursRemaining ?? 24,
+      isProcessing,
+      status: jobStatus?.status ?? null,
     }
-    // Fallback to job status if combined data not available
-    if (jobStatusData) {
-      const status = jobStatusData.status
-      return {
-        canSync: status.status !== "processing" && status.status !== "pending",
-        lastSyncTime: status.startedAt || null,
-        hoursUntilNextSync: 24,
-        isProcessing:
-          status.status === "processing" || status.status === "pending",
-        status: status.status,
-      }
-    }
-    return null
   })
 
   // Use memory count from the dedicated hook
@@ -183,14 +170,14 @@ export default function PersonalityAssessmentOverlay() {
     try {
       // Call the backend API to start the assessment job
       // The server manages status updates automatically
-      const result = await triggerPersonalityAssessment(currentUser.uid)
+      const result = await triggerPersonalityAssessment()
 
-      if (result instanceof Error) {
-        throw result
+      if (result.err || !result.ok) {
+        throw new Error(result.err ?? "Failed to trigger assessment")
       }
 
-      if (!result.success) {
-        throw new Error(result.message || "Failed to start assessment")
+      if (!result.ok.success) {
+        throw new Error(result.ok.message || "Failed to start assessment")
       }
 
       // Show success message
@@ -204,27 +191,6 @@ export default function PersonalityAssessmentOverlay() {
       console.error("Failed to start personality assessment:", err)
       toast.error(err instanceof Error ? err.message : "Failed to start sync")
     }
-  }
-
-  const formatDate = (dateString: string | null) => {
-    if (!dateString) return "Unknown"
-    return new Date(dateString).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    })
-  }
-
-  const formatLastSyncTime = (dateString: string | null) => {
-    if (!dateString) return "Never"
-    return new Date(dateString).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    })
   }
 
   const getAssessmentGradient = (assessmentId: string) => {
@@ -886,7 +852,7 @@ export default function PersonalityAssessmentOverlay() {
                                   Last understanding update
                                 </span>
                                 <span class="text-sm text-muted-foreground">
-                                  {formatLastSyncTime(
+                                  {formatShortDateTime(
                                     lastSyncStatus()!.lastSyncTime
                                   )}
                                 </span>
@@ -977,7 +943,7 @@ export default function PersonalityAssessmentOverlay() {
                                     <Show when={lastSyncStatus()?.lastSyncTime}>
                                       <span class="text-xs">
                                         Last update:{" "}
-                                        {formatLastSyncTime(
+                                        {formatShortDateTime(
                                           lastSyncStatus()!.lastSyncTime
                                         )}
                                       </span>
@@ -1134,7 +1100,7 @@ export default function PersonalityAssessmentOverlay() {
                                           <Sparkles class="h-4 w-4 text-purple-500 shrink-0" />
                                           <span class="text-xs sm:text-sm">
                                             Discovered{" "}
-                                            {formatDate(
+                                            {formatDateTime(
                                               assessment.completed_at
                                             )}
                                           </span>

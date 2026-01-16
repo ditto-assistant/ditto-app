@@ -26,7 +26,7 @@ export interface ToolCallInfo {
 export async function cancelPrompt(): Promise<boolean> {
   try {
     const response = await fetchWithDittoHeaders(
-      (userID) => routes.promptStop(userID),
+      (userID) => `/api/v2/users/${userID}/prompt/stop`,
       { method: "POST" }
     )
 
@@ -57,7 +57,7 @@ export async function getStreamStatus(
 ): Promise<{ isStreaming: boolean }> {
   try {
     const response = await fetchWithDittoHeaders(
-      () => routes.promptStatus(userID),
+      () => `/api/v2/users/${userID}/prompt/status`,
       { method: "GET" }
     )
 

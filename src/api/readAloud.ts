@@ -10,7 +10,7 @@ export async function requestReadAloud(
 ): Promise<Response> {
   const res = await fetchWithDittoHeaders(
     (userID) =>
-      `${BASE_URL}/api/v3/users/${encodeURIComponent(userID)}/conversations/${encodeURIComponent(pairID)}/${target}/readaloud`,
+      `/api/v3/users/${encodeURIComponent(userID)}/conversations/${encodeURIComponent(pairID)}/${target}/readaloud`,
     {
       method: "GET",
       headers: { Accept: "*/*" },

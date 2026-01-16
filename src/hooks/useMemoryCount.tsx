@@ -1,10 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect } from "solid-js"
-import {
-  ConversationCountResponse,
-  getConversationCount,
-} from "@/api/userContent"
+import { ConversationCountResponseSchema } from "@/api/userContent"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useAuth } from "./useAuth"
 
 export interface MemoryCountData {
@@ -24,24 +22,14 @@ export function useMemoryCount(): MemoryCountData {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  const query = useQuery<ConversationCountResponse, Error>(() => ({
-    queryKey: ["memory-count", user()?.uid],
-    queryFn: async (): Promise<ConversationCountResponse> => {
-      if (!user()?.uid) {
-        throw new Error("User not authenticated")
-      }
-
-      const result = await getConversationCount()
-      if (result instanceof Error) {
-        throw result
-      }
-      return result
-    },
-    enabled: !!user()?.uid,
+  const query = useDittoQuery({
+    queryKey: "memory-count",
+    url: (userId) => `/api/v2/users/${userId}/conversation-count`,
+    schema: ConversationCountResponseSchema,
     staleTime: 5 * 1000, // 5 seconds (persisted to IndexedDB)
     refetchOnWindowFocus: false, // Don't refetch if data is cached
     refetchOnMount: false,
-  }))
+  })
 
   // Handle real-time updates by invalidating the query
   // Set up event listeners for real-time updates

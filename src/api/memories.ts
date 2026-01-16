@@ -1,6 +1,5 @@
 import { z } from "zod"
-import { BASE_URL } from "@/firebaseConfig"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
 import { Result } from "@/types/common"
 
@@ -14,7 +13,7 @@ export type { Memory } from "@/types/memory"
 // V3 Memories API
 // ============================================================================
 
-const MemorySchema: z.ZodType<Memory> = z.object({
+export const MemorySchema: z.ZodType<Memory> = z.object({
   id: z.string(),
   score: z.number().optional().default(0),
   timestamp: z.coerce.date(),
@@ -42,6 +41,11 @@ const MemoriesResponseSchema = z.object({
   memories: z.array(MemorySchema).nullable(),
 })
 
+// Schema that extracts memories array and handles null
+const MemoryArraySchema = MemoriesResponseSchema.transform(
+  (data) => data.memories ?? []
+)
+
 /**
  * Get a memory and its related memories by pairID.
  * GET endpoint - browser cacheable for 24 hours.
@@ -50,47 +54,17 @@ const MemoriesResponseSchema = z.object({
  * const result = await getMemoryById("userId", "pairId123")
  */
 export async function getMemoryById(
-  userID: string,
   pairID: string,
   options: { stripImages?: boolean } = {}
-): Promise<Result<Memory[]>> {
-  try {
-    const params = new URLSearchParams()
-    if (options.stripImages) {
-      params.set("stripImages", "true")
-    }
-    const queryString = params.toString()
-    const url = `${BASE_URL}/api/v3/users/${userID}/memories/${pairID}${queryString ? `?${queryString}` : ""}`
-
-    const response = await fetchWithDittoHeaders(() => url, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const data = await response.json()
-      const validated = MemoriesResponseSchema.safeParse(data)
-      if (!validated.success) {
-        console.error("Validation error:", validated.error)
-        return { err: "Invalid response from server" }
-      }
-      return { ok: validated.data.memories ?? [] }
-    } else {
-      const errorText = await response.text()
-      return {
-        err: `Unable to get memory. Error: ${response.status} - ${errorText}`,
-      }
-    }
-  } catch (error) {
-    console.error("Error getting memory:", error)
-    return {
-      err: `Unable to get memory. Error: ${error instanceof Error ? error.message : error}`,
-    }
+) {
+  const params = new URLSearchParams()
+  if (options.stripImages) {
+    params.set("stripImages", "true")
   }
+  const queryString = params.toString()
+  const url = (userId: string) =>
+    `/api/v3/users/${userId}/memories/${pairID}${queryString ? `?${queryString}` : ""}`
+  return await fetchDittoAPIOrThrow(url, MemoryArraySchema)
 }
 
 // ============================================================================
@@ -154,65 +128,23 @@ export async function searchMemoriesWithDetails(
     return { ok: { memories: [], details: {} } }
   }
 
-  try {
-    const url = new URL(
-      `${BASE_URL}/api/v4/users/${userID}/memories/search-with-details`
-    )
-    // Sort queries alphabetically for consistent cache keys
-    const sortedQueries = [...queries].sort()
-    url.searchParams.set("queries", sortedQueries.join(","))
+  const params = new URLSearchParams()
+  // Sort queries alphabetically for consistent cache keys
+  const sortedQueries = [...queries].sort()
+  params.set("queries", sortedQueries.join(","))
 
-    if (options.alreadyFoundPairIDs && options.alreadyFoundPairIDs.length > 0) {
-      // Sort pair IDs alphabetically for consistent cache keys
-      const sortedPairIDs = [...options.alreadyFoundPairIDs].sort()
-      url.searchParams.set("alreadyFoundPairIDs", sortedPairIDs.join(","))
-    }
-
-    if (options.stripImages) {
-      url.searchParams.set("stripImages", "true")
-    }
-
-    const response = await fetchWithDittoHeaders(() => url.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.status === 403) {
-      return { err: "Cannot access another user's data" }
-    }
-
-    if (response.status === 400) {
-      const errorData = await response.json()
-      return { err: errorData.error || "Bad request" }
-    }
-
-    if (response.ok) {
-      const data = await response.json()
-      const validated = SearchWithDetailsResponseSchema.safeParse(data)
-      if (!validated.success) {
-        console.error(
-          "searchMemoriesWithDetails validation error:",
-          validated.error
-        )
-        return { err: "Invalid response from server" }
-      }
-      return { ok: validated.data }
-    } else {
-      const errorText = await response.text()
-      return {
-        err: `Unable to search memories with details. Error: ${response.status} - ${errorText}`,
-      }
-    }
-  } catch (error) {
-    console.error("Error searching memories with details:", error)
-    return {
-      err: `Unable to search memories with details. Error: ${error instanceof Error ? error.message : error}`,
-    }
+  if (options.alreadyFoundPairIDs && options.alreadyFoundPairIDs.length > 0) {
+    // Sort pair IDs alphabetically for consistent cache keys
+    const sortedPairIDs = [...options.alreadyFoundPairIDs].sort()
+    params.set("alreadyFoundPairIDs", sortedPairIDs.join(","))
   }
+
+  if (options.stripImages) {
+    params.set("stripImages", "true")
+  }
+
+  const url = `/api/v4/users/${userID}/memories/search-with-details?${params.toString()}`
+  return fetchDittoAPI(url, SearchWithDetailsResponseSchema)
 }
 
 // ============================================================================
@@ -237,68 +169,18 @@ export type TopMemorySubjectsResponse = z.infer<
   typeof TopMemorySubjectsResponseSchema
 >
 
-/**
- * Get top memory subjects with full Memory objects.
- * This returns complete Memory content so users can click on memory nodes
- * and see the full conversation in the graph view.
- *
- * @example
- * const result = await getTopMemorySubjects("userId", 7)
- * // result.ok.memories contains full Memory objects
- * // result.ok.details contains pair details keyed by firestorePairId
- * // result.ok.subjects contains top subjects for graph rendering
- */
 export async function getTopMemorySubjects(
-  userID: string,
-  options: {
-    limit?: number
-    stripImages?: boolean
-  } = {}
-): Promise<Result<TopMemorySubjectsResponse>> {
-  try {
-    const url = new URL(
-      `${BASE_URL}/api/v4/users/${userID}/memories/top-subjects`
-    )
-
-    if (options.limit && options.limit !== 7) {
-      url.searchParams.set("limit", String(options.limit))
-    }
-
-    if (options.stripImages) {
-      url.searchParams.set("stripImages", "true")
-    }
-
-    const response = await fetchWithDittoHeaders(() => url.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.status === 403) {
-      return { err: "Cannot access another user's data" }
-    }
-
-    if (response.ok) {
-      const data = await response.json()
-      const validated = TopMemorySubjectsResponseSchema.safeParse(data)
-      if (!validated.success) {
-        console.error("getTopMemorySubjects validation error:", validated.error)
-        return { err: "Invalid response from server" }
-      }
-      return { ok: validated.data }
-    } else {
-      const errorText = await response.text()
-      return {
-        err: `Unable to get top memory subjects. Error: ${response.status} - ${errorText}`,
-      }
-    }
-  } catch (error) {
-    console.error("Error getting top memory subjects:", error)
-    return {
-      err: `Unable to get top memory subjects. Error: ${error instanceof Error ? error.message : error}`,
-    }
+  options: { limit?: number; stripImages?: boolean } = {}
+) {
+  const params = new URLSearchParams()
+  if (options.limit && options.limit !== 7) {
+    params.set("limit", String(options.limit))
   }
+  if (options.stripImages) {
+    params.set("stripImages", "true")
+  }
+  const queryString = params.toString()
+  const url = (userID: string) =>
+    `/api/v4/users/${userID}/memories/top-subjects${queryString ? `?${queryString}` : ""}`
+  return await fetchDittoAPIOrThrow(url, TopMemorySubjectsResponseSchema)
 }

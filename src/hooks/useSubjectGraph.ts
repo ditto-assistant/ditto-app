@@ -31,18 +31,8 @@ export function useSubjectGraph(limit = 7): UseSubjectGraphResult {
 
   const query = useQuery(() => ({
     queryKey: subjectGraphKeys.graph(user()?.uid ?? "", limit),
-    queryFn: async (): Promise<TopMemorySubjectsResponse> => {
-      if (!user()?.uid) {
-        return { memories: [], details: {}, subjects: [] }
-      }
-
-      const result = await getTopMemorySubjects(user()!.uid, { limit })
-
-      if (result.err) {
-        throw new Error(result.err)
-      }
-
-      return result.ok ?? { memories: [], details: {}, subjects: [] }
+    queryFn: async () => {
+      return await getTopMemorySubjects({ limit })
     },
     enabled: !!user()?.uid,
     staleTime: TEN_MINUTES_MS,

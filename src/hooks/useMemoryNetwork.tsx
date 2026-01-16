@@ -75,15 +75,11 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
       if (!rootMemory || !user()?.uid) {
         return { memories: [] as Memory[], pairIds: [] as string[] }
       }
-
-      const memoriesResponse = await getMemoryById(user()!.uid, rootMemory.id, {
+      const memoriesResponse = await getMemoryById(rootMemory.id, {
         stripImages: false,
       })
-      if (memoriesResponse.err) throw new Error(memoriesResponse.err)
-
-      const fetched = memoriesResponse.ok || []
+      const fetched = memoriesResponse
       const allPairIds = collectPairIds(rootMemory, fetched)
-
       return { memories: fetched, pairIds: allPairIds }
     },
     enabled: !!currentRootMemory()?.id && !!user()?.uid,
@@ -105,7 +101,6 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
       }
 
       const detailsResp = await getComprehensivePairDetails({
-        userID: user()!.uid,
         pairIDs: pairIds,
       })
       if (detailsResp.err) throw new Error(detailsResp.err)

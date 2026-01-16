@@ -106,7 +106,6 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
     setIsSearching(true)
     try {
       const result = await searchSubjects({
-        userID: user()!.uid,
         query: query.trim(),
         topK: 50,
         minSimilarity: 0.1,
@@ -170,7 +169,6 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
     setSaving(true)
     try {
       const result = await renameSubject({
-        userID: user()!.uid,
         subjectId: currentEditingId,
         newSubjectText: currentEditingText.trim(),
       })
@@ -224,7 +222,6 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
     setSavingDescription(true)
     try {
       const result = await updateSubjectDescription({
-        userID: user()!.uid,
         subjectId: currentDescId,
         newDescription: currentDescText.trim(),
       })

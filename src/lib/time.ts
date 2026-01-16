@@ -64,3 +64,48 @@ export function formatTimestamp(timestamp: string | null): string {
     return ""
   }
 }
+
+/**
+ * Format a date string with full details
+ * Returns "Unknown" for null/invalid dates
+ * Format: "Jan 15, 2024, 02:30 PM"
+ */
+export function formatDateTime(
+  dateString: string | null,
+  fallback = "Unknown"
+): string {
+  if (!dateString) return fallback
+  try {
+    return new Date(dateString).toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+  } catch {
+    return fallback
+  }
+}
+
+/**
+ * Format a date string without year
+ * Returns "Never" for null/invalid dates
+ * Format: "Jan 15, 02:30 PM"
+ */
+export function formatShortDateTime(
+  dateString: string | null,
+  fallback = "Never"
+): string {
+  if (!dateString) return fallback
+  try {
+    return new Date(dateString).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+  } catch {
+    return fallback
+  }
+}

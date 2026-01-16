@@ -76,36 +76,20 @@ export function useModelPreferences() {
   const mutation = useMutation(() => ({
     mutationFn: async (newPreferences: Partial<ModelPreferences>) => {
       if (!user()?.uid) throw new Error("No user")
-
-      // Create update for API with the new format
       const userPreferencesUpdate: UserPreferencesUpdate = {}
-
-      // Add model updates if any
       if (newPreferences.mainModel) {
         userPreferencesUpdate.preferredModels = {
           mainModel: newPreferences.mainModel,
         }
       }
-
-      // Add memory updates if any
       if (newPreferences.memory) {
         userPreferencesUpdate.memory = newPreferences.memory
       }
-
       // Update backend if there's anything to update
-      let updatedUser: User | null = null
       if (Object.keys(userPreferencesUpdate).length > 0) {
-        const result = await updateUserPreferences(
-          user()!.uid,
-          userPreferencesUpdate
-        )
-        if (result instanceof Error) {
-          throw result
-        }
-        updatedUser = result
+        return await updateUserPreferences(userPreferencesUpdate)
       }
-
-      return { updatedUser }
+      return null
     },
     onMutate: async (newPreferences) => {
       // Cancel any outgoing refetches on user query
@@ -139,9 +123,8 @@ export function useModelPreferences() {
       return { previousUser }
     },
     onSuccess: (data) => {
-      // Update user cache with server response
-      if (data.updatedUser) {
-        queryClient.setQueryData(["user", user()?.uid], data.updatedUser)
+      if (data) {
+        queryClient.setQueryData(["user", user()?.uid], data)
       }
     },
     onError: (error, _newPreferences, context) => {

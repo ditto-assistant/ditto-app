@@ -24,7 +24,7 @@ export function useMemoryViewer() {
 
     setLoadingIds((prev) => new Set(prev).add(pairID))
     try {
-      const memoryResult = await fetchSingleMemory(currentUser.uid, pairID)
+      const memoryResult = await fetchSingleMemory(pairID)
       if (memoryResult.err) {
         toast.error(memoryResult.err)
         console.error(memoryResult.err)

@@ -36,7 +36,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
     typeof props.open === "function" ? props.open() : props.open
 
   // Don't destructure tos/tosLoading/statusLoading/error - access via object to maintain getter reactivity
-  const tosService = useTermsOfService(user()?.uid, props.tosVersion)
+  const tosService = useTermsOfService(props.tosVersion)
   const { acceptTOS } = tosService
 
   // Use provided content or the content from the backend

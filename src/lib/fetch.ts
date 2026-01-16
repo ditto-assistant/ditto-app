@@ -1,4 +1,5 @@
 import { User } from "firebase/auth"
+import { BASE_URL } from "@/firebaseConfig"
 import { APP_VERSION, getDeviceID } from "./deviceId"
 import { auth } from "./firebase"
 import { getPlatformString } from "./platform"
@@ -39,14 +40,9 @@ export async function fetchWithDittoHeaders(
   headers.set("X-Device-ID", getDeviceID())
   headers.set("X-App-Version", APP_VERSION)
   headers.set("X-Platform", getPlatformString())
-
-  // Wait for auth state to be determined (handles page refresh case)
   const user = await waitForAuthReady()
-
   let url: string
-
   if (typeof urlOrBuilder === "function") {
-    // Callback requires authenticated user
     if (!user) {
       return new Response(JSON.stringify({ error: "User not logged in" }), {
         status: 401,
@@ -56,9 +52,8 @@ export async function fetchWithDittoHeaders(
     const token = await user.getIdToken()
     headers.set("Authorization", `Bearer ${token}`)
     headers.set("X-Email", user.email ?? "")
-    url = urlOrBuilder(user.uid)
+    url = `${BASE_URL}${urlOrBuilder(user.uid)}`
   } else {
-    // Static URL - add auth if available
     url = urlOrBuilder
     if (user) {
       const token = await user.getIdToken()

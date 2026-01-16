@@ -1,6 +1,7 @@
 import { z } from "zod"
-import { BASE_URL, routes } from "@/firebaseConfig"
-import { fetchWithDittoHeaders, waitForAuthReady } from "@/lib/fetch"
+import { presignURLV2 } from "@/api/bucket"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { auth } from "@/lib/firebase"
 
 // Response schemas
@@ -25,12 +26,9 @@ const PresignedUploadResponseSchema = z.object({
 })
 type PresignedUploadResponse = z.infer<typeof PresignedUploadResponseSchema>
 
-const ConversationCountResponseSchema = z.object({
+export const ConversationCountResponseSchema = z.object({
   count: z.number(),
 })
-export type ConversationCountResponse = z.infer<
-  typeof ConversationCountResponseSchema
->
 
 const DeleteConversationResponseSchema = z.object({
   success: z.boolean(),
@@ -64,43 +62,23 @@ async function createPresignedUpload(
   contentType?: string,
   fileSize?: number
 ): Promise<PresignedUploadResponse | Error> {
-  try {
-    const requestBody: CreatePresignedUploadRequest = {}
-    if (contentType) requestBody.contentType = contentType
-    if (fileSize) requestBody.fileSize = fileSize
+  const requestBody: CreatePresignedUploadRequest = {}
+  if (contentType) requestBody.contentType = contentType
+  if (fileSize) requestBody.fileSize = fileSize
 
-    const response = await fetchWithDittoHeaders(
-      (userID) => `${BASE_URL}/api/v2/users/${userID}/upload/presigned`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
-      }
-    )
+  const result = await fetchDittoAPI(
+    (userId) => `/api/v2/users/${userId}/upload/presigned`,
+    PresignedUploadResponseSchema,
+    { method: "POST", body: requestBody }
+  )
 
-    if (response.status === 401) {
-      return new Error("User not logged in")
-    }
-
-    if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to create presigned upload URL: HTTP ${response.status} - ${errorText}`
-      )
-    }
-
-    const data = await response.json()
-    const validatedData = PresignedUploadResponseSchema.safeParse(data)
-    if (!validatedData.success) {
-      console.error("Validation error:", validatedData.error)
-      return new Error("Invalid response from server")
-    }
-
-    return validatedData.data
-  } catch (error) {
-    console.error("Error creating presigned upload URL:", error)
-    return error instanceof Error ? error : new Error("Unknown error occurred")
+  if (result.err) {
+    return new Error(result.err)
   }
+  if (!result.ok) {
+    return new Error("Failed to create presigned upload URL")
+  }
+  return result.ok
 }
 
 /**
@@ -118,7 +96,7 @@ export async function uploadFile(
     }
 
     const response = await fetchWithDittoHeaders(
-      (userID) => `${BASE_URL}/api/v2/users/${userID}/upload`,
+      (userID) => `/api/v2/users/${userID}/upload`,
       {
         method: "POST",
         body: formData,
@@ -194,8 +172,6 @@ export async function uploadImage(
     if (!uploadResponse.ok) {
       return new Error(`Failed to upload file: HTTP ${uploadResponse.status}`)
     }
-    // Extract the file path from the fileURL to use with v2 presign
-    const { presignURLV2 } = await import("@/api/bucket")
 
     // Extract the userID and path from the fileURL
     // URL format: https://content-prefix/userID/attachments/gallery/filename.jpg
@@ -216,13 +192,6 @@ export async function uploadImage(
     const filePath = pathParts.slice(userIndex + 1).join("/")
 
     const presignResult = await presignURLV2(filePath)
-    if (presignResult instanceof Error) {
-      return new Error(
-        `Failed to presign uploaded image: ${presignResult.message}`
-      )
-    }
-
-    // Return the presigned URL
     return presignResult.presignedURL
   } catch (error) {
     console.error("Error uploading image with presigned URL:", error)
@@ -237,108 +206,44 @@ export async function uploadImage(
 export async function deleteConversation(
   conversationID: string
 ): Promise<DeleteConversationResponse | Error> {
-  const user = await waitForAuthReady()
-  if (!user) {
-    return new Error("User not logged in")
+  const result = await fetchDittoAPI(
+    (userId) => `/api/v4/users/${userId}/conversations/${conversationID}`,
+    DeleteConversationResponseSchema,
+    { method: "DELETE" }
+  )
+
+  if (result.err) {
+    return new Error(result.err)
   }
-
-  try {
-    const response = await fetchWithDittoHeaders(
-      routes.kgDeleteConversation(user.uid, conversationID),
-      {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-      }
-    )
-
-    if (response.status === 401) {
-      return new Error("User not logged in")
-    }
-
-    if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to delete conversation: HTTP ${response.status} - ${errorText}`
-      )
-    }
-
-    const rawData: unknown = await response.json()
-    const validatedResponse =
-      DeleteConversationResponseSchema.safeParse(rawData)
-    if (!validatedResponse.success) {
-      return new Error(
-        `Failed to delete conversation: Invalid response data: ${validatedResponse.error.flatten()}`
-      )
-    }
-
-    return validatedResponse.data
-  } catch (error) {
-    console.error("Error deleting conversation:", error)
-    return error instanceof Error ? error : new Error("Unknown error occurred")
+  if (!result.ok) {
+    return new Error("Failed to delete conversation")
   }
+  return result.ok
 }
 
 /**
  * Delete user account and all associated data
  */
 export async function deleteUserAccount(): Promise<void | Error> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      (userID) => `${BASE_URL}/api/v2/users/${userID}/account`,
-      { method: "DELETE" }
-    )
+  // Use z.undefined() to allow 204 No Content responses
+  const result = await fetchDittoAPI(
+    (userId) => `/api/v2/users/${userId}/account`,
+    z.undefined(),
+    { method: "DELETE" }
+  )
 
-    if (response.status === 401) {
-      return new Error("User not logged in")
-    }
-
-    if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to delete account: HTTP ${response.status} - ${errorText}`
-      )
-    }
-
-    return
-  } catch (error) {
-    console.error("Error deleting account:", error)
-    return error instanceof Error ? error : new Error("Unknown error occurred")
+  if (result.err) {
+    return new Error(result.err)
   }
+  return
 }
 
 /**
  * Get conversation count for a user
  */
-export async function getConversationCount(): Promise<
-  ConversationCountResponse | Error
-> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      (userID) => `${BASE_URL}/api/v2/users/${userID}/conversation-count`,
-      { method: "GET" }
-    )
-
-    if (response.status === 401) {
-      return new Error("User not logged in")
-    }
-
-    if (!response.ok) {
-      const errorText = await response.text()
-      return new Error(
-        `Failed to get conversation count: HTTP ${response.status} - ${errorText}`
-      )
-    }
-
-    const data = await response.json()
-    const validatedData = ConversationCountResponseSchema.safeParse(data)
-    if (!validatedData.success) {
-      console.error("Validation error:", validatedData.error)
-      return new Error("Invalid response from server")
-    }
-
-    return validatedData.data
-  } catch (error) {
-    console.error("Error getting conversation count:", error)
-    return error instanceof Error ? error : new Error("Unknown error occurred")
-  }
+export function getConversationCount() {
+  return fetchDittoAPIOrThrow(
+    (userId) => `/api/v2/users/${userId}/conversation-count`,
+    ConversationCountResponseSchema
+  )
 }

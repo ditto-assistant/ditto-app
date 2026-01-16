@@ -14,29 +14,28 @@ import {
   onCleanup,
   useContext,
 } from "solid-js"
-import { Memory } from "@/api/getMemories"
-import { cancelPrompt, type PromptV2Content } from "@/api/LLM"
-import { BASE_URL } from "@/firebaseConfig"
+import { z } from "zod"
+import { ContentV2 } from "@/api/getMemories"
+import { cancelPrompt, type PromptV2Content, ToolCallInfo } from "@/api/LLM"
+import { Memory, MemorySchema } from "@/api/memories"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   type MemoryUpdatedEventDetail,
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
 import { useAuth } from "./useAuth"
-import { useToken } from "./useToken"
 
-interface ConversationResponse {
-  items: Memory[]
-  nextCursor: string
-}
+// Zod schema for conversation list response
+export const ConversationResponseSchema = z.object({
+  items: z.array(MemorySchema),
+  nextCursor: z.string(),
+})
+type ConversationResponse = z.infer<typeof ConversationResponseSchema>
 
 // Query key factory for consistent cache keys
-const conversationKeys = {
-  all: ["conversations"] as const,
-  list: (uid: string) => [...conversationKeys.all, uid] as const,
-}
-
-import { ContentV2 } from "@/api/getMemories"
-import { ToolCallInfo } from "@/api/LLM"
+export const conversationKeys = {
+  list: (uid: string) => ["conversations", uid] as const,
+} as const
 
 export interface OptimisticMemory extends Omit<Memory, "prompt" | "response"> {
   isOptimistic?: boolean
@@ -88,7 +87,7 @@ interface ConversationContextType {
 const ConversationContext = createContext<ConversationContextType | null>(null)
 
 export function ConversationProvider(props: { children: JSX.Element }) {
-  const { user, getToken } = useAuth()
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const [optimisticMessage, setOptimisticMessage] =
     createSignal<OptimisticMemory | null>(null)
@@ -105,29 +104,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const query = useInfiniteQuery<ConversationResponse>(() => ({
     queryKey: conversationKeys.list(user()?.uid ?? ""),
     queryFn: async ({ pageParam }) => {
-      const tok = await getToken()
-      if (!tok) {
-        throw new Error("No token found")
-      }
-      if (!user()?.uid) {
+      const uid = user()?.uid
+      if (!uid) {
         throw new Error("No user ID found")
       }
-      const url = new URL(
-        `${BASE_URL}/api/v2/users/${user()!.uid}/conversations`
-      )
-      url.searchParams.set("limit", "5")
+      const params = new URLSearchParams({ limit: "5" })
       if (pageParam) {
-        url.searchParams.set("cursor", pageParam as string)
+        params.set("cursor", pageParam as string)
       }
-      const response = await fetch(url.toString(), {
-        headers: {
-          Authorization: `Bearer ${tok}`,
-        },
-      })
-      if (!response.ok) {
-        throw new Error("Failed to fetch conversations")
-      }
-      return response.json() as Promise<ConversationResponse>
+      return fetchDittoAPIOrThrow(
+        () => `/api/v2/users/${uid}/conversations?${params}`,
+        ConversationResponseSchema
+      )
     },
     initialPageParam: "",
     getNextPageParam: (lastPage: ConversationResponse) =>

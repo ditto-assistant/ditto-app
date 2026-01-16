@@ -2,6 +2,14 @@ import { z } from "zod"
 
 // Discriminated union for proper TypeScript narrowing
 export type Result<T> = { ok: T; err?: never } | { ok?: never; err: string }
+export function unwrapResult<T>(rp: Promise<Result<T>>) {
+  return async () => {
+    const result = await rp
+    if (result.err) throw new Error(result.err)
+    if (!result.ok) throw new Error("No data returned")
+    return result.ok
+  }
+}
 
 // Add UpdateServiceState to common types
 export interface UpdateServiceState {

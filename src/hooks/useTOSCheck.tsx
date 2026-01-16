@@ -18,9 +18,7 @@ export function useTOSCheck(): UseTOSCheckResult {
   const { user } = useAuth()
   const [showTOS, setShowTOS] = createSignal(false)
 
-  const { tos, status, tosLoading, statusLoading } = useTermsOfService(
-    user()?.uid
-  )
+  const { tos, status, tosLoading, statusLoading } = useTermsOfService()
 
   // Check if the user has already accepted the current TOS
   if (

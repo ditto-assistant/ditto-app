@@ -1,18 +1,11 @@
-import { useQuery } from "@tanstack/solid-query"
-import { getSubscriptionTiers, SubscriptionResponse } from "@/api/subscriptions"
+import { SubscriptionResponseSchema } from "@/api/subscriptions"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export function useSubscriptionTiers() {
-  return useQuery<SubscriptionResponse, Error>(() => ({
-    queryKey: ["subscriptionTiers"],
-    queryFn: async () => {
-      const result = await getSubscriptionTiers()
-      if (result.err) {
-        throw new Error(result.err)
-      }
-      if (!result.ok) {
-        throw new Error("No data returned")
-      }
-      return result.ok
-    },
-  }))
+  return useDittoQuery({
+    queryKey: "subscriptionTiers",
+    url: "/api/v2/subscriptions",
+    schema: SubscriptionResponseSchema,
+    requiresAuth: false,
+  })
 }

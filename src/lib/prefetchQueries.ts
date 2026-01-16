@@ -15,9 +15,9 @@ import {
   fetchAssessmentsFromAPI,
   personalityKeys,
 } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
-import { BASE_URL } from "@/firebaseConfig"
+import { ConversationResponseSchema } from "@/hooks/useConversationHistory"
 import { subjectGraphKeys } from "@/hooks/useSubjectGraph"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { queryClient } from "@/lib/queryClient"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -46,11 +46,7 @@ export function prefetchQueries(uid: string) {
     // useMemoryCount - MemoriesDashboard, PersonalityAssessment
     queryClient.prefetchQuery({
       queryKey: ["memory-count", uid],
-      queryFn: async () => {
-        const result = await getConversationCount()
-        if (result instanceof Error) throw result
-        return result
-      },
+      queryFn: getConversationCount,
       staleTime: 5 * 1000,
     })
 
@@ -58,9 +54,7 @@ export function prefetchQueries(uid: string) {
     queryClient.prefetchQuery({
       queryKey: subjectGraphKeys.graph(uid, 7),
       queryFn: async () => {
-        const result = await getTopMemorySubjects(uid, { limit: 7 })
-        if (result.err) throw new Error(result.err)
-        return result.ok ?? { memories: [], details: {}, subjects: [] }
+        return await getTopMemorySubjects({ limit: 7 })
       },
       staleTime: TEN_MINUTES_MS,
     })
@@ -76,11 +70,7 @@ export function prefetchQueries(uid: string) {
     // useSubscriptionTiers - Settings subscription tab
     queryClient.prefetchQuery({
       queryKey: ["subscriptionTiers"],
-      queryFn: async () => {
-        const result = await getSubscriptionTiers()
-        if (result.err) throw new Error(result.err)
-        return result.ok
-      },
+      queryFn: getSubscriptionTiers,
     })
 
     // useConversationHistory - Main chat feed (most critical for page load)
@@ -88,16 +78,14 @@ export function prefetchQueries(uid: string) {
     queryClient.prefetchInfiniteQuery({
       queryKey: ["conversations", uid],
       queryFn: async ({ pageParam }) => {
-        const url = new URL(`${BASE_URL}/api/v2/users/${uid}/conversations`)
-        url.searchParams.set("limit", "5")
+        const params = new URLSearchParams({ limit: "5" })
         if (pageParam) {
-          url.searchParams.set("cursor", pageParam as string)
+          params.set("cursor", pageParam as string)
         }
-        const response = await fetchWithDittoHeaders(url.toString())
-        if (!response.ok) {
-          throw new Error("Failed to fetch conversations")
-        }
-        return response.json()
+        return fetchDittoAPIOrThrow(
+          `/api/v2/users/${uid}/conversations?${params}`,
+          ConversationResponseSchema
+        )
       },
       initialPageParam: "",
       staleTime: FIVE_MINUTES_MS, // Match useConversationHistory staleTime

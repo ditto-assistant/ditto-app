@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
-import { getUser, User } from "@/api/getUser"
+import { User, UserSchema } from "@/api/getUser"
 import {
   UserPreferencesUpdate,
   updateUserPreferences,
 } from "@/api/userPreferences"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 import { ErrorPaymentRequired } from "@/types/errors"
 import { useAuth } from "./useAuth"
 
@@ -12,23 +13,12 @@ import { useAuth } from "./useAuth"
  * Hook to fetch user profile data
  */
 export function useUser() {
-  const { user: authUser } = useAuth()
-
-  return useQuery<User, Error>(() => ({
-    queryKey: ["user", authUser()?.uid],
-    queryFn: async () => {
-      const result = await getUser()
-      if (result.err) {
-        throw new Error(result.err)
-      }
-      if (!result.ok) {
-        throw new Error("No data returned")
-      }
-      return result.ok
-    },
-    enabled: !!authUser()?.uid,
+  return useDittoQuery({
+    queryKey: "user",
+    url: (userId) => `/api/v2/users/${userId}`,
+    schema: UserSchema,
     staleTime: 10 * 60 * 1000, // 10 minutes - user profile data doesn't change frequently
-  }))
+  })
 }
 
 /**
@@ -40,26 +30,14 @@ export function useUserPreferences() {
   const queryClient = useQueryClient()
 
   return useMutation<User, Error, UserPreferencesUpdate>(() => ({
-    mutationFn: async (preferences: UserPreferencesUpdate) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-
-      const result = await updateUserPreferences(user()!.uid, preferences)
-
-      // Check if result is an Error and throw it to trigger onError
-      if (result instanceof Error) {
-        throw result
-      }
-
-      return result
-    },
+    mutationFn: updateUserPreferences,
     onSuccess: (updatedUser) => {
       toast.success("Preferences updated successfully")
       // Directly update user data in cache instead of invalidating
       queryClient.setQueryData(["user", user()?.uid], updatedUser)
     },
     onError: (error) => {
-      // Special handling for payment errors
-      if (error === ErrorPaymentRequired) {
+      if (error.message === ErrorPaymentRequired.message) {
         toast.error("Please add more tokens to your account")
         return
       }

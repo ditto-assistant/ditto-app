@@ -15,62 +15,24 @@ function getBaseURL(dittoEnv: string) {
 
 export const BASE_URL = getBaseURL(MODE)
 
+/**
+ * Legacy routes object - Only keep routes that REQUIRE full URLs.
+ *
+ * These are used for:
+ * - HTML form `action` attributes (Stripe checkout/portal forms)
+ * - External libraries like fetchEventSource that don't use our fetch utilities
+ *
+ * For API calls using fetchWithDittoHeaders, fetchDittoAPI, or useDittoQuery,
+ * use RELATIVE paths instead (e.g., `/api/v2/users/${userId}`).
+ * These utilities automatically prepend BASE_URL.
+ */
 export const routes = {
-  // v1 API
+  // Stripe forms - require full URLs for HTML form action attribute
   checkoutSession: BASE_URL + "/v1/stripe/checkout-session",
   createPortalSession: BASE_URL + "/v1/stripe/portal-session",
 
-  // v2 API
-  promptStatus: (userID: string) =>
-    BASE_URL + `/api/v2/users/${userID}/prompt/status`,
-  promptStop: (userID: string) =>
-    BASE_URL + `/api/v2/users/${userID}/prompt/stop`,
+  // SSE streaming endpoint - used with fetchEventSource which needs full URL
   promptV2: BASE_URL + "/api/v2/prompt",
-
-  // v3 API
-  whatsNewPreferences: (userID: string) =>
-    BASE_URL + `/api/v3/users/${userID}/app-preferences/whats-new`,
-
-  // v4 API - Knowledge Graph
-  kgSubjectsSearch: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/search`,
-  kgTopSubjects: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/top`,
-  kgSubjectPairs: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/pairs`,
-  kgSubjectGraph: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/graph`,
-  kgSubjectById: (userId: string, subjectId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}`,
-
-  // v4 API - Memories
-  memoriesTopSubjects: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/memories/top-subjects`,
-
-  // v4 API - Memory Management
-  kgDeleteMemoryPair: (userId: string, pairId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/pairs/${pairId}`,
-  kgDeleteConversation: (userId: string, conversationId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/conversations/${conversationId}`,
-  kgPatchSubject: (userId: string, subjectId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/kg/subjects/${subjectId}`,
-
-  // v4 API - Pairs
-  pairDetails: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/pairs/details`,
-
-  // v4 API - Personality
-  personalityAssessmentStart: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/personality/assessment`,
-  personalityAssessments: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/personality/assessments`,
-  personalityJobStatus: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/personality/job-status`,
-  personalityRateLimit: (userId: string) =>
-    `${BASE_URL}/api/v4/users/${userId}/personality/rate-limit`,
-
-  // v4 API - Sync
-  kgSyncUser: (userId: string) => `${BASE_URL}/api/v4/users/${userId}/sync`,
 }
 
 // Firebase Configuration

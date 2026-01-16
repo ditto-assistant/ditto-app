@@ -1,16 +1,14 @@
-import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { createMemo } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
-import { routes } from "@/firebaseConfig"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { formatPersonalitySummary } from "@/lib/personalityUtils"
+import { useAuth } from "@/hooks/useAuth"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 import { PersonalityAssessment } from "../types/assessmentTypes"
 
 // Query key factory for consistent cache invalidation
 export const personalityKeys = {
-  all: ["personality"] as const,
   assessments: (userId: string) =>
-    [...personalityKeys.all, "assessments", userId] as const,
+    ["personality", "assessments", userId] as const,
 }
 
 // Cache configuration
@@ -107,62 +105,45 @@ const PersonalityAssessmentsResponseSchema = z.object({
 export async function fetchAssessmentsFromAPI(): Promise<
   PersonalityAssessment[]
 > {
-  const response = await fetchWithDittoHeaders(routes.personalityAssessments, {
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-    },
-  })
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}))
-    throw new Error(
-      errorData.error || `HTTP ${response.status}: ${response.statusText}`
-    )
-  }
-  const rawData: unknown = await response.json()
-  const validated = PersonalityAssessmentsResponseSchema.safeParse(rawData)
-  if (!validated.success) {
-    console.error("Personality assessments validation error:", validated.error)
-    throw new Error("Invalid response format from server")
-  }
-  return validated.data.results.map((r) => r.data)
+  const data = await fetchDittoAPIOrThrow(
+    (userId) => `/api/v4/users/${userId}/personality/assessments`,
+    PersonalityAssessmentsResponseSchema
+  )
+  return data.results.map((r) => r.data)
 }
 
 /**
  * Hook to fetch and manage personality assessments using Solid Query
  * Data is automatically cached in IndexedDB for 24 hours via persist client
  */
-export function usePersonalityAssessments(userId: () => string | undefined) {
+export function usePersonalityAssessments() {
   const queryClient = useQueryClient()
+  const { user } = useAuth()
 
-  const query = useQuery(() => ({
-    queryKey: personalityKeys.assessments(userId() ?? ""),
-    queryFn: fetchAssessmentsFromAPI,
-    enabled: !!userId(),
+  const query = useDittoQuery({
+    queryKey: ["personality", "assessments"],
+    url: (userId) => `/api/v4/users/${userId}/personality/assessments`,
+    schema: PersonalityAssessmentsResponseSchema,
+    transform: (data) => data.results.map((r) => r.data),
+    fallback: [],
     staleTime: TWENTY_FOUR_HOURS,
     gcTime: TWENTY_FOUR_HOURS,
-  }))
-
-  // Memoized personality summary for AI context
-  const personalitySummary = createMemo(() => {
-    const data = query.data
-    if (!data || data.length === 0) return ""
-    return formatPersonalitySummary(data)
   })
 
   // Force refetch from API
   const refetch = () => {
-    return queryClient.invalidateQueries({
-      queryKey: personalityKeys.assessments(userId() ?? ""),
+    const uid = user()?.uid
+    if (!uid) return
+    queryClient.invalidateQueries({
+      queryKey: personalityKeys.assessments(uid),
     })
   }
 
   // Update assessments in cache (for sync completion)
   const updateAssessments = (newAssessments: PersonalityAssessment[]) => {
-    const uid = userId()
-    if (uid) {
-      queryClient.setQueryData(personalityKeys.assessments(uid), newAssessments)
-    }
+    const uid = user()?.uid
+    if (!uid) return
+    queryClient.setQueryData(personalityKeys.assessments(uid), newAssessments)
   }
 
   return {
@@ -175,9 +156,6 @@ export function usePersonalityAssessments(userId: () => string | undefined) {
     },
     get error() {
       return query.error?.message ?? null
-    },
-    get personalitySummary() {
-      return personalitySummary()
     },
     refetch,
     updateAssessments,

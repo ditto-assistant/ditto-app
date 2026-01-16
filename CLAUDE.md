@@ -89,6 +89,67 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
 - **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`)
 - See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns
 
+### useDittoQuery - Preferred Pattern for Data Fetching
+
+Use `useDittoQuery` from `@/lib/useDittoQuery` for all new data fetching hooks. It's a thin wrapper around `useQuery` that eliminates boilerplate:
+
+**Features:**
+- Auto-disabled until user is authenticated (configurable via `requiresAuth: false`)
+- Automatic userId in query key for cache isolation
+- Built-in Zod validation with type inference from schema
+- Uses `fetchWithDittoHeaders` for consistent auth headers
+
+**Basic Usage:**
+```typescript
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import { UserSchema } from "@/api/getUser"
+
+export function useUser() {
+  return useDittoQuery({
+    queryKey: "user",
+    url: (userId) => `/api/v2/users/${userId}`,
+    schema: UserSchema,
+    staleTime: 10 * 60 * 1000,
+  })
+}
+```
+
+**Public Endpoint (No Auth):**
+```typescript
+export function useSubscriptionTiers() {
+  return useDittoQuery({
+    queryKey: "subscriptionTiers",
+    url: "/api/v2/subscriptions",
+    schema: SubscriptionResponseSchema,
+    requiresAuth: false,
+  })
+}
+```
+
+**With Custom Enabled Logic:**
+```typescript
+export function useMemorySearch(searchTerm: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["memory-search", searchTerm()],
+    url: (userId) => `/api/v2/users/${userId}/memories/search?q=${encodeURIComponent(searchTerm())}`,
+    schema: MemorySearchResultSchema,
+    enabled: () => searchTerm().length >= 3,
+    fallback: { results: [], total: 0 },
+  })
+}
+```
+
+**Options Reference:**
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `queryKey` | `string \| unknown[]` | required | Cache key (userId auto-appended if auth required) |
+| `url` | `string \| (userId) => string` | required | API endpoint (relative paths prefixed with BASE_URL) |
+| `schema` | `ZodSchema` | required | Response validation schema |
+| `requiresAuth` | `boolean` | `true` | Whether to require authentication |
+| `enabled` | `boolean \| Accessor<boolean>` | auto | Additional enable condition |
+| `fallback` | `TData` | - | Value to return on validation failure |
+| `staleTime`, `gcTime`, etc. | - | - | Standard solid-query options |
+
 ## Code Style Guidelines
 
 - **Formatting**: 2 spaces, double quotes, ES5 trailing commas
