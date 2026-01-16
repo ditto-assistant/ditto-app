@@ -1040,7 +1040,7 @@ export default function PersonalityAssessmentOverlay() {
                             <Card class="border-0 shadow-lg bg-card pt-0 min-w-0 overflow-hidden">
                               <div
                                 class={cn(
-                                  "h-2 bg-linear-to-r",
+                                  "h-2 w-full bg-linear-to-r",
                                   getAssessmentGradient(
                                     assessment.assessment_id
                                   )

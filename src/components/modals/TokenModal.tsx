@@ -65,7 +65,7 @@ export default function TokenModal() {
             <div class="flex flex-col gap-4 animate-in slide-in-from-bottom-5 duration-300 delay-300">
               <Button
                 onClick={closeModal}
-                class="bg-gradient-to-r from-primary to-blue-400 hover:bg-gradient-to-r hover:from-blue-400 hover:to-primary px-7 py-3 text-lg shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 rounded-lg"
+                class="bg-linear-to-r from-primary to-blue-400 hover:bg-linear-to-r hover:from-blue-400 hover:to-primary px-7 py-3 text-lg shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 rounded-lg"
               >
                 Close
               </Button>
@@ -117,7 +117,7 @@ export default function TokenModal() {
                     class={cn(
                       "grid grid-cols-[80px_1fr_80px] items-center p-4 rounded-lg cursor-pointer bg-background-darker transition-all duration-200 box-border w-full border border-transparent shadow-sm hover:-translate-y-0.5 hover:shadow-md hover:border-primary animate-in slide-in-from-left duration-300",
                       price === amount() &&
-                        "bg-gradient-to-r from-primary/20 to-blue-400/20 scale-[1.02] shadow-md",
+                        "bg-linear-to-r from-primary/20 to-blue-400/20 scale-[1.02] shadow-md",
                       { "delay-100": index() === 0 },
                       { "delay-200": index() === 1 },
                       { "delay-300": index() === 2 },

@@ -106,7 +106,7 @@ export default function ComposeModal() {
               variant="default"
               size="default"
               class={cn(
-                "bg-gradient-to-r from-primary to-blue-400",
+                "bg-linear-to-r from-primary to-blue-400",
                 "flex items-center gap-2",
                 "h-10 px-6"
               )}
