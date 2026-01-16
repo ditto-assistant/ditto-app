@@ -760,7 +760,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         {props.children}
       </div>
 
-      {showScrollToBottom() && (
+      <Show when={showScrollToBottom()}>
         <button
           ref={scrollButtonRef}
           class={`follow-button ${
@@ -802,7 +802,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
               : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION}
           </span>
         </button>
-      )}
+      </Show>
     </div>
   )
 }

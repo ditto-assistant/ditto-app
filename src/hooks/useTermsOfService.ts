@@ -40,6 +40,7 @@ export function useTermsOfService(
       return result
     },
     staleTime: 24 * 60 * 60 * 1000, // 24 hours - TOS documents are immutable
+    gcTime: 24 * 60 * 60 * 1000, // match staleTime to prevent early GC
   }))
 
   // Query to check TOS acceptance status

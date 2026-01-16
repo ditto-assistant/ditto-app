@@ -21,6 +21,6 @@ export function prefetchModals() {
     requestIdleCallback(prefetch)
   } else {
     // Fallback for Safari: prefetch quickly after initial render
-    setTimeout(prefetch, 100)
+    setTimeout(prefetch, 300)
   }
 }

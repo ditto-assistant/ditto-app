@@ -1047,7 +1047,7 @@ export default function PersonalityAssessmentOverlay() {
                                 )}
                               />
                               {/* Collapsible Header - clickable to toggle */}
-                              <button
+                              <Button
                                 type="button"
                                 class="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-b-lg"
                                 onClick={() => toggleCard(index())}
@@ -1110,7 +1110,7 @@ export default function PersonalityAssessmentOverlay() {
                                     </div>
                                   </div>
                                 </CardHeader>
-                              </button>
+                              </Button>
 
                               {/* Collapsible Content */}
                               <div

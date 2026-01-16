@@ -134,6 +134,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       lastPage.nextCursor || undefined,
     enabled: !!user()?.uid,
     staleTime: 5 * 60 * 1000, // 5 minutes - conversations don't update frequently
+    maxPages: 10, // limits cache to ~50 conversations
+    // Performance: Show cached data immediately without blocking on refetch
+    placeholderData: (previousData) => previousData,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   }))
 
   // Progressive reveal: track how many pages to display (start with 1 = newest page only)

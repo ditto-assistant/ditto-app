@@ -144,7 +144,7 @@ export default function SendMessage(props: SendMessageProps) {
     queryFn: () => getStreamStatus(authUser()!.uid),
     enabled: !!authUser()?.uid && !isWaitingForResponse(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
-    staleTime: 0, // Always refetch when enabled
+    staleTime: 1000, // 1 seconda
   }))
 
   // Detect orphaned streams on page load/refresh
@@ -153,7 +153,7 @@ export default function SendMessage(props: SendMessageProps) {
   // Completion is handled by the prompt() callback, not this effect
   createEffect(
     on(
-      () => streamStatusQuery.data,
+      () => !streamStatusQuery.isLoading && streamStatusQuery.data,
       (status) => {
         if (!status) return
 
@@ -950,7 +950,7 @@ export default function SendMessage(props: SendMessageProps) {
                   </Tooltip>
 
                   {/* Camera button - only shown if camera is available */}
-                  {hasCamera() && (
+                  <Show when={hasCamera()}>
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Button
@@ -969,7 +969,7 @@ export default function SendMessage(props: SendMessageProps) {
                         {isUploading() ? "Uploading files..." : "Camera"}
                       </TooltipContent>
                     </Tooltip>
-                  )}
+                  </Show>
 
                   {/* Media dropdown menu */}
                   <DropdownMenu>

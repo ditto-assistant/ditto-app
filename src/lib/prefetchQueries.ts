@@ -5,6 +5,7 @@
  * - MemoriesDashboardModal (useSubjectGraph, useMemoryCount)
  * - PersonalityAssessmentModal (usePersonalityAssessments, useMemoryCount)
  * - Settings (useUser, useSubscriptionTiers)
+ * - Main chat (useConversationHistory) - most critical for page load
  */
 import { getUser } from "@/api/getUser"
 import { getTopMemorySubjects } from "@/api/memories"
@@ -14,15 +15,20 @@ import {
   fetchAssessmentsFromAPI,
   personalityKeys,
 } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
+import { BASE_URL } from "@/firebaseConfig"
 import { subjectGraphKeys } from "@/hooks/useSubjectGraph"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { queryClient } from "@/lib/queryClient"
 
+const FIVE_MINUTES_MS = 5 * 60 * 1000
 const TEN_MINUTES_MS = 1000 * 60 * 10
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000
 
 /**
  * Prefetch strategic queries after user authentication.
  * Uses requestIdleCallback to avoid blocking critical resources.
+ *
+ * @param uid - User ID
  */
 export function prefetchQueries(uid: string) {
   const prefetch = () => {
@@ -64,6 +70,7 @@ export function prefetchQueries(uid: string) {
       queryKey: personalityKeys.assessments(uid),
       queryFn: fetchAssessmentsFromAPI,
       staleTime: TWENTY_FOUR_HOURS_MS,
+      gcTime: TWENTY_FOUR_HOURS_MS, // match staleTime to prevent early GC
     })
 
     // useSubscriptionTiers - Settings subscription tab
@@ -74,6 +81,26 @@ export function prefetchQueries(uid: string) {
         if (result.err) throw new Error(result.err)
         return result.ok
       },
+    })
+
+    // useConversationHistory - Main chat feed (most critical for page load)
+    // Query key matches conversationKeys.list(uid) in useConversationHistory.tsx
+    queryClient.prefetchInfiniteQuery({
+      queryKey: ["conversations", uid],
+      queryFn: async ({ pageParam }) => {
+        const url = new URL(`${BASE_URL}/api/v2/users/${uid}/conversations`)
+        url.searchParams.set("limit", "5")
+        if (pageParam) {
+          url.searchParams.set("cursor", pageParam as string)
+        }
+        const response = await fetchWithDittoHeaders(url.toString())
+        if (!response.ok) {
+          throw new Error("Failed to fetch conversations")
+        }
+        return response.json()
+      },
+      initialPageParam: "",
+      staleTime: FIVE_MINUTES_MS, // Match useConversationHistory staleTime
     })
   }
 

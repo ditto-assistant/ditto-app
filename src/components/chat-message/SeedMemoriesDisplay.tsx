@@ -1,6 +1,5 @@
 import { ChevronDown, ChevronRight, Eye } from "lucide-solid"
 import {
-  Accessor,
   Component,
   createMemo,
   createSignal,
@@ -9,6 +8,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore } from "solid-js/store"
 import {
   Collapsible,
   CollapsibleContent,
@@ -36,8 +36,8 @@ interface MemoryNodeData {
 interface MemoryNodeProps {
   pairID: string
   depth: number
-  memoryMap: Accessor<Map<string, MemoryNodeData>>
-  expandedNodes: Accessor<Set<string>>
+  memoryMap: () => Map<string, MemoryNodeData>
+  expandedNodes: Record<string, boolean>
   isLoading: (pairID: string) => boolean
   onToggleExpansion: (pairID: string) => void
   onViewMemory: (pairID: string) => void
@@ -47,8 +47,7 @@ interface MemoryNodeProps {
 const MemoryNode: Component<MemoryNodeProps> = (props) => {
   const node = () => props.memoryMap().get(props.pairID)
   const hasChildren = () => (node()?.children.length ?? 0) > 0
-  // Read signals inside reactive expressions, not outside
-  const isNodeExpanded = () => props.expandedNodes().has(props.pairID)
+  const isNodeExpanded = () => props.expandedNodes[props.pairID] === true
   const isNodeLoading = () => props.isLoading(props.pairID)
 
   return (
@@ -128,7 +127,9 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
 export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   const { viewMemory, isLoading } = useMemoryViewer()
   const [isExpanded, setIsExpanded] = createSignal(false) // Default to collapsed
-  const [expandedNodes, setExpandedNodes] = createSignal<Set<string>>(new Set())
+  const [expandedNodes, setExpandedNodes] = createStore<
+    Record<string, boolean>
+  >({})
 
   // Build parent/child tree structure
   const memoryTree = createMemo(() => {
@@ -161,15 +162,7 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   })
 
   const toggleNodeExpansion = (pairID: string) => {
-    setExpandedNodes((prev) => {
-      const next = new Set(prev)
-      if (next.has(pairID)) {
-        next.delete(pairID)
-      } else {
-        next.add(pairID)
-      }
-      return next
-    })
+    setExpandedNodes(pairID, (prev) => !prev)
   }
 
   // Create accessor for memoryMap to pass to child components

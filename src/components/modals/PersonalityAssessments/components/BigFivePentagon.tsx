@@ -6,8 +6,9 @@ interface BigFivePentagonProps {
   results: BigFiveResults
 }
 
-export const BigFivePentagon = ({ results }: BigFivePentagonProps) => {
-  const dimensions = Object.entries(results.dimension_scores || {})
+export const BigFivePentagon = (props: BigFivePentagonProps) => {
+  // Make dimensions a getter for reactivity
+  const dimensions = () => Object.entries(props.results.dimension_scores || {})
   const size = 120
   const center = size / 2
   const radius = 35
@@ -46,7 +47,8 @@ export const BigFivePentagon = ({ results }: BigFivePentagonProps) => {
     return labels[key] || key.charAt(0).toUpperCase()
   }
 
-  const scores = dimensions.map(([_, dim]) => dim.score)
+  // Make scores a getter for reactivity
+  const scores = () => dimensions().map(([_, dim]) => dim.score)
 
   return (
     <div class="flex flex-col items-center gap-2">
@@ -55,7 +57,9 @@ export const BigFivePentagon = ({ results }: BigFivePentagonProps) => {
         height={size}
         class="drop-shadow-sm"
         role="img"
-        aria-label={`Big Five personality pentagon showing scores: ${dimensions.map(([key, dim]) => `${key}: ${dim.score.toFixed(1)}`).join(", ")}`}
+        aria-label={`Big Five personality pentagon showing scores: ${dimensions()
+          .map(([key, dim]) => `${key}: ${dim.score.toFixed(1)}`)
+          .join(", ")}`}
       >
         <title>Big Five Personality Pentagon Chart</title>
 
@@ -70,7 +74,7 @@ export const BigFivePentagon = ({ results }: BigFivePentagonProps) => {
 
         {/* Data polygon */}
         <polygon
-          points={getPolygonPoints(scores)}
+          points={getPolygonPoints(scores())}
           fill="rgb(59 130 246)"
           fill-opacity="0.3"
           stroke="rgb(59 130 246)"
@@ -78,7 +82,7 @@ export const BigFivePentagon = ({ results }: BigFivePentagonProps) => {
         />
 
         {/* Dimension labels */}
-        <For each={dimensions}>
+        <For each={dimensions()}>
           {([key, _dim], index) => {
             const angle = (index() * 2 * Math.PI) / 5 - Math.PI / 2
             const labelRadius = radius + 15
@@ -104,7 +108,7 @@ export const BigFivePentagon = ({ results }: BigFivePentagonProps) => {
       </svg>
 
       <div class="flex flex-wrap gap-1 justify-center text-xs">
-        <For each={dimensions}>
+        <For each={dimensions()}>
           {([key, dim]) => (
             <Badge variant="outline" class="text-xs px-1.5 py-0.5">
               {getDimensionLabel(key)}: {dim.score.toFixed(1)}

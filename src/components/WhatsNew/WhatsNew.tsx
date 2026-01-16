@@ -1,4 +1,4 @@
-import { Component } from "solid-js"
+import { Component, mergeProps, Show } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { version as appVersion } from "../../../package.json"
 import "./WhatsNew.css"
@@ -102,23 +102,30 @@ interface WhatsNewProps {
   version?: string
 }
 
-const WhatsNew = ({ version = appVersion }: WhatsNewProps) => {
-  // Find the component for the current version
-  const VersionComponent = versionComponents[version]
+const WhatsNew = (rawProps: WhatsNewProps) => {
+  const props = mergeProps({ version: appVersion }, rawProps)
 
-  // If no component exists for this version, show a generic message
-  const content = VersionComponent ? (
-    <VersionComponent />
-  ) : (
-    <div class="whats-new-generic">
-      <p>Welcome to Ditto version {version}!</p>
-      <p>Check back later for detailed release notes.</p>
-    </div>
-  )
+  // Find the component for the current version (reactive getter)
+  const VersionComponent = () => versionComponents[props.version]
 
   return (
-    <Modal id="whatsNew" title={`What's New in v${version}`}>
-      <div class="whats-new-content">{content}</div>
+    <Modal id="whatsNew" title={`What's New in v${props.version}`}>
+      <div class="whats-new-content">
+        <Show
+          when={VersionComponent()}
+          fallback={
+            <div class="whats-new-generic">
+              <p>Welcome to Ditto version {props.version}!</p>
+              <p>Check back later for detailed release notes.</p>
+            </div>
+          }
+        >
+          {(Component) => {
+            const Comp = Component()
+            return <Comp />
+          }}
+        </Show>
+      </div>
     </Modal>
   )
 }
