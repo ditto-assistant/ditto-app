@@ -77,6 +77,26 @@
 - **Icons**: Use Lucide React for icons (`import { Icon } from "lucide-react"`)
 - **Toasts**: Use Sonner for toast notifications (`import { toast } from "sonner"`)
 
+## Styling Tips
+
+- **Tailwind v4 Gradient Syntax**: Use `bg-linear-to-r` (not `bg-gradient-to-r`) for gradients
+  ```typescript
+  // ❌ Old Tailwind v3 syntax
+  class="bg-gradient-to-r from-blue-500 to-blue-600"
+
+  // ✅ Tailwind v4 syntax
+  class="bg-linear-to-r from-blue-500 to-blue-600"
+  ```
+- **Button as Clickable Wrapper**: When using `<Button>` as a clickable container (not a styled button), use `variant="ghost"` with reset classes:
+  ```typescript
+  // ❌ Default Button adds bg-primary background
+  <Button class="w-full">...</Button>
+
+  // ✅ Ghost variant with reset for transparent clickable area
+  <Button variant="ghost" class="w-full p-0 h-auto">...</Button>
+  ```
+- **Full-Width Elements in Flex Containers**: Always add `w-full` to elements that should span full width, even in `flex-col` containers where stretch is default
+
 ## UI Migration Best Practices
 
 - **Preservation of Scroll Behavior**: For components with complex scroll behavior (like ChatFeed):

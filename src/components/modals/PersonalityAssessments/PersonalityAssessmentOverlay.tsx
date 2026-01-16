@@ -1049,7 +1049,8 @@ export default function PersonalityAssessmentOverlay() {
                               {/* Collapsible Header - clickable to toggle */}
                               <Button
                                 type="button"
-                                class="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-b-lg"
+                                variant="ghost"
+                                class="w-full text-left p-0 h-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-b-lg"
                                 onClick={() => toggleCard(index())}
                                 onKeyDown={(e) => {
                                   if (e.key === "Enter" || e.key === " ") {
