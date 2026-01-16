@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   AudioLines,
   Bot,
@@ -136,6 +136,12 @@ export default function SendMessage(props: SendMessageProps) {
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
   )
 
+  // Track if we detected stream via polling (not started locally)
+  // Used to know if we should reset state when backend says !isStreaming
+  const [streamDetectedViaPolling, setStreamDetectedViaPolling] =
+    createSignal(false)
+  const queryClient = useQueryClient()
+
   // Check stream status using query with placeholder data (non-blocking)
   // Only enabled when NOT waiting - used to detect existing streams on page load/refresh
   // When we ARE waiting, completion is handled by the prompt() callback, no polling needed
@@ -150,7 +156,6 @@ export default function SendMessage(props: SendMessageProps) {
   // Detect orphaned streams on page load/refresh
   // Uses on() to only track query data changes - callback body is untracked
   // This prevents stale cached data from resetting local state after handleSubmit
-  // Completion is handled by the prompt() callback, not this effect
   createEffect(
     on(
       () => !streamStatusQuery.isLoading && streamStatusQuery.data,
@@ -160,13 +165,25 @@ export default function SendMessage(props: SendMessageProps) {
         // Skip placeholder data - only react to real backend responses
         if (streamStatusQuery.isPlaceholderData) return
 
-        // Only sync FROM backend: detect existing stream on page load/refresh
+        // Detect existing stream on page load/refresh (polling-based detection)
         // If backend says streaming but we don't know about it locally, sync up
         if (status.isStreaming && !isWaitingForResponse()) {
           setIsWaitingForResponse(true)
+          setStreamDetectedViaPolling(true) // Mark as polling-detected
         }
-        // NOTE: We intentionally do NOT reset state when !status.isStreaming
-        // Completion is handled by the prompt() callback in handleSubmit
+
+        // Reset state when stream completes (only for polling-detected streams)
+        // Device that started the stream handles completion via SSE callback
+        if (
+          !status.isStreaming &&
+          isWaitingForResponse() &&
+          streamDetectedViaPolling()
+        ) {
+          setIsWaitingForResponse(false)
+          setStreamDetectedViaPolling(false)
+          // Refetch conversation history to get the new message
+          queryClient.invalidateQueries({ queryKey: ["conversations"] })
+        }
       },
       { defer: true } // Don't run on initial mount before query fetches
     )
@@ -331,6 +348,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
 
     setIsWaitingForResponse(true)
+    setStreamDetectedViaPolling(false) // We started this locally, not via polling
 
     // Capture message value before any async operations or state changes
     const messageText = message()

@@ -8,7 +8,7 @@ interface PromptData {
 }
 
 export interface PromptStorageData {
-  promptData: PromptData | null
+  promptData: PromptData | undefined
   isLoading: boolean
   error: Error | null
   savePrompt: (prompt: string) => void
@@ -63,7 +63,9 @@ export function usePromptStorage(): PromptStorageData {
   // Use getters to maintain SolidJS reactivity
   return {
     get promptData() {
-      return query.data ?? null
+      // Return undefined when not loaded (don't coerce to null)
+      // ComposeContext checks `data !== undefined` to know when query has loaded
+      return query.data
     },
     get isLoading() {
       return query.isLoading

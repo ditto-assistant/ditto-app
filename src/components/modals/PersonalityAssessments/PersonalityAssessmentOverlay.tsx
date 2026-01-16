@@ -1061,56 +1061,38 @@ export default function PersonalityAssessmentOverlay() {
                                 aria-expanded={expandedCards[index()]}
                                 aria-controls={`card-content-${index()}`}
                               >
-                                <CardHeader class="pb-3 hover:bg-muted/30 transition-colors">
-                                  <div class="flex items-center justify-between gap-3">
-                                    <div class="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                                      <div
-                                        class={cn(
-                                          "p-2 sm:p-3 rounded-xl bg-linear-to-r text-white shadow-lg shrink-0",
-                                          getAssessmentGradient(
-                                            assessment.assessment_id
-                                          )
-                                        )}
-                                      >
-                                        {getInsightIcon(
-                                          assessment.assessment_id
-                                        )}
-                                      </div>
-                                      <div class="flex-1 min-w-0">
-                                        <CardTitle class="text-lg sm:text-xl font-bold text-foreground">
-                                          {getFriendlyAssessmentName(
-                                            assessment.assessment_id
-                                          )}
-                                        </CardTitle>
-                                        <p class="text-muted-foreground mt-1 text-xs sm:text-sm">
-                                          {getFriendlyDescription(
-                                            assessment.assessment_id
-                                          )}
-                                        </p>
-                                      </div>
-                                    </div>
-                                    <div class="flex items-center gap-2 shrink-0">
-                                      <Show when={!expandedCards[index()]}>
-                                        <div class="hidden sm:flex items-center gap-1 px-2 py-1 bg-muted/50 rounded-full">
-                                          <Sparkles class="h-3 w-3 text-primary" />
-                                          <span class="text-xs font-medium text-muted-foreground">
-                                            Tap to view
-                                          </span>
-                                        </div>
-                                      </Show>
-                                      <div
-                                        class={cn(
-                                          "p-1 rounded-full transition-transform duration-200",
-                                          expandedCards[index()]
-                                            ? "rotate-180"
-                                            : ""
-                                        )}
-                                      >
-                                        <ChevronDown class="h-5 w-5 text-muted-foreground" />
-                                      </div>
-                                    </div>
+                                <div class="flex items-center gap-2 sm:gap-3 p-3 sm:p-4 hover:bg-muted/30 transition-colors">
+                                  <div
+                                    class={cn(
+                                      "p-2 rounded-xl bg-linear-to-r text-white shadow-lg shrink-0",
+                                      getAssessmentGradient(
+                                        assessment.assessment_id
+                                      )
+                                    )}
+                                  >
+                                    {getInsightIcon(assessment.assessment_id)}
                                   </div>
-                                </CardHeader>
+                                  <div class="flex-1 min-w-0">
+                                    <h3 class="text-base sm:text-lg font-bold text-foreground truncate">
+                                      {getFriendlyAssessmentName(
+                                        assessment.assessment_id
+                                      )}
+                                    </h3>
+                                    <p class="text-muted-foreground mt-0.5 text-xs sm:text-sm truncate">
+                                      {getFriendlyDescription(
+                                        assessment.assessment_id
+                                      )}
+                                    </p>
+                                  </div>
+                                  <div
+                                    class={cn(
+                                      "p-1 rounded-full transition-transform duration-200 shrink-0",
+                                      expandedCards[index()] ? "rotate-180" : ""
+                                    )}
+                                  >
+                                    <ChevronDown class="h-5 w-5 text-muted-foreground" />
+                                  </div>
+                                </div>
                               </Button>
 
                               {/* Collapsible Content */}
