@@ -136,26 +136,26 @@ export default function SendMessage(props: SendMessageProps) {
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
   )
 
-  // Track if we detected stream via polling (not started locally)
-  // Used to know if we should reset state when backend says !isStreaming
-  const [streamDetectedViaPolling, setStreamDetectedViaPolling] =
-    createSignal(false)
+  // Track if THIS device has an active SSE stream from /v1/prompt
+  // Different from isWaitingForResponse which is UI state (loading indicator)
+  // Query polling should continue when !isLocalStreamActive (other device may be streaming)
+  const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
   const queryClient = useQueryClient()
 
   // Check stream status using query with placeholder data (non-blocking)
-  // Only enabled when NOT waiting - used to detect existing streams on page load/refresh
-  // When we ARE waiting, completion is handled by the prompt() callback, no polling needed
+  // Only disabled when THIS device is streaming (has SSE connection)
+  // Other devices need to keep polling to detect stream completion
   const streamStatusQuery = useQuery(() => ({
     queryKey: ["stream-status", authUser()?.uid],
     queryFn: () => getStreamStatus(authUser()!.uid),
-    enabled: !!authUser()?.uid && !isWaitingForResponse(),
+    enabled: !!authUser()?.uid && !isLocalStreamActive(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
-    staleTime: 1000, // 1 seconda
+    staleTime: 1000, // 1 second - keep polling for changes
   }))
 
-  // Detect orphaned streams on page load/refresh
-  // Uses on() to only track query data changes - callback body is untracked
-  // This prevents stale cached data from resetting local state after handleSubmit
+  // Sync stream status from backend polling
+  // - Detects streams started on other devices
+  // - Handles completion for streams detected via polling
   createEffect(
     on(
       () => !streamStatusQuery.isLoading && streamStatusQuery.data,
@@ -165,22 +165,20 @@ export default function SendMessage(props: SendMessageProps) {
         // Skip placeholder data - only react to real backend responses
         if (streamStatusQuery.isPlaceholderData) return
 
-        // Detect existing stream on page load/refresh (polling-based detection)
-        // If backend says streaming but we don't know about it locally, sync up
+        // Detect active stream (started on this or another device)
         if (status.isStreaming && !isWaitingForResponse()) {
           setIsWaitingForResponse(true)
-          setStreamDetectedViaPolling(true) // Mark as polling-detected
         }
 
-        // Reset state when stream completes (only for polling-detected streams)
-        // Device that started the stream handles completion via SSE callback
+        // Reset state when stream completes (for streams detected via polling)
+        // Local streams handle completion via SSE callback, but this also fires
+        // which is fine - idempotent state reset
         if (
           !status.isStreaming &&
           isWaitingForResponse() &&
-          streamDetectedViaPolling()
+          !isLocalStreamActive()
         ) {
           setIsWaitingForResponse(false)
-          setStreamDetectedViaPolling(false)
           // Refetch conversation history to get the new message
           queryClient.invalidateQueries({ queryKey: ["conversations"] })
         }
@@ -194,6 +192,7 @@ export default function SendMessage(props: SendMessageProps) {
       devLog("🛑 [SendMessage] Stopping response generation")
       cancelPrompt()
       toast.info("Response generation stopped")
+      setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
       if (!user.isLoading) {
         user.refetch()
@@ -348,7 +347,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
 
     setIsWaitingForResponse(true)
-    setStreamDetectedViaPolling(false) // We started this locally, not via polling
+    setIsLocalStreamActive(true) // This device is now streaming via SSE
 
     // Capture message value before any async operations or state changes
     const messageText = message()
@@ -513,6 +512,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       // Immediately reset waiting state when prompt completes
+      setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
 
       // Invalidate conversation count so frontend stays in sync
@@ -521,6 +521,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (error === ErrorPaymentRequired) {
         toast.error("Please upgrade to a paid plan to continue")
         setPaymentError(true)
+        setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
           user.refetch()
@@ -578,6 +579,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
         blobUrlsRef.clear()
         // Reset waiting state on error (but not on cancellation)
+        setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
           user.refetch()

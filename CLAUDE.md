@@ -77,6 +77,30 @@
 - **Icons**: Use Lucide React for icons (`import { Icon } from "lucide-react"`)
 - **Toasts**: Use Sonner for toast notifications (`import { toast } from "sonner"`)
 
+## Accessibility
+
+**We always build with accessibility in mind.** Every component should be usable by everyone.
+
+- **Semantic HTML First**: Use proper elements (`<button>`, `<h1>`-`<h6>`, `<nav>`, `<main>`) over generic `<div>`s. Screen readers rely on semantic structure.
+- **Keyboard Navigation**: All interactive elements must be keyboard accessible. Use `tabindex`, `onKeyDown` handlers, and focus management.
+- **ARIA Attributes**: Add `aria-label`, `aria-expanded`, `aria-controls`, `aria-describedby` where semantic HTML isn't enough.
+- **Focus Indicators**: Never remove focus outlines without providing an alternative. Use `focus-visible:` utilities.
+- **Color Contrast**: Ensure text meets WCAG contrast ratios. Don't rely on color alone to convey meaning.
+- **Interactive Targets**: Buttons and links should have adequate touch/click targets (min 44x44px on mobile).
+
+```typescript
+// ❌ Inaccessible - div with click handler, no keyboard support
+<div onClick={handleClick}>Click me</div>
+
+// ✅ Accessible - semantic button with proper attributes
+<button onClick={handleClick} aria-expanded={isOpen}>
+  Click me
+</button>
+
+// ✅ Accessible - heading hierarchy for screen reader navigation
+<h3 class="text-lg font-bold">{title}</h3>  // Not <div class="text-lg font-bold">
+```
+
 ## Styling Tips
 
 - **Tailwind v4 Gradient Syntax**: Use `bg-linear-to-r` (not `bg-gradient-to-r`) for gradients
