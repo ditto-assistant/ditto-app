@@ -50,6 +50,32 @@
   - Modal windows automatically close when not needed, avoiding state persistence issues
 - **Component Composition**: UI built through composition of smaller components
 
+## State Management Patterns
+
+### Don't Merge Distinct Boolean States
+
+When two boolean conditions seem similar but have different sources or semantics, keep them as separate signals. Merging them into one boolean can hide important state distinctions.
+
+**Example**: Stream status tracking in `SendMessage.tsx`
+```typescript
+// ❌ Bad: One boolean hides important distinction
+const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
+// Problem: Can't tell if THIS device is streaming (has SSE) vs detected via polling
+
+// ✅ Good: Separate states for different sources
+const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)  // THIS device has SSE
+const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)  // UI loading state
+
+// Now query can stay enabled for polling when !isLocalStreamActive
+// even while isWaitingForResponse is true (detected stream from other device)
+enabled: !!authUser()?.uid && !isLocalStreamActive()
+```
+
+**When to split states**:
+- Different sources (local action vs polling vs SSE)
+- Different lifecycles (one resets on completion, other resets on navigation)
+- Different consumers need different behaviors based on the distinction
+
 ## Solid Query
 
 - **Suspense by default**: Unlike React Query, Solid Query suspends automatically when accessing `.data` inside a Suspense boundary. Always guard `.data` access with `.isLoading` check to prevent unintended suspension:
