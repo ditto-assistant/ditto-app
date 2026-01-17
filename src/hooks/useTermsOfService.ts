@@ -43,6 +43,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     url: (userId) => `/api/v2/users/${userId}/tos-status`,
     schema: TOSAcceptanceStatusSchema,
     refetchOnWindowFocus: false,
+    staleTime: 5 * 60 * 1000, // 5 minutes
   })
 
   // Mutation to accept the Terms of Service

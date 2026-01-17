@@ -150,7 +150,8 @@ export default function SendMessage(props: SendMessageProps) {
     queryFn: () => getStreamStatus(authUser()!.uid),
     enabled: !!authUser()?.uid && !isLocalStreamActive(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
-    staleTime: 1000, // 1 second - keep polling for changes
+    refetchInterval: 1000, // Poll every 1 second for cross-device stream detection
+    refetchIntervalInBackground: false, // Don't poll when tab is hidden
   }))
 
   // Sync stream status from backend polling
