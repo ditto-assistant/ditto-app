@@ -37,7 +37,7 @@ export const conversationKeys = {
   list: (uid: string) => ["conversations", uid] as const,
 } as const
 
-export interface OptimisticMemory extends Omit<Memory, "prompt" | "response"> {
+export interface OptimisticMemory extends Memory {
   isOptimistic?: boolean
   // Progressive image generation support
   generatedImagePartial?: string

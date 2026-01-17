@@ -1,7 +1,6 @@
-import { createSignal } from "solid-js"
+import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
-import { useAuth } from "@/hooks/useAuth"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 
 /**
@@ -10,40 +9,19 @@ import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
  * and MarkdownRenderer into a single reusable hook.
  */
 export function useMemoryViewer() {
-  const { user } = useAuth()
-  const [loadingIds, setLoadingIds] = createSignal<Set<string>>(new Set())
-
-  const isLoading = (pairID: string) => loadingIds().has(pairID)
-
+  const [loadingIds, setLoadingIds] = createStore<Record<string, boolean>>({})
+  const isLoading = (pairID: string) => loadingIds[pairID] ?? false
   const viewMemory = async (pairID: string) => {
-    const currentUser = user()
-    if (!currentUser?.uid) {
-      toast.error("You must be logged in to view memories")
-      return
-    }
-
-    setLoadingIds((prev) => new Set(prev).add(pairID))
+    setLoadingIds(pairID, true)
     try {
       const memoryResult = await fetchSingleMemory(pairID)
-      if (memoryResult.err) {
-        toast.error(memoryResult.err)
-        console.error(memoryResult.err)
-        return
-      }
-      if (memoryResult.ok) {
-        setPendingMemory(memoryResult.ok)
-      }
+      setPendingMemory(memoryResult)
     } catch (error) {
-      console.error("Error fetching memory:", error)
-      const errorMessage =
-        error instanceof Error ? error.message : "Failed to load memory"
+      const errorMessage = `Failed to load memory: ${error}`
+      console.error(errorMessage)
       toast.error(errorMessage)
     } finally {
-      setLoadingIds((prev) => {
-        const next = new Set(prev)
-        next.delete(pairID)
-        return next
-      })
+      setLoadingIds(pairID, false)
     }
   }
 

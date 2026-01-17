@@ -44,12 +44,7 @@ export interface ContentV2 {
 
 export interface Memory {
   id: string
-  score: number
   timestamp: Date
-  vector_distance: number
-  depth: number
-  similarity?: number // For KG pairs data
-  children?: Memory[]
   // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
   input?: ContentV2[]
   output?: ContentV2[]
@@ -59,7 +54,9 @@ export interface Memory {
     preview?: string
     timestamp?: string
   }> // Seed memory IDs (pairIDs only) used as context
-  // Image support fields
-  hasImages?: boolean
-  imageUrls?: string[]
+  // Fields populated by memory search endpoints (not single memory fetch)
+  score?: number
+  vector_distance?: number
+  depth?: number
+  children?: Memory[]
 }
