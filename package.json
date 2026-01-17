@@ -69,7 +69,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "generate:whats-new": "bun scripts/generate-whats-new.ts",
-    "generate:icons": "bun scripts/generate-icons.js",
+    "generate:icons": "bun scripts/generate-icons.ts",
     "test:login": "bun scripts/tests/playwright-login.ts",
     "browsertools": "bun scripts/browsertools.ts",
     "typecheck": "tsgo -p .",
