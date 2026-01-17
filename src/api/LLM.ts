@@ -1,8 +1,10 @@
+import { z } from "zod"
 import { getToken } from "@/api/auth"
 import { routes } from "@/firebaseConfig"
 import { getDeviceID } from "@/lib/deviceId"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchEventSource } from "@/lib/fetch-event-source"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
 import { PromptContentType } from "@/types/content"
@@ -23,59 +25,28 @@ export interface ToolCallInfo {
 }
 
 // Cancel an active prompt streaming request
-export async function cancelPrompt(): Promise<boolean> {
+export async function cancelPrompt() {
   try {
-    const response = await fetchWithDittoHeaders(
-      (userID) => `/api/v2/users/${userID}/prompt/stop`,
+    await fetchDittoAPIOrThrow(
+      (userId) => `/api/v2/users/${userId}/prompt/stop`,
+      z.void(),
       { method: "POST" }
     )
-
-    if (response.status === 401) {
-      throw new Error("User not logged in")
-    }
-
-    if (response.status === 404) {
-      return false
-    }
-
-    if (!response.ok) {
-      throw new Error(
-        `Failed to cancel prompt: ${response.status} ${response.statusText}`
-      )
-    }
-
     return true
-  } catch (error) {
-    console.error("🛑 [LLM] Error cancelling prompt:", error)
+  } catch {
+    // 404 (no active prompt) or any error - return false
     return false
   }
 }
 
-// Get stream status for a user
-export async function getStreamStatus(
-  userID: string
-): Promise<{ isStreaming: boolean }> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => `/api/v2/users/${userID}/prompt/status`,
-      { method: "GET" }
-    )
+// Get stream status for cross-device sync
+const StreamStatusSchema = z.object({ isStreaming: z.boolean() })
 
-    if (response.status === 401) {
-      throw new Error("User not logged in")
-    }
-
-    if (!response.ok) {
-      throw new Error(
-        `Failed to get stream status: ${response.status} ${response.statusText}`
-      )
-    }
-
-    return await response.json()
-  } catch (error) {
-    console.error("🔄 [LLM] Error getting stream status:", error)
-    throw error
-  }
+export async function getStreamStatus(userID: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${userID}/prompt/status`,
+    StreamStatusSchema
+  )
 }
 
 // New simplified V2 caller that builds and sends `input` array (types.Content shape)
