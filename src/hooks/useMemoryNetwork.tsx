@@ -54,7 +54,7 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
 
   // Sidebar open state for widescreen mode
   // Directly controlled by showMemoryNetwork (opens) and DesktopLayout (closes)
-  const [sidebarOpen, setSidebarOpen] = createSignal(false)
+  const [sidebarOpen, setSidebarOpen] = createSignal(true)
 
   function collectPairIds(root: Memory, children: Memory[]): string[] {
     const ids = new Set<string>()

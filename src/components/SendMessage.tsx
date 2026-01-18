@@ -102,6 +102,7 @@ export default function SendMessage(props: SendMessageProps) {
     addOptimisticMessage,
     updateOptimisticResponse,
     finalizeOptimisticMessage,
+    rollbackOptimisticMessage,
     setImagePartial,
     setImageCompleted,
     addToolCalls,
@@ -196,7 +197,19 @@ export default function SendMessage(props: SendMessageProps) {
     if (isWaitingForResponse()) {
       devLog("🛑 [SendMessage] Stopping response generation")
       cancelPrompt()
-      toast.info("Response generation stopped")
+
+      // Roll back optimistic message and restore user input
+      const restoredData = rollbackOptimisticMessage()
+      if (restoredData) {
+        setMessage(restoredData.messageText)
+        setImages(restoredData.images)
+        setDocuments(restoredData.documents)
+        setAudios(restoredData.audios)
+        toast.info("Response stopped. Your message has been restored.")
+      } else {
+        toast.info("Response generation stopped")
+      }
+
       setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
       if (!user.isLoading) {
@@ -360,6 +373,14 @@ export default function SendMessage(props: SendMessageProps) {
     // Capture message value before any async operations or state changes
     const messageText = message()
 
+    // Capture rollback data BEFORE uploading/clearing for stop button restoration
+    const rollbackData = {
+      messageText,
+      images: [...images()],
+      documents: [...documents()],
+      audios: [...audios()],
+    }
+
     try {
       const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
         await uploadFiles(userID, {
@@ -414,7 +435,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (process.env.NODE_ENV === "development") {
         console.log("🚀 [SendMessage] Creating optimistic message")
       }
-      addOptimisticMessage(optimisticInput)
+      addOptimisticMessage(optimisticInput, rollbackData)
 
       // Build input array per backend types.Content
       const input: PromptV2Content[] = []

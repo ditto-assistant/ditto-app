@@ -1,5 +1,6 @@
 import {
   Brain,
+  ChevronLeft,
   ChevronRight,
   LucideIcon,
   Settings,
@@ -14,6 +15,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { cn } from "@/lib/utils"
 
@@ -21,6 +23,17 @@ import { cn } from "@/lib/utils"
 const TopBar: Component = () => {
   const { effectiveTheme } = useTheme()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const { sidebarOpen, setSidebarOpen } = useMemoryNetwork()
+  const modal = useModal()
+
+  // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
+  const handleBrainClick = () => {
+    if (isWidescreen()) {
+      setSidebarOpen(!sidebarOpen())
+    } else {
+      modal.createOpenHandler(ModalIdEnum.memories)()
+    }
+  }
 
   return (
     <header
@@ -69,11 +82,25 @@ const TopBar: Component = () => {
           {/* Brain button - with chevron indicator in widescreen to show it controls sidebar */}
           <TopBarIconButton
             icon={Brain}
-            tooltip="Memories"
-            modalId={ModalIdEnum.memories}
-            ariaLabel="Open memories dashboard"
+            tooltip={
+              isWidescreen()
+                ? sidebarOpen()
+                  ? "Close Memories"
+                  : "Open Memories"
+                : "Memories"
+            }
+            onClick={handleBrainClick}
+            ariaLabel={
+              isWidescreen()
+                ? sidebarOpen()
+                  ? "Close memories sidebar"
+                  : "Open memories sidebar"
+                : "Open memories dashboard"
+            }
             iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
-            showChevron={isWidescreen()}
+            showChevron={
+              isWidescreen() ? (sidebarOpen() ? "left" : "right") : undefined
+            }
           />
         </TopBarButtonGroup>
       </nav>
@@ -88,9 +115,10 @@ interface TopBarIconButtonProps {
   tooltip: string
   ariaLabel: string
   iconClass?: string
-  modalId: ModalIdEnum
+  modalId?: ModalIdEnum // Optional if onClick is provided
   initialTabId?: string
-  showChevron?: boolean // Show chevron indicator (for widescreen sidebar toggle)
+  onClick?: () => void // Optional custom click handler (overrides modal behavior)
+  showChevron?: "left" | "right" // Show chevron indicator (for widescreen sidebar toggle)
 }
 
 const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
@@ -100,13 +128,22 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
     props.iconClass ||
     "h-5 w-5 text-muted-foreground group-hover:text-foreground transition-colors"
 
+  // Use custom onClick if provided, otherwise create modal handler
+  const handleClick = () => {
+    if (props.onClick) {
+      props.onClick()
+    } else if (props.modalId) {
+      modal.createOpenHandler(props.modalId, props.initialTabId)()
+    }
+  }
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
-          onClick={modal.createOpenHandler(props.modalId, props.initialTabId)}
+          onClick={handleClick}
           aria-label={props.ariaLabel}
           class={cn(
             "h-10 p-0 border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
@@ -120,8 +157,11 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
           )}
         >
           <Icon class={iconClass()} />
-          <Show when={props.showChevron}>
+          <Show when={props.showChevron === "right"}>
             <ChevronRight class="h-3 w-3 -ml-0.5 text-black/60 dark:text-cyan-400/70 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors" />
+          </Show>
+          <Show when={props.showChevron === "left"}>
+            <ChevronLeft class="h-3 w-3 -ml-0.5 text-black/60 dark:text-cyan-400/70 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors" />
           </Show>
         </Button>
       </TooltipTrigger>

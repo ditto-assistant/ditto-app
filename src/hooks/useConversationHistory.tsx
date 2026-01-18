@@ -44,6 +44,14 @@ export interface OptimisticMemory extends Memory {
   generatedImagePartial?: string
 }
 
+// Data needed to restore user input when stopping a stream
+export interface RollbackData {
+  messageText: string
+  images: Array<string | File>
+  documents: File[]
+  audios: File[]
+}
+
 type InfiniteQueryResult = ReturnType<
   typeof useInfiniteQuery<ConversationResponse>
 >
@@ -63,9 +71,13 @@ interface ConversationContextType {
   hasUnrevealedPages: boolean
   fetchNextPage: () => void
   refetch: InfiniteQueryResult["refetch"]
-  addOptimisticMessage: (input: PromptV2Content[]) => string
+  addOptimisticMessage: (
+    input: PromptV2Content[],
+    rollbackData?: RollbackData
+  ) => string
   updateOptimisticResponse: (responseChunk: string) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
+  rollbackOptimisticMessage: () => RollbackData | null
   setImagePartial: (index: number, b64: string) => void
   setImageCompleted: (toolCallId: string, url: string, title: string) => void
   addToolCalls: (toolCalls: ToolCallInfo[]) => void
@@ -93,7 +105,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Wrap nullable value in an object for store compatibility
   const [optimisticStore, setOptimisticStore] = createStore<{
     current: OptimisticMemory | null
-  }>({ current: null })
+    rollbackData: RollbackData | null
+  }>({ current: null, rollbackData: null })
 
   // Create accessor for backward compatibility with consumers
   const optimisticMessage = () => optimisticStore.current
@@ -194,7 +207,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   })
 
   // Add a new optimistic message pair (user prompt + empty assistant response)
-  const addOptimisticMessage = (input: PromptV2Content[]): string => {
+  const addOptimisticMessage = (
+    input: PromptV2Content[],
+    rollbackData?: RollbackData
+  ): string => {
     const timestamp = Date.now()
     const tempPairId = `optimistic-${timestamp}`
 
@@ -210,8 +226,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       depth: 0,
     }
 
-    setOptimisticStore("current", newOptimisticMessage)
+    setOptimisticStore({
+      current: newOptimisticMessage,
+      rollbackData: rollbackData ?? null,
+    })
     return tempPairId
+  }
+
+  // Roll back optimistic message and return user input data for restoration
+  const rollbackOptimisticMessage = (): RollbackData | null => {
+    const rollbackData = optimisticStore.rollbackData
+    setOptimisticStore({ current: null, rollbackData: null })
+    return rollbackData
   }
 
   // Update the streaming response of an optimistic message
@@ -308,8 +334,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       }
     )
 
-    // Clear the optimistic message
-    setOptimisticStore("current", null)
+    // Clear the optimistic message and rollback data (stream completed successfully)
+    setOptimisticStore({ current: null, rollbackData: null })
   }
 
   // Image generation progressive updates (partial frames)
@@ -686,6 +712,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addOptimisticMessage,
     updateOptimisticResponse,
     finalizeOptimisticMessage,
+    rollbackOptimisticMessage,
     setImagePartial,
     setImageCompleted,
     addToolCalls,
