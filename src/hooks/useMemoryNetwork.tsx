@@ -3,6 +3,7 @@ import {
   Accessor,
   createContext,
   createEffect,
+  createRoot,
   createSignal,
   JSX,
   Setter,
@@ -142,35 +143,41 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
 
   // fetchMemories sets the root memory and returns a Promise that resolves when queries complete
   // This maintains backward compatibility with consumers like DesktopLayout that use .catch()
-  const fetchMemories = async (memory: Memory): Promise<void> => {
+  // Uses reactive tracking instead of polling for efficiency (see solid-query patterns)
+  const fetchMemories = (memory: Memory): Promise<void> => {
     setCurrentRootMemory(memory)
 
-    // Wait for both queries to complete by polling their status
-    // This is necessary because solid-query's queries are reactive
     return new Promise((resolve, reject) => {
-      const checkComplete = () => {
-        // If we're still loading, check again
-        if (memoriesQuery.isPending || pairDetailsQuery.isPending) {
-          setTimeout(checkComplete, 50)
-          return
-        }
+      // Use createRoot to create a disposable reactive scope
+      // The effect inside will re-run when query states change
+      createRoot((dispose) => {
+        createEffect(() => {
+          // Track query states reactively - effect re-runs when these change
+          const memPending = memoriesQuery.isPending
+          const pairPending = pairDetailsQuery.isPending
+          const memError = memoriesQuery.error
+          const pairError = pairDetailsQuery.error
 
-        // Check for errors
-        if (memoriesQuery.error) {
-          reject(memoriesQuery.error)
-          return
-        }
-        if (pairDetailsQuery.error) {
-          reject(pairDetailsQuery.error)
-          return
-        }
+          // Only act when queries are no longer pending
+          if (!memPending && !pairPending) {
+            // Check for errors first
+            if (memError) {
+              dispose()
+              reject(memError)
+              return
+            }
+            if (pairError) {
+              dispose()
+              reject(pairError)
+              return
+            }
 
-        // All complete and no errors
-        resolve()
-      }
-
-      // Start checking after a brief delay to let queries initialize
-      setTimeout(checkComplete, 10)
+            // All complete and no errors
+            dispose()
+            resolve()
+          }
+        })
+      })
     })
   }
 

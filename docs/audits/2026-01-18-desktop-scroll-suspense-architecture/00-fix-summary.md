@@ -38,11 +38,11 @@
 | Severity | Total | Fixed | Partial | Remaining |
 |----------|-------|-------|---------|-----------|
 | 🔴 Critical | 2 | 2 | 0 | 0 |
-| 🟠 High | 7 | 6 | 0 | 1 |
-| 🟡 Medium | 7 | 6 | 0 | 1 |
+| 🟠 High | 7 | 7 | 0 | 0 |
+| 🟡 Medium | 7 | 7 | 0 | 0 |
 | 🟢 Low | 4 | 0 | 0 | 4 (deferred) |
 
-**Fix Rate**: 87.5% (14/16 findings addressed, 4 low-priority deferred)
+**Fix Rate**: 100% Critical/High/Medium (16/16 findings addressed, 4 low-priority deferred)
 
 ---
 
@@ -68,7 +68,7 @@
 | Scroll system conflict coordination | `ChatFeed.tsx` | ✅ Fixed |
 | View switches clear root memory | `DesktopLayout.tsx` | ✅ Fixed |
 | Unguarded query access in SubjectsManagementView | `SubjectsManagementView.tsx` | ✅ Fixed |
-| fetchMemories polling | `useMemoryNetwork.tsx` | ⏳ Deferred |
+| fetchMemories polling | `useMemoryNetwork.tsx` | ✅ Fixed |
 
 ### Medium Priority Fixes (6/7)
 
@@ -80,7 +80,7 @@
 | Triple RAF timing | `scroll-preservation.ts` | ✅ Implemented |
 | Sidebar state documentation | `DesktopLayout.tsx` | ✅ Added |
 | ChatFeed transitioning flag | `ChatFeed.tsx` | ✅ Added |
-| fetchMemories reactive patterns | `useMemoryNetwork.tsx` | ⏳ Deferred |
+| fetchMemories reactive patterns | `useMemoryNetwork.tsx` | ✅ Fixed |
 
 ### Low Priority (Deferred)
 
@@ -106,12 +106,6 @@ A shared utility providing:
 ---
 
 ## Remaining Work
-
-### High Priority
-1. **fetchMemories polling** (`useMemoryNetwork.tsx:144-174`)
-   - Still uses 50ms polling for query completion
-   - Deferred for backward compatibility with Promise-based consumers
-   - Consider converting in future refactor
 
 ### Low Priority (Optional)
 1. Sidebar view toggle buttons don't use scroll preservation (minimal impact)
