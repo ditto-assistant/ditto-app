@@ -1,5 +1,7 @@
+import { Slider as SliderPrimitive } from "@kobalte/core/slider"
 import {
   Brain,
+  ChevronLeft,
   ChevronRight,
   GripVertical,
   List,
@@ -11,6 +13,7 @@ import {
   createMemo,
   createSignal,
   JSX,
+  on,
   onCleanup,
   Show,
   Suspense,
@@ -19,6 +22,7 @@ import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { ComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemoriesWithDetails } from "@/api/memories"
+import MemoryCard from "@/components/MemoryCard"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import SubjectsManagementView from "@/components/modals/MemoriesDashboard/SubjectsManagementView"
 import { useTheme } from "@/components/theme-provider"
@@ -26,7 +30,7 @@ import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
-import { useModal } from "@/hooks/useModal"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getMemoryText } from "@/lib/memory-utils"
@@ -48,10 +52,12 @@ interface DesktopLayoutProps {
 export default function DesktopLayout(props: DesktopLayoutProps) {
   const {
     memories,
+    pairDetails,
     loading,
     currentRootMemory,
     fetchMemories,
-    setLoading,
+    sidebarOpen,
+    setSidebarOpen,
     setCurrentRootMemory,
   } = createMemoryNetwork()
   const { messages } = useConversationHistory()
@@ -62,14 +68,44 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   // Sidebar state
   const [sidebarWidth, setSidebarWidth] = createSignal(600)
-  const [isCollapsed, setIsCollapsed] = createSignal(false)
   const [isResizing, setIsResizing] = createSignal(false)
+  // Note: sidebarOpen/setSidebarOpen comes from useMemoryNetwork context
   let sidebarRef!: HTMLElement
   let resizeHandleRef!: HTMLDivElement
 
   // Track which view to show in the sidebar: subjects list, graph view, or chats
   type SidebarView = "subjects" | "graph" | "chats"
   const [sidebarView, setSidebarView] = createSignal<SidebarView>("subjects")
+
+  // Card slider state for Chats view
+  const [currentCardIndex, setCurrentCardIndex] = createSignal(0)
+
+  // Combined memories for card slider (root memory + related memories)
+  const allMemoriesForSlider = createMemo(() => {
+    const result: Array<{
+      memory: Memory
+      type: "root" | "related"
+      rank: number
+    }> = []
+
+    const root = currentRootMemory()
+    if (root) {
+      result.push({ memory: root, type: "root", rank: 0 })
+    }
+
+    memories().forEach((memory, index) => {
+      result.push({ memory, type: "related", rank: index + 1 })
+    })
+
+    return result
+  })
+
+  // Reset card index when root memory changes
+  createEffect(
+    on(currentRootMemory, () => {
+      setCurrentCardIndex(0)
+    })
+  )
 
   // Auth for API calls
   const { user } = useAuth()
@@ -258,7 +294,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     })
   }
 
-  // Listen for memories modal opening in widescreen mode
+  // Listen for memories modal opening in widescreen mode (from top nav brain icon)
+  // This redirects modal opens to the sidebar instead
   let modalCheckInterval: ReturnType<typeof setInterval> | null = null
 
   createEffect(() => {
@@ -269,20 +306,26 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     }
 
     const checkModalState = () => {
-      const modalState = modal.getModalState("memories")
+      const modalState = modal.getModalState(ModalId.memories)
       if (modalState) {
         // Close the modal since we're handling it in sidebar
-        modal.createCloseHandler("memories")()
+        modal.createCloseHandler(ModalId.memories)()
+
+        // If we have a root memory selected (from clicking "Show memory graph" on a message),
+        // the memory network effect will handle switching to graph view - don't interfere
+        if (currentRootMemory()) {
+          return
+        }
 
         // Use scroll preservation to prevent ChatFeed from jumping to top
         withScrollPreservation(() => {
           // Toggle behavior: if subjects is already showing and sidebar is open, collapse it
-          if (sidebarView() === "subjects" && !isCollapsed()) {
-            setIsCollapsed(true)
+          if (sidebarView() === "subjects" && sidebarOpen()) {
+            setSidebarOpen(false)
           } else {
             // Otherwise, show subjects and expand sidebar
             setSidebarView("subjects")
-            setIsCollapsed(false)
+            setSidebarOpen(true)
           }
         })
       }
@@ -358,11 +401,9 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
     if (shouldLoad && latestMessage.id !== lastAutoLoadedMessageIdRef) {
       lastAutoLoadedMessageIdRef = latestMessage.id
-      setLoading(true)
       setCurrentRootMemory(latestMessage)
       fetchMemories(latestMessage).catch((error) => {
         console.error("Error fetching memories for widescreen:", error)
-        setLoading(false)
       })
     }
   })
@@ -371,25 +412,18 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   const isReady = () =>
     currentRootMemory() && !loading() && memories().length > 0
 
-  // Switch to chats view when a memory network is opened from a message
-  let previousRootMemoryRef: Memory | null = null
-  createEffect(() => {
-    const currentMem = currentRootMemory()
-    if (
-      currentMem &&
-      sidebarView() !== "chats" &&
-      currentMem.id !== previousRootMemoryRef?.id
-    ) {
-      const timeoutId = setTimeout(() => {
-        setSidebarView("chats")
-        userSelectedMemoryRef = currentMem
-      }, 0)
-
-      return () => clearTimeout(timeoutId)
-    }
-
-    previousRootMemoryRef = currentMem
-  })
+  // Switch to graph view when sidebar opens from showMemoryNetwork button
+  // Uses on() to get previous value and detect false→true transition
+  createEffect(
+    on(sidebarOpen, (isOpen, wasOpen) => {
+      // When sidebar transitions from closed to open and we have a root memory,
+      // this was triggered by showMemoryNetwork button - switch to graph view
+      if (isOpen && !wasOpen && currentRootMemory()) {
+        setSidebarView("graph")
+        userSelectedMemoryRef = currentRootMemory()
+      }
+    })
+  )
 
   // Resize handle handlers
   const handleResizeStart = (e: MouseEvent) => {
@@ -412,7 +446,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     if (newWidth >= minWidth && newWidth <= maxWidth) {
       setSidebarWidth(newWidth)
     } else if (newWidth < minWidth) {
-      setIsCollapsed(true)
+      setSidebarOpen(false)
       setIsResizing(false)
     }
   }
@@ -440,7 +474,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   // Toggle collapse with scroll position preservation
   const toggleCollapse = () => {
     withScrollPreservation(() => {
-      setIsCollapsed((prev) => !prev)
+      setSidebarOpen((prev) => !prev)
     })
   }
 
@@ -500,7 +534,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
           {/* Memory Network Sidebar - Attached to chat feed */}
           {/* Resize Handle with centered collapse button */}
-          <Show when={!isCollapsed()}>
+          <Show when={sidebarOpen()}>
             <div
               ref={resizeHandleRef}
               class={cn(
@@ -534,11 +568,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             aria-label="Memory network"
             class={cn(
               "widescreen-sidebar",
-              isCollapsed() && "widescreen-sidebar-collapsed"
+              !sidebarOpen() && "widescreen-sidebar-collapsed"
             )}
             style={{
-              width: isCollapsed() ? "0px" : `${sidebarWidth()}px`,
-              "min-width": isCollapsed() ? "0px" : `${sidebarWidth()}px`,
+              width: !sidebarOpen() ? "0px" : `${sidebarWidth()}px`,
+              "min-width": !sidebarOpen() ? "0px" : `${sidebarWidth()}px`,
             }}
           >
             <div
@@ -546,7 +580,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               data-theme={effectiveTheme()}
             >
               {/* Header with 3-way view toggle */}
-              <Show when={!isCollapsed()}>
+              <Show when={sidebarOpen()}>
                 <div class="widescreen-sidebar-header">
                   <div class="widescreen-sidebar-toggle-group">
                     <button
@@ -575,6 +609,9 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       onClick={() => {
                         triggerHaptic(HapticPattern.Light)
                         setSidebarView("graph")
+                        // Clear root memory to show top subjects graph
+                        setCurrentRootMemory(null)
+                        userSelectedMemoryRef = null
                       }}
                       aria-label="Show memory graph"
                     >
@@ -606,7 +643,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               </Show>
 
               {/* Content based on selected view */}
-              <Show when={!isCollapsed()}>
+              <Show when={sidebarOpen()}>
                 {/* Subjects View */}
                 <Show when={sidebarView() === "subjects"}>
                   <Suspense
@@ -626,7 +663,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                   </Suspense>
                 </Show>
 
-                {/* Graph View */}
+                {/* Graph View - shows message memory network if selected, otherwise top subjects */}
                 <Show when={sidebarView() === "graph"}>
                   <Suspense
                     fallback={
@@ -635,73 +672,54 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       </div>
                     }
                   >
+                    {/* Message-specific memory network (when root memory is selected) */}
                     <Show
-                      when={
-                        !graphNetworkState().isInitialLoad &&
-                        graphNetworkState().memories.length > 0
-                      }
+                      when={currentRootMemory()}
                       fallback={
-                        <div class="widescreen-sidebar-loading">
-                          <Show
-                            when={graphNetworkState().loading}
-                            fallback={
-                              <div class="text-muted-foreground text-center">
-                                <Brain class="h-12 w-12 mx-auto mb-4 opacity-50" />
-                                <p>No memories found</p>
-                              </div>
-                            }
-                          >
-                            <LoadingSpinner size={50} inline={true} />
-                            <div class="text-muted-foreground mt-4">
-                              Loading memory network...
+                        /* Top subjects graph (default when no message selected) */
+                        <Show
+                          when={
+                            !graphNetworkState().isInitialLoad &&
+                            graphNetworkState().memories.length > 0
+                          }
+                          fallback={
+                            <div class="widescreen-sidebar-loading">
+                              <Show
+                                when={graphNetworkState().loading}
+                                fallback={
+                                  <div class="text-muted-foreground text-center">
+                                    <Brain class="h-12 w-12 mx-auto mb-4 opacity-50" />
+                                    <p>No memories found</p>
+                                  </div>
+                                }
+                              >
+                                <LoadingSpinner size={50} inline={true} />
+                                <div class="text-muted-foreground mt-4">
+                                  Loading memory network...
+                                </div>
+                              </Show>
                             </div>
-                          </Show>
-                        </div>
-                      }
-                    >
-                      <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-                        <div class="flex-1 relative overflow-hidden">
-                          <MemoriesNetworkGraph
-                            memories={graphNetworkState().memories}
-                            rootNodeConfig={graphRootNodeConfig()}
-                            pairDetails={graphNetworkState().pairDetails}
-                            context="widescreen"
-                            onSearch={handleGraphSearch}
-                            onReset={resetGraphToTopSubjects}
-                            searchLoading={graphNetworkState().loading}
-                            defaultShowLegend={false}
-                            defaultShowNeuralActivity={false}
-                          />
-                        </div>
-                      </div>
-                    </Show>
-                  </Suspense>
-                </Show>
-
-                {/* Chats View */}
-                <Show when={sidebarView() === "chats"}>
-                  <Suspense
-                    fallback={
-                      <div class="widescreen-sidebar-loading">
-                        <LoadingSpinner size={50} inline={true} />
-                      </div>
-                    }
-                  >
-                    <Show
-                      when={currentRootMemory() && rootNodeConfig()}
-                      fallback={
-                        <div class="widescreen-sidebar-loading">
-                          <div class="text-muted-foreground text-center">
-                            <MessageSquare class="h-12 w-12 mx-auto mb-4 opacity-50" />
-                            <p>Waiting for messages...</p>
-                            <p class="text-sm mt-2">
-                              Click on a message's memory icon to view its
-                              network
-                            </p>
+                          }
+                        >
+                          <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                            <div class="flex-1 relative overflow-hidden">
+                              <MemoriesNetworkGraph
+                                memories={graphNetworkState().memories}
+                                rootNodeConfig={graphRootNodeConfig()}
+                                pairDetails={graphNetworkState().pairDetails}
+                                context="widescreen"
+                                onSearch={handleGraphSearch}
+                                onReset={resetGraphToTopSubjects}
+                                searchLoading={graphNetworkState().loading}
+                                defaultShowLegend={false}
+                                defaultShowNeuralActivity={false}
+                              />
+                            </div>
                           </div>
-                        </div>
+                        </Show>
                       }
                     >
+                      {/* Message memory network */}
                       <Show
                         when={isReady()}
                         fallback={
@@ -721,7 +739,6 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                               memories={memories() || []}
                               rootNodeConfig={rootNodeConfig()!}
                               context="widescreen"
-                              viewMode="cards"
                               onSearch={undefined}
                               onReset={undefined}
                               searchLoading={false}
@@ -729,6 +746,172 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                               defaultShowNeuralActivity={false}
                             />
                           </div>
+                        </div>
+                      </Show>
+                    </Show>
+                  </Suspense>
+                </Show>
+
+                {/* Chats View - Shows memory cards for current message */}
+                <Show when={sidebarView() === "chats"}>
+                  <Suspense
+                    fallback={
+                      <div class="widescreen-sidebar-loading">
+                        <LoadingSpinner size={50} inline={true} />
+                      </div>
+                    }
+                  >
+                    <Show
+                      when={currentRootMemory()}
+                      fallback={
+                        <div class="widescreen-sidebar-loading">
+                          <div class="text-muted-foreground text-center">
+                            <MessageSquare class="h-12 w-12 mx-auto mb-4 opacity-50" />
+                            <p>Waiting for messages...</p>
+                            <p class="text-sm mt-2">
+                              Click on a message's memory icon to view its
+                              memories
+                            </p>
+                          </div>
+                        </div>
+                      }
+                    >
+                      <Show
+                        when={isReady()}
+                        fallback={
+                          <div class="widescreen-sidebar-loading">
+                            <LoadingSpinner size={50} inline={true} />
+                            <div class="text-muted-foreground mt-4">
+                              {loading() || !currentRootMemory()
+                                ? "Loading memories..."
+                                : "Preparing memories..."}
+                            </div>
+                          </div>
+                        }
+                      >
+                        <div class="flex flex-col h-full overflow-hidden bg-background">
+                          {/* Card Slider Content */}
+                          <div class="flex-1 p-4 overflow-hidden">
+                            <Show
+                              when={allMemoriesForSlider().length > 0}
+                              fallback={
+                                <div class="text-center text-muted-foreground py-8">
+                                  <Brain class="h-8 w-8 mx-auto mb-2 opacity-50" />
+                                  <p class="text-sm">No memories found</p>
+                                </div>
+                              }
+                            >
+                              <div class="w-full h-full">
+                                <Show
+                                  when={
+                                    allMemoriesForSlider()[currentCardIndex()]
+                                  }
+                                >
+                                  {(item) => (
+                                    <MemoryCard
+                                      memory={item().memory}
+                                      details={pairDetails()[item().memory.id]}
+                                      memoryType={
+                                        item().type === "root"
+                                          ? {
+                                              icon: "💬",
+                                              type: "Current Message",
+                                            }
+                                          : {
+                                              icon: "🧠",
+                                              type: "Related Memory",
+                                            }
+                                      }
+                                      rankDisplay={
+                                        item().type === "root"
+                                          ? "Current"
+                                          : `#${item().rank}`
+                                      }
+                                      showRank={true}
+                                      onShowChatMessage={() => {
+                                        // Could scroll to this memory's message
+                                      }}
+                                      variant="card"
+                                      class="h-full"
+                                    />
+                                  )}
+                                </Show>
+                              </div>
+                            </Show>
+                          </div>
+
+                          {/* Navigation Controls */}
+                          <Show when={allMemoriesForSlider().length > 1}>
+                            <div class="p-3 border-t border-border flex-shrink-0">
+                              {/* Slider */}
+                              <div class="px-2 mb-2">
+                                <SliderPrimitive
+                                  value={[currentCardIndex()]}
+                                  minValue={0}
+                                  maxValue={Math.max(
+                                    0,
+                                    allMemoriesForSlider().length - 1
+                                  )}
+                                  step={1}
+                                  onChange={(value) =>
+                                    setCurrentCardIndex(value[0])
+                                  }
+                                  class="relative flex w-full touch-none items-center select-none"
+                                  aria-label="Navigate memory cards"
+                                >
+                                  <SliderPrimitive.Track class="bg-muted relative grow overflow-hidden rounded-full h-2 w-full">
+                                    <SliderPrimitive.Fill class="bg-primary absolute h-full" />
+                                  </SliderPrimitive.Track>
+                                  <SliderPrimitive.Thumb class="border-primary bg-background ring-ring/50 block size-5 shrink-0 rounded-full border-2 shadow-md transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden" />
+                                </SliderPrimitive>
+                              </div>
+
+                              {/* Card Counter */}
+                              <div class="text-center mb-2">
+                                <div class="text-xs text-muted-foreground">
+                                  {currentCardIndex() + 1} of{" "}
+                                  {allMemoriesForSlider().length}
+                                </div>
+                              </div>
+
+                              {/* Navigation Buttons */}
+                              <div class="flex items-center justify-between gap-2">
+                                <button
+                                  onClick={() => {
+                                    triggerHaptic(HapticPattern.Light)
+                                    setCurrentCardIndex(
+                                      Math.max(0, currentCardIndex() - 1)
+                                    )
+                                  }}
+                                  disabled={currentCardIndex() === 0}
+                                  class="flex items-center gap-1 px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm"
+                                >
+                                  <ChevronLeft class="h-4 w-4" />
+                                  Previous
+                                </button>
+
+                                <button
+                                  onClick={() => {
+                                    triggerHaptic(HapticPattern.Light)
+                                    setCurrentCardIndex(
+                                      Math.min(
+                                        allMemoriesForSlider().length - 1,
+                                        currentCardIndex() + 1
+                                      )
+                                    )
+                                  }}
+                                  disabled={
+                                    currentCardIndex() ===
+                                    allMemoriesForSlider().length - 1
+                                  }
+                                  class="flex items-center gap-1 px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm"
+                                >
+                                  Next
+                                  <ChevronRight class="h-4 w-4" />
+                                </button>
+                              </div>
+                            </div>
+                          </Show>
                         </div>
                       </Show>
                     </Show>

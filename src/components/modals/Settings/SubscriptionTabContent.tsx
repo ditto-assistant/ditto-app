@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { routes } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useFontSize } from "@/hooks/useFontSize"
-import { useModal } from "@/hooks/useModal"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
 import { useToken } from "@/hooks/useToken"
 import { useUser } from "@/hooks/useUser"
@@ -137,8 +137,8 @@ const SubscriptionTabContent: Component = () => {
   const userAvatar = useUserAvatar()
   const token = useToken()
   const { createOpenHandler, createCloseHandler } = useModal()
-  const openTokenModal = createOpenHandler("tokenCheckout")
-  const closeSettingsModal = createCloseHandler("settings")
+  const openTokenModal = createOpenHandler(ModalId.tokenCheckout)
+  const closeSettingsModal = createCloseHandler(ModalId.settings)
   const { fontSize, setFontSize } = useFontSize()
   const { openWhatsNew } = useWhatsNew()
 

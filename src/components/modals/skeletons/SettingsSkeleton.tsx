@@ -1,9 +1,4 @@
-import {
-  Crown,
-  MemoryStick,
-  Settings as SettingsIcon,
-  Skull,
-} from "lucide-solid"
+import { Crown, MemoryStick, Skull, SlidersHorizontal } from "lucide-solid"
 
 /**
  * Skeleton placeholder for Settings modal while lazy loading.
@@ -23,7 +18,7 @@ export default function SettingsSkeleton() {
         </div>
         {/* Models tab */}
         <div class="flex items-center gap-1.5 px-3 py-2 text-muted-foreground">
-          <SettingsIcon size={16} class="opacity-40" />
+          <SlidersHorizontal size={16} class="opacity-40" />
           <span class="text-sm opacity-40">Models</span>
         </div>
         {/* Memory tab */}

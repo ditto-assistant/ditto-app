@@ -8,7 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useModal } from "@/hooks/useModal"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
@@ -77,7 +77,7 @@ export const ModelList = (props: ModelListProps) => {
   })
 
   // Open Settings modal with initial tab "general" (Subscription)
-  const openSettingsGeneral = createOpenHandler("settings", "general")
+  const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
   const redirectToGeneralTab = () => {
     openSettingsGeneral()
   }

@@ -20,6 +20,7 @@ import { useImageViewer } from "@/hooks/useImageViewer"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
+import { ModalId } from "@/hooks/useModal"
 
 type MediaType = "image" | "pdf" | "audio" | "video"
 
@@ -415,7 +416,7 @@ function MediaViewer(props: MediaViewerProps) {
 
   return (
     <Modal
-      id="imageViewer"
+      id={ModalId.imageViewer}
       title={`${props.type.charAt(0).toUpperCase() + props.type.slice(1)} Preview`}
       headerRightContent={HeaderDownloadButton}
     >

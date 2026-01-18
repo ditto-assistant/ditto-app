@@ -14,7 +14,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { ModalId, useModal } from "@/hooks/useModal"
+import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { cn } from "@/lib/utils"
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
@@ -46,7 +46,7 @@ const TopBar: Component = () => {
           <TopBarIconButton
             icon={Settings}
             tooltip="Settings"
-            modalId="settings"
+            modalId={ModalIdEnum.settings}
             ariaLabel="Open settings"
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
           />
@@ -62,7 +62,7 @@ const TopBar: Component = () => {
           <TopBarIconButton
             icon={UserCheck}
             tooltip="My Personality"
-            modalId="personalityAssessments"
+            modalId={ModalIdEnum.personalityAssessments}
             ariaLabel="View personality assessments"
             iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
           />
@@ -70,7 +70,7 @@ const TopBar: Component = () => {
           <TopBarIconButton
             icon={Brain}
             tooltip="Memories"
-            modalId="memories"
+            modalId={ModalIdEnum.memories}
             ariaLabel="Open memories dashboard"
             iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
             showChevron={isWidescreen()}
@@ -88,7 +88,7 @@ interface TopBarIconButtonProps {
   tooltip: string
   ariaLabel: string
   iconClass?: string
-  modalId: ModalId
+  modalId: ModalIdEnum
   initialTabId?: string
   showChevron?: boolean // Show chevron indicator (for widescreen sidebar toggle)
 }

@@ -5,6 +5,7 @@ import {
   createEffect,
   createSignal,
   JSX,
+  Setter,
   useContext,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -13,7 +14,7 @@ import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { getMemoryById } from "@/api/memories"
 import { queryKeys } from "@/lib/queryKeys"
 import { useAuth } from "./useAuth"
-import { useModal } from "./useModal"
+import { ModalId, useModal } from "./useModal"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 
@@ -24,16 +25,19 @@ interface MemoryNetworkContextType {
   loading: Accessor<boolean>
   currentRootMemory: Accessor<Memory | null>
 
+  // Sidebar state (for widescreen mode)
+  // DesktopLayout reads this to show/hide sidebar
+  // showMemoryNetwork sets it to true, collapse button sets it to false
+  sidebarOpen: Accessor<boolean>
+  setSidebarOpen: Setter<boolean>
+
   // Actions
-  setCurrentRootMemory: (memory: Memory | null) => void
-  fetchMemories: (memory: Memory) => Promise<void> // Kept async for backward compatibility
+  setCurrentRootMemory: Setter<Memory | null>
+  fetchMemories: (memory: Memory) => Promise<void>
   deleteMemory: (memoryId: string) => void
 
-  // Query utilities (optional - for advanced use cases)
+  // Query utilities
   refetch: () => void
-
-  // Legacy setters kept for backward compatibility with DesktopLayout
-  setLoading: (loading: boolean) => void
 }
 
 const MemoryNetworkContext = createContext<
@@ -44,14 +48,13 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  // Manual loading override for external control (DesktopLayout uses this)
-  const [loadingOverride, setLoadingOverride] = createSignal<boolean | null>(
-    null
-  )
-
   const [currentRootMemory, setCurrentRootMemory] = createSignal<Memory | null>(
     null
   )
+
+  // Sidebar open state for widescreen mode
+  // Directly controlled by showMemoryNetwork (opens) and DesktopLayout (closes)
+  const [sidebarOpen, setSidebarOpen] = createSignal(false)
 
   function collectPairIds(root: Memory, children: Memory[]): string[] {
     const ids = new Set<string>()
@@ -125,22 +128,12 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
     }
   })
 
-  // Clear loading override when queries finish
-  createEffect(() => {
-    const isQueryLoading = memoriesQuery.isPending || pairDetailsQuery.isPending
-    if (!isQueryLoading && loadingOverride() !== null) {
-      setLoadingOverride(null)
-    }
-  })
-
   // Derived state from queries
   const memories = () => memoriesQuery.data?.memories ?? []
   const pairDetails = () => pairDetailsQuery.data ?? {}
 
-  // Loading combines query states with manual override
+  // Loading state derived from queries
   const loading = () => {
-    const override = loadingOverride()
-    if (override !== null) return override
     // Only show loading if we have a root memory set (otherwise we're idle)
     if (!currentRootMemory()) return false
     return memoriesQuery.isPending || pairDetailsQuery.isPending
@@ -200,11 +193,6 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
     })
   }
 
-  // setLoading for backward compatibility with DesktopLayout
-  const setLoading = (value: boolean) => {
-    setLoadingOverride(value)
-  }
-
   return (
     <MemoryNetworkContext.Provider
       value={{
@@ -212,11 +200,12 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
         pairDetails,
         loading,
         currentRootMemory,
+        sidebarOpen,
+        setSidebarOpen,
         setCurrentRootMemory,
         fetchMemories,
         deleteMemory,
         refetch,
-        setLoading,
       }}
     >
       {props.children}
@@ -232,34 +221,33 @@ export function createMemoryNetwork() {
     )
   }
   const { createOpenHandler, createCloseHandler } = useModal()
-  const openModal = createOpenHandler("memoryNetwork")
-  const closeModal = createCloseHandler("memoryNetwork")
+  const openModal = createOpenHandler(ModalId.memories)
+  const closeModal = createCloseHandler(ModalId.memories)
 
   const showMemoryNetwork = (message: Memory) => {
     try {
       // Check if we're in widescreen mode at click time (one-shot check, NOT reactive)
-      // Uses matchMedia to avoid scrollbar width inconsistencies with window.innerWidth
       const isWidescreen = window.matchMedia("(min-width: 1280px)").matches
 
-      // Set loading and set root memory immediately
-      context.setLoading(true)
+      // Set the root memory to display
       context.setCurrentRootMemory(message)
 
-      // Only open modal if not in widescreen mode (widescreen shows sidebar instead)
-      if (!isWidescreen) {
+      if (isWidescreen) {
+        // Open sidebar in widescreen mode
+        // No-op if already open (SolidJS signals don't trigger when value unchanged)
+        context.setSidebarOpen(true)
+      } else {
+        // Open modal in mobile/tablet mode
         openModal()
       }
 
-      // fetchMemories now just triggers the query by setting the root memory
-      // The query will handle the actual fetching
+      // Trigger the data fetch
       context.fetchMemories(message)
     } catch (error: unknown) {
       console.error("Error showing memory network:", error)
       toast.error(
         `Failed to show memory network: ${error instanceof Error ? error.message : "Unknown error"}`
       )
-      // Ensure loading is stopped on error
-      context.setLoading(false)
     }
   }
 

@@ -65,7 +65,7 @@ import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 // Backend now fetches top subjects - see backend/pkg/api/v2/chatv2.go
-import { useModal } from "@/hooks/useModal"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -122,7 +122,10 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage,
   } = useComposeContext()
   const modal = useModal()
-  const openSubscriptionsTab = modal.createOpenHandler("settings", "general")
+  const openSubscriptionsTab = modal.createOpenHandler(
+    ModalId.settings,
+    "general"
+  )
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
@@ -793,7 +796,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleImagePreviewClick = (imageUrl: string) => {
     setMediaUrl(imageUrl)
-    modal.createOpenHandler("imageViewer")()
+    modal.createOpenHandler(ModalId.imageViewer)()
   }
 
   const createImageClearHandler = (idx: number) => (e: MouseEvent) => {

@@ -10,7 +10,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Memory } from "@/api/getMemories"
-import { useModal } from "./useModal"
+import { ModalId, useModal } from "./useModal"
 
 // Store for memory link state - shared across components
 // Using a store instead of signals for cleaner state management
@@ -76,7 +76,7 @@ export function MemoryNodeViewerProvider({
  */
 export const MemoryLinkHandler: Component = () => {
   const { createOpenHandler } = useModal()
-  const openModal = createOpenHandler("memoryNodeViewer")
+  const openModal = createOpenHandler(ModalId.memoryNodeViewer)
 
   // Watch the store for pending memory and open modal when set
   createEffect(() => {
@@ -120,8 +120,8 @@ export function createMemoryNodeViewer(options?: { optional?: boolean }) {
   }
 
   const { createOpenHandler, createCloseHandler, getModalState } = useModal()
-  const openModal = createOpenHandler("memoryNodeViewer")
-  const closeModal = createCloseHandler("memoryNodeViewer")
+  const openModal = createOpenHandler(ModalId.memoryNodeViewer)
+  const closeModal = createCloseHandler(ModalId.memoryNodeViewer)
 
   // Add a ref to track if a modal is already open to prevent duplicate operations
   const isModalOpenRef = createSignal(false)
@@ -130,7 +130,7 @@ export function createMemoryNodeViewer(options?: { optional?: boolean }) {
     node: Memory,
     deleteCallback?: (node: Memory) => void
   ) => {
-    const modalState = getModalState("memoryNodeViewer")
+    const modalState = getModalState(ModalId.memoryNodeViewer)
     const isModalActuallyOpen = !!modalState
     const currentNodeData = context.nodeData()
 

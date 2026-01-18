@@ -5,6 +5,7 @@ import {
   MemoryStick,
   Settings as SettingsIcon,
   Skull,
+  SlidersHorizontal,
 } from "lucide-solid"
 import { toast } from "sonner-solid"
 // Internal utilities & hooks
@@ -18,7 +19,7 @@ import ModelPreferencesModal from "@/components/model-preferences/ModelPreferenc
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useModal } from "@/hooks/useModal"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { clearStorage } from "@/lib/deviceId"
 
 export default function Settings() {
@@ -26,7 +27,7 @@ export default function Settings() {
   const auth = getAuth()
   const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const closeModal = createCloseHandler("settings")
+  const closeModal = createCloseHandler(ModalId.settings)
 
   const handleLogout = () => {
     const hasSeenTOS = localStorage.getItem("hasSeenTOS")
@@ -155,7 +156,7 @@ export default function Settings() {
       id: "models",
       label: "Models",
       content: <ModelPreferencesModal />,
-      icon: <SettingsIcon size={16} />,
+      icon: <SlidersHorizontal size={16} />,
     },
     {
       id: "memory",
@@ -176,8 +177,9 @@ export default function Settings() {
 
   return (
     <Modal
-      id="settings"
+      id={ModalId.settings}
       title="Settings"
+      icon={<SettingsIcon class="h-5 w-5 text-green-500" />}
       tabs={modalTabs}
       defaultTabId="general"
       persistTabKey="settings:lastTab"

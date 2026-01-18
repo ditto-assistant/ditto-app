@@ -1,10 +1,10 @@
 import { useImageViewer } from "./useImageViewer"
-import { useModal } from "./useModal"
+import { ModalId, useModal } from "./useModal"
 
 export function useImageViewerHandler() {
   const { setMediaUrl } = useImageViewer()
   const { createOpenHandler } = useModal()
-  const openImageViewer = createOpenHandler("imageViewer")
+  const openImageViewer = createOpenHandler(ModalId.imageViewer)
 
   const handleImageClick = (src: string) => {
     setMediaUrl(src)

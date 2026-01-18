@@ -1,6 +1,6 @@
 import { createEffect, createSignal, onCleanup } from "solid-js"
 import { getUpdateState } from "@/lib/updateService"
-import { useModal } from "./useModal"
+import { ModalId, useModal } from "./useModal"
 import {
   useSaveWhatsNewDismissedVersions,
   useWhatsNewDismissedVersions,
@@ -23,7 +23,7 @@ const STORAGE_KEY = "whats-new-dismissed-versions"
  */
 export default function useWhatsNew(): UseWhatsNewReturn {
   const { createOpenHandler } = useModal()
-  const openWhatsNewModal = createOpenHandler("whatsNew")
+  const openWhatsNewModal = createOpenHandler(ModalId.whatsNew)
   const [currentVersion, setCurrentVersion] = createSignal<string | null>(null)
   const dismissedVersionsQuery = useWhatsNewDismissedVersions()
   // Access data reactively - don't destructure query result in SolidJS

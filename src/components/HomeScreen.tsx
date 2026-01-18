@@ -7,7 +7,7 @@ import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
-import { ModalId, useModal } from "@/hooks/useModal"
+import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { prefetchModals } from "@/lib/prefetchModals"
@@ -32,12 +32,12 @@ export default function HomeScreen() {
   onMount(() => {
     // Read directly from browser URL to avoid router timing issues in dev mode
     const urlParams = new URLSearchParams(window.location.search)
-    const openModal = urlParams.get("openModal") as ModalId
+    const openModalParam = urlParams.get("openModal")
     const openTab = urlParams.get("openTab")
     const tokenSuccess = urlParams.get("tokenSuccess")
     const portalReturn = urlParams.get("portalReturn")
     // Exit early if no params to process
-    if (!openModal && !tokenSuccess && !portalReturn) {
+    if (!openModalParam && !tokenSuccess && !portalReturn) {
       return
     }
     // Clear URL parameters using non-reactive history API
@@ -48,15 +48,23 @@ export default function HomeScreen() {
     }
     // Handle token success redirect
     if (tokenSuccess === "true") {
-      const openTokenModal = modal.createOpenHandler("tokenCheckout")
+      const openTokenModal = modal.createOpenHandler(ModalIdEnum.tokenCheckout)
       openTokenModal()
       window.sessionStorage.setItem("token_success", "true")
       return
     }
     // Handle modal opening from URL params
-    if (openModal) {
-      if (openModal === "settings" && openTab) {
-        const openSettingsWithTab = modal.createOpenHandler("settings", openTab)
+    // Convert string param to numeric ModalId
+    const openModal =
+      openModalParam !== null
+        ? ModalIdEnum[openModalParam as keyof typeof ModalIdEnum]
+        : undefined
+    if (openModal !== undefined) {
+      if (openModal === ModalIdEnum.settings && openTab) {
+        const openSettingsWithTab = modal.createOpenHandler(
+          ModalIdEnum.settings,
+          openTab
+        )
         openSettingsWithTab()
       } else {
         const openModalHandler = modal.createOpenHandler(openModal)

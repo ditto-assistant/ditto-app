@@ -248,4 +248,25 @@ This is a good pattern for apps that need controlled update flows.
 
 ---
 
+---
+
+## Addendum (2026-01-17): Safari Mask-Icon Removed
+
+**Decision**: The Safari `mask-icon` (`<link rel="mask-icon">`) has been intentionally **removed** from the project.
+
+**Rationale**: Safari's mask-icon for pinned tabs was deprecated in Safari 12 (2018). Modern Safari versions use regular favicons for pinned tabs. Even apple.com no longer uses it.
+
+**Changes Made**:
+- Removed `<link rel="mask-icon" ...>` from `index.html`
+- Removed mask-icon generation from `scripts/generate-icons.ts`
+- Deleted `public/icons/clear/mask-icon.svg`
+
+**References**:
+- [Favicons in 2021 - mask-icon obsolete](https://www.leereamsnyder.com/favicons-in-2021)
+- [Apple's archived documentation](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariWebContent/pinnedTabs/pinnedTabs.html)
+
+**Note**: The `ffmpeg | potrace | svgo` pipeline for generating proper vector SVGs is documented in [`docs/BUN_SCRIPTING.md`](../../BUN_SCRIPTING.md#png-to-svg-conversion-bitmap-tracing) for future use if needed.
+
+---
+
 _Report by Beacon - Illuminating the path to better PWAs_

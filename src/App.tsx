@@ -1,7 +1,7 @@
 import { Route, Router } from "@solidjs/router"
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
-import { Brain, Image, Network } from "lucide-solid"
+import { Brain, Image, Settings as SettingsIcon, UserCheck } from "lucide-solid"
 import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
@@ -30,7 +30,7 @@ import {
   MemoryLinkHandler,
   MemoryNodeViewerProvider,
 } from "@/hooks/useMemoryNodeViewer"
-import { ModalProvider, ModalRegistry } from "@/hooks/useModal"
+import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { LazyShow } from "@/lib/LazyShow"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
@@ -65,69 +65,52 @@ const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 
 // Full skeleton modal for Settings which renders its own Modal internally
 const SettingsSkeletonModal = () => (
-  <Modal id="settings" title="Settings">
+  <Modal
+    id={ModalId.settings}
+    title="Settings"
+    icon={<SettingsIcon class="h-5 w-5 text-green-500" />}
+  >
     <SettingsSkeleton />
   </Modal>
 )
 
 // Full skeleton modal for Personality which renders its own Modal internally
 const PersonalitySkeletonModal = () => (
-  <Modal id="personalityAssessments" title="How Well Does Ditto Know You?">
+  <Modal
+    id={ModalId.personalityAssessments}
+    title="Ditto's Personality"
+    icon={<UserCheck class="h-5 w-5 text-purple-500" />}
+  >
     <PersonalitySkeleton />
   </Modal>
 )
 
 // Skeleton for ImageViewer - shows placeholder for media content area
 const ImageViewerSkeletonModal = () => (
-  <Modal id="imageViewer" title="Image Preview">
+  <Modal
+    id={ModalId.imageViewer}
+    title="Image Preview"
+    headerRightContent={
+      <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+    }
+  >
     <div class="flex flex-col h-full items-center justify-center p-4 min-h-[400px]">
       {/* Media placeholder */}
-      <div class="relative w-full max-w-md aspect-square bg-muted/60 rounded-lg animate-[pulse_2s_ease-in-out_infinite] flex items-center justify-center">
+      <div class="relative w-full max-w-md aspect-square bg-muted/60 rounded-lg animate-skeleton-pulse flex items-center justify-center">
         <Image class="h-16 w-16 text-muted-foreground/40" />
       </div>
       {/* Controls placeholder */}
       <div class="flex gap-2 mt-4">
-        <div class="h-9 w-9 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
-        <div class="h-9 w-9 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
-        <div class="h-9 w-9 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
-      </div>
-    </div>
-  </Modal>
-)
-
-// Skeleton for MemoryNetwork - shows placeholder graph nodes structure
-const MemoryNetworkSkeletonModal = () => (
-  <Modal id="memoryNetwork" title="Memory Network">
-    <div class="flex flex-col h-full min-h-[500px] bg-background p-4">
-      {/* Graph visualization placeholder */}
-      <div class="flex-1 relative flex items-center justify-center">
-        {/* Central node */}
-        <div class="absolute h-16 w-16 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite] flex items-center justify-center">
-          <Network class="h-6 w-6 text-muted-foreground/40" />
-        </div>
-        {/* Orbiting nodes */}
-        <div class="absolute top-1/4 left-1/4 h-10 w-10 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
-        <div class="absolute top-1/4 right-1/4 h-10 w-10 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
-        <div class="absolute bottom-1/4 left-1/3 h-8 w-8 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
-        <div class="absolute bottom-1/4 right-1/3 h-8 w-8 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
-        <div class="absolute top-1/3 left-1/6 h-6 w-6 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
-        <div class="absolute bottom-1/3 right-1/6 h-6 w-6 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
-        {/* Connection lines placeholder */}
-        <div class="absolute inset-0 flex items-center justify-center">
-          <div class="h-40 w-40 border-2 border-dashed border-muted/40 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
-          <div class="absolute h-64 w-64 border border-dashed border-muted/30 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
-        </div>
-      </div>
-      {/* Loading text */}
-      <div class="flex items-center justify-center gap-2 text-muted-foreground">
-        <div class="h-4 w-40 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
+        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
       </div>
     </div>
   </Modal>
 )
 
 const modalRegistry: ModalRegistry = {
-  imageViewer: {
+  [ModalId.imageViewer]: {
     // ImageViewer - use LazyShow so only chunk load shows skeleton
     component: () => (
       <LazyShow
@@ -138,7 +121,7 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
-  settings: {
+  [ModalId.settings]: {
     // Settings - use LazyShow so only chunk load shows skeleton, not internal data fetches
     component: () => (
       <LazyShow
@@ -149,7 +132,7 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
-  memories: {
+  [ModalId.memories]: {
     // Memories - use LazyShow since MemoriesDashboardOverlay renders its own Modal
     // with lifted state for layout mode and header buttons
     component: () => (
@@ -161,7 +144,7 @@ const modalRegistry: ModalRegistry = {
         }
         fallback={
           <Modal
-            id="memories"
+            id={ModalId.memories}
             title="Neural Memory Network"
             icon={<Brain class="h-5 w-5 text-cyan-500" />}
           >
@@ -173,21 +156,10 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
-  memoryNetwork: {
-    // MemoryNetwork - use LazyShow so only chunk load shows skeleton
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/MemoryNetwork")}
-        fallback={<MemoryNetworkSkeletonModal />}
-      >
-        {(MemoryNetwork) => <MemoryNetwork />}
-      </LazyShow>
-    ),
-  },
-  memoryNodeViewer: {
+  [ModalId.memoryNodeViewer]: {
     component: () => <MemoryNodeModal />,
   },
-  personalityAssessments: {
+  [ModalId.personalityAssessments]: {
     // Personality - use LazyShow so only chunk load shows skeleton, not internal data fetches
     component: () => (
       <LazyShow
@@ -202,10 +174,10 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
-  whatsNew: {
+  [ModalId.whatsNew]: {
     component: () => <WhatsNew />,
   },
-  tokenCheckout: {
+  [ModalId.tokenCheckout]: {
     component: () => <TokenModal />,
   },
 }

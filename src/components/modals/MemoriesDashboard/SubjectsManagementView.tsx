@@ -259,20 +259,6 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
   return (
     <div class="subjects-management-view flex flex-col h-full bg-background">
-      {/* Header */}
-      <div class="flex items-center justify-between p-4 border-b border-border">
-        <div class="flex items-center gap-2">
-          <Brain class="h-5 w-5 text-primary" />
-          <h2 class="text-lg font-semibold">Memory Subjects</h2>
-          <Show when={!searchQuery()}>
-            <span class="text-sm text-muted-foreground">
-              Top {subjects().length}{" "}
-              {subjects().length === 1 ? "subject" : "subjects"}
-            </span>
-          </Show>
-        </div>
-      </div>
-
       {/* Search Bar */}
       <div class="p-4 border-b border-border">
         <div class="relative">
@@ -292,10 +278,16 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
         </div>
       </div>
 
-      {/* Stats Bar */}
-      <Show when={!searchQuery() && subjects().length > 0}>
+      {/* Stats Bar - combined info bar */}
+      <Show when={subjects().length > 0}>
         <div class="px-4 py-2 bg-muted/30 border-b border-border">
           <div class="flex items-center gap-4 text-sm text-muted-foreground">
+            <Show when={!searchQuery()}>
+              <span>
+                Top {subjects().length}{" "}
+                {subjects().length === 1 ? "subject" : "subjects"}
+              </span>
+            </Show>
             <span>
               <Hash class="h-3 w-3 inline mr-1" />
               {totalMemoryCount.toLocaleString()} total memories

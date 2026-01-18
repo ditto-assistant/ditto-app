@@ -10,19 +10,20 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
-import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
+import { ComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { getMemoryText } from "@/lib/memory-utils"
+import { Subject } from "@/types/common"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import SubjectsManagementView from "./SubjectsManagementView"
 import "@/components/modals/MemoryNetwork.css"
-import { useMemoryCount } from "@/hooks/useMemoryCount"
-import { useSubjectGraph } from "@/hooks/useSubjectGraph"
-import { Subject } from "@/types/common"
 
 interface NetworkState {
   memories: Memory[]
@@ -39,6 +40,8 @@ interface NetworkState {
 interface MemoriesDashboardContentProps {
   getDashboardLayoutMode: () => "compact" | "fullscreen"
   setDashboardLayoutMode: Setter<"compact" | "fullscreen">
+  /** Optional root memory for viewing a specific memory's network (from "Show Memories" on a message) */
+  rootMemory?: Memory | null
 }
 
 export default function MemoriesDashboardContent(
@@ -46,10 +49,14 @@ export default function MemoriesDashboardContent(
 ) {
   const { user } = useAuth()
   const { count: totalMemoryCount } = useMemoryCount()
+  const memoryNetworkContext = useMemoryNetwork()
 
   let fitGraphRef: (() => void) | null = null
 
-  // Use subject graph hook with full Memory objects
+  // Check if we're in root memory mode (viewing a specific memory's network)
+  const isRootMemoryMode = createMemo(() => props.rootMemory != null)
+
+  // Use subject graph hook with full Memory objects (only when not in root memory mode)
   const subjectGraphResult = useSubjectGraph(7)
 
   // Use full Memory objects directly from the response
@@ -105,6 +112,25 @@ export default function MemoriesDashboardContent(
 
   // Derive network state from hooks and search state
   const networkState = createMemo<NetworkState>(() => {
+    // If in root memory mode, use data from memoryNetworkContext
+    if (isRootMemoryMode()) {
+      return {
+        memories: memoryNetworkContext.memories(),
+        loading: memoryNetworkContext.loading(),
+        loadingType: memoryNetworkContext.loading()
+          ? ("initial" as const)
+          : null,
+        error: null, // Errors are handled by toast in the context
+        searchTerm: "", // Not used in root memory mode
+        isInitialLoad:
+          memoryNetworkContext.loading() &&
+          memoryNetworkContext.memories().length === 0,
+        pairDetails: memoryNetworkContext.pairDetails(),
+        showTopSubjectsModal: false,
+        showSearchQueryModal: false,
+      }
+    }
+
     // If we have active search results, show those
     if (searchState.searchTerm !== null) {
       return {
@@ -246,6 +272,36 @@ export default function MemoriesDashboardContent(
 
   // Memoize rootNodeConfig to prevent unnecessary re-renders
   const rootNodeConfig = createMemo(() => {
+    // Root memory mode - show the memory as a red root node (like old memoryNetwork modal)
+    if (isRootMemoryMode() && props.rootMemory) {
+      const { prompt } = getMemoryText(props.rootMemory)
+
+      // Clean prompt text by replacing markdown image syntax with emoji
+      let cleanPrompt = prompt || ""
+      if (
+        cleanPrompt.includes("![") &&
+        cleanPrompt.includes("](") &&
+        cleanPrompt.includes(")")
+      ) {
+        cleanPrompt = cleanPrompt.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️")
+      }
+
+      return {
+        id: props.rootMemory.id || "root-memory-node",
+        label: cleanPrompt
+          ? cleanPrompt.substring(0, 30) +
+            (cleanPrompt.length > 30 ? "..." : "")
+          : "Memory",
+        title: cleanPrompt
+          ? `Central Memory: ${cleanPrompt}`
+          : "Central Memory: N/A",
+        isQueryNode: false,
+        originalMemory: props.rootMemory,
+        color: "#FF5733", // Red for root memory mode
+      }
+    }
+
+    // Normal mode - blue root node
     const state = networkState()
     return {
       id:
@@ -388,12 +444,18 @@ export default function MemoriesDashboardContent(
                       memories={networkState().memories}
                       rootNodeConfig={rootNodeConfig()}
                       pairDetails={networkState().pairDetails}
-                      onRootNodeClick={handleRootNodeClick}
+                      onRootNodeClick={
+                        isRootMemoryMode() ? undefined : handleRootNodeClick
+                      }
                       viewMode={viewMode()}
                       onViewModeChange={handleViewModeChange}
                       showCardViewControls={false}
-                      onSearch={handleSearch}
-                      onReset={resetToTopSubjects}
+                      // In root memory mode, disable search/reset since user is focused on a specific memory
+                      context={isRootMemoryMode() ? "chatfeed" : undefined}
+                      onSearch={isRootMemoryMode() ? undefined : handleSearch}
+                      onReset={
+                        isRootMemoryMode() ? undefined : resetToTopSubjects
+                      }
                       searchLoading={networkState().loading}
                       defaultShowLegend={false}
                       defaultShowNeuralActivity={false}

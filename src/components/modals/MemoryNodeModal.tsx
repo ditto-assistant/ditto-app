@@ -7,7 +7,7 @@ import {
   getMemoryLinkStore,
   setNodeData as setStoreNodeData,
 } from "@/hooks/useMemoryNodeViewer"
-import { useModal } from "@/hooks/useModal"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { getMemoryText } from "@/lib/memory-utils"
 import ChatMessage from "../chat-message/ChatMessage"
 import { Button } from "../ui/button"
@@ -18,7 +18,7 @@ export default function MemoryNodeModal() {
   const viewer = createMemoryNodeViewer({ optional: true })
   const { showMemoryNetwork } = useMemoryNetwork()
   const { createCloseHandler } = useModal()
-  const closeModal = createCloseHandler("memoryNodeViewer")
+  const closeModal = createCloseHandler(ModalId.memoryNodeViewer)
   const store = getMemoryLinkStore()
 
   // Use context nodeData if available, otherwise fall back to store nodeData
@@ -45,7 +45,7 @@ export default function MemoryNodeModal() {
 
   return (
     <Modal
-      id="memoryNodeViewer"
+      id={ModalId.memoryNodeViewer}
       title={isRootNode() ? "Your Prompt" : "Memory"}
     >
       <div class="flex flex-col h-full w-full overflow-hidden relative">

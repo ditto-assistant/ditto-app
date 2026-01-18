@@ -17,6 +17,7 @@ import {
   Target,
   Timer,
   User,
+  UserCheck,
   Users,
   Zap,
 } from "lucide-solid"
@@ -41,6 +42,7 @@ import ErrorState from "@/components/ui/ErrorState"
 import Spinner from "@/components/ui/Spinner"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
+import { ModalId } from "@/hooks/useModal"
 import {
   usePersonalityJobStatus,
   usePersonalityLastSync,
@@ -698,7 +700,11 @@ export default function PersonalityAssessmentOverlay() {
       when={selectedAssessment()}
       fallback={
         <>
-          <Modal id="personalityAssessments" title="Ditto's Personality">
+          <Modal
+            id={ModalId.personalityAssessments}
+            title="Ditto's Personality"
+            icon={<UserCheck class="h-5 w-5 text-purple-500" />}
+          >
             <div class="flex flex-col h-full bg-background text-foreground">
               <div class="flex-1 overflow-y-auto p-4 sm:p-6">
                 {/* Header with Info Button */}
@@ -1143,8 +1149,9 @@ export default function PersonalityAssessmentOverlay() {
       {/* Detail view when an assessment is selected - uses callback form for typed accessor */}
       {(assessment) => (
         <Modal
-          id="personalityAssessments"
+          id={ModalId.personalityAssessments}
           title={getFriendlyAssessmentName(assessment().assessment_id)}
+          icon={<UserCheck class="h-5 w-5 text-purple-500" />}
         >
           {renderAssessmentResults(assessment())}
         </Modal>

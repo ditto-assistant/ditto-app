@@ -1,23 +1,36 @@
 import { AlertTriangle, RefreshCw } from "lucide-solid"
-import { createContext, ErrorBoundary, For, JSX, useContext } from "solid-js"
+import {
+  createContext,
+  ErrorBoundary,
+  Index,
+  JSX,
+  Show,
+  useContext,
+} from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
-export type ModalId =
-  | "feedback"
-  | "memoryNetwork"
-  | "imageViewer"
-  | "settings"
-  | "confirmationDialog"
-  | "memoryNodeViewer"
-  | "whatsNew"
-  | "tokenCheckout"
-  | "memories"
-  | "personalityAssessments"
+// Numeric const-enum pattern for O(1) array access
+export const ModalId = {
+  feedback: 0,
+  imageViewer: 1,
+  settings: 2,
+  confirmationDialog: 3,
+  memoryNodeViewer: 4,
+  whatsNew: 5,
+  tokenCheckout: 6,
+  memories: 7,
+  personalityAssessments: 8,
+} as const
+
+export type ModalId = (typeof ModalId)[keyof typeof ModalId]
+export const MODAL_COUNT = Object.keys(ModalId).length
+
 type ModalRegistration = {
   component: () => JSX.Element
 }
 
+// Registry uses string keys for lazy-loaded component mapping
 export type ModalRegistry = Partial<Record<ModalId, ModalRegistration>>
 
 export interface SingleModalState {
@@ -42,9 +55,10 @@ interface ModalProviderProps {
 }
 
 export function ModalProvider(props: ModalProviderProps) {
-  const [modals, setModals] = createStore<{
-    [key in ModalId]?: SingleModalState
-  }>({})
+  // Pre-sized array store for O(1) access by numeric ModalId
+  const [modals, setModals] = createStore<(SingleModalState | undefined)[]>(
+    Array(MODAL_COUNT).fill(undefined)
+  )
 
   // Store stable references to all modal handlers
   const stableHandlers = new Map<
@@ -58,9 +72,10 @@ export function ModalProvider(props: ModalProviderProps) {
 
   // Helper to get max z-index
   const getMaxZIndex = () => {
-    return Object.values(modals)
-      .map((modal) => modal?.zIndex || 0)
-      .reduce((max, current) => Math.max(max, current), 0)
+    return modals.reduce(
+      (max, modal) => (modal ? Math.max(max, modal.zIndex) : max),
+      0
+    )
   }
 
   // Function to get or create a stable handler for a modal
@@ -88,16 +103,14 @@ export function ModalProvider(props: ModalProviderProps) {
           const currentModal = modals[id]
           if (!currentModal) return
 
-          const otherModals = Object.entries(modals)
-            .filter(([key]) => key !== id)
-            .map(([, modal]) => modal)
-
-          const maxZIndex = otherModals.reduce(
-            (max, modal) => Math.max(max, modal?.zIndex || 0),
+          // Find max zIndex among other modals
+          const maxZIndex = modals.reduce(
+            (max, modal, i) =>
+              i !== id && modal ? Math.max(max, modal.zIndex) : max,
             0
           )
 
-          if ((currentModal.zIndex || 0) >= maxZIndex) return
+          if (currentModal.zIndex >= maxZIndex) return
 
           setModals(id, "zIndex", maxZIndex + 1)
         },
@@ -124,7 +137,7 @@ export function ModalProvider(props: ModalProviderProps) {
   }
 
   const closeAllModals = () => {
-    setModals(reconcile({}))
+    setModals(reconcile(Array(MODAL_COUNT).fill(undefined)))
   }
 
   const getModalState = (id: ModalId) => modals[id]
@@ -180,9 +193,9 @@ export function ModalProvider(props: ModalProviderProps) {
       {props.children}
       {/* Render modals with ErrorBoundary to catch chunk load failures*/}
       <ErrorBoundary fallback={modalErrorFallback}>
-        <For each={Object.entries(modals)}>
-          {([id, modal]) => modal.component()}
-        </For>
+        <Index each={modals}>
+          {(modal) => <Show when={modal()}>{(m) => m().component()}</Show>}
+        </Index>
       </ErrorBoundary>
     </ModalContext.Provider>
   )

@@ -4,7 +4,7 @@ import { CheckoutForm } from "@/components/CheckoutForm"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
-import { useModal } from "@/hooks/useModal"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
@@ -19,7 +19,7 @@ const PricingTiers = [
 
 export default function TokenModal() {
   const { createCloseHandler } = useModal()
-  const closeModal = createCloseHandler("tokenCheckout")
+  const closeModal = createCloseHandler(ModalId.tokenCheckout)
   const user = useUser()
   const [amount, setAmount] = createSignal(10)
   const [showSuccess] = createSignal(
@@ -48,7 +48,7 @@ export default function TokenModal() {
       when={!showSuccess()}
       fallback={
         // Token purchase success view
-        <Modal id="tokenCheckout" title="Purchase Successful">
+        <Modal id={ModalId.tokenCheckout} title="Purchase Successful">
           <div class="flex flex-col items-center text-center p-10 w-full bg-[radial-gradient(circle_at_center,rgba(114,137,218,0.1),transparent_70%)]">
             <div class="mb-5 bg-white/10 rounded-full p-4 shadow-lg animate-in zoom-in-50 duration-300">
               <CheckCircle class="text-[64px] text-green-500" />
@@ -76,7 +76,7 @@ export default function TokenModal() {
     >
       {/* Regular token purchase view */}
       <Modal
-        id="tokenCheckout"
+        id={ModalId.tokenCheckout}
         title="Buy Ditto Tokens"
         fullScreen={true}
         icon={

@@ -329,8 +329,7 @@ export default function Modal({
         ref={modalRef}
         class={cn(
           "bg-background border shadow-lg flex flex-col rounded-lg overflow-hidden",
-          isFullscreen() ? "fullscreen" : "",
-          id
+          isFullscreen() ? "fullscreen" : ""
         )}
         style={modalStyle()}
         onMouseDown={(e) => {
@@ -364,7 +363,7 @@ export default function Modal({
           <div class="flex items-center gap-3 min-w-0 overflow-hidden">
             {headerLeftContent}
             <Show when={icon}>
-              <span class="flex-shrink-0">{icon}</span>
+              <span class="shrink-0">{icon}</span>
             </Show>
             <h2
               class={cn(
@@ -436,14 +435,14 @@ export default function Modal({
                         value={tab.id}
                         data-tab-id={tab.id}
                         class={cn(
-                          "modal-tab hover:bg-muted/50 data-[selected]:bg-muted data-[selected]:border-b-2 data-[selected]:border-primary rounded-t-md rounded-b-none px-4 h-full data-[selected]:shadow-none transition-colors",
+                          "modal-tab hover:bg-muted/50 data-selected:bg-muted data-selected:border-b-2 data-selected:border-primary rounded-t-md rounded-b-none px-4 h-full data-selected:shadow-none transition-colors",
                           tab.customClass === "danger" && "text-destructive",
                           locked && "premium-tab relative"
                         )}
                       >
                         <div class="flex items-center gap-2">
                           <Show when={tab.icon}>
-                            <span class="flex-shrink-0">{tab.icon}</span>
+                            <span class="shrink-0">{tab.icon}</span>
                           </Show>
                           <span>{tab.label}</span>
                           <Show when={locked}>

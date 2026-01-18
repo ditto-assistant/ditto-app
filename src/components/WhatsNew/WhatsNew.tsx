@@ -2,6 +2,7 @@ import { Component, mergeProps, Show } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { version as appVersion } from "../../../package.json"
 import "./WhatsNew.css"
+import { ModalId } from "@/hooks/useModal"
 // Import all version components
 import V0_11_54 from "./versions/V0_11_54"
 import V0_11_55 from "./versions/V0_11_55"
@@ -45,7 +46,6 @@ import V0_17_3 from "./versions/V0_17_3"
 import V0_17_4 from "./versions/V0_17_4"
 import V0_18_0 from "./versions/V0_18_0"
 import V0_19_0 from "./versions/V0_19_0"
-
 import V0_19_1 from "./versions/V0_19_1"
 
 // Add imports for future versions here
@@ -109,7 +109,7 @@ const WhatsNew = (rawProps: WhatsNewProps) => {
   const VersionComponent = () => versionComponents[props.version]
 
   return (
-    <Modal id="whatsNew" title={`What's New in v${props.version}`}>
+    <Modal id={ModalId.whatsNew} title={`What's New in v${props.version}`}>
       <div class="whats-new-content">
         <Show
           when={VersionComponent()}
