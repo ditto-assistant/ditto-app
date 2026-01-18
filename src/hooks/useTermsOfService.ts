@@ -1,13 +1,53 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import {
-  acceptTermsOfService,
-  TermsOfService,
-  TermsOfServiceSchema,
-  TOSAcceptanceStatus,
-  TOSAcceptanceStatusSchema,
-} from "@/api/tos"
+import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { Result } from "@/types/common"
+
+// Define the Terms of Service schema
+const TermsOfServiceSchema = z.object({
+  id: z.number(),
+  content: z.string(),
+  version: z.string(),
+  published_at: z.string(),
+})
+
+// Define the TOS acceptance status schema
+const TOSAcceptanceStatusSchema = z.object({
+  has_accepted: z.boolean(),
+  tos_version: z.string().optional(),
+  accepted_at: z.string().optional(),
+})
+
+// Define the accept TOS response schema
+const AcceptTOSResponseSchema = z.object({
+  success: z.boolean(),
+})
+
+// Types from the schemas
+type TermsOfService = z.infer<typeof TermsOfServiceSchema>
+type TOSAcceptanceStatus = z.infer<typeof TOSAcceptanceStatusSchema>
+
+/**
+ * Accepts the Terms of Service for a user
+ * @param userId - The user ID accepting the TOS
+ * @param tosId - The ID of the Terms of Service being accepted
+ * @returns Result indicating success or error
+ */
+function acceptTermsOfService(
+  userId: string,
+  tosId: number
+): Promise<Result<{ success: boolean }>> {
+  return fetchDittoAPI(
+    `/api/v2/terms-of-service/accept`,
+    AcceptTOSResponseSchema,
+    {
+      method: "POST",
+      body: { userID: userId, tosID: tosId },
+    }
+  )
+}
 
 interface UseTermsOfServiceResult {
   tos: TermsOfService | null

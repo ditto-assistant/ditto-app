@@ -24,7 +24,7 @@ export const ModalId = {
 } as const
 
 export type ModalId = (typeof ModalId)[keyof typeof ModalId]
-export const MODAL_COUNT = Object.keys(ModalId).length
+const MODAL_COUNT = Object.keys(ModalId).length
 
 type ModalRegistration = {
   component: () => JSX.Element

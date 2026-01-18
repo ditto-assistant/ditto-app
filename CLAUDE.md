@@ -89,6 +89,29 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
 - **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`)
 - See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns
 
+### Hooks Requiring isLoading Guards
+
+The following hooks return query objects. When accessing `.data` or derived accessors in `createMemo`, always guard with `.isLoading` to prevent unintended Suspense:
+
+| Hook | Returns | Guard Pattern |
+|------|---------|---------------|
+| `useSubjectGraph` | `{ data, isLoading, error }` | `if (result.isLoading) return []` |
+| `useTopSubjects` | `{ subjects(), isLoading(), ... }` | `if (query.isLoading()) return []` |
+| `useMemorySearch` | Query with data | `if (query.isLoading) return fallback` |
+| `useDittoQuery` | Standard query | `if (query.isLoading) return fallback` |
+
+**Example from DesktopLayout.tsx (lines 117-136)**:
+```typescript
+// Guard .data access with .isLoading check to prevent Suspense from
+// blocking the entire layout
+const graphMemories = createMemo((): Memory[] => {
+  if (subjectGraphResult.isLoading) return []
+  const data = subjectGraphResult.data
+  if (!data) return []
+  return data.memories
+})
+```
+
 ### useDittoQuery - Preferred Pattern for Data Fetching
 
 Use `useDittoQuery` from `@/lib/useDittoQuery` for all new data fetching hooks. It's a thin wrapper around `useQuery` that eliminates boilerplate:

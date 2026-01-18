@@ -21,6 +21,7 @@ import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
+import { getIsSidebarTransitioning } from "@/lib/scroll-preservation"
 import {
   A11Y_CONSTANTS,
   SCROLL_CONSTANTS,
@@ -201,6 +202,8 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   }
 
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
+    // Don't scroll during sidebar transition to prevent flicker
+    if (getIsSidebarTransitioning()) return
     // Don't scroll to bottom during or shortly after pagination
     // Using isPaginationBlocked() signal ensures we read current value, not captured closure value
     // Also check isPaginatingNow prop to prevent scroll during active pagination restoration
@@ -235,6 +238,8 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
   // Expose force scroll function to parent
   const forceScrollToBottom: ForceScrollFunction = () => {
+    // Don't scroll during sidebar transition to prevent flicker
+    if (getIsSidebarTransitioning()) return
     // Don't scroll to bottom during or shortly after pagination
     if (props.isFetchingNextPage || isPaginationBlocked()) return
     // Gate on detach state: don't force scroll if user is detached from bottom
@@ -690,6 +695,11 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       )
 
       const tick = (now: number) => {
+        // Don't scroll during sidebar transition to prevent flicker
+        if (getIsSidebarTransitioning()) {
+          rafIdRef = requestAnimationFrame(tick)
+          return
+        }
         if (now - startTime > maxDurationMs || streamingTimeoutRef === null) {
           cancelRaf()
           return

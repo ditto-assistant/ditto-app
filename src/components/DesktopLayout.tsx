@@ -17,6 +17,7 @@ import {
   onCleanup,
   Show,
   Suspense,
+  untrack,
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
@@ -34,6 +35,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getMemoryText } from "@/lib/memory-utils"
+import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 import { Subject } from "@/types/common"
 import "./WidescreenLayout.css"
@@ -63,8 +65,21 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   const { messages } = useConversationHistory()
   const { effectiveTheme } = useTheme()
   const modal = useModal()
+
+  // Non-reactive refs for tracking state that shouldn't trigger re-renders:
+  // - lastAutoLoadedMessageIdRef: prevents re-loading the same message
+  // - userSelectedMemoryRef: tracks manual memory selection to prevent auto-load override
   let lastAutoLoadedMessageIdRef: string | null = null
   let userSelectedMemoryRef: Memory | null = null
+
+  // SIDEBAR STATE DOCUMENTATION
+  // sidebarOpen is controlled from multiple sources with these priorities:
+  // 1. User actions (TopBar brain click, collapse button) - highest priority, toggle
+  // 2. showMemoryNetwork() - opens sidebar, never closes
+  // 3. Resize handler - closes if dragged below minWidth
+  // 4. Modal interception - redirects modal to sidebar (toggle)
+  // All sources use the same setSidebarOpen from useMemoryNetwork context.
+  // This is intentional - no coordination needed as each source has clear semantics.
 
   // Sidebar state
   const [sidebarWidth, setSidebarWidth] = createSignal(600)
@@ -265,49 +280,17 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     return prompt
   }
 
-  // Helper to preserve scroll position during layout changes
-  const withScrollPreservation = (action: () => void) => {
-    const scrollContainer = document.querySelector(
-      ".messages-scroll-view"
-    ) as HTMLElement | null
-    let scrollRatio = 0
-    if (scrollContainer) {
-      const maxScroll =
-        scrollContainer.scrollHeight - scrollContainer.clientHeight
-      scrollRatio = maxScroll > 0 ? scrollContainer.scrollTop / maxScroll : 0
-    }
-
-    action()
-
-    // Restore scroll position after layout settles
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const container = document.querySelector(
-          ".messages-scroll-view"
-        ) as HTMLElement | null
-        if (container) {
-          const newMaxScroll = container.scrollHeight - container.clientHeight
-          const targetScroll = scrollRatio * newMaxScroll
-          container.scrollTop = targetScroll
-        }
-      })
-    })
-  }
-
   // Listen for memories modal opening in widescreen mode (from top nav brain icon)
   // This redirects modal opens to the sidebar instead
-  let modalCheckInterval: ReturnType<typeof setInterval> | null = null
-
+  // Uses reactive tracking instead of polling for efficiency
   createEffect(() => {
-    // Clear any existing interval first
-    if (modalCheckInterval !== null) {
-      clearInterval(modalCheckInterval)
-      modalCheckInterval = null
-    }
+    // Track modal state reactively - getModalState returns reactive accessor
+    const modalState = modal.getModalState(ModalId.memories)
 
-    const checkModalState = () => {
-      const modalState = modal.getModalState(ModalId.memories)
-      if (modalState) {
+    if (modalState) {
+      // Modal is open - intercept and redirect to sidebar
+      // Use untrack to prevent infinite loop when closing modal
+      untrack(() => {
         // Close the modal since we're handling it in sidebar
         modal.createCloseHandler(ModalId.memories)()
 
@@ -317,7 +300,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
           return
         }
 
-        // Use scroll preservation to prevent ChatFeed from jumping to top
+        // Use scroll preservation to prevent ChatFeed from jumping
         withScrollPreservation(() => {
           // Toggle behavior: if subjects is already showing and sidebar is open, collapse it
           if (sidebarView() === "subjects" && sidebarOpen()) {
@@ -328,21 +311,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             setSidebarOpen(true)
           }
         })
-      }
+      })
     }
-
-    // Check immediately
-    checkModalState()
-
-    // Set up interval to check modal state
-    modalCheckInterval = setInterval(checkModalState, 100)
-
-    onCleanup(() => {
-      if (modalCheckInterval !== null) {
-        clearInterval(modalCheckInterval)
-        modalCheckInterval = null
-      }
-    })
   })
 
   // Auto-load latest message's memory network
@@ -608,10 +578,14 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       )}
                       onClick={() => {
                         triggerHaptic(HapticPattern.Light)
+                        // Only clear root memory if switching TO graph from another view
+                        // Preserve memory context if already in graph view
+                        const wasInGraph = sidebarView() === "graph"
                         setSidebarView("graph")
-                        // Clear root memory to show top subjects graph
-                        setCurrentRootMemory(null)
-                        userSelectedMemoryRef = null
+                        if (!wasInGraph) {
+                          setCurrentRootMemory(null)
+                          userSelectedMemoryRef = null
+                        }
                       }}
                       aria-label="Show memory graph"
                     >

@@ -19,8 +19,6 @@ const SingleMemorySchema = z.object({
     .optional(),
 })
 
-export type SingleMemory = z.infer<typeof SingleMemorySchema>
-
 export function fetchSingleMemory(pairID: string) {
   return fetchDittoAPIOrThrow(
     (userID) => `/api/v2/users/${userID}/conversations/${pairID}`,

@@ -13,6 +13,7 @@ import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { getMemoryById } from "@/api/memories"
 import { queryKeys } from "@/lib/queryKeys"
+import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { useAuth } from "./useAuth"
 import { ModalId, useModal } from "./useModal"
 
@@ -233,9 +234,9 @@ export function createMemoryNetwork() {
       context.setCurrentRootMemory(message)
 
       if (isWidescreen) {
-        // Open sidebar in widescreen mode
+        // Open sidebar in widescreen mode with scroll preservation
         // No-op if already open (SolidJS signals don't trigger when value unchanged)
-        context.setSidebarOpen(true)
+        withScrollPreservation(() => context.setSidebarOpen(true))
       } else {
         // Open modal in mobile/tablet mode
         openModal()

@@ -103,10 +103,6 @@ const SearchWithDetailsResponseSchema = z.object({
   details: z.record(z.string(), SearchWithDetailsPairSchema),
 })
 
-export type SearchWithDetailsResponse = z.infer<
-  typeof SearchWithDetailsResponseSchema
->
-
 /**
  * Search memories and get full memory objects with pair details in a single request.
  * Returns complete Memory objects and comprehensive pair details.

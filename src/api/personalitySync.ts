@@ -14,8 +14,6 @@ export const PersonalityJobStatusSchema = z.object({
   }),
 })
 
-export type PersonalityJobStatus = z.infer<typeof PersonalityJobStatusSchema>
-
 // Rate limit response schema (from /personality/rate-limit)
 export const PersonalityRateLimitSchema = z.object({
   rateLimit: z.object({
@@ -32,10 +30,6 @@ const TriggerPersonalityResponseSchema = z.object({
   jobId: z.string().optional(),
   status: z.string(),
 })
-
-export type TriggerPersonalityResponse = z.infer<
-  typeof TriggerPersonalityResponseSchema
->
 
 /**
  * Trigger a personality assessment

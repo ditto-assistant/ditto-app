@@ -66,10 +66,12 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
   const { count: totalMemoryCount } = useMemoryCount()
 
   // Derive subjects: use search results if searching, else use query data
-  // Memoized to prevent unnecessary recalculations
-  const subjects = createMemo(
-    () => searchResults() ?? topSubjectsQuery.subjects()
-  )
+  // Guard isLoading to prevent unintentional Suspense triggers
+  // (matches pattern from DesktopLayout.tsx lines 117-136)
+  const subjects = createMemo(() => {
+    if (topSubjectsQuery.isLoading() && !searchResults()) return []
+    return searchResults() ?? topSubjectsQuery.subjects()
+  })
   const loading = createMemo(
     () =>
       topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)

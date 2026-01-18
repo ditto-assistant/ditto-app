@@ -17,6 +17,7 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
@@ -29,7 +30,8 @@ const TopBar: Component = () => {
   // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
   const handleBrainClick = () => {
     if (isWidescreen()) {
-      setSidebarOpen(!sidebarOpen())
+      // Preserve scroll position during sidebar toggle
+      withScrollPreservation(() => setSidebarOpen(!sidebarOpen()))
     } else {
       modal.createOpenHandler(ModalIdEnum.memories)()
     }

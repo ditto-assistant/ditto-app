@@ -34,7 +34,7 @@ export const ConversationResponseSchema = z.object({
 type ConversationResponse = z.infer<typeof ConversationResponseSchema>
 
 // Query key factory for consistent cache keys
-export const conversationKeys = {
+const conversationKeys = {
   list: (uid: string) => ["conversations", uid] as const,
 } as const
 

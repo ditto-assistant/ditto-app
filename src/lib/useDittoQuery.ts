@@ -182,9 +182,3 @@ export function useDittoQuery<
     }
   })
 }
-
-/**
- * Helper type for extracting the data type from a useDittoQuery result
- */
-export type DittoQueryData<T> =
-  T extends UseQueryResult<infer D, Error> ? D : never
