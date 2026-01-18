@@ -141,8 +141,8 @@ await Promise.all([
   ...[32, 48, 64, 96, 128, 256].map((h) =>
     $`ffmpeg -i ${ultimateSource} -vf scale=-1:${h}:flags=lanczos ${logosDir}/heyditto-icon-words-${h}.png -y`.quiet()
   ),
-  // SVG from clear source (no dependencies)
-  $`bunx png2svg ${originalDittoClear} ${clearIconsDir}/mask-icon.svg`.quiet(),
+  // Mask-icon SVG for Safari pinned tabs (potrace creates clean vector paths, ~16KB)
+  $`ffmpeg -i ${originalDittoClear} -pix_fmt gray -f image2pipe -vcodec ppm - | potrace -s - -o ${clearIconsDir}/mask-icon.svg`.quiet(),
 ])
 
 console.log("\n✨ Icon generation completed!")
