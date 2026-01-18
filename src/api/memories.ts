@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
 import { Result } from "@/types/common"
 
@@ -117,34 +117,30 @@ export type SearchWithDetailsResponse = z.infer<
  * // result.ok.details contains pair details keyed by firestorePairId
  */
 export async function searchMemoriesWithDetails(
-  userID: string,
   queries: string[],
   options: {
     alreadyFoundPairIDs?: string[]
     stripImages?: boolean
   } = {}
-): Promise<Result<SearchWithDetailsResponse>> {
+) {
   if (!queries || queries.length === 0) {
-    return { ok: { memories: [], details: {} } }
+    return { memories: [], details: {} }
   }
-
   const params = new URLSearchParams()
   // Sort queries alphabetically for consistent cache keys
   const sortedQueries = [...queries].sort()
   params.set("queries", sortedQueries.join(","))
-
   if (options.alreadyFoundPairIDs && options.alreadyFoundPairIDs.length > 0) {
     // Sort pair IDs alphabetically for consistent cache keys
     const sortedPairIDs = [...options.alreadyFoundPairIDs].sort()
     params.set("alreadyFoundPairIDs", sortedPairIDs.join(","))
   }
-
   if (options.stripImages) {
     params.set("stripImages", "true")
   }
-
-  const url = `/api/v4/users/${userID}/memories/search-with-details?${params.toString()}`
-  return fetchDittoAPI(url, SearchWithDetailsResponseSchema)
+  const url = (userID: string) =>
+    `/api/v4/users/${userID}/memories/search-with-details?${params.toString()}`
+  return fetchDittoAPIOrThrow(url, SearchWithDetailsResponseSchema)
 }
 
 // ============================================================================

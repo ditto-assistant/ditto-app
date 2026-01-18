@@ -15,6 +15,7 @@ import {
   Show,
   Suspense,
 } from "solid-js"
+import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { ComprehensivePairDetails } from "@/api/kg"
 import { Memory, searchMemoriesWithDetails } from "@/api/memories"
@@ -100,32 +101,35 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   )
 
   // Search state for manual searches in graph view
-  const [graphSearchState, setGraphSearchState] = createSignal<{
+  type GraphSearchState = {
     isSearching: boolean
     searchTerm: string | null
     memories: Memory[]
     pairDetails: Record<string, ComprehensivePairDetails>
     error: string | null
-  }>({
-    isSearching: false,
-    searchTerm: null,
-    memories: [],
-    pairDetails: {},
-    error: null,
-  })
+  }
+
+  const [graphSearchState, setGraphSearchState] = createStore<GraphSearchState>(
+    {
+      isSearching: false,
+      searchTerm: null,
+      memories: [],
+      pairDetails: {},
+      error: null,
+    }
+  )
 
   // Derive graph network state from hooks and search state
   const graphNetworkState = createMemo(() => {
-    const currentSearchState = graphSearchState()
     // If we have active search results, show those
-    if (currentSearchState.searchTerm !== null) {
+    if (graphSearchState.searchTerm !== null) {
       return {
-        memories: currentSearchState.memories,
-        loading: currentSearchState.isSearching,
-        error: currentSearchState.error,
-        searchTerm: currentSearchState.searchTerm,
+        memories: graphSearchState.memories,
+        loading: graphSearchState.isSearching,
+        error: graphSearchState.error,
+        searchTerm: graphSearchState.searchTerm,
         isInitialLoad: false,
-        pairDetails: currentSearchState.pairDetails,
+        pairDetails: graphSearchState.pairDetails,
       }
     }
 
@@ -151,34 +155,28 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     }
 
     try {
-      setGraphSearchState((prev) => ({
-        ...prev,
+      setGraphSearchState({
         isSearching: true,
         searchTerm: term,
         error: null,
-      }))
+      })
 
       // Single combined API call - no waterfall
-      const result = await searchMemoriesWithDetails(user()!.uid, [term])
-
-      if (result.err) {
-        throw new Error(result.err)
-      }
+      const result = await searchMemoriesWithDetails([term])
 
       setGraphSearchState({
         isSearching: false,
         searchTerm: term,
-        memories: result.ok?.memories ?? [],
-        pairDetails: result.ok?.details ?? {},
+        memories: result.memories ?? [],
+        pairDetails: result.details ?? {},
         error: null,
       })
     } catch (error) {
       console.error("Graph search error:", error)
-      setGraphSearchState((prev) => ({
-        ...prev,
+      setGraphSearchState({
         isSearching: false,
         error: error instanceof Error ? error.message : "Search failed",
-      }))
+      })
       toast.error("Search failed. Please try again.")
     }
   }

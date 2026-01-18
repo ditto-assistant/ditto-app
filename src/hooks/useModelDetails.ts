@@ -10,7 +10,6 @@ import { Model } from "@/types/llm"
  */
 export function useLLMModelDetails(modelId: Accessor<Model | undefined>) {
   const { user } = useAuth()
-
   return useQuery(() => ({
     queryKey: ["llmModel", modelId(), user()?.uid],
     queryFn: async () => {
@@ -18,11 +17,7 @@ export function useLLMModelDetails(modelId: Accessor<Model | undefined>) {
       if (!id) {
         throw new Error("Model ID is required")
       }
-      const result = await getLLMModel(id)
-      if (result.err) {
-        throw new Error(result.err)
-      }
-      return result.ok
+      return await getLLMModel(id)
     },
     enabled: !!modelId() && !!user(),
   }))

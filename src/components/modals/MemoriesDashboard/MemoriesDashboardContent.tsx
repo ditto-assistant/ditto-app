@@ -8,6 +8,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
 import { Memory, searchMemoriesWithDetails } from "@/api/memories"
@@ -82,13 +83,15 @@ export default function MemoriesDashboardContent(
   })
 
   // Search state for manual searches
-  const [searchState, setSearchState] = createSignal<{
+  type SearchState = {
     isSearching: boolean
     searchTerm: string | null
     memories: Memory[]
     pairDetails: Record<string, ComprehensivePairDetails>
     error: string | null
-  }>({
+  }
+
+  const [searchState, setSearchState] = createStore<SearchState>({
     isSearching: false,
     searchTerm: null,
     memories: [],
@@ -102,19 +105,16 @@ export default function MemoriesDashboardContent(
 
   // Derive network state from hooks and search state
   const networkState = createMemo<NetworkState>(() => {
-    const currentSearchState = searchState()
     // If we have active search results, show those
-    if (currentSearchState.searchTerm !== null) {
+    if (searchState.searchTerm !== null) {
       return {
-        memories: currentSearchState.memories,
-        loading: currentSearchState.isSearching,
-        loadingType: currentSearchState.isSearching
-          ? ("search" as const)
-          : null,
-        error: currentSearchState.error,
-        searchTerm: currentSearchState.searchTerm,
+        memories: searchState.memories,
+        loading: searchState.isSearching,
+        loadingType: searchState.isSearching ? ("search" as const) : null,
+        error: searchState.error,
+        searchTerm: searchState.searchTerm,
         isInitialLoad: false,
-        pairDetails: currentSearchState.pairDetails,
+        pairDetails: searchState.pairDetails,
         showTopSubjectsModal: showTopSubjectsModal(),
         showSearchQueryModal: showSearchQueryModal(),
       }
@@ -159,37 +159,27 @@ export default function MemoriesDashboardContent(
     try {
       // Set loading state
       setShowTopSubjectsModal(false)
-      setSearchState((prev) => ({
-        ...prev,
+      setSearchState({
         isSearching: true,
         searchTerm: term,
         error: null,
-      }))
+      })
 
       // Single combined API call - returns full Memory objects and pair details
-      const result = await searchMemoriesWithDetails(user()!.uid, [term])
-
-      if (result.err) {
-        throw new Error(result.err)
-      }
-
-      const { memories, details } = result.ok ?? { memories: [], details: {} }
-
-      // Details are already transformed by Zod schema with timestampFormatted
+      const result = await searchMemoriesWithDetails([term])
       setSearchState({
         isSearching: false,
         searchTerm: term,
-        memories,
-        pairDetails: details,
+        memories: result.memories,
+        pairDetails: result.details,
         error: null,
       })
     } catch (error) {
       console.error("Search error:", error)
-      setSearchState((prev) => ({
-        ...prev,
+      setSearchState({
         isSearching: false,
         error: error instanceof Error ? error.message : "Search failed",
-      }))
+      })
       toast.error("Search failed. Please try again.")
     }
   }

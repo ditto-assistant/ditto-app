@@ -21,9 +21,10 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  JSX,
+  on,
   Show,
 } from "solid-js"
+import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { DataSet } from "vis-data"
 import {
@@ -159,23 +160,21 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       ? props.defaultShowNeuralActivity
       : context() !== "widescreen" && context() !== "minimap"
   )
-  const [selectedNodeForModal, setSelectedNodeForModal] = createSignal<{
-    memory: Memory | null
-    position: { x: number; y: number }
-  } | null>(null)
-  const [selectedKeySubject, setSelectedKeySubject] = createSignal<{
-    subject: PairSubject
-    position: { x: number; y: number }
-  } | null>(null)
-  const [showChatMessage, setShowChatMessage] = createSignal<{
-    memory: Memory
-    position: { x: number; y: number }
-  } | null>(null)
-  const [isAnimatingBack, setIsAnimatingBack] = createSignal(false)
-  const [previousNodeStats, setPreviousNodeStats] = createSignal<{
-    memory: Memory | null
-    position: { x: number; y: number }
-  } | null>(null)
+  // Consolidated modal state using discriminated union
+  type Position = { x: number; y: number }
+  type ModalState =
+    | { type: "none" }
+    | { type: "memory"; memory: Memory; position: Position }
+    | { type: "subject"; subject: PairSubject; position: Position }
+    | {
+        type: "chat"
+        memory: Memory
+        position: Position
+        previousMemory?: { memory: Memory; position: Position }
+        isAnimatingBack?: boolean
+      }
+
+  const [modalState, setModalState] = createStore<ModalState>({ type: "none" })
   const [internalViewMode, setInternalViewMode] = createSignal<
     "graph" | "cards"
   >("graph")
@@ -403,36 +402,21 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
     return () => window.removeEventListener("resize", handleResize)
   })
 
-  // Cleanup animation state when modals are closed
-  createEffect(() => {
-    if (
-      !showChatMessage() &&
-      !selectedNodeForModal() &&
-      !selectedKeySubject()
-    ) {
-      setIsAnimatingBack(false)
-    }
-  })
-
   // Cleanup all modals when view mode changes
   createEffect(() => {
     if (viewMode() === "cards") {
       // Clear all modals when switching to card view to prevent z-index conflicts
-      setShowChatMessage(null)
-      setSelectedNodeForModal(null)
-      setSelectedKeySubject(null)
-      setIsAnimatingBack(false)
+      setModalState({ type: "none" })
     }
   })
 
   // Cleanup all modals when memories change to prevent stale modal states
-  createEffect(() => {
-    // Clear modals when memories change (not just on unmount)
-    setShowChatMessage(null)
-    setSelectedNodeForModal(null)
-    setSelectedKeySubject(null)
-    setIsAnimatingBack(false)
-  })
+  createEffect(
+    on(
+      () => props.memories,
+      () => setModalState({ type: "none" })
+    )
+  )
 
   const handleNodeClick = (nodeId: string) => {
     const processNodeClick = (nodeId: string) => {
@@ -473,7 +457,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 (nodePosition.y - viewPosition.y) * scale +
                 canvasPosition.height / 2
 
-              setSelectedKeySubject({
+              setModalState({
+                type: "subject",
                 subject: foundSubject,
                 position: { x: screenX, y: screenY },
               })
@@ -506,7 +491,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               (nodePosition.y - viewPosition.y) * scale +
               canvasPosition.height / 2
 
-            setSelectedNodeForModal({
+            setModalState({
+              type: "memory",
               memory: memory as Memory,
               position: { x: screenX, y: screenY },
             })
@@ -1536,11 +1522,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           </Show>
 
           {/* Floating Memory Preview */}
-          <Show when={selectedNodeForModal() && selectedNodeForModal()!.memory}>
+          <Show when={modalState.type === "memory"}>
             {/* Backdrop for click-outside */}
             <div
               class="fixed inset-0 z-9999 bg-black/30"
-              onClick={() => setSelectedNodeForModal(null)}
+              onClick={() => setModalState({ type: "none" })}
             />
             <div
               class="fixed z-10000"
@@ -1554,36 +1540,81 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 e.stopPropagation()
               }}
             >
-              <MemoryCard
-                memory={selectedNodeForModal()!.memory!}
-                details={pairDetails()[selectedNodeForModal()!.memory!.id]}
-                memoryType={getMemoryType(selectedNodeForModal()!.memory!)}
-                showCloseButton={true}
-                onClose={() => setSelectedNodeForModal(null)}
-                onShowChatMessage={(memory) => {
-                  // Store the current node stats before opening chat
-                  const currentModal = selectedNodeForModal()
+              <Show when={modalState.type === "memory"}>
+                <MemoryCard
+                  memory={
+                    (
+                      modalState as {
+                        type: "memory"
+                        memory: Memory
+                        position: { x: number; y: number }
+                      }
+                    ).memory
+                  }
+                  details={
+                    pairDetails()[
+                      (
+                        modalState as {
+                          type: "memory"
+                          memory: Memory
+                          position: { x: number; y: number }
+                        }
+                      ).memory.id
+                    ]
+                  }
+                  memoryType={getMemoryType(
+                    (
+                      modalState as {
+                        type: "memory"
+                        memory: Memory
+                        position: { x: number; y: number }
+                      }
+                    ).memory
+                  )}
+                  showCloseButton={true}
+                  onClose={() => setModalState({ type: "none" })}
+                  onShowChatMessage={(memory) => {
+                    // Capture previous memory state before transitioning to chat
+                    const prev =
+                      modalState.type === "memory"
+                        ? {
+                            memory: (
+                              modalState as {
+                                type: "memory"
+                                memory: Memory
+                                position: { x: number; y: number }
+                              }
+                            ).memory,
+                            position: (
+                              modalState as {
+                                type: "memory"
+                                memory: Memory
+                                position: { x: number; y: number }
+                              }
+                            ).position,
+                          }
+                        : undefined
 
-                  // Store in state for reliability
-                  setPreviousNodeStats(currentModal)
-
-                  setShowChatMessage({
-                    memory: memory,
-                    position: currentModal!.position,
-                  })
-                  setSelectedNodeForModal(null)
-                }}
-                variant="modal"
-              />
+                    setModalState({
+                      type: "chat",
+                      memory,
+                      position: prev?.position ?? { x: 0, y: 0 },
+                      previousMemory: prev,
+                      isAnimatingBack: false,
+                    })
+                  }}
+                  variant="modal"
+                />
+              </Show>
             </div>
           </Show>
 
           {/* Floating Key Subject Preview */}
-          <Show when={selectedKeySubject()}>
+          <Show when={modalState.type === "subject"}>
             {/* Backdrop for click-outside */}
             <div
               class="fixed inset-0 z-9999 bg-black/30"
-              onClick={() => setSelectedKeySubject(null)}
+              onClick={() => setModalState({ type: "none" })}
             />
             <div
               class="memory-preview-card fixed z-10000"
@@ -1598,8 +1629,13 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               }}
             >
               {(() => {
-                const subjectData = selectedKeySubject()!
-                const subject = subjectData.subject
+                const subject = (
+                  modalState as {
+                    type: "subject"
+                    subject: PairSubject
+                    position: { x: number; y: number }
+                  }
+                ).subject
                 const subjectName = subject.subjectText
                 const subjectDescription = subject.description
 
@@ -1612,7 +1648,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                       </div>
                       <div class="flex items-center gap-2 ml-auto">
                         <button
-                          onClick={() => setSelectedKeySubject(null)}
+                          onClick={() => setModalState({ type: "none" })}
                           class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                           title="Close"
                         >
@@ -1678,20 +1714,15 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           </Show>
 
           {/* Floating Chat Message View - Use portal-like approach */}
-          <Show when={showChatMessage()}>
+          <Show when={modalState.type === "chat"}>
             {/* Backdrop for click-outside */}
             <div
               class="fixed inset-0 z-99999 bg-black/30"
-              onClick={() => {
-                setShowChatMessage(null)
-                // Clear any other modal states to prevent conflicts
-                setSelectedNodeForModal(null)
-                setSelectedKeySubject(null)
-              }}
+              onClick={() => setModalState({ type: "none" })}
             />
             <div
               class={`memory-preview-card chat-message-modal fixed z-100000 transition-all duration-300 ease-in-out ${
-                isAnimatingBack()
+                modalState.type === "chat" && modalState.isAnimatingBack
                   ? "animate-slide-out-left"
                   : "animate-slide-in-right"
               }`}
@@ -1706,8 +1737,17 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               }}
             >
               {(() => {
-                const chatMsg = showChatMessage()!
-                const memory = chatMsg.memory
+                const chatState = modalState as {
+                  type: "chat"
+                  memory: Memory
+                  position: { x: number; y: number }
+                  previousMemory?: {
+                    memory: Memory
+                    position: { x: number; y: number }
+                  }
+                  isAnimatingBack?: boolean
+                }
+                const memory = chatState.memory
 
                 // Edge case: memory object validation
                 if (!memory || !memory.id) {
@@ -1716,7 +1756,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                       <div class="text-red-400 mb-2">⚠️</div>
                       <div class="text-white/80">Invalid memory data</div>
                       <button
-                        onClick={() => setShowChatMessage(null)}
+                        onClick={() => setModalState({ type: "none" })}
                         class="mt-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
                       >
                         Close
@@ -1731,17 +1771,28 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                       <div class="memory-preview-icon">💬</div>
                       <div class="memory-preview-title">Chat Messages</div>
                       <div class="flex items-center gap-2 ml-auto">
-                        <Show when={previousNodeStats()}>
+                        <Show when={chatState.previousMemory}>
                           <button
                             onClick={() => {
-                              setIsAnimatingBack(true)
+                              // Set isAnimatingBack to true while preserving other state
+                              setModalState({
+                                type: "chat",
+                                memory: chatState.memory,
+                                position: chatState.position,
+                                previousMemory: chatState.previousMemory,
+                                isAnimatingBack: true,
+                              })
                               setTimeout(() => {
-                                setShowChatMessage(null)
-                                const prevStats = previousNodeStats()
-                                if (prevStats) {
-                                  setSelectedNodeForModal(prevStats)
+                                const prev = chatState.previousMemory
+                                if (prev) {
+                                  setModalState({
+                                    type: "memory",
+                                    memory: prev.memory,
+                                    position: prev.position,
+                                  })
+                                } else {
+                                  setModalState({ type: "none" })
                                 }
-                                setIsAnimatingBack(false)
                               }, 300)
                             }}
                             class="p-2 hover:bg-white/10 rounded-lg transition-colors"
@@ -1751,12 +1802,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                           </button>
                         </Show>
                         <button
-                          onClick={() => {
-                            setShowChatMessage(null)
-                            // Clear any other modal states to prevent conflicts
-                            setSelectedNodeForModal(null)
-                            setSelectedKeySubject(null)
-                          }}
+                          onClick={() => setModalState({ type: "none" })}
                           class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                           title="Close"
                         >
@@ -1815,7 +1861,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             {/* Click outside to close */}
             <div
               class="absolute inset-0 -z-10"
-              onClick={() => setShowChatMessage(null)}
+              onClick={() => setModalState({ type: "none" })}
             />
           </Show>
 
@@ -1885,14 +1931,12 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                         }
                         showRank={true}
                         onShowChatMessage={(memory) => {
-                          // Clear any existing modals first to prevent z-index conflicts
-                          setSelectedNodeForModal(null)
-                          setSelectedKeySubject(null)
-
-                          // Set the chat message modal
-                          setShowChatMessage({
+                          // Set the chat message modal (discriminated union ensures no conflicts)
+                          setModalState({
+                            type: "chat",
                             memory,
                             position: { x: 0, y: 0 },
+                            isAnimatingBack: false,
                           })
                         }}
                         variant="card"

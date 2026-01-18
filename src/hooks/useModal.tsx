@@ -1,12 +1,6 @@
 import { AlertTriangle, RefreshCw } from "lucide-solid"
-import {
-  createContext,
-  createSignal,
-  ErrorBoundary,
-  For,
-  JSX,
-  useContext,
-} from "solid-js"
+import { createContext, ErrorBoundary, For, JSX, useContext } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 export type ModalId =
@@ -48,7 +42,7 @@ interface ModalProviderProps {
 }
 
 export function ModalProvider(props: ModalProviderProps) {
-  const [modals, setModals] = createSignal<{
+  const [modals, setModals] = createStore<{
     [key in ModalId]?: SingleModalState
   }>({})
 
@@ -64,8 +58,7 @@ export function ModalProvider(props: ModalProviderProps) {
 
   // Helper to get max z-index
   const getMaxZIndex = () => {
-    const currentModals = modals()
-    return Object.values(currentModals)
+    return Object.values(modals)
       .map((modal) => modal?.zIndex || 0)
       .reduce((max, current) => Math.max(max, current), 0)
   }
@@ -81,46 +74,32 @@ export function ModalProvider(props: ModalProviderProps) {
             return
           }
           // Store the component factory function to be called during render
-          setModals((prev) => ({
-            ...prev,
-            [id]: {
-              component: registration.component,
-              zIndex: getMaxZIndex() + 1,
-              initialTabId: tabId,
-            },
-          }))
+          setModals(id, {
+            component: registration.component,
+            zIndex: getMaxZIndex() + 1,
+            initialTabId: tabId,
+          })
         },
         close: () => {
           triggerHaptic(HapticPattern.Medium)
-          setModals((prev) => {
-            const { [id]: _, ...rest } = prev
-            return rest
-          })
+          setModals(id, undefined)
         },
         bringToFront: () => {
-          setModals((prev) => {
-            const currentModal = prev[id]
-            if (!currentModal) return prev
+          const currentModal = modals[id]
+          if (!currentModal) return
 
-            const otherModals = Object.entries(prev)
-              .filter(([key]) => key !== id)
-              .map(([, modal]) => modal)
+          const otherModals = Object.entries(modals)
+            .filter(([key]) => key !== id)
+            .map(([, modal]) => modal)
 
-            const maxZIndex = otherModals.reduce(
-              (max, modal) => Math.max(max, modal?.zIndex || 0),
-              0
-            )
+          const maxZIndex = otherModals.reduce(
+            (max, modal) => Math.max(max, modal?.zIndex || 0),
+            0
+          )
 
-            if ((currentModal.zIndex || 0) >= maxZIndex) return prev
+          if ((currentModal.zIndex || 0) >= maxZIndex) return
 
-            return {
-              ...prev,
-              [id]: {
-                ...currentModal,
-                zIndex: maxZIndex + 1,
-              },
-            }
-          })
+          setModals(id, "zIndex", maxZIndex + 1)
         },
       })
     }
@@ -145,10 +124,10 @@ export function ModalProvider(props: ModalProviderProps) {
   }
 
   const closeAllModals = () => {
-    setModals({})
+    setModals(reconcile({}))
   }
 
-  const getModalState = (id: ModalId) => modals()[id]
+  const getModalState = (id: ModalId) => modals[id]
 
   const contextValue: ModalContextType = {
     createOpenHandler,
@@ -201,7 +180,7 @@ export function ModalProvider(props: ModalProviderProps) {
       {props.children}
       {/* Render modals with ErrorBoundary to catch chunk load failures*/}
       <ErrorBoundary fallback={modalErrorFallback}>
-        <For each={Object.entries(modals())}>
+        <For each={Object.entries(modals)}>
           {([id, modal]) => modal.component()}
         </For>
       </ErrorBoundary>

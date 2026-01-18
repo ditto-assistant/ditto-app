@@ -25,6 +25,7 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
+import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
   cancelPrompt,
@@ -85,11 +86,11 @@ export default function SendMessage(props: SendMessageProps) {
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
-  const [uploadProgress, setUploadProgress] = createSignal<{
-    current: number
-    total: number
-    currentFile: string
-  } | null>(null)
+  // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
+  const [uploadProgressStore, setUploadProgressStore] = createStore<{
+    value: { current: number; total: number; currentFile: string } | null
+  }>({ value: null })
+  const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
@@ -234,15 +235,18 @@ export default function SendMessage(props: SendMessageProps) {
     let currentFileIndex = 0
 
     // Update visual progress state
-    setUploadProgress({ current: 0, total: totalFiles, currentFile: "" })
+    setUploadProgressStore("value", {
+      current: 0,
+      total: totalFiles,
+      currentFile: "",
+    })
 
     const updateToast = (fileName: string, isComplete: boolean = false) => {
       if (isComplete) {
         currentFileIndex++
       }
 
-      // Update visual progress state
-      setUploadProgress({
+      setUploadProgressStore("value", {
         current: currentFileIndex,
         total: totalFiles,
         currentFile: isComplete ? "" : fileName,
@@ -312,7 +316,7 @@ export default function SendMessage(props: SendMessageProps) {
       throw error
     } finally {
       setIsUploading(false)
-      setUploadProgress(null)
+      setUploadProgressStore("value", null)
     }
 
     return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
