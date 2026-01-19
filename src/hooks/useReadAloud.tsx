@@ -6,6 +6,7 @@ import {
   createSignal,
   JSX,
   onCleanup,
+  untrack,
   useContext,
 } from "solid-js"
 import { ReadTarget, requestReadAloud } from "@/api/readAloud"
@@ -58,7 +59,10 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const isSupported = createMemo(() => typeof Audio !== "undefined")
 
   createEffect(() => {
-    const audio = audioRef()
+    // Use untrack to prevent this effect from re-running when audioRef changes.
+    // Without untrack, setAudioRef(newAudio) triggers a re-run, and onCleanup
+    // removes all event listeners before the second run completes.
+    const audio = untrack(() => audioRef())
     if (!audio && isSupported()) {
       const newAudio = new Audio()
 
