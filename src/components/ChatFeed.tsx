@@ -258,9 +258,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     const containerRect = scrollContainer.getBoundingClientRect()
     const targetRect = targetElement.getBoundingClientRect()
     const targetOffsetFromContainerTop = targetRect.top - containerRect.top
+    // Scroll so BOTTOM of target (user message) is at SCROLL_TOP_PADDING from viewport top
+    const targetHeight = targetElement.offsetHeight
     const newScrollTop =
       scrollContainer.scrollTop +
-      targetOffsetFromContainerTop -
+      targetOffsetFromContainerTop +
+      targetHeight -
       SCROLL_CONSTANTS.SCROLL_TOP_PADDING
 
     scrollContainer.scrollTo({
@@ -673,6 +676,7 @@ const ChatFeed: Component = () => {
   const { isMobile, isIOS } = getPlatformInfo()
   const { isWaitingForResponse } = useComposeContext()
   const { isLoading: isAuthLoading } = useAuth()
+  const prefersReducedMotion = useReducedMotion()
 
   // Pagination blocking signal - set IMMEDIATELY on button click, BEFORE async fetchNextPage
   // This prevents scroll-to-bottom during the async gap before isFetchingNextPage updates
@@ -1009,14 +1013,12 @@ const ChatFeed: Component = () => {
                   // Calculate available viewport height in the scroll container
                   const containerHeight =
                     messagesScrollViewRef.current.clientHeight
-                  const userMessageHeight = userMessageRef.offsetHeight
 
-                  // Spacer = viewport height - user message - padding for visual comfort
+                  // Spacer = viewport - padding (positions BOTTOM of user message at viewport top)
+                  // The user message height is NOT subtracted, so it gets pushed above viewport
                   initialSpacerHeight = Math.max(
                     0,
-                    containerHeight -
-                      userMessageHeight -
-                      SCROLL_CONSTANTS.SCROLL_TOP_PADDING * 2
+                    containerHeight - SCROLL_CONSTANTS.SCROLL_TOP_PADDING
                   )
                   setSpacerHeight(initialSpacerHeight)
 
@@ -1084,7 +1086,12 @@ const ChatFeed: Component = () => {
 
                     {/* Dynamic spacer - shrinks as assistant message grows */}
                     <div
-                      style={{ height: `${spacerHeight()}px` }}
+                      style={{
+                        height: `${spacerHeight()}px`,
+                        transition: prefersReducedMotion()
+                          ? "none"
+                          : `height ${SCROLL_CONSTANTS.ANCHOR_ANIMATION_DURATION}ms ease-out`,
+                      }}
                       aria-hidden="true"
                     />
                   </div>

@@ -26,6 +26,9 @@ export const SCROLL_CONSTANTS = {
   // Keyboard handling
   MIN_KEYBOARD_HEIGHT: 200, // px - minimum height to consider keyboard visible
   KEYBOARD_HEIGHT_CHANGE_THRESHOLD: 50, // px - minimum change to trigger keyboard handling
+
+  // Animation timing
+  ANCHOR_ANIMATION_DURATION: 300, // ms - spacer height transition duration
 } as const
 
 // UI constants
