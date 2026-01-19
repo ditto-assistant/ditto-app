@@ -9,6 +9,9 @@ export type ScrollBehavior = "smooth" | "auto"
 // Force scroll function type
 export type ForceScrollFunction = () => void
 
+// Scroll to user message function type - for ChatGPT-style anchoring
+export type ScrollToUserMessageFunction = (targetElement: HTMLElement) => void
+
 // Capture scroll position function type - for pagination scroll preservation
 export type CaptureScrollPositionFunction = () => void
 
@@ -37,4 +40,6 @@ export interface CustomScrollToBottomProps {
   onManualScrollStateChange?: (isManualScrolling: boolean) => void
   // Flag indicating pagination restoration is in progress (blocks auto-scroll)
   isPaginatingNow?: boolean
+  // Ref to scroll to user message function - for ChatGPT-style anchoring
+  scrollToUserMessageRef?: Ref<ScrollToUserMessageFunction | null>
 }

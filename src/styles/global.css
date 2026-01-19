@@ -141,6 +141,22 @@ body.platform-android.platform-pwa .app {
   height: calc(var(--vh, 1vh) * 100);
 }
 
+/* Android textarea internal scrolling fix
+ * Touch devices need explicit touch-action to allow internal scrolling
+ * Same pattern as platform-specific viewport height handling above
+ */
+body.platform-android textarea {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overflow-y: auto;
+  overscroll-behavior-y: contain; /* Prevent scroll chaining to parent */
+}
+
+/* Android PWA may need !important to override inherited touch-action */
+body.platform-android.platform-pwa textarea {
+  touch-action: pan-y !important;
+}
+
 code {
   font-family:
     source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;

@@ -130,7 +130,6 @@ export default function SendMessage(props: SendMessageProps) {
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
-  const [autoScroll, setAutoScroll] = createSignal(false)
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
@@ -831,7 +830,7 @@ export default function SendMessage(props: SendMessageProps) {
     cn(
       "resize-none w-full px-3 py-2.5 pr-12 rounded-lg transition-all", // Added pr-12 for button space
       "min-h-[64px] max-h-[200px]", // grow from ~4 lines up to 200px
-      autoScroll() ? "overflow-y-auto" : "overflow-y-hidden", // toggle scroll
+      "overflow-y-auto", // Always allow scrolling - simpler than toggling
       "focus-visible:ring-1 focus-visible:ring-primary"
     )
   )
@@ -841,7 +840,6 @@ export default function SendMessage(props: SendMessageProps) {
     value: message(),
     maxHeight: 200,
     debounceMs: 100,
-    onScrollChange: setAutoScroll,
   })
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
