@@ -255,22 +255,30 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     setIsUserMessageAnchored(true)
 
     const scrollContainer = scrollContainerRef
-    const containerRect = scrollContainer.getBoundingClientRect()
-    const targetRect = targetElement.getBoundingClientRect()
 
-    // Calculate where the bottom of the user message is relative to the container top
-    const targetBottomFromContainerTop = targetRect.bottom - containerRect.top
+    // Force layout recalc to ensure scrollHeight reflects spacer
+    void scrollContainer.scrollHeight
 
-    // Scroll so the bottom of the user message is at SCROLL_TOP_PADDING from viewport top
-    const newScrollTop =
-      scrollContainer.scrollTop +
-      targetBottomFromContainerTop -
-      SCROLL_CONSTANTS.SCROLL_TOP_PADDING
+    // Use offsetTop for document-relative positioning (not viewport-relative)
+    // This correctly calculates scroll position regardless of current scroll state
+    // offsetTop is relative to offsetParent - we need position relative to scroll container
+    let targetBottom = targetElement.offsetHeight
+    let element: HTMLElement | null = targetElement
+    while (element && element !== scrollContainer) {
+      targetBottom += element.offsetTop
+      element = element.offsetParent as HTMLElement | null
+    }
 
-    scrollContainer.scrollTo({
-      top: Math.max(0, newScrollTop),
-      behavior: prefersReducedMotion() ? "auto" : "auto", // Use auto for immediate positioning
-    })
+    // Scroll so the BOTTOM of the user message is at SCROLL_TOP_PADDING from viewport top
+    // This pushes most of the user message off-screen, maximizing space for AI response
+    const newScrollTop = targetBottom - SCROLL_CONSTANTS.SCROLL_TOP_PADDING
+    const maxScroll =
+      scrollContainer.scrollHeight - scrollContainer.clientHeight
+
+    // Use direct scrollTop assignment for more reliable mobile behavior
+    // scrollTo API can be finicky on iOS Safari
+    const targetScrollTop = Math.min(maxScroll, Math.max(0, newScrollTop))
+    scrollContainer.scrollTop = targetScrollTop
   }
 
   // Expose force scroll function to parent
@@ -716,6 +724,23 @@ const ChatFeed: Component = () => {
       if (lastAssistantMessage) {
         lastAssistantMessageIdRef = lastAssistantMessage.id
       }
+
+      // Animate spacer to 0 when streaming completes
+      // This provides a smooth transition instead of abrupt content shift
+      if (persistentSpacerHeight() > 0 && persistentSpacerRef) {
+        // Use setAttribute for synchronous DOM update with transition
+        const transition = prefersReducedMotion()
+          ? "none"
+          : "height 300ms ease-out"
+        persistentSpacerRef.setAttribute(
+          "style",
+          `height: 0px; transition: ${transition};`
+        )
+        setPersistentSpacerHeight(0)
+        initialSpacerHeightRef = 0
+        // Reset message ID tracker so next message can create a new spacer
+        spacerCreatedForMessageId = null
+      }
     }
 
     wasStreamingRef = isCurrentlyStreaming
@@ -735,6 +760,17 @@ const ChatFeed: Component = () => {
   let _manualScrollStateRef = false // Track manual scroll state from child component
   let lastAssistantMessageIdRef: string | null = null // Track last assistant message ID for completion detection
   let wasStreamingRef = false // Track previous streaming state
+
+  // Persistent spacer signal - lives outside optimistic message to survive the transition
+  // This allows the spacer to animate away smoothly when streaming completes
+  const [persistentSpacerHeight, setPersistentSpacerHeight] = createSignal(0)
+  let persistentSpacerRef: HTMLDivElement | undefined
+  let initialSpacerHeightRef = 0 // Store initial height for ResizeObserver calculations
+  // Track which message ID we've created a spacer for (prevents duplicate creation on re-renders)
+  let spacerCreatedForMessageId: string | null = null
+
+  // Note: Spacer height is updated directly via setAttribute for synchronous DOM updates
+  // The signal is only used for tracking state in the streaming-complete effect
 
   const { addTimeout, clearAllTimeouts } = useTimeoutCleanup()
 
@@ -995,54 +1031,140 @@ const ChatFeed: Component = () => {
                 let messagePairRef: HTMLDivElement | undefined
                 let userMessageRef: HTMLDivElement | undefined
                 let assistantMessageRef: HTMLDivElement | undefined
-
-                // Dynamic spacer height - shrinks as assistant message grows
-                const [spacerHeight, setSpacerHeight] = createSignal(0)
-                let initialSpacerHeight = 0
                 let resizeObserver: ResizeObserver | null = null
+
+                // Track if initial scroll has been done to prevent re-running
+                let hasScrolledInitially = false
 
                 // Calculate initial spacer and set up resize tracking
                 createEffect(() => {
                   if (
                     !messagePairRef ||
                     !userMessageRef ||
-                    !assistantMessageRef
+                    !assistantMessageRef ||
+                    !persistentSpacerRef
                   )
                     return
                   if (!messagesScrollViewRef.current) return
 
-                  // Calculate available viewport height in the scroll container
-                  const containerHeight =
-                    messagesScrollViewRef.current.clientHeight
+                  // Get current message ID for deduplication
+                  const currentMessageId = msg().id
 
-                  // Spacer = viewport - padding (positions BOTTOM of user message at viewport top)
-                  // The user message height is NOT subtracted, so it gets pushed above viewport
-                  initialSpacerHeight = Math.max(
-                    0,
-                    containerHeight - SCROLL_CONSTANTS.SCROLL_TOP_PADDING
-                  )
-                  setSpacerHeight(initialSpacerHeight)
+                  // Only run initial scroll once per effect instance
+                  if (hasScrolledInitially) return
 
-                  // Scroll user message to top (pass userMessageRef so we anchor to its bottom)
+                  // CRITICAL: Check if we've already created a spacer for THIS message
+                  // This survives Show block re-renders when optimisticMessage signal updates
+                  if (spacerCreatedForMessageId === currentMessageId) {
+                    hasScrolledInitially = true
+                    return
+                  }
+
+                  // Also check if spacer already exists in DOM with height
+                  if (
+                    persistentSpacerRef &&
+                    persistentSpacerRef.offsetHeight > 0
+                  ) {
+                    spacerCreatedForMessageId = currentMessageId
+                    hasScrolledInitially = true
+                    return
+                  }
+
+                  // Mark that we're creating spacer for this message
+                  spacerCreatedForMessageId = currentMessageId
+                  hasScrolledInitially = true
+
+                  const scrollContainer = messagesScrollViewRef.current
+                  const containerHeight = scrollContainer.clientHeight
+
+                  // Use RAF to ensure DOM is fully mounted before measurements
                   requestAnimationFrame(() => {
+                    if (!userMessageRef || !persistentSpacerRef) return
+
+                    // Calculate user message BOTTOM position (document-relative)
+                    // We want the bottom of the user message at the top of viewport
+                    let targetBottom = userMessageRef.offsetHeight
+                    let element: HTMLElement | null = userMessageRef
+                    while (element && element !== scrollContainer) {
+                      targetBottom += element.offsetTop
+                      element = element.offsetParent as HTMLElement | null
+                    }
+
+                    // Required scroll position to put user message BOTTOM at top of viewport
+                    // This maximizes space for the AI response below
+                    const requiredScrollTop =
+                      targetBottom - SCROLL_CONSTANTS.SCROLL_TOP_PADDING
+
+                    // Current max scroll (spacer is currently 0)
+                    const currentMaxScroll =
+                      scrollContainer.scrollHeight - containerHeight
+
+                    // Deficit = how much more scroll room we need
+                    const deficit = Math.max(
+                      0,
+                      requiredScrollTop - currentMaxScroll
+                    )
+
+                    // Spacer height = deficit + viewport padding for AI response to stream into
+                    // The base spacer (containerHeight - padding) ensures room for AI streaming
+                    // The deficit ensures we can scroll far enough to anchor user message at top
+                    const baseSpacerHeight =
+                      containerHeight - SCROLL_CONSTANTS.SCROLL_TOP_PADDING
+                    const spacerHeight = deficit + baseSpacerHeight
+
+                    // Store initial height for ResizeObserver calculations
+                    initialSpacerHeightRef = spacerHeight
+
+                    // Set spacer height directly via setAttribute for synchronous DOM update
+                    // Signal-based updates are asynchronous and don't work for scroll calculations
+                    const transition = prefersReducedMotion()
+                      ? "none"
+                      : "height 300ms ease-out"
+
+                    persistentSpacerRef.setAttribute(
+                      "style",
+                      `height: ${spacerHeight}px; transition: ${transition};`
+                    )
+
+                    // Also update signal for the streaming-complete effect
+                    setPersistentSpacerHeight(spacerHeight)
+
+                    // Force synchronous layout reflow by reading offsetHeight
+                    void persistentSpacerRef.offsetHeight
+
+                    // Scroll to position user message at top
                     if (scrollToUserMessageRef.current && userMessageRef) {
                       scrollToUserMessageRef.current(userMessageRef)
                     }
-                  })
 
-                  // Track assistant message height with ResizeObserver
-                  resizeObserver = new ResizeObserver((entries) => {
-                    for (const entry of entries) {
-                      const assistantHeight = entry.contentRect.height
-                      // Shrink spacer as assistant grows
-                      const newSpacerHeight = Math.max(
-                        0,
-                        initialSpacerHeight - assistantHeight
-                      )
-                      setSpacerHeight(newSpacerHeight)
+                    // Set up ResizeObserver to shrink spacer as assistant message grows
+                    if (assistantMessageRef && !resizeObserver) {
+                      resizeObserver = new ResizeObserver((entries) => {
+                        for (const entry of entries) {
+                          const assistantHeight = entry.contentRect.height
+                          const newSpacerHeight = Math.max(
+                            0,
+                            initialSpacerHeightRef - assistantHeight
+                          )
+
+                          // Update spacer directly via setAttribute for synchronous updates
+                          if (persistentSpacerRef) {
+                            const trans = prefersReducedMotion()
+                              ? "none"
+                              : "height 300ms ease-out"
+                            persistentSpacerRef.setAttribute(
+                              "style",
+                              `height: ${newSpacerHeight}px; transition: ${trans};`
+                            )
+                          }
+
+                          // Also update signal for the streaming-complete effect
+                          setPersistentSpacerHeight(newSpacerHeight)
+                        }
+                      })
+                      resizeObserver.observe(assistantMessageRef)
                     }
                   })
-                  resizeObserver.observe(assistantMessageRef)
                 })
 
                 // Cleanup ResizeObserver on unmount
@@ -1084,21 +1206,14 @@ const ChatFeed: Component = () => {
                         }}
                       />
                     </div>
-
-                    {/* Dynamic spacer - shrinks as assistant message grows */}
-                    <div
-                      style={{
-                        height: `${spacerHeight()}px`,
-                        transition: prefersReducedMotion()
-                          ? "none"
-                          : `height ${SCROLL_CONSTANTS.ANCHOR_ANIMATION_DURATION}ms ease-out`,
-                      }}
-                      aria-hidden="true"
-                    />
                   </div>
                 )
               }}
             </Show>
+
+            {/* Persistent spacer - lives outside optimistic message to survive the transition */}
+            {/* Height is controlled via effect + setAttribute for synchronous DOM updates */}
+            <div ref={persistentSpacerRef} aria-hidden="true" />
 
             {/* Show typing indicator when streaming is detected but no optimistic message exists (app reopen scenario) */}
             <Show when={!optimisticMessage() && isWaitingForResponse()}>
