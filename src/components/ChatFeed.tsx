@@ -257,13 +257,14 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     const scrollContainer = scrollContainerRef
     const containerRect = scrollContainer.getBoundingClientRect()
     const targetRect = targetElement.getBoundingClientRect()
-    const targetOffsetFromContainerTop = targetRect.top - containerRect.top
-    // Scroll so BOTTOM of target (user message) is at SCROLL_TOP_PADDING from viewport top
-    const targetHeight = targetElement.offsetHeight
+
+    // Calculate where the bottom of the user message is relative to the container top
+    const targetBottomFromContainerTop = targetRect.bottom - containerRect.top
+
+    // Scroll so the bottom of the user message is at SCROLL_TOP_PADDING from viewport top
     const newScrollTop =
       scrollContainer.scrollTop +
-      targetOffsetFromContainerTop +
-      targetHeight -
+      targetBottomFromContainerTop -
       SCROLL_CONSTANTS.SCROLL_TOP_PADDING
 
     scrollContainer.scrollTo({
@@ -1022,10 +1023,10 @@ const ChatFeed: Component = () => {
                   )
                   setSpacerHeight(initialSpacerHeight)
 
-                  // Scroll user message to top
+                  // Scroll user message to top (pass userMessageRef so we anchor to its bottom)
                   requestAnimationFrame(() => {
-                    if (scrollToUserMessageRef.current && messagePairRef) {
-                      scrollToUserMessageRef.current(messagePairRef)
+                    if (scrollToUserMessageRef.current && userMessageRef) {
+                      scrollToUserMessageRef.current(userMessageRef)
                     }
                   })
 

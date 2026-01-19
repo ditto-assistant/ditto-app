@@ -89,7 +89,7 @@ const AudioControlsOverlay: Component = () => {
                   variant="ghost"
                   size="icon"
                   class="h-12 w-12 p-0 rounded-full ring-2 ring-primary/50 bg-primary/10"
-                  onClick={isPlaying() ? pause : resume}
+                  onClick={() => (isPlaying() ? pause() : resume())}
                   disabled={isLoading()}
                   aria-label={isPlaying() ? "Pause" : "Play"}
                 >

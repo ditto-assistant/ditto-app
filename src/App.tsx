@@ -320,7 +320,7 @@ function App() {
           </ThemeProvider>
         </ImageViewerProvider>
       </AuthProvider>
-      <SolidQueryDevtools initialIsOpen={false} />
+      <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
     </PersistQueryClientProvider>
   )
 }
