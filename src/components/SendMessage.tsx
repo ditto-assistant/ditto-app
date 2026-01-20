@@ -816,12 +816,12 @@ export default function SendMessage(props: SendMessageProps) {
 
   return (
     <div
-      class="w-full z-200 backdrop-blur-md border-t border-border"
+      class="w-full z-200 border-t border-border"
       style={{
         background:
           effectiveTheme() === "light"
-            ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
-            : "rgba(18, 18, 18, 0.9)",
+            ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgb(255, 255, 255)"
+            : "rgb(18, 18, 18)",
       }}
     >
       {/* Inner wrapper with safe area padding - gradient extends behind this */}

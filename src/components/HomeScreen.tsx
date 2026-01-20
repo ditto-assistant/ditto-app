@@ -130,24 +130,27 @@ export default function HomeScreen() {
     <>
       <LayoutSelector
         topBar={<TopBar />}
-        chatFeed={<ChatFeed />}
-        sendMessage={
-          /* Keep SendMessage mounted when camera is open to preserve attachment state */
-          /* Inner Suspense prevents user/model queries from triggering outer AppSkeleton */
-          <Suspense
-            fallback={
-              <div class="w-full h-20 bg-background/80 backdrop-blur-md border-t border-border" />
+        chatFeed={
+          <ChatFeed
+            sendMessage={
+              /* Keep SendMessage mounted when camera is open to preserve attachment state */
+              /* Inner Suspense prevents user/model queries from triggering outer AppSkeleton */
+              <Suspense
+                fallback={
+                  <div class="w-full h-20 bg-background/80 backdrop-blur-md border-t border-border" />
+                }
+              >
+                <div style={{ display: isCameraOpen() ? "none" : "block" }}>
+                  <SendMessage
+                    onCameraOpen={handleCameraOpen}
+                    onImageCapture={(handler) => {
+                      imageCaptureHandlerRef = handler
+                    }}
+                  />
+                </div>
+              </Suspense>
             }
-          >
-            <div style={{ display: isCameraOpen() ? "none" : "block" }}>
-              <SendMessage
-                onCameraOpen={handleCameraOpen}
-                onImageCapture={(handler) => {
-                  imageCaptureHandlerRef = handler
-                }}
-              />
-            </div>
-          </Suspense>
+          />
         }
       />
 

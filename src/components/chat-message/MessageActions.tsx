@@ -12,6 +12,7 @@ interface MessageActionsProps {
     delete?: boolean
     memories?: boolean
   }
+  isOptimistic?: boolean
   onCopy: () => Promise<boolean>
   onDelete: () => void
   onShowMemories: () => void
@@ -38,15 +39,17 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           props.isUser && "flex-row-reverse"
         )}
       >
-        {/* Read Aloud button - for both user and bot messages */}
+        {/* Read Aloud button - disabled when optimistic */}
         <ReadAloudButton
           pairID={props.pairID}
           target={props.isUser ? "prompt" : "response"}
           size="md"
           variant="ghost"
           class="h-8 w-8"
+          disabled={props.isOptimistic}
         />
 
+        {/* Copy button - always enabled, even when optimistic */}
         <Button
           variant="ghost"
           size="icon"
@@ -59,35 +62,43 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Show>
         </Button>
 
-        <Show when={!props.hideActions.memories}>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-8 w-8 text-foreground/70 hover:bg-background/20"
-            onClick={() => {
-              triggerLightHaptic()
-              props.onShowMemories()
-            }}
-            aria-label="Show memory graph"
-          >
-            <Network class="h-5 w-5" />
-          </Button>
-        </Show>
+        {/* Memories button - invisible when hidden, disabled when optimistic */}
+        <Button
+          variant="ghost"
+          size="icon"
+          class={cn(
+            "h-8 w-8 text-foreground/70 hover:bg-background/20",
+            props.hideActions.memories && "invisible",
+            props.isOptimistic && "opacity-40 pointer-events-none"
+          )}
+          onClick={() => {
+            triggerLightHaptic()
+            props.onShowMemories()
+          }}
+          disabled={props.hideActions.memories || props.isOptimistic}
+          aria-label="Show memory graph"
+        >
+          <Network class="h-5 w-5" />
+        </Button>
 
-        <Show when={!props.hideActions.delete}>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-destructive"
-            onClick={() => {
-              triggerLightHaptic()
-              props.onDelete()
-            }}
-            aria-label="Delete message"
-          >
-            <Trash class="h-5 w-5" />
-          </Button>
-        </Show>
+        {/* Delete button - invisible when hidden, disabled when optimistic */}
+        <Button
+          variant="ghost"
+          size="icon"
+          class={cn(
+            "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-destructive",
+            props.hideActions.delete && "invisible",
+            props.isOptimistic && "opacity-40 pointer-events-none"
+          )}
+          onClick={() => {
+            triggerLightHaptic()
+            props.onDelete()
+          }}
+          disabled={props.hideActions.delete || props.isOptimistic}
+          aria-label="Delete message"
+        >
+          <Trash class="h-5 w-5" />
+        </Button>
       </div>
     </div>
   )

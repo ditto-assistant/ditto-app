@@ -1,5 +1,5 @@
 import { Loader2, Volume, Volume2 } from "lucide-solid"
-import { Component, Match, Show, Switch } from "solid-js"
+import { Component, Match, Switch } from "solid-js"
 import { ReadTarget } from "@/api/readAloud"
 import { Button } from "@/components/ui/button"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -11,6 +11,7 @@ interface ReadAloudButtonProps {
   size?: "sm" | "md" | "lg"
   variant?: "ghost" | "outline" | "default"
   class?: string
+  disabled?: boolean
 }
 
 const ReadAloudButton: Component<ReadAloudButtonProps> = (props) => {
@@ -56,47 +57,47 @@ const ReadAloudButton: Component<ReadAloudButtonProps> = (props) => {
     }
   }
 
+  // Always render button container for consistent layout sizing
+  // Use invisible class when not supported to preserve space
   return (
-    <Show when={isSupported}>
-      <Button
-        variant={variant()}
-        size="icon"
-        class={cn(
-          sizeClasses[size()],
-          "text-foreground/70 hover:bg-background/20 transition-colors",
-          isThisAudioPlaying() && "text-blue-600 dark:text-blue-400",
-          isThisAudioLoaded() &&
-            !isThisAudioPlaying() &&
-            "text-blue-500/70 dark:text-blue-300/70",
-          props.class
-        )}
-        onClick={handleClick}
-        aria-label={
-          isThisAudioPlaying() ? "Pause read aloud" : "Play read aloud"
-        }
-        title={isThisAudioPlaying() ? "Pause read aloud" : "Play read aloud"}
-        disabled={isLoading()}
-      >
-        <div class={iconSizes[size()]}>
-          <Switch>
-            {/* Loading state */}
-            <Match when={isLoading() && isThisAudioLoaded()}>
-              <Loader2 class="animate-spin" />
-            </Match>
+    <Button
+      variant={variant()}
+      size="icon"
+      class={cn(
+        sizeClasses[size()],
+        "text-foreground/70 hover:bg-background/20 transition-colors",
+        isThisAudioPlaying() && "text-blue-600 dark:text-blue-400",
+        isThisAudioLoaded() &&
+          !isThisAudioPlaying() &&
+          "text-blue-500/70 dark:text-blue-300/70",
+        (props.disabled || !isSupported()) && "opacity-40 pointer-events-none",
+        !isSupported() && "invisible",
+        props.class
+      )}
+      onClick={handleClick}
+      aria-label={isThisAudioPlaying() ? "Pause read aloud" : "Play read aloud"}
+      title={isThisAudioPlaying() ? "Pause read aloud" : "Play read aloud"}
+      disabled={isLoading() || props.disabled || !isSupported()}
+    >
+      <div class={iconSizes[size()]}>
+        <Switch>
+          {/* Loading state */}
+          <Match when={isLoading() && isThisAudioLoaded()}>
+            <Loader2 class="animate-spin" />
+          </Match>
 
-            {/* Playing state */}
-            <Match when={isThisAudioPlaying()}>
-              <Volume2 />
-            </Match>
+          {/* Playing state */}
+          <Match when={isThisAudioPlaying()}>
+            <Volume2 />
+          </Match>
 
-            {/* Idle state (fallback) */}
-            <Match when={true}>
-              <Volume />
-            </Match>
-          </Switch>
-        </div>
-      </Button>
-    </Show>
+          {/* Idle state (fallback) */}
+          <Match when={true}>
+            <Volume />
+          </Match>
+        </Switch>
+      </div>
+    </Button>
   )
 }
 

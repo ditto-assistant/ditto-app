@@ -9,6 +9,7 @@
 ## Table of Contents
 
 - [Executive Summary](#executive-summary)
+- [ChatGPT Reverse Engineering](#chatgpt-reverse-engineering)
 - [Key Accomplishments](#key-accomplishments)
 - [Technical Changes](#technical-changes)
 - [Code References](#code-references)
@@ -24,6 +25,155 @@
 Implemented ChatGPT-style scroll anchoring in the ChatFeed component. When a user sends a message, the user message BOTTOM is positioned at the viewport TOP (with 16px padding), effectively cutting off most of the user message above the viewport. This maximizes space for the AI response to stream in. A spacer div fills the remaining viewport, shrinking via ResizeObserver as the assistant response grows, then animating to 0 when streaming completes.
 
 The implementation required extensive debugging to resolve intermittent spacer creation failures caused by SolidJS's Show block re-rendering behavior. The fix involved tracking spacer creation by message ID at the component level rather than within the Show block scope.
+
+[back to top](#table-of-contents)
+
+---
+
+## ChatGPT Reverse Engineering
+
+**Date**: 2026-01-19 (live instrumentation via Chrome MCP)
+
+This section documents the actual scroll architecture used by ChatGPT, discovered through JavaScript instrumentation and DOM analysis.
+
+### DOM Structure
+
+```
+div.@w-sm/main (SCROLL CONTAINER)
+├── overflow-y: auto
+├── flex, flex-col
+├── overflow-anchor: auto (browser default)
+│
+└── header
+└── main.min-h-0.flex-1
+    └── div.group/thread.flex.flex-col.min-h-full
+        └── div.composer-parent.flex.flex-1.flex-col
+            │
+            ├── div (MESSAGES AREA) - flex-grow: 1
+            │   ├── div.pointer-events-none.h-px.w-px.absolute.top-0 (TOP ANCHOR)
+            │   │
+            │   ├── div.flex.flex-col.text-sm.pb-25 (MESSAGE LIST)
+            │   │   ├── padding-bottom: 100px
+            │   │   ├── article[data-message-author-role="user"]
+            │   │   └── article[data-message-author-role="assistant"]
+            │   │
+            │   └── div.pointer-events-none.h-px.w-px.absolute.bottom-0 (BOTTOM ANCHOR)
+            │
+            └── div.sticky.bottom-0 (COMPOSER)
+                ├── position: sticky
+                └── bottom: 0
+```
+
+### Key CSS Properties
+
+| Element | Property | Value | Purpose |
+|---------|----------|-------|---------|
+| Scroll container | `overflow-y` | `auto` | Enable scrolling |
+| Scroll container | `overflow-anchor` | `auto` | Browser CSS scroll anchoring (default) |
+| Scroll container | `scroll-snap-type` | `none` | NOT using CSS scroll-snap |
+| Message list | `padding-bottom` | `100px` (`pb-25`) | Space at bottom of messages |
+| Composer | `position` | `sticky` | Stays at viewport bottom |
+| Composer | `bottom` | `0` | Anchored to bottom |
+| Messages container | `-mb-(--composer-overlap-px)` | `-28px` | Overlaps with composer |
+| 1px anchors | `pointer-events-none` | - | Invisible anchor points |
+
+### JavaScript Scroll Behavior
+
+**Critical Finding**: ChatGPT does NOT use JavaScript scroll APIs!
+
+- **0 `scrollTo()` calls** detected during streaming
+- **0 `scrollIntoView()` calls** detected during streaming
+- **0 `scrollTop` setter calls** detected during streaming
+
+Instead, ChatGPT relies on:
+1. **Browser's native CSS scroll anchoring** (`overflow-anchor: auto`)
+2. **Flexbox layout** with `flex-grow: 1` on messages area
+3. **Sticky positioning** for the composer
+
+### Scroll Anchoring Behavior
+
+The browser's native `overflow-anchor: auto` works as follows:
+1. Browser picks an "anchor node" - typically the first visible element in the scroll container
+2. When content is added (streaming), the browser adjusts `scrollTop` to keep the anchor node in the same viewport position
+3. This happens automatically without JavaScript
+
+**During streaming**:
+- Content grows at the bottom
+- Browser adjusts scroll position to keep visible content stable
+- New content appears at the bottom, pushing scroll position down
+
+### User Message Visibility During Streaming
+
+**Finding**: Long user messages DO scroll off the viewport.
+
+Test performed with a ~150 word user message:
+
+| Timing | User Message Visibility |
+|--------|------------------------|
+| Just sent | Fully visible |
+| During streaming (early) | Partially visible at top |
+| During streaming (late) | 0% visible (fully scrolled off) |
+| After completion | 0% visible (at scroll bottom) |
+
+**ChatGPT does NOT try to keep the user message visible.** They prioritize showing the streaming response.
+
+### 1px Anchor Elements
+
+ChatGPT includes two invisible 1px elements:
+
+```html
+<div class="pointer-events-none h-px w-px absolute top-0"></div>
+<!-- ... message list ... -->
+<div class="pointer-events-none h-px w-px absolute bottom-0"></div>
+```
+
+These appear to be measurement/anchor points for scroll calculations, but further investigation would be needed to confirm their exact purpose.
+
+### Mutation Analysis
+
+During a single streaming response, observed:
+- **675+ DOM mutations** (childList changes)
+- **28 scroll events** (fired by browser, not JS)
+- Mutations target: `DIV.markdown`, `TD`, `DIV.sr-only`, etc.
+
+### Comparison: ChatGPT vs Our Implementation
+
+| Aspect | ChatGPT | Our Implementation |
+|--------|---------|-------------------|
+| Scroll method | CSS `overflow-anchor: auto` (browser native) | JavaScript + spacer |
+| User message anchoring | None (scrolls off) | Bottom at viewport top (16px padding) |
+| Spacer | None | Dynamic spacer that shrinks with ResizeObserver |
+| Composer | `position: sticky; bottom: 0` | Fixed at bottom |
+| JS scroll calls | 0 | `scrollTop` manipulation |
+
+### Implications for Our Implementation
+
+1. **ChatGPT's approach is simpler** - they rely on browser defaults
+2. **Our approach provides better UX** - user can see what they asked
+3. **Browser scroll anchoring might be sufficient** for basic needs
+4. **The sticky composer pattern** is worth adopting
+
+### Raw Data Collected
+
+```javascript
+// Scroll container analysis
+{
+  overflowY: "auto",
+  overflowAnchor: "auto",  // Browser default
+  scrollBehavior: "auto",
+  display: "flex",
+  flexDirection: "column",
+  scrollSnapType: "none"  // NOT using scroll-snap
+}
+
+// During streaming - scroll progression
+// scrollTop increased from 6442 → 7262 over ~2 seconds
+// scrollHeight grew from 7352 → 12058
+// 28 scroll events fired (browser-triggered, not JS)
+
+// User message tracking
+// percentVisible went from 100% → 0% during long response
+```
 
 [back to top](#table-of-contents)
 
@@ -268,6 +418,20 @@ void persistentSpacerRef.offsetHeight
 3. **Timestamp Module Versions**: Vite adds `?t=TIMESTAMP` to module URLs. If you see multiple timestamps in logs, HMR is causing multiple code versions to run simultaneously.
 4. **Screenshot Timing**: Capture screenshots DURING streaming, not after completion, for scroll behavior testing
 
+### Reverse Engineering Methodology (ChatGPT Investigation)
+
+The ChatGPT scroll architecture was reverse-engineered using Chrome MCP browser automation:
+
+1. **DOM Analysis**: Used `document.querySelectorAll('*')` to find scrollable elements and analyze their CSS properties
+2. **CSS Property Inspection**: Checked `overflow-anchor`, `scroll-snap-type`, `position`, `overflow-y` via `getComputedStyle()`
+3. **Scroll Event Tracking**: Added event listener on document with `{ capture: true }` to catch all scroll events
+4. **Mutation Observer**: Tracked DOM changes during streaming to understand content insertion patterns
+5. **API Interception**: Attempted to intercept `scrollTo()`, `scrollIntoView()`, and `scrollTop` setter (found 0 calls)
+6. **Position Tracking**: Used `getBoundingClientRect()` to track user message visibility as response streamed
+7. **Long Message Test**: Sent paragraph-sized user message to observe how ChatGPT handles user message visibility
+
+**Key insight**: By intercepting scroll APIs and finding 0 calls, we confirmed ChatGPT relies on browser-native CSS scroll anchoring rather than JavaScript manipulation.
+
 [back to top](#table-of-contents)
 
 ---
@@ -278,5 +442,12 @@ void persistentSpacerRef.offsetHeight
 2. **Mobile Testing**: Verify scroll anchoring works correctly on iOS Safari (historically finicky with scroll APIs)
 3. **Accessibility**: Consider adding skip links or keyboard shortcuts to jump between messages
 4. **Performance**: Monitor ResizeObserver callback frequency for very long responses
+
+### Potential Improvements Based on ChatGPT Research
+
+5. **Consider Sticky Composer**: ChatGPT uses `position: sticky; bottom: 0` for their composer, which is simpler than fixed positioning and works naturally with scroll
+6. **Evaluate Browser Scroll Anchoring**: Could simplify our implementation by relying more on `overflow-anchor: auto` instead of JavaScript
+7. **A/B Test User Message Visibility**: Our approach keeps user message visible (better context), ChatGPT lets it scroll off (more response space). Could test which users prefer.
+8. **Add 1px Anchor Elements**: ChatGPT has invisible anchor elements - investigate if these improve scroll anchoring reliability
 
 [back to top](#table-of-contents)

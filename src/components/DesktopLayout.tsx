@@ -43,8 +43,7 @@ import "@/components/modals/MemoryNetwork.css"
 
 interface DesktopLayoutProps {
   topBar: JSX.Element
-  chatFeed: JSX.Element
-  sendMessage: JSX.Element
+  chatFeed: JSX.Element // Now includes SendMessage inside (sticky at bottom of scroll)
 }
 
 /**
@@ -499,7 +498,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
           <main class="widescreen-chat-content">
             {props.topBar}
             {props.chatFeed}
-            <footer>{props.sendMessage}</footer>
+            {/* SendMessage is now inside ChatFeed as sticky element (ChatGPT architecture) */}
           </main>
 
           {/* Memory Network Sidebar - Attached to chat feed */}

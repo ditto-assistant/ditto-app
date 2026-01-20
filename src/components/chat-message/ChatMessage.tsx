@@ -155,71 +155,82 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           </Avatar>
         </div>
 
-        <Show
-          when={!props.isOptimistic}
-          fallback={
-            <Show when={props.isUser} fallback={<TypingIndicator />}>
-              <div class="text-xs opacity-70 shrink-0">
-                {formatChatTimestamp(props.timestamp)}
-              </div>
-            </Show>
-          }
+        {/* Unified flex container for both optimistic and non-optimistic states */}
+        <div
+          class={cn(
+            "flex items-center gap-1.5 flex-1",
+            props.isUser ? "flex-row-reverse" : "flex-row"
+          )}
+          ref={(el) => {
+            // DEBUG: Log gutter container height on mount/update
+            requestAnimationFrame(() => {
+              console.log("[GUTTER DEBUG]", {
+                id: props.menuProps.id.slice(-6),
+                isOptimistic: props.isOptimistic,
+                isUser: props.isUser,
+                height: el.offsetHeight,
+                children: el.children.length,
+              })
+            })
+          }}
         >
-          <div
-            class={cn(
-              "flex items-center gap-1.5 flex-1",
-              props.isUser ? "flex-row-reverse" : "flex-row"
-            )}
-          >
-            <div class="text-xs opacity-70 shrink-0">
-              {formatChatTimestamp(props.timestamp)}
-            </div>
-
-            <MessageActions
-              isUser={props.isUser}
-              pairID={props.menuProps.id}
-              hideActions={props.hideActions}
-              onCopy={async () => {
-                triggerHaptic(HapticPattern.Light)
-
-                // Collect all text content first
-                let textToCopy = ""
-
-                if (props.inputParts) {
-                  for (let i = 0; i < props.inputParts.length; i++) {
-                    if (props.inputParts[i].type === "text") {
-                      textToCopy += props.inputParts[i].content
-                    }
-                  }
-                } else if (props.outputParts) {
-                  for (let i = 0; i < props.outputParts.length; i++) {
-                    if (props.outputParts[i].type === "text") {
-                      textToCopy += props.outputParts[i].content
-                    }
-                  }
-                } else if (props.content) {
-                  // legacy support, todo remove this once we've migrated all messages
-                  textToCopy = props.content
-                }
-
-                // Copy to clipboard - inline feedback handled by MessageActions
-                if (textToCopy) {
-                  try {
-                    await navigator.clipboard.writeText(textToCopy)
-                    return true
-                  } catch (e) {
-                    console.error("Failed to copy to clipboard", e)
-                    toast.error("Failed to copy to clipboard")
-                    return false
-                  }
-                }
-                return false
-              }}
-              onDelete={onDelete}
-              onShowMemories={props.menuProps.onShowMemories}
-            />
+          <div class="text-xs opacity-70 shrink-0">
+            {formatChatTimestamp(props.timestamp)}
           </div>
-        </Show>
+
+          {/* Assistant optimistic: TypingIndicator, otherwise: MessageActions */}
+          <Show
+            when={props.isOptimistic && !props.isUser}
+            fallback={
+              <MessageActions
+                isUser={props.isUser}
+                pairID={props.menuProps.id}
+                hideActions={props.hideActions}
+                isOptimistic={props.isOptimistic}
+                onCopy={async () => {
+                  triggerHaptic(HapticPattern.Light)
+
+                  // Collect all text content first
+                  let textToCopy = ""
+
+                  if (props.inputParts) {
+                    for (let i = 0; i < props.inputParts.length; i++) {
+                      if (props.inputParts[i].type === "text") {
+                        textToCopy += props.inputParts[i].content
+                      }
+                    }
+                  } else if (props.outputParts) {
+                    for (let i = 0; i < props.outputParts.length; i++) {
+                      if (props.outputParts[i].type === "text") {
+                        textToCopy += props.outputParts[i].content
+                      }
+                    }
+                  } else if (props.content) {
+                    // legacy support, todo remove this once we've migrated all messages
+                    textToCopy = props.content
+                  }
+
+                  // Copy to clipboard - inline feedback handled by MessageActions
+                  if (textToCopy) {
+                    try {
+                      await navigator.clipboard.writeText(textToCopy)
+                      return true
+                    } catch (e) {
+                      console.error("Failed to copy to clipboard", e)
+                      toast.error("Failed to copy to clipboard")
+                      return false
+                    }
+                  }
+                  return false
+                }}
+                onDelete={onDelete}
+                onShowMemories={props.menuProps.onShowMemories}
+              />
+            }
+          >
+            <TypingIndicator />
+          </Show>
+        </div>
       </div>
     </div>
   )

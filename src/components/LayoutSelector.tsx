@@ -5,8 +5,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 
 interface LayoutSelectorProps {
   topBar: JSX.Element
-  chatFeed: JSX.Element
-  sendMessage: JSX.Element
+  chatFeed: JSX.Element // Now includes SendMessage inside
 }
 
 /**
@@ -21,18 +20,10 @@ export default function LayoutSelector(props: LayoutSelectorProps) {
     <Show
       when={isWidescreen()}
       fallback={
-        <MobileLayout
-          topBar={props.topBar}
-          chatFeed={props.chatFeed}
-          sendMessage={props.sendMessage}
-        />
+        <MobileLayout topBar={props.topBar} chatFeed={props.chatFeed} />
       }
     >
-      <DesktopLayout
-        topBar={props.topBar}
-        chatFeed={props.chatFeed}
-        sendMessage={props.sendMessage}
-      />
+      <DesktopLayout topBar={props.topBar} chatFeed={props.chatFeed} />
     </Show>
   )
 }

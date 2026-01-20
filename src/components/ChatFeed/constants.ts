@@ -3,32 +3,14 @@
 // Scroll behavior constants
 export const SCROLL_CONSTANTS = {
   // Distance thresholds
-  SCROLL_TOP_PADDING: 16, // px - padding when anchoring user message at top
-  DISTANCE_FROM_BOTTOM_TOLERANCE: 150, // px - tolerance for "at bottom" detection
-  DETACH_THRESHOLD: 50, // px - distance from bottom to consider user "detached"
-  REATTACH_THRESHOLD: 10, // px - tight threshold for reattaching when user returns to bottom
-
-  // Scroll amount thresholds
-  SIGNIFICANT_SCROLL_UP: 20, // px - threshold for detecting manual scroll up
-
-  // Timing constants
-  IMMEDIATE_SCROLL_DELAY: 0, // ms - no delay for immediate scroll during streaming
-  STANDARD_SCROLL_DELAY: 16, // ms - one frame
-  USER_SCROLL_TIMEOUT: 500, // ms - timeout for user scroll detection
-  MANUAL_SCROLL_CLEAR_TIMEOUT_NORMAL: 1000, // ms - timeout to clear manual scroll flag in normal mode
-  MANUAL_SCROLL_COOLDOWN_MS: 100, // ms - cooldown period after manual scroll
-  STREAMING_MODE_TIMEOUT: 5000, // ms - how long to consider content "streaming"
+  DISTANCE_FROM_BOTTOM_TOLERANCE: 150, // px - tolerance for "at bottom" detection (button visibility)
 
   // Initial render delays
-  INITIAL_SCROLL_DELAY: 80, // ms - slight nudge for initial scroll to bottom
   MOBILE_RENDER_DELAY: 200, // ms - additional delay for mobile iOS rendering
 
   // Keyboard handling
   MIN_KEYBOARD_HEIGHT: 200, // px - minimum height to consider keyboard visible
   KEYBOARD_HEIGHT_CHANGE_THRESHOLD: 50, // px - minimum change to trigger keyboard handling
-
-  // Animation timing
-  ANCHOR_ANIMATION_DURATION: 300, // ms - spacer height transition duration
 } as const
 
 // UI constants

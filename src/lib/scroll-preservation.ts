@@ -1,27 +1,7 @@
 // scroll-preservation.ts
 // Shared scroll preservation utility for sidebar/layout changes
 
-import { SCROLL_CONSTANTS } from "@/components/ChatFeed/constants"
-
-// Track sidebar transition state to prevent scroll operations during layout changes
-let sidebarTransitioning = false
 let transitionTimeoutId: ReturnType<typeof setTimeout> | null = null
-
-/**
- * Returns whether a sidebar transition is currently in progress.
- * Used by ChatFeed to prevent scroll operations during layout changes.
- */
-export function getIsSidebarTransitioning(): boolean {
-  return sidebarTransitioning
-}
-
-/**
- * Sets the sidebar transitioning state.
- * Called internally by withScrollPreservation.
- */
-function setSidebarTransitioning(value: boolean): void {
-  sidebarTransitioning = value
-}
 
 /**
  * Preserves scroll position during layout changes that affect viewport width.
@@ -41,9 +21,6 @@ export function withScrollPreservation(
     transitionTimeoutId = null
   }
 
-  // Mark sidebar as transitioning to prevent scroll operations in ChatFeed
-  setSidebarTransitioning(true)
-
   const scrollContainer = document.querySelector(
     scrollSelector
   ) as HTMLElement | null
@@ -53,12 +30,8 @@ export function withScrollPreservation(
 
   if (scrollContainer) {
     savedScrollTop = scrollContainer.scrollTop
-    const distanceFromBottom =
-      scrollContainer.scrollHeight -
-      scrollContainer.scrollTop -
-      scrollContainer.clientHeight
-    // Use REATTACH_THRESHOLD for consistency with ChatFeed's bottom detection
-    wasAtBottom = distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
+    // With column-reverse: scrollTop near 0 = at visual bottom
+    wasAtBottom = Math.abs(scrollContainer.scrollTop) < 10
   }
 
   action()
@@ -74,17 +47,16 @@ export function withScrollPreservation(
         if (container) {
           if (wasAtBottom) {
             // User was at bottom, keep them at bottom
-            container.scrollTop = container.scrollHeight
+            // With column-reverse: scrollTop = 0 is visual bottom
+            container.scrollTop = 0
           } else {
             // User was scrolled up, restore absolute position
             container.scrollTop = savedScrollTop
           }
         }
 
-        // Clear transitioning state after scroll restoration with a buffer
-        // to allow any pending scroll operations to see the transitioning flag
+        // Clear timeout reference after restoration
         transitionTimeoutId = setTimeout(() => {
-          setSidebarTransitioning(false)
           transitionTimeoutId = null
         }, 100)
       })
