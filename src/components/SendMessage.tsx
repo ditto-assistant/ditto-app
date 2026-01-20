@@ -64,7 +64,6 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
-// Backend now fetches top subjects - see backend/pkg/api/v2/chatv2.go
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -140,7 +139,7 @@ export default function SendMessage(props: SendMessageProps) {
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
   )
 
-  // Track if THIS device has an active SSE stream from /v1/prompt
+  // Track if THIS device has an active SSE stream
   // Different from isWaitingForResponse which is UI state (loading indicator)
   // Query polling should continue when !isLocalStreamActive (other device may be streaming)
   const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
@@ -166,15 +165,12 @@ export default function SendMessage(props: SendMessageProps) {
       () => !streamStatusQuery.isLoading && streamStatusQuery.data,
       (status) => {
         if (!status) return
-
         // Skip placeholder data - only react to real backend responses
         if (streamStatusQuery.isPlaceholderData) return
-
         // Detect active stream (started on this or another device)
         if (status.isStreaming && !isWaitingForResponse()) {
           setIsWaitingForResponse(true)
         }
-
         // Reset state when stream completes (for streams detected via polling)
         // Local streams handle completion via SSE callback, but this also fires
         // which is fine - idempotent state reset
@@ -196,8 +192,6 @@ export default function SendMessage(props: SendMessageProps) {
     if (isWaitingForResponse()) {
       devLog("🛑 [SendMessage] Stopping response generation")
       cancelPrompt()
-
-      // Roll back optimistic message and restore user input
       const restoredData = rollbackOptimisticMessage()
       if (restoredData) {
         setMessage(restoredData.messageText)
@@ -208,7 +202,6 @@ export default function SendMessage(props: SendMessageProps) {
       } else {
         toast.info("Response generation stopped")
       }
-
       setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
       if (!user.isLoading) {
@@ -217,137 +210,120 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const uploadFiles = async (
-    userID: string,
-    fileArrays: {
-      images: Array<string | File>
-      documents: File[]
-      audios: File[]
-    }
-  ) => {
-    const uploadedImageURIs: string[] = []
-    const uploadedDocURIs: { url: string; originalFilename: string }[] = []
-    const uploadedAudioURIs: {
-      url: string
-      originalFilename: string
-      contentType: string
-    }[] = []
-
-    // Track filenames to prevent duplicates within this chat
-    const uploadedFilenames = new Set<string>()
-
-    // Calculate total files
+  const uploadFiles = async (fileArrays: {
+    images: Array<string | File>
+    documents: File[]
+    audios: File[]
+  }) => {
     const totalFiles =
       fileArrays.images.length +
       fileArrays.documents.length +
       fileArrays.audios.length
-
     if (totalFiles === 0) {
-      return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
+      return {
+        uploadedImageURIs: [] as string[],
+        uploadedDocURIs: [] as { url: string; originalFilename: string }[],
+        uploadedAudioURIs: [] as {
+          url: string
+          originalFilename: string
+          contentType: string
+        }[],
+      }
     }
 
-    // Initialize progress tracking
-    let currentFileIndex = 0
+    // Check for duplicate filenames upfront (before any uploads)
+    const seen = new Set<string>()
+    for (const doc of fileArrays.documents) {
+      if (seen.has(doc.name)) {
+        throw new Error(
+          `File "${doc.name}" appears multiple times in this upload`
+        )
+      }
+      seen.add(doc.name)
+    }
+    for (const audio of fileArrays.audios) {
+      if (seen.has(audio.name)) {
+        throw new Error(
+          `File "${audio.name}" appears multiple times in this upload`
+        )
+      }
+      seen.add(audio.name)
+    }
 
-    // Update visual progress state
+    let completedCount = 0
     setUploadProgressStore("value", {
       current: 0,
       total: totalFiles,
       currentFile: "",
     })
 
-    const updateToast = (fileName: string, isComplete: boolean = false) => {
-      if (isComplete) {
-        currentFileIndex++
-      }
-
-      setUploadProgressStore("value", {
-        current: currentFileIndex,
-        total: totalFiles,
-        currentFile: isComplete ? "" : fileName,
-      })
-    }
-
     setIsUploading(true)
     try {
-      // Upload images
-      for (const img of fileArrays.images) {
-        const fileName =
-          typeof img === "string" ? "image.jpg" : img.name || "image.jpg"
-        updateToast(fileName, false)
-
+      // Create all upload promises for concurrent execution
+      const imagePromises = fileArrays.images.map(async (img) => {
         const res = await uploadImage(img)
         if (res instanceof Error) throw res
-        uploadedImageURIs.push(res)
+        completedCount++
+        setUploadProgressStore("value", {
+          current: completedCount,
+          total: totalFiles,
+          currentFile: "",
+        })
+        return res
+      })
 
-        updateToast(fileName, true)
-      }
-
-      // Upload documents
-      for (const doc of fileArrays.documents) {
-        // Check for duplicate filename
-        if (uploadedFilenames.has(doc.name)) {
-          throw new Error(
-            `File "${doc.name}" has already been uploaded in this chat`
-          )
-        }
-        uploadedFilenames.add(doc.name)
-
-        updateToast(doc.name, false)
-
+      const docPromises = fileArrays.documents.map(async (doc) => {
         const res = await uploadFile(doc, "gallery")
         if (res instanceof Error) throw res
-        uploadedDocURIs.push({
-          url: res.downloadURL,
-          originalFilename: res.filename,
+        completedCount++
+        setUploadProgressStore("value", {
+          current: completedCount,
+          total: totalFiles,
+          currentFile: "",
         })
+        return { url: res.downloadURL, originalFilename: res.filename }
+      })
 
-        updateToast(doc.name, true)
-      }
-
-      // Upload audio files
-      for (const audio of fileArrays.audios) {
-        // Check for duplicate filename
-        if (uploadedFilenames.has(audio.name)) {
-          throw new Error(
-            `File "${audio.name}" has already been uploaded in this chat`
-          )
-        }
-        uploadedFilenames.add(audio.name)
-
-        updateToast(audio.name, false)
-
+      const audioPromises = fileArrays.audios.map(async (audio) => {
         const res = await uploadFile(audio, "audio")
         if (res instanceof Error) throw res
-        uploadedAudioURIs.push({
+        completedCount++
+        setUploadProgressStore("value", {
+          current: completedCount,
+          total: totalFiles,
+          currentFile: "",
+        })
+        return {
           url: res.downloadURL,
           originalFilename: res.filename,
           contentType: res.contentType,
-        })
+        }
+      })
 
-        updateToast(audio.name, true)
-      }
-    } catch (error) {
-      throw error
+      // Execute all uploads concurrently
+      const [uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs] =
+        await Promise.all([
+          Promise.all(imagePromises),
+          Promise.all(docPromises),
+          Promise.all(audioPromises),
+        ])
+
+      return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
     } finally {
       setIsUploading(false)
       setUploadProgressStore("value", null)
     }
-
-    return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
   }
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
     if (isWaitingForResponse()) return
-
     if (process.env.NODE_ENV === "development") {
       console.log(
         "🚀 [SendMessage] Submit triggered, message length:",
         message().length
       )
     }
-
     if (
       message() === "" &&
       images().length === 0 &&
@@ -355,7 +331,6 @@ export default function SendMessage(props: SendMessageProps) {
       audios().length === 0
     )
       return
-
     const userID = authUser()?.uid
     if (!userID) {
       toast.error("Please log in to send a message")
@@ -365,14 +340,9 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Please set your model preferences")
       return
     }
-
     setIsWaitingForResponse(true)
-    setIsLocalStreamActive(true) // This device is now streaming via SSE
-
-    // Capture message value before any async operations or state changes
+    setIsLocalStreamActive(true)
     const messageText = message()
-
-    // Capture rollback data BEFORE uploading/clearing for stop button restoration
     const rollbackData = {
       messageText,
       images: [...images()],
@@ -382,7 +352,7 @@ export default function SendMessage(props: SendMessageProps) {
 
     try {
       const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
-        await uploadFiles(userID, {
+        await uploadFiles({
           images: images(),
           documents: documents(),
           audios: audios(),
