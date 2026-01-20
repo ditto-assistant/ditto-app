@@ -6,6 +6,7 @@ import {
   For,
   type JSX,
   Match,
+  on,
   Show,
   Switch,
 } from "solid-js"
@@ -47,12 +48,80 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const [prevOptimisticId, setPrevOptimisticId] = createSignal<string | null>(
     null
   )
+  // Track lingering optimistic message to prevent layout shift during transition
+  const [lingeringOptimistic, setLingeringOptimistic] =
+    createSignal<OptimisticMemory | null>(null)
+  const [
+    messagesCountWhenOptimisticCleared,
+    setMessagesCountWhenOptimisticCleared,
+  ] = createSignal<number | null>(null)
+
+  // Spacer state - managed at ChatFeed level to prevent snap when streaming ends
+  const [spacerHeight, setSpacerHeight] = createSignal(0)
+  const [responseRef, setResponseRef] = createSignal<HTMLDivElement | null>(
+    null
+  )
+  const TARGET_SPACER_HEIGHT =
+    typeof window !== "undefined" ? window.innerHeight * 0.6 : 500
 
   let messagesScrollViewRef!: HTMLDivElement
 
   const { addTimeout, clearAllTimeouts } = useTimeoutCleanup()
 
   const hasOptimisticMessages = () => !!optimisticMessage()
+
+  // Track optimistic message transitions to prevent layout shift
+  // When optimistic is cleared, keep showing it until server message appears
+  createEffect(
+    on(optimisticMessage, (current, prev) => {
+      if (current && !prev) {
+        // New optimistic message appeared
+        setLingeringOptimistic(current)
+        setMessagesCountWhenOptimisticCleared(null)
+      } else if (current) {
+        // Optimistic message updated (streaming)
+        setLingeringOptimistic(current)
+      } else if (!current && prev) {
+        // Optimistic message cleared - remember count to detect when server message arrives
+        setMessagesCountWhenOptimisticCleared(messages().length)
+      }
+    })
+  )
+
+  // Clear lingering optimistic when server message arrives (messages count increases)
+  createEffect(() => {
+    const clearedAtCount = messagesCountWhenOptimisticCleared()
+    if (clearedAtCount !== null && messages().length > clearedAtCount) {
+      // Server message has arrived, safe to clear lingering optimistic
+      setLingeringOptimistic(null)
+      setMessagesCountWhenOptimisticCleared(null)
+      // Note: Don't reset spacer here - let it freeze to prevent snap
+    }
+  })
+
+  // Use lingering optimistic if real optimistic is null but we're waiting for server message
+  const effectiveOptimisticMessage = () =>
+    optimisticMessage() ?? lingeringOptimistic()
+
+  // Update spacer height proportionally while streaming
+  // When optimistic is null, spacer height stays frozen (no update)
+  createEffect(() => {
+    const optimistic = effectiveOptimisticMessage()
+    const ref = responseRef() // Access signal to create dependency
+    if (!optimistic || !ref) return
+
+    const updateSpacerHeight = () => {
+      const responseHeight = ref.offsetHeight || 0
+      const newHeight = Math.max(0, TARGET_SPACER_HEIGHT - responseHeight)
+      setSpacerHeight(newHeight)
+    }
+
+    updateSpacerHeight()
+    const observer = new ResizeObserver(updateSpacerHeight)
+    observer.observe(ref)
+    return () => observer.disconnect()
+  })
+
   // With column-reverse, messages() already in newest-first order = DOM first = visual bottom
   // No .reverse() needed - data order matches visual order
   const isLoading = createMemo(
@@ -106,6 +175,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     // New optimistic message detected
     if (currentId && currentId !== prevId) {
       setPrevOptimisticId(currentId)
+
+      // Reset spacer to full height for new message
+      setSpacerHeight(TARGET_SPACER_HEIGHT)
 
       // Smooth scroll to bottom (scrollTop = 0 with column-reverse)
       requestAnimationFrame(() => {
@@ -178,23 +250,38 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               isWaitingForResponse={isWaitingForResponse()}
             />
 
-            {/* 3. OptimisticMessage - newest streaming content at visual bottom */}
-            <Show when={optimisticMessage()}>
+            {/* 3. Single spacer - managed at ChatFeed level to prevent snap on stream end */}
+            {/* Only render when optimistic exists (includes lingering, so no snap during transition) */}
+            <Show when={effectiveOptimisticMessage()}>
+              <div
+                class="streaming-spacer"
+                style={{
+                  height: `${spacerHeight()}px`,
+                  "flex-shrink": "0",
+                }}
+                aria-hidden="true"
+              />
+            </Show>
+
+            {/* 4. OptimisticMessage - newest streaming content at visual bottom */}
+            {/* Use effectiveOptimisticMessage to prevent layout shift during transition */}
+            <Show when={effectiveOptimisticMessage()}>
               {(msg) => (
                 <OptimisticMessagePair
+                  responseRef={setResponseRef}
                   message={msg()}
                   onShowMemories={handleShowMemories}
                 />
               )}
             </Show>
 
-            {/* 4. ServerMessages - use messages() directly (already newest-first) */}
+            {/* 5. ServerMessages - use messages() directly (already newest-first) */}
             <ServerMessages
               messages={messages()}
               onShowMemories={handleShowMemories}
             />
 
-            {/* 5. LoadMoreButton - last in DOM = visual TOP */}
+            {/* 6. LoadMoreButton - last in DOM = visual TOP */}
             <LoadMoreButton
               hasNextPage={conversationHistory.hasNextPage}
               isLoading={conversationHistory.isLoading}
@@ -321,73 +408,29 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
 }
 
 // ----------------------------------------------------------------------------
-// OptimisticMessagePair - Renders streaming message with dynamic spacer
+// OptimisticMessagePair - Renders streaming message pair
 // ----------------------------------------------------------------------------
 
 interface OptimisticMessagePairProps {
+  /** Ref for measuring assistant response height (not the whole pair) */
+  responseRef?: (el: HTMLDivElement) => void
   message: OptimisticMemory
   onShowMemories: (message: OptimisticMemory) => void
 }
 
 /**
- * OptimisticMessagePair with "snap to bottom" spacer - ChatGPT-style
- *
- * Uses a dynamic spacer that shrinks proportionally as response grows:
- * - Spacer height = max(0, targetHeight - responseHeight)
- * - This creates smooth 1:1 exchange: response grows, spacer shrinks
- * - No jarring jumps, just smooth sliding
- *
- * Browser's overflow-anchor: auto handles scroll position preservation.
+ * OptimisticMessagePair renders user message + assistant response.
+ * Spacer is now managed at ChatFeed level to prevent snap when streaming ends.
  */
 const OptimisticMessagePair: Component<OptimisticMessagePairProps> = (
   props
 ) => {
-  let responseRef!: HTMLDivElement
-  const [spacerHeight, setSpacerHeight] = createSignal(0)
-
-  // Target height for spacer (60% of viewport)
-  const TARGET_SPACER_HEIGHT =
-    typeof window !== "undefined" ? window.innerHeight * 0.6 : 500
-
-  // Track response height and update spacer proportionally
-  createEffect(() => {
-    if (!responseRef) return
-
-    const updateSpacerHeight = () => {
-      const responseHeight = responseRef.offsetHeight || 0
-      // Spacer shrinks as response grows: spacer = target - response
-      const newSpacerHeight = Math.max(0, TARGET_SPACER_HEIGHT - responseHeight)
-      setSpacerHeight(newSpacerHeight)
-    }
-
-    // Initial measurement
-    updateSpacerHeight()
-
-    // Watch for size changes using ResizeObserver
-    const observer = new ResizeObserver(() => {
-      updateSpacerHeight()
-    })
-    observer.observe(responseRef)
-
-    return () => observer.disconnect()
-  })
-
   return (
     <div class="message-pair optimistic-pair">
       {/* With column-reverse: DOM first = visual bottom */}
 
-      {/* 1. Spacer - shrinks proportionally as response grows */}
-      <div
-        class="streaming-spacer"
-        style={{
-          height: `${spacerHeight()}px`,
-          "flex-shrink": "0",
-        }}
-        aria-hidden="true"
-      />
-
-      {/* 2. Assistant response - wrapped for height measurement */}
-      <div ref={responseRef} class="response-wrapper">
+      {/* 1. Assistant response - wrapped for height measurement */}
+      <div ref={props.responseRef}>
         <ChatMessage
           outputParts={props.message.output}
           timestamp={props.message.timestamp}
@@ -401,7 +444,7 @@ const OptimisticMessagePair: Component<OptimisticMessagePairProps> = (
         />
       </div>
 
-      {/* 3. User message - DOM last = visual top */}
+      {/* 2. User message - DOM last = visual top */}
       <Show
         when={props.message.input && (props.message.input?.length ?? 0) > 0}
       >

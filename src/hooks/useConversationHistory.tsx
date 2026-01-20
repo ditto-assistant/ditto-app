@@ -334,8 +334,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       }
     )
 
-    // Clear the optimistic message and rollback data (stream completed successfully)
-    setOptimisticStore({ current: null, rollbackData: null })
+    // Clear the optimistic message after a microtask to ensure the query update
+    // has propagated first, preventing the brief intermediate state where neither
+    // optimistic nor server message is rendered (which causes layout shift)
+    queueMicrotask(() => {
+      setOptimisticStore({ current: null, rollbackData: null })
+    })
   }
 
   // Image generation progressive updates (partial frames)

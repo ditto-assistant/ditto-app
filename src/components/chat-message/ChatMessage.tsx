@@ -161,18 +161,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             "flex items-center gap-1.5 flex-1",
             props.isUser ? "flex-row-reverse" : "flex-row"
           )}
-          ref={(el) => {
-            // DEBUG: Log gutter container height on mount/update
-            requestAnimationFrame(() => {
-              console.log("[GUTTER DEBUG]", {
-                id: props.menuProps.id.slice(-6),
-                isOptimistic: props.isOptimistic,
-                isUser: props.isUser,
-                height: el.offsetHeight,
-                children: el.children.length,
-              })
-            })
-          }}
         >
           <div class="text-xs opacity-70 shrink-0">
             {formatChatTimestamp(props.timestamp)}
