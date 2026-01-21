@@ -17,13 +17,13 @@ import type { Memory } from "@/api/memories"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
-  OptimisticMemory,
+  type StreamingAssistant,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { getPlatformInfo } from "@/lib/platform"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
-import CustomScrollToBottom, { useTimeoutCleanup } from "./CustomScrollToBottom"
+import CustomScrollToBottom from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
 import TypingIndicator from "./chat-message/TypingIndicator"
 import MessageSkeleton from "./skeletons/MessageSkeleton"
@@ -37,108 +37,75 @@ interface ChatFeedProps {
 }
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
+  console.log("ChatFeed mounted")
   const conversationHistory = useConversationHistory()
-  const { messages, optimisticMessage, fetchNextPage } = conversationHistory
+  const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isMobile, isIOS } = getPlatformInfo()
   const { isWaitingForResponse } = useComposeContext()
   const { isLoading: isAuthLoading } = useAuth()
-
   const [messagesVisible, setMessagesVisible] = createSignal(false)
-  const [prevOptimisticId, setPrevOptimisticId] = createSignal<string | null>(
-    null
-  )
-  // Track lingering optimistic message to prevent layout shift during transition
-  const [lingeringOptimistic, setLingeringOptimistic] =
-    createSignal<OptimisticMemory | null>(null)
-  const [
-    messagesCountWhenOptimisticCleared,
-    setMessagesCountWhenOptimisticCleared,
-  ] = createSignal<number | null>(null)
-
-  // Spacer state - managed at ChatFeed level to prevent snap when streaming ends
-  const [spacerHeight, setSpacerHeight] = createSignal(0)
-  const [responseRef, setResponseRef] = createSignal<HTMLDivElement | null>(
-    null
-  )
-  const TARGET_SPACER_HEIGHT =
-    typeof window !== "undefined" ? window.innerHeight * 0.6 : 500
-
-  let messagesScrollViewRef!: HTMLDivElement
-
   const { addTimeout, clearAllTimeouts } = useTimeoutCleanup()
 
-  const hasOptimisticMessages = () => !!optimisticMessage()
-
-  // Track optimistic message transitions to prevent layout shift
-  // When optimistic is cleared, keep showing it until server message appears
+  // ChatGPT-style slide-up scroll when new message starts streaming
   createEffect(
-    on(optimisticMessage, (current, prev) => {
-      if (current && !prev) {
-        // New optimistic message appeared
-        setLingeringOptimistic(current)
-        setMessagesCountWhenOptimisticCleared(null)
-      } else if (current) {
-        // Optimistic message updated (streaming)
-        setLingeringOptimistic(current)
-      } else if (!current && prev) {
-        // Optimistic message cleared - remember count to detect when server message arrives
-        setMessagesCountWhenOptimisticCleared(messages().length)
+    on(
+      () => streamingAssistant()?.pendingMessageId,
+      (pendingId, prevPendingId) => {
+        if (pendingId && !prevPendingId) {
+          // New streaming message started - scroll user message mostly out of view
+          // to give maximum viewport space to the streaming assistant response
+          requestAnimationFrame(() => {
+            const scrollContainer = document.querySelector(
+              ".messages-scroll-view"
+            ) as HTMLElement
+            if (!scrollContainer) return
+
+            // Find the user message by data-message-id
+            const userMessage = scrollContainer.querySelector(
+              `[data-message-id="${pendingId}"] .items-end`
+            ) as HTMLElement
+            if (!userMessage) return
+
+            const sliverHeight = SCROLL_CONSTANTS.USER_MESSAGE_VISIBLE_SLIVER
+
+            // Use getBoundingClientRect for accurate positioning regardless of column-reverse
+            const containerRect = scrollContainer.getBoundingClientRect()
+            const userMessageRect = userMessage.getBoundingClientRect()
+
+            // We want the bottom of the user message to be `sliverHeight` from the top of the container
+            const currentBottomFromTop =
+              userMessageRect.bottom - containerRect.top
+            const desiredBottomFromTop = sliverHeight
+
+            // Calculate how much we need to scroll
+            const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
+
+            // Scroll to position the user message correctly
+            scrollContainer.scrollTo({
+              top: scrollContainer.scrollTop + scrollNeeded,
+              behavior: "smooth",
+            })
+          })
+        }
       }
-    })
+    )
   )
 
-  // Clear lingering optimistic when server message arrives (messages count increases)
-  createEffect(() => {
-    const clearedAtCount = messagesCountWhenOptimisticCleared()
-    if (clearedAtCount !== null && messages().length > clearedAtCount) {
-      // Server message has arrived, safe to clear lingering optimistic
-      setLingeringOptimistic(null)
-      setMessagesCountWhenOptimisticCleared(null)
-      // Note: Don't reset spacer here - let it freeze to prevent snap
-    }
-  })
+  // With normal column flow, we need to reverse messages for display
+  // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
+  const displayMessages = createMemo(() => messages().slice().reverse())
 
-  // Use lingering optimistic if real optimistic is null but we're waiting for server message
-  const effectiveOptimisticMessage = () =>
-    optimisticMessage() ?? lingeringOptimistic()
-
-  // Update spacer height proportionally while streaming
-  // When optimistic is null, spacer height stays frozen (no update)
-  createEffect(() => {
-    const optimistic = effectiveOptimisticMessage()
-    const ref = responseRef() // Access signal to create dependency
-    if (!optimistic || !ref) return
-
-    const updateSpacerHeight = () => {
-      const responseHeight = ref.offsetHeight || 0
-      const newHeight = Math.max(0, TARGET_SPACER_HEIGHT - responseHeight)
-      setSpacerHeight(newHeight)
-    }
-
-    updateSpacerHeight()
-    const observer = new ResizeObserver(updateSpacerHeight)
-    observer.observe(ref)
-    return () => observer.disconnect()
-  })
-
-  // With column-reverse, messages() already in newest-first order = DOM first = visual bottom
-  // No .reverse() needed - data order matches visual order
   const isLoading = createMemo(
     () => isAuthLoading() || conversationHistory.isLoading
   )
-  const hasContent = createMemo(
-    () => messages().length > 0 || !!optimisticMessage()
-  )
+  const hasContent = createMemo(() => messages().length > 0)
 
   // Visibility transition for messages (iOS delay for smooth rendering)
   createEffect(() => {
     let isMounted = true
 
-    if (
-      !conversationHistory.isLoading &&
-      (messages().length > 0 || optimisticMessage())
-    ) {
+    if (!conversationHistory.isLoading && messages().length > 0) {
       requestAnimationFrame(() => {
         if (!isMounted) return
         if (isMobile && isIOS) {
@@ -157,7 +124,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   })
 
-  const handleShowMemories = (message: OptimisticMemory) => {
+  const handleShowMemories = (message: Memory) => {
     try {
       showMemoryNetwork(message)
     } catch (error) {
@@ -165,35 +132,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       toast.error("Failed to show memory network")
     }
   }
-
-  // Smooth scroll to bottom when new optimistic message appears
-  createEffect(() => {
-    const currentOptimistic = optimisticMessage()
-    const currentId = currentOptimistic?.id ?? null
-    const prevId = prevOptimisticId()
-
-    // New optimistic message detected
-    if (currentId && currentId !== prevId) {
-      setPrevOptimisticId(currentId)
-
-      // Reset spacer to full height for new message
-      setSpacerHeight(TARGET_SPACER_HEIGHT)
-
-      // Smooth scroll to bottom (scrollTop = 0 with column-reverse)
-      requestAnimationFrame(() => {
-        const scrollContainer = document.querySelector(".messages-scroll-view")
-        if (scrollContainer) {
-          scrollContainer.scrollTo({
-            top: 0,
-            behavior: "smooth",
-          })
-        }
-      })
-    } else if (!currentId && prevId) {
-      // Optimistic message was cleared (stream ended)
-      setPrevOptimisticId(null)
-    }
-  })
 
   // Cleanup on unmount
   createEffect(() => {
@@ -226,8 +164,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <CustomScrollToBottom
             class="messages-container"
             scrollViewClassName="messages-scroll-view"
-            scrollContainerRefExternal={messagesScrollViewRef}
-            hasOptimisticMessages={hasOptimisticMessages()}
             style={{
               opacity: messagesVisible() ? 1 : 0,
               transition: UI_CONSTANTS.OPACITY_TRANSITION,
@@ -235,59 +171,38 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             role="log"
             aria-label="Chat messages"
           >
-            {/* With column-reverse: DOM first = visual BOTTOM */}
+            {/* With normal column flow: DOM order = visual order (top to bottom) */}
 
-            {/* 1. SendMessage (sticky bottom) - first in DOM = visual bottom */}
-            <Show when={props.sendMessage}>
-              <div class="sticky bottom-0 z-20 bg-background">
-                {props.sendMessage}
-              </div>
-            </Show>
-
-            {/* 2. StreamingIndicator */}
-            <StreamingIndicator
-              hasOptimisticMessage={!!optimisticMessage()}
-              isWaitingForResponse={isWaitingForResponse()}
-            />
-
-            {/* 3. Single spacer - managed at ChatFeed level to prevent snap on stream end */}
-            {/* Only render when optimistic exists (includes lingering, so no snap during transition) */}
-            <Show when={effectiveOptimisticMessage()}>
-              <div
-                class="streaming-spacer"
-                style={{
-                  height: `${spacerHeight()}px`,
-                  "flex-shrink": "0",
-                }}
-                aria-hidden="true"
-              />
-            </Show>
-
-            {/* 4. OptimisticMessage - newest streaming content at visual bottom */}
-            {/* Use effectiveOptimisticMessage to prevent layout shift during transition */}
-            <Show when={effectiveOptimisticMessage()}>
-              {(msg) => (
-                <OptimisticMessagePair
-                  responseRef={setResponseRef}
-                  message={msg()}
-                  onShowMemories={handleShowMemories}
-                />
-              )}
-            </Show>
-
-            {/* 5. ServerMessages - use messages() directly (already newest-first) */}
-            <ServerMessages
-              messages={messages()}
-              onShowMemories={handleShowMemories}
-            />
-
-            {/* 6. LoadMoreButton - last in DOM = visual TOP */}
+            {/* 1. LoadMoreButton - first in DOM = visual TOP */}
             <LoadMoreButton
               hasNextPage={conversationHistory.hasNextPage}
               isLoading={conversationHistory.isLoading}
               isFetchingNextPage={conversationHistory.isFetchingNextPage}
               fetchNextPage={fetchNextPage}
             />
+
+            {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
+            {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
+            {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
+            <MessagesList
+              messages={displayMessages()}
+              streamingAssistant={streamingAssistant()}
+              onShowMemories={handleShowMemories}
+              isStreaming={!!streamingAssistant()}
+            />
+
+            {/* 3. StreamingIndicator - only shown when waiting but no streaming assistant yet */}
+            <StreamingIndicator
+              hasStreamingAssistant={!!streamingAssistant()}
+              isWaitingForResponse={isWaitingForResponse()}
+            />
+
+            {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
+            <Show when={props.sendMessage}>
+              <div class="sticky bottom-0 z-20 bg-background">
+                {props.sendMessage}
+              </div>
+            </Show>
           </CustomScrollToBottom>
         </Match>
       </Switch>
@@ -300,6 +215,24 @@ export default ChatFeed
 // ============================================================================
 // Subcomponents
 // ============================================================================
+
+// Custom hook for timeout cleanup management
+export function useTimeoutCleanup() {
+  let timeoutsRef: Set<NodeJS.Timeout> = new Set()
+  const addTimeout = (timeout: NodeJS.Timeout) => {
+    timeoutsRef.add(timeout)
+  }
+  const clearAllTimeouts = () => {
+    timeoutsRef.forEach((timeout) => clearTimeout(timeout))
+    timeoutsRef.clear()
+  }
+  createEffect(() => {
+    return () => {
+      clearAllTimeouts()
+    }
+  })
+  return { addTimeout, clearAllTimeouts }
+}
 
 // ----------------------------------------------------------------------------
 // LoadMoreButton - Pagination button at top of message list
@@ -348,133 +281,146 @@ const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
 }
 
 // ----------------------------------------------------------------------------
-// ServerMessages - Renders finalized messages from server
+// MessagesList - Wrapper that activates gesture buffer on first stream
 // ----------------------------------------------------------------------------
 
-interface ServerMessagesProps {
+interface MessagesListProps {
   messages: Memory[]
+  streamingAssistant: StreamingAssistant | null
   onShowMemories: (message: Memory) => void
+  isStreaming: boolean
 }
 
-const ServerMessages: Component<ServerMessagesProps> = (props) => {
+const MessagesList: Component<MessagesListProps> = (props) => {
+  let containerRef!: HTMLDivElement
+  let bufferActivated = false
+
+  // Activate gesture buffer on first stream (once only, never unset)
+  createEffect(() => {
+    if (props.isStreaming && !bufferActivated && containerRef) {
+      containerRef.style.setProperty(
+        "--gesture-buffer",
+        "clamp(320px, 50vh, 640px)"
+      )
+      bufferActivated = true
+    }
+  })
+
   return (
-    <For each={props.messages}>
-      {(message) => (
-        <div class="message-pair">
-          <Show when={message.input && message.input.length > 0}>
-            <ChatMessage
-              inputParts={message.input}
-              timestamp={message.timestamp}
-              isUser={true}
-              menuProps={{
-                id: message.id,
-                onShowMemories: () => props.onShowMemories(message),
-              }}
-            />
-          </Show>
-
-          <Show
-            when={
-              (message.output && message.output.length > 0) ||
-              (message.seedMemories && message.seedMemories.length > 0)
-            }
-          >
-            <ChatMessage
-              outputParts={
-                message.seedMemories && message.seedMemories.length > 0
-                  ? [
-                      {
-                        type: "seed_memories",
-                        content: JSON.stringify({
-                          memories: message.seedMemories,
-                        }),
-                      },
-                      ...(message.output || []),
-                    ]
-                  : message.output || []
-              }
-              timestamp={message.timestamp}
-              isUser={false}
-              menuProps={{
-                id: message.id,
-                onShowMemories: () => props.onShowMemories(message),
-              }}
-            />
-          </Show>
-        </div>
-      )}
-    </For>
-  )
-}
-
-// ----------------------------------------------------------------------------
-// OptimisticMessagePair - Renders streaming message pair
-// ----------------------------------------------------------------------------
-
-interface OptimisticMessagePairProps {
-  /** Ref for measuring assistant response height (not the whole pair) */
-  responseRef?: (el: HTMLDivElement) => void
-  message: OptimisticMemory
-  onShowMemories: (message: OptimisticMemory) => void
-}
-
-/**
- * OptimisticMessagePair renders user message + assistant response.
- * Spacer is now managed at ChatFeed level to prevent snap when streaming ends.
- */
-const OptimisticMessagePair: Component<OptimisticMessagePairProps> = (
-  props
-) => {
-  return (
-    <div class="message-pair optimistic-pair">
-      {/* With column-reverse: DOM first = visual bottom */}
-
-      {/* 1. Assistant response - wrapped for height measurement */}
-      <div ref={props.responseRef}>
-        <ChatMessage
-          outputParts={props.message.output}
-          timestamp={props.message.timestamp}
-          isUser={false}
-          isOptimistic={true}
-          imagePartial={props.message.generatedImagePartial}
-          menuProps={{
-            id: props.message.id,
-            onShowMemories: () => props.onShowMemories(props.message),
-          }}
-        />
-      </div>
-
-      {/* 2. User message - DOM last = visual top */}
-      <Show
-        when={props.message.input && (props.message.input?.length ?? 0) > 0}
-      >
-        <ChatMessage
-          inputParts={props.message.input}
-          timestamp={props.message.timestamp}
-          isUser={true}
-          isOptimistic={true}
-          menuProps={{
-            id: props.message.id,
-            onShowMemories: () => props.onShowMemories(props.message),
-          }}
-        />
-      </Show>
+    <div ref={containerRef} class="messages-list">
+      <ServerMessages
+        messages={props.messages}
+        streamingAssistant={props.streamingAssistant}
+        onShowMemories={props.onShowMemories}
+      />
     </div>
   )
 }
 
 // ----------------------------------------------------------------------------
-// StreamingIndicator - Shows typing indicator when stream detected without optimistic message
+// ServerMessages - Renders all messages (user messages always from cache,
+// assistant messages either streaming or finalized)
+// ----------------------------------------------------------------------------
+
+interface ServerMessagesProps {
+  messages: Memory[]
+  streamingAssistant: StreamingAssistant | null
+  onShowMemories: (message: Memory) => void
+}
+
+const ServerMessages: Component<ServerMessagesProps> = (props) => {
+  // With normal column flow, content grows downward (away from scroll origin)
+  // No spacer or ResizeObserver needed - scroll position is structurally stable
+
+  return (
+    <For each={props.messages}>
+      {(message) => {
+        // Check if this message is currently streaming
+        const isPending = () =>
+          props.streamingAssistant?.pendingMessageId === message.id
+
+        return (
+          <div class="message-pair" data-message-id={message.id}>
+            {/* User message - always from cache (stable DOM) */}
+            <Show when={message.input && message.input.length > 0}>
+              <ChatMessage
+                inputParts={message.input}
+                timestamp={message.timestamp}
+                isUser={true}
+                menuProps={{
+                  id: message.id,
+                  onShowMemories: () => props.onShowMemories(message),
+                }}
+              />
+            </Show>
+
+            {/* Assistant message - streaming OR finalized */}
+            <Show
+              when={isPending()}
+              fallback={
+                <Show
+                  when={
+                    (message.output && message.output.length > 0) ||
+                    (message.seedMemories && message.seedMemories.length > 0)
+                  }
+                >
+                  {/* Finalized assistant response */}
+                  <ChatMessage
+                    outputParts={
+                      message.seedMemories && message.seedMemories.length > 0
+                        ? [
+                            {
+                              type: "seed_memories",
+                              content: JSON.stringify({
+                                memories: message.seedMemories,
+                              }),
+                            },
+                            ...(message.output || []),
+                          ]
+                        : message.output || []
+                    }
+                    timestamp={message.timestamp}
+                    isUser={false}
+                    menuProps={{
+                      id: message.id,
+                      onShowMemories: () => props.onShowMemories(message),
+                    }}
+                  />
+                </Show>
+              }
+            >
+              {/* Streaming assistant response - no spacer needed with normal column flow */}
+              <ChatMessage
+                outputParts={props.streamingAssistant!.output}
+                timestamp={message.timestamp}
+                isUser={false}
+                isOptimistic={true}
+                imagePartial={props.streamingAssistant!.generatedImagePartial}
+                menuProps={{
+                  id: message.id,
+                  onShowMemories: () => props.onShowMemories(message),
+                }}
+              />
+            </Show>
+          </div>
+        )
+      }}
+    </For>
+  )
+}
+
+// ----------------------------------------------------------------------------
+// StreamingIndicator - Shows typing indicator when stream detected but no content yet
 // ----------------------------------------------------------------------------
 
 interface StreamingIndicatorProps {
-  hasOptimisticMessage: boolean
+  hasStreamingAssistant: boolean
   isWaitingForResponse: boolean
 }
 
 const StreamingIndicator: Component<StreamingIndicatorProps> = (props) => {
   return (
-    <Show when={!props.hasOptimisticMessage && props.isWaitingForResponse}>
+    <Show when={!props.hasStreamingAssistant && props.isWaitingForResponse}>
       <div class="message-pair">
         <div class="flex items-start gap-2 px-3 py-2">
           <TypingIndicator />

@@ -1,11 +1,4 @@
-import {
-  type Component,
-  createEffect,
-  createSignal,
-  JSX,
-  type Ref,
-  Show,
-} from "solid-js"
+import { type Component, createEffect, createSignal, JSX, Show } from "solid-js"
 import "./ChatFeed.css"
 import { ChevronDown } from "lucide-solid"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
@@ -16,99 +9,76 @@ import {
   UI_CONSTANTS,
 } from "./ChatFeed/constants"
 
-// Custom hook for timeout cleanup management
-export function useTimeoutCleanup() {
-  let timeoutsRef: Set<NodeJS.Timeout> = new Set()
-  const addTimeout = (timeout: NodeJS.Timeout) => {
-    timeoutsRef.add(timeout)
-  }
-  const clearAllTimeouts = () => {
-    timeoutsRef.forEach((timeout) => clearTimeout(timeout))
-    timeoutsRef.clear()
-  }
-  createEffect(() => {
-    return () => {
-      clearAllTimeouts()
-    }
-  })
-  return { addTimeout, clearAllTimeouts }
-}
-
 // Simplified CustomScrollToBottom props
 export interface CustomScrollToBottomProps {
   children: JSX.Element
-  onScroll?: (e: Event) => void
   class?: string
   style?: JSX.CSSProperties
   scrollViewClassName?: string
-  // Optional: expose internal scroll container ref to parent
-  scrollContainerRefExternal?: Ref<HTMLDivElement>
-  // Messages array to detect optimistic state (for button appearance)
-  hasOptimisticMessages?: boolean
   // ARIA attributes for accessibility
   role?: JSX.AriaAttributes["role"]
-  "aria-label"?: string
+  "aria-label"?: JSX.AriaAttributes["aria-label"]
 }
 
 /**
- * Simplified CustomScrollToBottom - ChatGPT-style architecture
+ * CustomScrollToBottom - Geometry-only scroll wrapper
  *
- * Relies on CSS `overflow-anchor: auto` (in ChatFeed.css) for scroll anchoring.
- * Only responsibilities:
- * 1. Track if user scrolled away from bottom → show scroll-to-bottom button
- * 2. Handle scroll button click
- * 3. Handle mobile keyboard offset for button positioning
+ * Design invariants:
+ * - NO auto-scroll during streaming - user scroll always wins
+ * - NO "stickiness" logic - pure geometry check for button visibility
+ * - Browser scroll anchoring DISABLED (overflow-anchor: none in ChatFeed.css)
+ *   to prevent fighting with JS scroll during boot/streaming
+ *
+ * Responsibilities:
+ * 1. Initial scroll to bottom after content loads (runs once)
+ * 2. Show scroll-to-bottom button when: overflow exists AND user scrolled away from bottom
+ * 3. Handle user-triggered scroll-to-bottom on button click
+ * 4. Handle mobile keyboard offset for button positioning
  */
 const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let scrollContainerRef!: HTMLDivElement
   let scrollButtonRef!: HTMLButtonElement
+  let didInitialScroll = false
   const prefersReducedMotion = useReducedMotion()
-
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
 
-  // Simple scroll handler - just check distance from bottom for button visibility
-  // With column-reverse: scrollTop near 0 = at visual bottom
-  const handleScroll = (e: Event) => {
+  // Initial scroll to true bottom - padding (gesture buffer) is hidden below the fold
+  // Buffer exists for swipe-up but messages appear at bottom on load
+  createEffect(() => {
+    const el = scrollContainerRef
+    if (!el) return
+    // Wait until content actually exists (scrollHeight > clientHeight means overflow)
+    if (el.scrollHeight <= el.clientHeight) return
+    if (didInitialScroll) return
+    // True bottom - messages at bottom, gesture buffer hidden below
+    el.scrollTop = el.scrollHeight
+    didInitialScroll = true
+  })
+
+  // Pure geometry check - show button only when overflow exists AND user scrolled away from bottom
+  // With normal column flow: scrollTop = 0 is visual top, scrollHeight - clientHeight is max scroll
+  const handleScroll = () => {
     if (!scrollContainerRef) return
-
-    const { scrollTop } = scrollContainerRef
-    // With column-reverse, scrollTop = 0 is visual bottom, negative values scroll up
-    const distanceFromBottom = Math.abs(scrollTop)
-    const isNearBottom =
+    const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef
+    // Natural scroll math: distance from bottom = total scrollable - current scroll position
+    const distanceFromBottom = scrollHeight - scrollTop - clientHeight
+    const isAtBottom =
       distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
-
-    setShowScrollToBottom(!isNearBottom)
-
-    props.onScroll?.(e)
+    const hasOverflow = scrollHeight > clientHeight
+    // Only show button when there's overflow AND user is not at bottom
+    setShowScrollToBottom(hasOverflow && !isAtBottom)
   }
 
   // Scroll to bottom on button click
-  // With column-reverse: scrollTop = 0 is visual bottom
+  // With normal column flow: scrollHeight is visual bottom
   const scrollToBottom = () => {
     if (!scrollContainerRef) return
-
     const behavior = prefersReducedMotion() ? "auto" : "smooth"
     scrollContainerRef.scrollTo({
-      top: 0,
+      top: scrollContainerRef.scrollHeight,
       behavior,
     })
   }
-
-  // Initial scroll to bottom
-  // With column-reverse: scrollTop = 0 is visual bottom (start position)
-  createEffect(() => {
-    if (scrollContainerRef) {
-      // Scroll to bottom immediately on mount
-      scrollContainerRef.scrollTop = 0
-    }
-  })
-
-  // Expose scroll container ref to parent
-  createEffect(() => {
-    if (props.scrollContainerRefExternal) {
-      props.scrollContainerRefExternal = scrollContainerRef
-    }
-  })
 
   // Mobile keyboard handling - adjust button position when keyboard appears
   createEffect(() => {

@@ -98,6 +98,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { effectiveTheme } = useTheme()
   const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
   const {
+    setRollbackData,
     addOptimisticMessage,
     updateOptimisticResponse,
     finalizeOptimisticMessage,
@@ -343,12 +344,15 @@ export default function SendMessage(props: SendMessageProps) {
     setIsWaitingForResponse(true)
     setIsLocalStreamActive(true)
     const messageText = message()
-    const rollbackData = {
+
+    // Store rollback data IMMEDIATELY (before any async ops like upload)
+    // This enables rollback even if user stops during upload phase
+    setRollbackData({
       messageText,
       images: [...images()],
       documents: [...documents()],
       audios: [...audios()],
-    }
+    })
 
     try {
       const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -404,7 +408,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (process.env.NODE_ENV === "development") {
         console.log("🚀 [SendMessage] Creating optimistic message")
       }
-      addOptimisticMessage(optimisticInput, rollbackData)
+      addOptimisticMessage(optimisticInput)
 
       // Build input array per backend types.Content
       const input: PromptV2Content[] = []
@@ -519,6 +523,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (error === ErrorPaymentRequired) {
         toast.error("Please upgrade to a paid plan to continue")
         setPaymentError(true)
+        setRollbackData(null) // Clear rollback data on error
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
@@ -577,6 +582,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
         blobUrlsRef.clear()
         // Reset waiting state on error (but not on cancellation)
+        setRollbackData(null) // Clear rollback data on error
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {

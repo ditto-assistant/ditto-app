@@ -93,6 +93,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
           {(image, index) => (
             <div
               class="flex-shrink-0 w-full snap-center flex items-center justify-center p-1"
+              style={{ "aspect-ratio": "4 / 3" }}
               aria-label={`Image ${index() + 1} of ${props.images.length}`}
             >
               <img
@@ -102,7 +103,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
                 draggable={false}
                 class={cn(
                   "rounded-md border border-border",
-                  "max-h-[50vh] max-w-full w-auto h-auto",
+                  "max-h-full max-w-full w-auto h-auto",
                   "object-contain cursor-pointer",
                   "hover:opacity-90 transition-opacity"
                 )}

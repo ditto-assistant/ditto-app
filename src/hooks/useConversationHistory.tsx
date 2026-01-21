@@ -38,12 +38,6 @@ const conversationKeys = {
   list: (uid: string) => ["conversations", uid] as const,
 } as const
 
-export interface OptimisticMemory extends Memory {
-  isOptimistic?: boolean
-  // Progressive image generation support
-  generatedImagePartial?: string
-}
-
 // Data needed to restore user input when stopping a stream
 export interface RollbackData {
   messageText: string
@@ -62,19 +56,25 @@ interface ToolCallProgressData {
   arguments?: string
 }
 
+// Streaming assistant state - only the assistant response is streaming,
+// the user message is already in the cache
+export interface StreamingAssistant {
+  pendingMessageId: string // temp ID of message in cache
+  output: ContentV2[]
+  generatedImagePartial?: string
+}
+
 interface ConversationContextType {
   messages: Accessor<Memory[]>
-  optimisticMessage: Accessor<OptimisticMemory | null>
+  streamingAssistant: Accessor<StreamingAssistant | null>
   isLoading: InfiniteQueryResult["isLoading"]
   isFetchingNextPage: InfiniteQueryResult["isFetchingNextPage"]
   hasNextPage: boolean
   hasUnrevealedPages: boolean
   fetchNextPage: () => void
   refetch: InfiniteQueryResult["refetch"]
-  addOptimisticMessage: (
-    input: PromptV2Content[],
-    rollbackData?: RollbackData
-  ) => string
+  setRollbackData: (data: RollbackData | null) => void
+  addOptimisticMessage: (input: PromptV2Content[]) => string
   updateOptimisticResponse: (responseChunk: string) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
   rollbackOptimisticMessage: () => RollbackData | null
@@ -102,14 +102,25 @@ const ConversationContext = createContext<ConversationContextType | null>(null)
 export function ConversationProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  // Wrap nullable value in an object for store compatibility
-  const [optimisticStore, setOptimisticStore] = createStore<{
-    current: OptimisticMemory | null
-    rollbackData: RollbackData | null
-  }>({ current: null, rollbackData: null })
 
-  // Create accessor for backward compatibility with consumers
-  const optimisticMessage = () => optimisticStore.current
+  // Streaming assistant store - tracks only the streaming output,
+  // the user message is already in the query cache
+  const [streamingStore, setStreamingStore] = createStore<{
+    pendingMessageId: string | null // temp ID of message in cache
+    output: ContentV2[]
+    generatedImagePartial?: string
+    rollbackData: RollbackData | null
+  }>({ pendingMessageId: null, output: [], rollbackData: null })
+
+  // Create accessor for consumers
+  const streamingAssistant = (): StreamingAssistant | null => {
+    if (!streamingStore.pendingMessageId) return null
+    return {
+      pendingMessageId: streamingStore.pendingMessageId,
+      output: streamingStore.output,
+      generatedImagePartial: streamingStore.generatedImagePartial,
+    }
+  }
   let refetchTimer: ReturnType<typeof setTimeout> | undefined
 
   // Clean up any pending refetch timer on unmount
@@ -206,47 +217,124 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   })
 
-  // Add a new optimistic message pair (user prompt + empty assistant response)
-  const addOptimisticMessage = (
-    input: PromptV2Content[],
-    rollbackData?: RollbackData
-  ): string => {
-    const timestamp = Date.now()
-    const tempPairId = `optimistic-${timestamp}`
+  // Store rollback data IMMEDIATELY when send is pressed, before any async ops.
+  // This enables rollback even if user stops during upload phase.
+  const setRollbackData = (data: RollbackData | null) => {
+    setStreamingStore("rollbackData", data)
+  }
 
-    const newOptimisticMessage: OptimisticMemory = {
+  // Add a new message to cache immediately (user message is stable, not optimistic)
+  // Only the assistant response is streaming/optimistic
+  // Note: rollbackData should already be set via setRollbackData() before calling this
+  const addOptimisticMessage = (input: PromptV2Content[]): string => {
+    const timestamp = Date.now()
+    const tempPairId = `pending-${timestamp}`
+
+    // Create the pending message with user input (stable) and empty output (streaming)
+    const pendingMessage: Memory = {
       id: tempPairId,
-      // New v2 structure only
       input: input,
-      output: [],
+      output: [], // Will be filled by streaming
       timestamp: new Date(timestamp),
-      isOptimistic: true,
       score: 0,
       vector_distance: 0,
       depth: 0,
     }
 
-    setOptimisticStore({
-      current: newOptimisticMessage,
-      rollbackData: rollbackData ?? null,
-    })
+    // Add to query cache immediately - user message is now stable DOM
+    queryClient.setQueryData(
+      conversationKeys.list(user()?.uid ?? ""),
+      (oldData: InfiniteData<ConversationResponse> | undefined) => {
+        if (!oldData) {
+          // Create first page with pending message
+          return {
+            pages: [{ items: [pendingMessage], nextCursor: "" }],
+            pageParams: [""],
+          }
+        }
+
+        if (oldData.pages.length === 0) {
+          return {
+            ...oldData,
+            pages: [{ items: [pendingMessage], nextCursor: "" }],
+          }
+        }
+
+        // Add to first page (most recent)
+        return {
+          ...oldData,
+          pages: [
+            {
+              ...oldData.pages[0],
+              items: [pendingMessage, ...oldData.pages[0].items],
+            },
+            ...oldData.pages.slice(1),
+          ],
+        }
+      }
+    )
+
+    // Initialize streaming state for the assistant response
+    // Note: rollbackData is preserved - it was already set via setRollbackData()
+    setStreamingStore(
+      produce((state) => {
+        state.pendingMessageId = tempPairId
+        state.output = []
+        state.generatedImagePartial = undefined
+        // Don't touch rollbackData - it's already set
+      })
+    )
+
     return tempPairId
   }
 
-  // Roll back optimistic message and return user input data for restoration
+  // Roll back pending message and return user input data for restoration
   const rollbackOptimisticMessage = (): RollbackData | null => {
-    const rollbackData = optimisticStore.rollbackData
-    setOptimisticStore({ current: null, rollbackData: null })
+    const rollbackData = streamingStore.rollbackData
+    const pendingId = streamingStore.pendingMessageId
+
+    // Remove pending message from cache
+    if (pendingId) {
+      queryClient.setQueryData(
+        conversationKeys.list(user()?.uid ?? ""),
+        (oldData: InfiniteData<ConversationResponse> | undefined) => {
+          if (!oldData) return oldData
+
+          return {
+            ...oldData,
+            pages: oldData.pages.map((page, idx) => {
+              if (idx === 0) {
+                // Remove pending message from first page
+                return {
+                  ...page,
+                  items: page.items.filter((item) => item.id !== pendingId),
+                }
+              }
+              return page
+            }),
+          }
+        }
+      )
+    }
+
+    // Clear streaming state
+    setStreamingStore({
+      pendingMessageId: null,
+      output: [],
+      generatedImagePartial: undefined,
+      rollbackData: null,
+    })
+
     return rollbackData
   }
 
-  // Update the streaming response of an optimistic message
+  // Update the streaming response
   const updateOptimisticResponse = (responseChunk: string) => {
-    setOptimisticStore(
+    setStreamingStore(
       produce((state) => {
-        if (!state.current) return
+        if (!state.pendingMessageId) return
 
-        const output = state.current.output || []
+        const output = state.output
 
         // If no output yet, create first text content
         if (output.length === 0) {
@@ -268,15 +356,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
-  // Finalize an optimistic message by setting its final response
+  // Finalize the pending message by updating its ID and output in-place
   const finalizeOptimisticMessage = (finalizedPairId: string) => {
-    const prev = optimisticStore.current
+    const pendingId = streamingStore.pendingMessageId
+    const streamedOutput = streamingStore.output
 
-    if (!prev) {
-      // Rare edge case: no optimistic message to finalize
+    if (!pendingId) {
+      // Rare edge case: no pending message to finalize
       // Fall back to refetching the latest page after a delay
       console.warn(
-        "[finalizeOptimisticMessage] No optimistic message to finalize, scheduling refetch in 1s",
+        "[finalizeOptimisticMessage] No pending message to finalize, scheduling refetch in 1s",
         { finalizedPairId, userId: user()?.uid }
       )
       refetchTimer = setTimeout(() => {
@@ -286,59 +375,45 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
-    // Convert optimistic message to final Memory format
-    const finalizedMessage: Memory = {
-      id: finalizedPairId, // Use the finalized pairId instead of optimistic ID
-      input: prev.input,
-      output: prev.output,
-      timestamp: prev.timestamp,
-      score: prev.score,
-      vector_distance: prev.vector_distance,
-      depth: prev.depth,
-    }
-
-    // Update the cached data directly without refetching
+    // Update the pending message in-place: change ID to final pairId and set output
     queryClient.setQueryData(
       conversationKeys.list(user()?.uid ?? ""),
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         if (!oldData) return oldData
 
-        // Add the finalized message to the first page (most recent)
-        if (oldData.pages.length === 0) {
-          // If no pages exist, create the first page
-          return {
-            ...oldData,
-            pages: [{ items: [finalizedMessage], nextCursor: "" }],
-          }
+        return {
+          ...oldData,
+          pages: oldData.pages.map((page, idx) => {
+            if (idx === 0) {
+              // Find and update the pending message in first page
+              return {
+                ...page,
+                items: page.items.map((item) => {
+                  if (item.id === pendingId) {
+                    // Update in-place: new ID and final output
+                    return {
+                      ...item,
+                      id: finalizedPairId,
+                      output: streamedOutput,
+                    }
+                  }
+                  return item
+                }),
+              }
+            }
+            return page
+          }),
         }
-
-        // Check if the finalized message already exists in the first page (React Strict Mode)
-        const messageExists = oldData.pages[0].items.some(
-          (item) => item.id === finalizedPairId
-        )
-        if (messageExists) {
-          // Message already exists, return old data without modification
-          return oldData
-        }
-
-        // Create new pages array with only the first page modified
-        const newPages = [
-          {
-            ...oldData.pages[0],
-            items: [finalizedMessage, ...oldData.pages[0].items],
-          },
-          ...oldData.pages.slice(1), // Keep other pages as-is (shallow copy is fine)
-        ]
-
-        return { ...oldData, pages: newPages }
       }
     )
 
-    // Clear the optimistic message after a microtask to ensure the query update
-    // has propagated first, preventing the brief intermediate state where neither
-    // optimistic nor server message is rendered (which causes layout shift)
-    queueMicrotask(() => {
-      setOptimisticStore({ current: null, rollbackData: null })
+    // Clear streaming state immediately - user message DOM is stable,
+    // only the assistant message DOM updates (no destruction/recreation)
+    setStreamingStore({
+      pendingMessageId: null,
+      output: [],
+      generatedImagePartial: undefined,
+      rollbackData: null,
     })
   }
 
@@ -347,17 +422,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!b64) return
     const dataUrl = `data:image/png;base64,${b64}`
 
-    setOptimisticStore(
+    setStreamingStore(
       produce((state) => {
-        if (!state.current) return
+        if (!state.pendingMessageId) return
 
-        const output = state.current.output || []
+        const output = state.output
 
         // Find and update the most recent tool_result_image block
         for (let i = output.length - 1; i >= 0; i--) {
           if (output[i].type === "tool_result_image") {
             output[i].content = dataUrl
-            state.current.generatedImagePartial = undefined
+            state.generatedImagePartial = undefined
             return
           }
         }
@@ -374,7 +449,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         }
 
         output.push(toolResultImageContent)
-        state.current.generatedImagePartial = undefined
+        state.generatedImagePartial = undefined
       })
     )
   }
@@ -386,11 +461,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   ) => {
     if (!url || !toolCallId) return
 
-    setOptimisticStore(
+    setStreamingStore(
       produce((state) => {
-        if (!state.current) return
+        if (!state.pendingMessageId) return
 
-        const output = state.current.output || []
+        const output = state.output
 
         // Find and update the tool_result_image block with final image
         for (let i = output.length - 1; i >= 0; i--) {
@@ -404,7 +479,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               id: toolCallId,
               output: JSON.stringify(metadata),
             }
-            state.current.generatedImagePartial = undefined
+            state.generatedImagePartial = undefined
             return
           }
         }
@@ -420,7 +495,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           },
         }
         output.push(toolResultImageContent)
-        state.current.generatedImagePartial = undefined
+        state.generatedImagePartial = undefined
       })
     )
   }
@@ -428,11 +503,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addToolCalls = (toolCalls: ToolCallInfo[]) => {
     if (!toolCalls || toolCalls.length === 0) return
 
-    setOptimisticStore(
+    setStreamingStore(
       produce((state) => {
-        if (!state.current) return
+        if (!state.pendingMessageId) return
 
-        const output = state.current.output || []
+        const output = state.output
 
         for (const toolCall of toolCalls) {
           const existingIndex = output.findIndex(
@@ -464,11 +539,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
     if (!toolCallData) return
 
-    setOptimisticStore(
+    setStreamingStore(
       produce((state) => {
-        if (!state.current) return
+        if (!state.pendingMessageId) return
 
-        const output = state.current.output || []
+        const output = state.output
 
         // Strategy: First event has ID+name → create block
         // Subsequent events have no ID → append to most recent block
@@ -513,11 +588,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addToolCallCompleted = (id: string, name: string) => {
     if (!id) return
 
-    setOptimisticStore(
+    setStreamingStore(
       produce((state) => {
-        if (!state.current) return
+        if (!state.pendingMessageId) return
 
-        const output = state.current.output || []
+        const output = state.output
 
         // Find the tool call with matching ID and mark it as completed
         let toolCallIndex = -1
@@ -573,11 +648,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addReasoningContent = (reasoningContent: string) => {
     if (!reasoningContent) return
 
-    setOptimisticStore(
+    setStreamingStore(
       produce((state) => {
-        if (!state.current) return
+        if (!state.pendingMessageId) return
 
-        const output = state.current.output || []
+        const output = state.output
         const lastIndex = output.length - 1
 
         if (lastIndex >= 0 && output[lastIndex]?.type === "reasoning") {
@@ -598,11 +673,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   const setReasoningComplete = () => {
-    setOptimisticStore(
+    setStreamingStore(
       produce((state) => {
-        if (!state.current) return
+        if (!state.pendingMessageId) return
 
-        const output = state.current.output || []
+        const output = state.output
 
         // Find the last reasoning block and mark it as complete
         for (let i = output.length - 1; i >= 0; i--) {
@@ -625,11 +700,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }) => {
     if (!seedMemories?.memories || seedMemories.memories.length === 0) return
 
-    setOptimisticStore(
+    setStreamingStore(
       produce((state) => {
-        if (!state.current) return
+        if (!state.pendingMessageId) return
 
-        const output = state.current.output || []
+        const output = state.output
 
         // Create seed memories content part
         const seedMemoriesContent: ContentV2 = {
@@ -639,7 +714,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
         // Insert seed memories at the beginning of output (before reasoning/content)
         output.unshift(seedMemoriesContent)
-        state.current.output = output
       })
     )
   }
@@ -647,11 +721,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addToolResult = (toolResult: { id: string; output: string }) => {
     if (!toolResult || !toolResult.id) return
 
-    setOptimisticStore(
+    setStreamingStore(
       produce((state) => {
-        if (!state.current) return
+        if (!state.pendingMessageId) return
 
-        const output = state.current.output || []
+        const output = state.output
 
         // Check if this is a tool_result_image (already created)
         const isImageResult = output.some(
@@ -694,7 +768,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Use getters for query properties to maintain SolidJS reactivity
   const value = {
     messages,
-    optimisticMessage,
+    streamingAssistant,
     get isLoading() {
       return query.isLoading
     },
@@ -713,6 +787,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     },
     fetchNextPage: loadMore,
     refetch: query.refetch,
+    setRollbackData,
     addOptimisticMessage,
     updateOptimisticResponse,
     finalizeOptimisticMessage,

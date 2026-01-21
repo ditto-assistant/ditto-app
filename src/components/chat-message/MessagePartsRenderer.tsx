@@ -305,7 +305,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     <img
                       src={imageURL}
                       alt={metadata?.title || "Generated image"}
-                      class="rounded-md border border-border max-w-md max-h-64 w-auto h-auto object-contain cursor-pointer hover:opacity-90 transition-opacity"
+                      class="rounded-md border border-border max-w-md w-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
+                      style={{ "aspect-ratio": "1 / 1" }}
                       draggable={false}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -642,11 +643,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   }
 
   // Render a single image (used when there's only one image)
+  // Uses aspect-ratio to reserve space before load, preventing CLS (layout shift)
   const renderSingleImage = (image: ContentV2) => (
     <img
       src={image.content}
       alt={image.alt || `${props.keyPrefix} image`}
-      class="rounded-md border border-border max-w-md max-h-64 w-auto h-auto object-contain cursor-pointer hover:opacity-90 transition-opacity"
+      class="rounded-md border border-border max-w-md w-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
+      style={{ "aspect-ratio": "4 / 3" }}
       draggable={false}
       onClick={(e) => {
         e.stopPropagation()

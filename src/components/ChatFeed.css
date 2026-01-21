@@ -30,7 +30,7 @@
 
 .messages-container {
   display: flex;
-  flex-direction: column-reverse; /* ChatGPT-style: newest at visual bottom */
+  flex-direction: column; /* Normal flow: oldest at top, newest at bottom */
   width: 100%;
   height: 100%;
   overflow-y: hidden; /* Only inner scroll view should scroll */
@@ -107,15 +107,19 @@
 .messages-scroll-view,
 .custom-scroll-view {
   display: flex;
-  flex-direction: column-reverse; /* ChatGPT-style: DOM first = visual bottom */
+  flex-direction: column; /* Normal flow: oldest at top, newest at bottom */
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden; /* Prevent horizontal scroll leak */
-  overflow-anchor: auto; /* Browser handles scroll anchoring during streaming */
+  overflow-anchor: none; /* Disabled - prevents fighting with JS scroll during boot/streaming */
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
-  /* No padding needed - sticky SendMessage sits at bottom of scroll container */
-  padding-bottom: 0;
+}
+
+/* Message list wrapper - gesture buffer activates on first stream, stays forever */
+/* Default 0 on load, set via --gesture-buffer when streaming starts */
+.messages-list {
+  padding-bottom: var(--gesture-buffer, 0);
 }
 
 .messages-scroll-view::-webkit-scrollbar,
@@ -135,31 +139,9 @@
 }
 
 .message-pair {
-  /* will-change removed - can interfere with scroll anchoring */
   display: flex;
   flex-direction: column;
   padding: 0px 10px;
-}
-
-/* Optimistic message pair - supports dynamic spacer for "snap to bottom" effect */
-.message-pair.optimistic-pair {
-  /* Use column-reverse to match parent scroll container */
-  flex-direction: column-reverse;
-  /* Don't use flex-grow, just natural height */
-  flex: 0 0 auto;
-}
-
-/* Streaming spacer - shrinks proportionally as response grows */
-.streaming-spacer {
-  /* Fixed sizing controlled by JS */
-  flex: 0 0 auto;
-  /* Prevent spacer from affecting scroll anchoring */
-  overflow-anchor: none;
-}
-
-/* Wrapper for measuring response height */
-.response-wrapper {
-  flex: 0 0 auto;
 }
 
 .empty-chat-message {
