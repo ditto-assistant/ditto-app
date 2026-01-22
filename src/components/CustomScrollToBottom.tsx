@@ -18,6 +18,8 @@ export interface CustomScrollToBottomProps {
   // ARIA attributes for accessibility
   role?: JSX.AriaAttributes["role"]
   "aria-label"?: JSX.AriaAttributes["aria-label"]
+  /** When this changes from false to true, scroll to bottom. Use for content transitions (e.g., skeleton → messages) */
+  scrollOnReady?: boolean
 }
 
 /**
@@ -38,21 +40,20 @@ export interface CustomScrollToBottomProps {
 const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let scrollContainerRef!: HTMLDivElement
   let scrollButtonRef!: HTMLButtonElement
-  let didInitialScroll = false
   const prefersReducedMotion = useReducedMotion()
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
 
-  // Initial scroll to true bottom - padding (gesture buffer) is hidden below the fold
-  // Buffer exists for swipe-up but messages appear at bottom on load
+  // Scroll to bottom when scrollOnReady transitions to true (e.g., messages finish loading)
+  // Uses requestAnimationFrame to ensure DOM has updated before scrolling
   createEffect(() => {
+    if (!props.scrollOnReady) return
     const el = scrollContainerRef
     if (!el) return
-    // Wait until content actually exists (scrollHeight > clientHeight means overflow)
-    if (el.scrollHeight <= el.clientHeight) return
-    if (didInitialScroll) return
-    // True bottom - messages at bottom, gesture buffer hidden below
-    el.scrollTop = el.scrollHeight
-    didInitialScroll = true
+
+    requestAnimationFrame(() => {
+      // Instant scroll (no animation) for initial load
+      el.scrollTop = el.scrollHeight
+    })
   })
 
   // Pure geometry check - show button only when overflow exists AND user scrolled away from bottom

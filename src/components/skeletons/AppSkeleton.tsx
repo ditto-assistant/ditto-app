@@ -1,6 +1,6 @@
 import { Component, Show } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import MessageSkeleton from "./MessageSkeleton"
+import ConversationSkeleton from "./ConversationSkeleton"
 
 /**
  * App skeleton shown during initial load.
@@ -69,7 +69,7 @@ const TopBarSkeleton: Component = () => {
 /** ChatFeed skeleton - message bubbles */
 const ChatFeedSkeleton: Component = () => (
   <main class="flex-1 min-h-0 overflow-hidden">
-    <MessageSkeleton />
+    <ConversationSkeleton />
   </main>
 )
 

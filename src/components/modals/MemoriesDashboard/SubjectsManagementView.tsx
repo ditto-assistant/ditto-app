@@ -66,15 +66,25 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
   const { count: totalMemoryCount } = useMemoryCount()
 
   // Derive subjects: use search results if searching, else use query data
-  // Guard isLoading to prevent unintentional Suspense triggers
+  // Guard isLoading/isPending to prevent unintentional Suspense triggers
   // (matches pattern from DesktopLayout.tsx lines 117-136)
   const subjects = createMemo(() => {
-    if (topSubjectsQuery.isLoading() && !searchResults()) return []
+    if (
+      (topSubjectsQuery.isLoading() || topSubjectsQuery.isPending()) &&
+      !searchResults()
+    )
+      return []
     return searchResults() ?? topSubjectsQuery.subjects()
   })
+  // Show loading when:
+  // - Query is loading (active fetch with no cache)
+  // - Query is pending (no data yet, including when disabled/waiting for auth)
+  // - User is searching
   const loading = createMemo(
     () =>
-      topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)
+      topSubjectsQuery.isLoading() ||
+      topSubjectsQuery.isPending() ||
+      isSearching()
   )
 
   // Load more uses the infinite query's fetchNextPage
@@ -302,7 +312,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
       <div class="flex-1 overflow-y-auto">
         <Switch>
           {/* Loading state */}
-          <Match when={loading() && subjects().length === 0}>
+          <Match when={loading()}>
             <div class="flex flex-col items-center justify-center h-full p-8">
               <Loader2 class="h-8 w-8 animate-spin text-primary mb-4" />
               <p class="text-muted-foreground">Loading subjects...</p>

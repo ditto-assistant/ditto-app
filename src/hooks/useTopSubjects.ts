@@ -11,8 +11,10 @@ export interface TopSubjectsResult {
   subjects: () => Subject[]
   /** Just the first page (top 15) for AI context */
   topSubjects: () => Subject[]
-  /** Whether the initial load is in progress */
+  /** Whether the initial load is in progress (fetching with no cache) */
   isLoading: () => boolean
+  /** Whether query is pending (no data yet, including when disabled/waiting for auth) */
+  isPending: () => boolean
   /** Whether fetching more pages */
   isFetchingNextPage: () => boolean
   /** Whether there are more pages to fetch */
@@ -100,6 +102,7 @@ export function useTopSubjects(): TopSubjectsResult {
     // Just the first page (top 15) for AI context
     topSubjects: () => query.data?.pages[0]?.results ?? [],
     isLoading: () => query.isLoading,
+    isPending: () => query.isPending,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => !!query.hasNextPage,
     fetchNextPage: () => query.fetchNextPage(),

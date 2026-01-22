@@ -2,7 +2,6 @@ import {
   type Component,
   createEffect,
   createMemo,
-  createSignal,
   For,
   type JSX,
   Match,
@@ -14,26 +13,23 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
-import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
   type StreamingAssistant,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
-import { getPlatformInfo } from "@/lib/platform"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
-import TypingIndicator from "./chat-message/TypingIndicator"
-import MessageSkeleton from "./skeletons/MessageSkeleton"
+import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 
 // ============================================================================
 // ChatFeed - Main Component
 // ============================================================================
 
 interface ChatFeedProps {
-  sendMessage?: JSX.Element
+  sendMessage: JSX.Element
 }
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
@@ -41,11 +37,59 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
-  const { isMobile, isIOS } = getPlatformInfo()
-  const { isWaitingForResponse } = useComposeContext()
   const { isLoading: isAuthLoading } = useAuth()
-  const [messagesVisible, setMessagesVisible] = createSignal(false)
-  const { addTimeout, clearAllTimeouts } = useTimeoutCleanup()
+
+  // Scroll preservation for "Load more messages" pagination
+  // Captures scroll state before fetch, restores after content loads
+  let scrollPreservationData: {
+    scrollHeight: number
+    scrollTop: number
+  } | null = null
+
+  const fetchNextPageWithScrollPreservation = () => {
+    const scrollContainer = document.querySelector(
+      ".messages-scroll-view"
+    ) as HTMLElement
+    if (scrollContainer) {
+      // Capture current scroll state before fetching
+      scrollPreservationData = {
+        scrollHeight: scrollContainer.scrollHeight,
+        scrollTop: scrollContainer.scrollTop,
+      }
+    }
+    fetchNextPage()
+  }
+
+  // Restore scroll position after new content loads (when isFetchingNextPage becomes false)
+  createEffect(
+    on(
+      () => conversationHistory.isFetchingNextPage,
+      (isFetching, wasFetching) => {
+        // Detect transition from fetching to not fetching
+        if (!isFetching && wasFetching && scrollPreservationData) {
+          requestAnimationFrame(() => {
+            const scrollContainer = document.querySelector(
+              ".messages-scroll-view"
+            ) as HTMLElement
+            if (!scrollContainer) return
+
+            // Calculate how much content was added (new scrollHeight - old scrollHeight)
+            const heightDelta =
+              scrollContainer.scrollHeight -
+              scrollPreservationData!.scrollHeight
+
+            // Adjust scroll position by the height of new content
+            // This keeps the user's view in the same place
+            scrollContainer.scrollTop =
+              scrollPreservationData!.scrollTop + heightDelta
+
+            // Clear the saved data
+            scrollPreservationData = null
+          })
+        }
+      }
+    )
+  )
 
   // ChatGPT-style slide-up scroll when new message starts streaming
   createEffect(
@@ -101,29 +145,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const hasContent = createMemo(() => messages().length > 0)
 
-  // Visibility transition for messages (iOS delay for smooth rendering)
-  createEffect(() => {
-    let isMounted = true
-
-    if (!conversationHistory.isLoading && messages().length > 0) {
-      requestAnimationFrame(() => {
-        if (!isMounted) return
-        if (isMobile && isIOS) {
-          const timeout = setTimeout(() => {
-            if (isMounted) setMessagesVisible(true)
-          }, SCROLL_CONSTANTS.MOBILE_RENDER_DELAY)
-          addTimeout(timeout)
-        } else {
-          setMessagesVisible(true)
-        }
-      })
-    }
-
-    return () => {
-      isMounted = false
-    }
-  })
-
   const handleShowMemories = (message: Memory) => {
     try {
       showMemoryNetwork(message)
@@ -133,54 +154,39 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   }
 
-  // Cleanup on unmount
-  createEffect(() => {
-    return () => clearAllTimeouts()
-  })
-
   return (
     <div class="chat-feed-container">
-      <Switch>
-        <Match when={isLoading()}>
-          <div class="flex-1 flex flex-col">
-            <MessageSkeleton />
-          </div>
-        </Match>
+      <CustomScrollToBottom
+        class="messages-container"
+        scrollViewClassName="messages-scroll-view"
+        scrollOnReady={hasContent() && !isLoading()}
+        style={{
+          // opacity: messagesVisible() ? 1 : 0,
+          transition: UI_CONSTANTS.OPACITY_TRANSITION,
+        }}
+        role="log"
+        aria-label="Chat messages"
+      >
+        <Switch>
+          <Match when={isLoading()}>
+            <ConversationSkeleton />
+          </Match>
 
-        <Match when={!hasContent()}>
-          <div class="flex-1 flex flex-col">
+          <Match when={!hasContent()}>
             <div class="empty-chat-message flex-1">
               <p>No messages yet. Start a conversation!</p>
             </div>
-            <Show when={props.sendMessage}>
-              <div class="sticky bottom-0 z-20 bg-background">
-                {props.sendMessage}
-              </div>
-            </Show>
-          </div>
-        </Match>
+          </Match>
 
-        <Match when={hasContent()}>
-          <CustomScrollToBottom
-            class="messages-container"
-            scrollViewClassName="messages-scroll-view"
-            style={{
-              opacity: messagesVisible() ? 1 : 0,
-              transition: UI_CONSTANTS.OPACITY_TRANSITION,
-            }}
-            role="log"
-            aria-label="Chat messages"
-          >
+          <Match when={hasContent()}>
             {/* With normal column flow: DOM order = visual order (top to bottom) */}
-
             {/* 1. LoadMoreButton - first in DOM = visual TOP */}
             <LoadMoreButton
               hasNextPage={conversationHistory.hasNextPage}
               isLoading={conversationHistory.isLoading}
               isFetchingNextPage={conversationHistory.isFetchingNextPage}
-              fetchNextPage={fetchNextPage}
+              fetchNextPage={fetchNextPageWithScrollPreservation}
             />
-
             {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
             {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
             {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
@@ -190,22 +196,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               onShowMemories={handleShowMemories}
               isStreaming={!!streamingAssistant()}
             />
-
-            {/* 3. StreamingIndicator - only shown when waiting but no streaming assistant yet */}
-            <StreamingIndicator
-              hasStreamingAssistant={!!streamingAssistant()}
-              isWaitingForResponse={isWaitingForResponse()}
-            />
-
-            {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
-            <Show when={props.sendMessage}>
-              <div class="sticky bottom-0 z-20 bg-background">
-                {props.sendMessage}
-              </div>
-            </Show>
-          </CustomScrollToBottom>
-        </Match>
-      </Switch>
+          </Match>
+        </Switch>
+        {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
+        <div class="sticky bottom-0 z-20 bg-background">
+          {props.sendMessage}
+        </div>
+      </CustomScrollToBottom>
     </div>
   )
 }
@@ -215,24 +212,6 @@ export default ChatFeed
 // ============================================================================
 // Subcomponents
 // ============================================================================
-
-// Custom hook for timeout cleanup management
-export function useTimeoutCleanup() {
-  let timeoutsRef: Set<NodeJS.Timeout> = new Set()
-  const addTimeout = (timeout: NodeJS.Timeout) => {
-    timeoutsRef.add(timeout)
-  }
-  const clearAllTimeouts = () => {
-    timeoutsRef.forEach((timeout) => clearTimeout(timeout))
-    timeoutsRef.clear()
-  }
-  createEffect(() => {
-    return () => {
-      clearAllTimeouts()
-    }
-  })
-  return { addTimeout, clearAllTimeouts }
-}
 
 // ----------------------------------------------------------------------------
 // LoadMoreButton - Pagination button at top of message list
@@ -246,7 +225,7 @@ interface LoadMoreButtonProps {
 }
 
 const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
-  // Browser's overflow-anchor: auto handles scroll preservation when content is prepended
+  // Scroll preservation is handled by the parent (ChatFeed) via fetchNextPageWithScrollPreservation
   const handleLoadMore = () => {
     if (props.hasNextPage && !props.isLoading && !props.isFetchingNextPage) {
       props.fetchNextPage()
@@ -406,26 +385,5 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
         )
       }}
     </For>
-  )
-}
-
-// ----------------------------------------------------------------------------
-// StreamingIndicator - Shows typing indicator when stream detected but no content yet
-// ----------------------------------------------------------------------------
-
-interface StreamingIndicatorProps {
-  hasStreamingAssistant: boolean
-  isWaitingForResponse: boolean
-}
-
-const StreamingIndicator: Component<StreamingIndicatorProps> = (props) => {
-  return (
-    <Show when={!props.hasStreamingAssistant && props.isWaitingForResponse}>
-      <div class="message-pair">
-        <div class="flex items-start gap-2 px-3 py-2">
-          <TypingIndicator />
-        </div>
-      </div>
-    </Show>
   )
 }
