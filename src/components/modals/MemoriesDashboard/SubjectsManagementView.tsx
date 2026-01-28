@@ -1,8 +1,8 @@
 import {
   Brain,
   Check,
-  ChevronRight,
   Edit2,
+  Eye,
   Hash,
   Loader2,
   Search,
@@ -359,28 +359,14 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                       props.onSubjectClick(subject)
                     }}
                   >
-                    <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-start gap-2">
                       <div class="flex-1 min-w-0">
                         <Show
                           when={editingSubjectId() === subject.id}
                           fallback={
-                            <div class="flex items-center gap-2 mb-1">
-                              <h3 class="font-semibold text-foreground truncate flex-1">
-                                {subject.subjectText}
-                              </h3>
-                              <button
-                                onClick={(e: MouseEvent) => {
-                                  e.stopPropagation()
-                                  startEditing(subject)
-                                }}
-                                onMouseDown={(e: MouseEvent) =>
-                                  e.stopPropagation()
-                                }
-                                class="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1 hover:bg-muted rounded"
-                              >
-                                <Edit2 class="h-3.5 w-3.5 text-muted-foreground" />
-                              </button>
-                            </div>
+                            <h3 class="font-semibold text-foreground truncate mb-1">
+                              {subject.subjectText}
+                            </h3>
                           }
                         >
                           <div
@@ -429,33 +415,18 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                         <Show
                           when={editingDescriptionId() === subject.id}
                           fallback={
-                            <div class="flex items-start gap-2 mb-2 group/desc">
-                              <Show
-                                when={subject.description}
-                                fallback={
-                                  <p class="text-sm text-muted-foreground/50 italic flex-1">
-                                    No description
-                                  </p>
-                                }
-                              >
-                                <p class="text-sm text-muted-foreground line-clamp-2 flex-1">
-                                  {subject.description}
+                            <Show
+                              when={subject.description}
+                              fallback={
+                                <p class="text-sm text-muted-foreground/50 italic mb-2">
+                                  No description
                                 </p>
-                              </Show>
-                              <button
-                                onClick={(e: MouseEvent) => {
-                                  e.stopPropagation()
-                                  startEditingDescription(subject)
-                                }}
-                                onMouseDown={(e: MouseEvent) =>
-                                  e.stopPropagation()
-                                }
-                                class="opacity-100 md:opacity-0 md:group-hover/desc:opacity-100 transition-opacity p-1 hover:bg-muted rounded flex-shrink-0"
-                                title="Edit description"
-                              >
-                                <Edit2 class="h-3 w-3 text-muted-foreground" />
-                              </button>
-                            </div>
+                              }
+                            >
+                              <p class="text-sm text-muted-foreground line-clamp-2 mb-2">
+                                {subject.description}
+                              </p>
+                            </Show>
                           }
                         >
                           <div
@@ -531,19 +502,44 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                           </Show>
                         </div>
                       </div>
-                      <div class="flex items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
+                      {/* Action buttons — vertical icon column, visible on hover */}
+                      <div class="flex flex-col items-center gap-0.5 flex-shrink-0 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                        <button
+                          onClick={(e: MouseEvent) => {
+                            e.stopPropagation()
+                            startEditing(subject)
+                          }}
+                          onMouseDown={(e: MouseEvent) => e.stopPropagation()}
+                          class="p-1.5 hover:bg-muted rounded"
+                          title="Edit name"
+                          aria-label="Edit subject name"
+                        >
+                          <Edit2 class="h-3.5 w-3.5 text-muted-foreground" />
+                        </button>
+                        <button
+                          onClick={(e: MouseEvent) => {
+                            e.stopPropagation()
+                            startEditingDescription(subject)
+                          }}
+                          onMouseDown={(e: MouseEvent) => e.stopPropagation()}
+                          class="p-1.5 hover:bg-muted rounded"
+                          title="Edit description"
+                          aria-label="Edit subject description"
+                        >
+                          <Edit2 class="h-3 w-3 text-muted-foreground" />
+                        </button>
+                        <button
                           onClick={(e: MouseEvent) => {
                             e.stopPropagation()
                             props.onViewPairs(subject)
                           }}
-                          class="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity h-8"
+                          onMouseDown={(e: MouseEvent) => e.stopPropagation()}
+                          class="p-1.5 hover:bg-muted rounded"
+                          title="View pairs"
+                          aria-label="View subject pairs"
                         >
-                          View
-                        </Button>
-                        <ChevronRight class="h-4 w-4 text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity" />
+                          <Eye class="h-3.5 w-3.5 text-muted-foreground" />
+                        </button>
                       </div>
                     </div>
                   </div>
