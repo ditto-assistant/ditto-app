@@ -374,6 +374,9 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                             onClick={(e: MouseEvent) => e.stopPropagation()}
                           >
                             <Input
+                              ref={(el: HTMLInputElement) =>
+                                requestAnimationFrame(() => el.focus())
+                              }
                               value={editingText()}
                               onInput={(
                                 e: InputEvent & {
@@ -383,7 +386,6 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                               onKeyDown={handleKeyDown}
                               onClick={(e: MouseEvent) => e.stopPropagation()}
                               class="flex-1"
-                              autofocus
                               disabled={saving()}
                             />
                             <Button
@@ -434,6 +436,9 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                             onClick={(e: MouseEvent) => e.stopPropagation()}
                           >
                             <Textarea
+                              ref={(el: HTMLTextAreaElement) =>
+                                requestAnimationFrame(() => el.focus())
+                              }
                               value={editingDescriptionText()}
                               onInput={(
                                 e: InputEvent & {
@@ -446,7 +451,6 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                               onClick={(e: MouseEvent) => e.stopPropagation()}
                               class="text-sm min-h-[60px] resize-none"
                               placeholder="Add a description..."
-                              autofocus
                               disabled={savingDescription()}
                             />
                             <div class="flex items-center gap-2 mt-2">

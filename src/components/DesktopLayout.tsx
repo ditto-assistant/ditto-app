@@ -31,6 +31,7 @@ import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
@@ -821,8 +822,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                                           : `#${item().rank}`
                                       }
                                       showRank={true}
-                                      onShowChatMessage={() => {
-                                        // Could scroll to this memory's message
+                                      onShowChatMessage={(memory) => {
+                                        setPendingMemory(memory)
                                       }}
                                       variant="card"
                                       class="h-full"
