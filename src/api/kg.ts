@@ -81,6 +81,21 @@ export function getTopSubjects({
   }, GetTopSubjectsResponseSchema)
 }
 
+/**
+ * Fetch a single subject by ID.
+ * Used by subject links (ditto://subject/{id}) to resolve subject name for search.
+ */
+export function getSubjectById({
+  subjectId,
+}: {
+  subjectId: string
+}): Promise<Result<Subject>> {
+  return fetchDittoAPI(
+    (userId) => `/api/v4/users/${userId}/kg/subjects/${subjectId}`,
+    SubjectSchema
+  )
+}
+
 // PatchSubjectRequest represents fields that can be updated on a subject
 interface PatchSubjectRequest {
   subjectText?: string
