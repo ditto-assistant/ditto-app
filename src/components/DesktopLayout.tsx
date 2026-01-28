@@ -26,12 +26,14 @@ import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import MemoryCard from "@/components/MemoryCard"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import SubjectsManagementView from "@/components/modals/MemoriesDashboard/SubjectsManagementView"
+import SettingsSidebarContent from "@/components/SettingsSidebarContent"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -81,12 +83,23 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   // All sources use the same setSidebarOpen from useMemoryNetwork context.
   // This is intentional - no coordination needed as each source has clear semantics.
 
-  // Sidebar state
+  // Right sidebar state (Memory Network)
   const [sidebarWidth, setSidebarWidth] = createSignal(600)
   const [isResizing, setIsResizing] = createSignal(false)
   // Note: sidebarOpen/setSidebarOpen comes from useMemoryNetwork context
   let sidebarRef!: HTMLElement
   let resizeHandleRef!: HTMLDivElement
+
+  // Left sidebar state (Settings)
+  const {
+    leftSidebarOpen,
+    setLeftSidebarOpen,
+    leftSidebarWidth,
+    setLeftSidebarWidth,
+  } = useSettingsSidebar()
+  const [isResizingLeft, setIsResizingLeft] = createSignal(false)
+  let leftSidebarRef!: HTMLElement
+  let leftResizeHandleRef!: HTMLDivElement
 
   // Track which view to show in the sidebar: subjects list, graph view, or chats
   type SidebarView = "subjects" | "graph" | "chats"
@@ -467,12 +480,74 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   // Safety net: if DesktopLayout unmounts mid-resize, clean up document styles
   onCleanup(cleanupResize)
 
-  // Toggle collapse with scroll position preservation
+  // Toggle collapse with scroll position preservation (right sidebar)
   const toggleCollapse = () => {
     withScrollPreservation(() => {
       setSidebarOpen((prev) => !prev)
     })
   }
+
+  // Toggle collapse for left sidebar with scroll preservation
+  const toggleLeftCollapse = () => {
+    withScrollPreservation(() => {
+      setLeftSidebarOpen((prev) => !prev)
+    })
+  }
+
+  // Left sidebar resize handlers
+  const handleLeftResizeStart = (e: MouseEvent) => {
+    e.preventDefault()
+    setIsResizingLeft(true)
+  }
+
+  const handleLeftResize = (e: MouseEvent) => {
+    if (!isResizingLeft() || !leftSidebarRef) return
+
+    const container = leftSidebarRef.closest(".widescreen-chat-container")
+    if (!container) return
+
+    const containerRect = container.getBoundingClientRect()
+    const newWidth = e.clientX - containerRect.left
+
+    const minWidth = 350
+    const maxWidth = Math.min(600, containerRect.width * 0.4)
+
+    if (newWidth >= minWidth && newWidth <= maxWidth) {
+      setLeftSidebarWidth(newWidth)
+    } else if (newWidth < minWidth) {
+      // Dragged past minimum — collapse sidebar
+      cleanupLeftResize()
+      setLeftSidebarOpen(false)
+      setIsResizingLeft(false)
+    }
+  }
+
+  const cleanupLeftResize = () => {
+    document.removeEventListener("mousemove", handleLeftResize)
+    document.removeEventListener("mouseup", handleLeftResizeEnd)
+    document.body.style.cursor = ""
+    document.body.style.userSelect = ""
+  }
+
+  const handleLeftResizeEnd = () => {
+    cleanupLeftResize()
+    setIsResizingLeft(false)
+  }
+
+  // Add/remove document-level listeners for left sidebar resizing
+  createEffect(() => {
+    if (isResizingLeft()) {
+      document.addEventListener("mousemove", handleLeftResize)
+      document.addEventListener("mouseup", handleLeftResizeEnd)
+      document.body.style.cursor = "col-resize"
+      document.body.style.userSelect = "none"
+
+      onCleanup(cleanupLeftResize)
+    }
+  })
+
+  // Safety net: if DesktopLayout unmounts mid-resize, clean up left sidebar styles
+  onCleanup(cleanupLeftResize)
 
   // Prepare root node config for memory network
   const rootNodeConfig = () => {
@@ -522,6 +597,60 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       {/* Main content area - fullscreen */}
       <div class="widescreen-main flex-1 min-w-0">
         <div class="widescreen-chat-container">
+          {/* Left Sidebar - Settings */}
+          <aside
+            ref={leftSidebarRef}
+            aria-label="Settings"
+            class={cn(
+              "widescreen-left-sidebar",
+              !leftSidebarOpen() && "widescreen-left-sidebar-collapsed"
+            )}
+            style={{
+              width: !leftSidebarOpen() ? "0px" : `${leftSidebarWidth()}px`,
+              "min-width": !leftSidebarOpen()
+                ? "0px"
+                : `${leftSidebarWidth()}px`,
+            }}
+          >
+            <div
+              class="widescreen-left-sidebar-content"
+              data-theme={effectiveTheme()}
+            >
+              <Show when={leftSidebarOpen()}>
+                <SettingsSidebarContent />
+              </Show>
+            </div>
+          </aside>
+
+          {/* Left Resize Handle with collapse button */}
+          <Show when={leftSidebarOpen()}>
+            <div
+              ref={leftResizeHandleRef}
+              class={cn(
+                "widescreen-resize-handle-left",
+                isResizingLeft() && "widescreen-resize-handle-left-active"
+              )}
+              onMouseDown={handleLeftResizeStart}
+              style={{ cursor: "col-resize" }}
+            >
+              <div class="widescreen-resize-handle-grip">
+                <GripVertical class="h-4 w-4" />
+              </div>
+              {/* Collapse button centered in resize handle */}
+              <button
+                class="widescreen-resize-handle-collapse"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  triggerHaptic(HapticPattern.Light)
+                  toggleLeftCollapse()
+                }}
+                aria-label="Collapse settings sidebar"
+              >
+                <ChevronLeft class="h-4 w-4" />
+              </button>
+            </div>
+          </Show>
+
           <main class="widescreen-chat-content">
             {props.topBar}
             {props.chatFeed}

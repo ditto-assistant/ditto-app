@@ -32,6 +32,7 @@ import {
 } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
+import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { SubjectLinkHandler } from "@/hooks/useSubjectViewer"
 import { LazyShow } from "@/lib/LazyShow"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
@@ -264,58 +265,60 @@ function App() {
             <FontSizeProvider>
               <ConfirmationDialogProvider>
                 <MemoryNetworkProvider>
-                  <ConversationProvider>
-                    <ComposeProvider>
-                      <ReadAloudProvider>
-                        <MemoryNodeViewerProvider>
-                          <ModalProvider registry={modalRegistry}>
-                            <MemoryLinkHandler />
-                            <SubjectLinkHandler />
-                            <ComposeModal />
-                            <AppErrorBoundary>
-                              <Router>
-                                <Route
-                                  path="/"
-                                  component={(props) => (
-                                    <RouterErrorBoundary>
-                                      {props.children}
-                                    </RouterErrorBoundary>
-                                  )}
-                                >
-                                  <Route
-                                    path="/login"
-                                    component={() => (
-                                      <Layout class="login-layout">
-                                        <Suspense
-                                          fallback={<FullScreenSpinner />}
-                                        >
-                                          <Login />
-                                        </Suspense>
-                                      </Layout>
-                                    )}
-                                  />
+                  <SettingsSidebarProvider>
+                    <ConversationProvider>
+                      <ComposeProvider>
+                        <ReadAloudProvider>
+                          <MemoryNodeViewerProvider>
+                            <ModalProvider registry={modalRegistry}>
+                              <MemoryLinkHandler />
+                              <SubjectLinkHandler />
+                              <ComposeModal />
+                              <AppErrorBoundary>
+                                <Router>
                                   <Route
                                     path="/"
-                                    component={() => (
-                                      <Suspense fallback={<AppSkeleton />}>
-                                        <AuthenticatedRoute>
-                                          <Layout class="main-layout">
-                                            <HomeScreen />
-                                          </Layout>
-                                        </AuthenticatedRoute>
-                                      </Suspense>
+                                    component={(props) => (
+                                      <RouterErrorBoundary>
+                                        {props.children}
+                                      </RouterErrorBoundary>
                                     )}
-                                  />
-                                </Route>
-                              </Router>
-                            </AppErrorBoundary>
-                            <UpdateNotification />
-                            <ToasterWrapper />
-                          </ModalProvider>
-                        </MemoryNodeViewerProvider>
-                      </ReadAloudProvider>
-                    </ComposeProvider>
-                  </ConversationProvider>
+                                  >
+                                    <Route
+                                      path="/login"
+                                      component={() => (
+                                        <Layout class="login-layout">
+                                          <Suspense
+                                            fallback={<FullScreenSpinner />}
+                                          >
+                                            <Login />
+                                          </Suspense>
+                                        </Layout>
+                                      )}
+                                    />
+                                    <Route
+                                      path="/"
+                                      component={() => (
+                                        <Suspense fallback={<AppSkeleton />}>
+                                          <AuthenticatedRoute>
+                                            <Layout class="main-layout">
+                                              <HomeScreen />
+                                            </Layout>
+                                          </AuthenticatedRoute>
+                                        </Suspense>
+                                      )}
+                                    />
+                                  </Route>
+                                </Router>
+                              </AppErrorBoundary>
+                              <UpdateNotification />
+                              <ToasterWrapper />
+                            </ModalProvider>
+                          </MemoryNodeViewerProvider>
+                        </ReadAloudProvider>
+                      </ComposeProvider>
+                    </ConversationProvider>
+                  </SettingsSidebarProvider>
                 </MemoryNetworkProvider>
               </ConfirmationDialogProvider>
             </FontSizeProvider>

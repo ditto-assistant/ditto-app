@@ -183,7 +183,8 @@ export default function Settings() {
       tabs={modalTabs}
       defaultTabId="general"
       persistTabKey="settings:lastTab"
-      notResizable={false}
+      fixedCentered={true}
+      initialSize={{ width: 900, height: 700 }}
     />
   )
 }
