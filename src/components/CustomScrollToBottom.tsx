@@ -10,7 +10,7 @@ import {
 } from "./ChatFeed/constants"
 
 // Simplified CustomScrollToBottom props
-export interface CustomScrollToBottomProps {
+interface CustomScrollToBottomProps {
   children: JSX.Element
   class?: string
   style?: JSX.CSSProperties
