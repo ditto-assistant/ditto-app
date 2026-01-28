@@ -6,28 +6,40 @@ import { ModalId, useModal } from "@/hooks/useModal"
 
 /**
  * Module-level store for subject viewer state.
- * Follows the same decoupled pattern as useMemoryNodeViewer.tsx.
+ * Follows the same decoupled pattern as useMemoryNodeViewer.tsx
+ * (pendingMemory -> nodeData two-phase pattern).
  *
  * Flow:
  * 1. Consumer calls viewSubject() or viewSubjectById()
  * 2. pendingSubject is set in the store
- * 3. SubjectLinkHandler (in App.tsx) watches the store and opens ModalId.memories
- * 4. MemoriesDashboardContent watches the store, picks up the pending subject,
+ * 3. SubjectLinkHandler (in App.tsx) watches the store, atomically clears
+ *    pendingSubject and sets activeSubject, then opens ModalId.memories
+ * 4. On mobile: MemoriesDashboardContent watches activeSubject,
  *    switches to fullscreen mode, and triggers handleSearch(subject.name)
+ * 5. On desktop: DesktopLayout intercepts the modal open, reads activeSubject,
+ *    opens the sidebar in graph view, and triggers handleGraphSearch(subject.name)
  */
 interface SubjectViewerStore {
   pendingSubject: { id: string; name: string } | null
+  activeSubject: { id: string; name: string } | null
 }
 
 const [subjectViewerStore, setSubjectViewerStore] =
   createStore<SubjectViewerStore>({
     pendingSubject: null,
+    activeSubject: null,
   })
 
-// Export store accessors for SubjectLinkHandler and MemoriesDashboardContent
+// Export store accessors for SubjectLinkHandler and consumers
 export const getPendingSubject = () => subjectViewerStore.pendingSubject
 export const clearPendingSubject = () =>
   setSubjectViewerStore("pendingSubject", null)
+
+/** Read the active subject (set by SubjectLinkHandler after clearing pending) */
+export const getActiveSubject = () => subjectViewerStore.activeSubject
+/** Clear the active subject after consuming it */
+export const clearActiveSubject = () =>
+  setSubjectViewerStore("activeSubject", null)
 
 /**
  * Set a pending subject to be viewed. This triggers the SubjectLinkHandler
@@ -39,18 +51,30 @@ export const setPendingSubject = (subject: { id: string; name: string }) =>
 /**
  * Renderless component that bridges the subject viewer store to the modal system.
  * Must be rendered inside ModalProvider.
- * Watches the store for pending subjects and opens the memories dashboard modal.
+ * Watches the store for pending subjects, atomically promotes them to
+ * activeSubject (preventing re-trigger), and opens the memories dashboard modal.
+ *
+ * This mirrors MemoryLinkHandler's pattern: atomically clear pending and set
+ * active in one store update to avoid synchronous reactive cascades that
+ * cause stack overflow (RangeError: Maximum call stack size exceeded).
  */
 export const SubjectLinkHandler: Component = () => {
   const { createOpenHandler } = useModal()
   const openMemoriesDashboard = createOpenHandler(ModalId.memories)
 
-  // Watch for pending subject and open the memories dashboard modal
+  // Watch for pending subject: atomically clear it and set as active
   createEffect(() => {
     const pending = subjectViewerStore.pendingSubject
     if (pending) {
-      // Open the memories dashboard modal - MemoriesDashboardContent will
-      // pick up the pending subject and trigger the search
+      // Atomically clear pending and promote to active in one store update.
+      // This prevents the deep synchronous cascade that caused stack overflow:
+      // setPendingSubject -> SubjectLinkHandler effect -> openModal ->
+      // MemoriesDashboardContent mount -> effect reads pending -> clearPending
+      // -> SubjectLinkHandler re-fires -> ... all in one call stack.
+      setSubjectViewerStore({
+        pendingSubject: null,
+        activeSubject: pending,
+      })
       openMemoriesDashboard()
     }
   })

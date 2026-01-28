@@ -33,6 +33,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
+import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getMemoryText } from "@/lib/memory-utils"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
@@ -279,9 +280,9 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     return prompt
   }
 
-  // Listen for memories modal opening in widescreen mode (from top nav brain icon)
-  // This redirects modal opens to the sidebar instead
-  // Uses reactive tracking instead of polling for efficiency
+  // Listen for memories modal opening in widescreen mode (from top nav brain icon
+  // or subject link clicks). Redirects modal opens to the sidebar instead.
+  // Uses reactive tracking instead of polling for efficiency.
   createEffect(() => {
     // Track modal state reactively - getModalState returns reactive accessor
     const modalState = modal.getModalState(ModalId.memories)
@@ -292,6 +293,20 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       untrack(() => {
         // Close the modal since we're handling it in sidebar
         modal.createCloseHandler(ModalId.memories)()
+
+        // Check if a subject link was clicked (activeSubject set by SubjectLinkHandler)
+        const activeSubject = getActiveSubject()
+        if (activeSubject) {
+          // Clear the active subject so it's not consumed again
+          clearActiveSubject()
+          // Open sidebar in graph view and search for the subject
+          withScrollPreservation(() => {
+            setSidebarView("graph")
+            setSidebarOpen(true)
+          })
+          handleGraphSearch(activeSubject.name)
+          return
+        }
 
         // If we have a root memory selected (from clicking "Show memory graph" on a message),
         // the memory network effect will handle switching to graph view - don't interfere

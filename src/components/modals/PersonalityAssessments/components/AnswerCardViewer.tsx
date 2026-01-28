@@ -39,7 +39,7 @@ const AnswerCardViewer = (props: AnswerCardViewerProps) => {
         <CardContent class="space-y-4">
           {/* Answer Card */}
           <Show when={currentAnswer()}>
-            <div class="p-4 bg-muted/30 rounded-lg space-y-3 min-h-[140px]">
+            <div class="p-4 bg-muted/30 rounded-lg space-y-3 h-[250px] overflow-y-auto">
               <div class="flex items-center justify-between">
                 <span class="text-sm font-medium text-muted-foreground">
                   Question {currentAnswer()!.id}

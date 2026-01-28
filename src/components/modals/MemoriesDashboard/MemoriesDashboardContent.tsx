@@ -20,10 +20,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
-import {
-  clearPendingSubject,
-  getPendingSubject,
-} from "@/hooks/useSubjectViewer"
+import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { getMemoryText } from "@/lib/memory-utils"
 import { Subject } from "@/types/common"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
@@ -215,14 +212,15 @@ export default function MemoriesDashboardContent(
     }
   }
 
-  // Watch for pending subject from useSubjectViewer (e.g., subject link clicks)
-  // When a subject is pending, switch to fullscreen graph and search for it
+  // Watch for active subject from useSubjectViewer (e.g., subject link clicks)
+  // SubjectLinkHandler atomically promotes pendingSubject -> activeSubject,
+  // so this effect only tracks activeSubject (no risk of recursive cascades).
   createEffect(() => {
-    const pending = getPendingSubject()
-    if (pending) {
-      clearPendingSubject()
+    const active = getActiveSubject()
+    if (active) {
+      clearActiveSubject()
       props.setDashboardLayoutMode("fullscreen")
-      handleSearch(pending.name)
+      handleSearch(active.name)
     }
   })
 
