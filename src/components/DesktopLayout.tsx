@@ -424,7 +424,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     const containerRect = container.getBoundingClientRect()
     const newWidth = containerRect.right - e.clientX
 
-    const minWidth = 450
+    const minWidth = 320
     const maxWidth = Math.min(800, containerRect.width * 0.5)
 
     // Clamp to [minWidth, maxWidth] — never collapse from resizing
