@@ -430,15 +430,29 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     if (newWidth >= minWidth && newWidth <= maxWidth) {
       setSidebarWidth(newWidth)
     } else if (newWidth < minWidth) {
+      // Dragged past minimum — collapse sidebar.
+      // Clean up directly since setSidebarOpen(false) unmounts the resize
+      // handle and can interfere with effect cleanup ordering.
+      cleanupResize()
       setSidebarOpen(false)
       setIsResizing(false)
     }
   }
 
+  const cleanupResize = () => {
+    document.removeEventListener("mousemove", handleResize)
+    document.removeEventListener("mouseup", handleResizeEnd)
+    document.body.style.cursor = ""
+    document.body.style.userSelect = ""
+  }
+
   const handleResizeEnd = () => {
+    cleanupResize()
     setIsResizing(false)
   }
 
+  // Add/remove document-level listeners when resizing starts/stops.
+  // Uses onCleanup (NOT return value -- SolidJS effects don't use returns for cleanup).
   createEffect(() => {
     if (isResizing()) {
       document.addEventListener("mousemove", handleResize)
@@ -446,14 +460,12 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       document.body.style.cursor = "col-resize"
       document.body.style.userSelect = "none"
 
-      return () => {
-        document.removeEventListener("mousemove", handleResize)
-        document.removeEventListener("mouseup", handleResizeEnd)
-        document.body.style.cursor = ""
-        document.body.style.userSelect = ""
-      }
+      onCleanup(cleanupResize)
     }
   })
+
+  // Safety net: if DesktopLayout unmounts mid-resize, clean up document styles
+  onCleanup(cleanupResize)
 
   // Toggle collapse with scroll position preservation
   const toggleCollapse = () => {
