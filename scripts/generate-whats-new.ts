@@ -22,8 +22,8 @@ if (existsSync(targetPath)) {
 }
 
 // Template for the new version component
-const versionTemplate = `import React from "react";
-import { VersionSection, Section } from "./VersionTemplate";
+const versionTemplate = `import { For } from "solid-js"
+import { Section, VersionSection } from "./VersionTemplate"
 
 const sections: Section[] = [
   {
@@ -56,17 +56,15 @@ const sections: Section[] = [
       },
     ],
   },
-];
+]
 
 const ${componentName} = () => (
   <div>
-    {sections.map((section, index) => (
-      <VersionSection key={index} {...section} />
-    ))}
+    <For each={sections}>{(section) => <VersionSection {...section} />}</For>
   </div>
-);
+)
 
-export default ${componentName};
+export default ${componentName}
 `
 
 // Write the new version file
@@ -76,7 +74,7 @@ writeFileSync(targetPath, versionTemplate)
 const whatsNewContent = readFileSync(whatsNewPath, "utf-8")
 
 // Add import statement - note we remove the .tsx extension from the import
-const importStatement = `import ${componentName} from "./versions/${componentName}";\n// Add imports for future versions here`
+const importStatement = `import ${componentName} from "./versions/${componentName}"\n\n// Add imports for future versions here`
 const updatedContent = whatsNewContent.replace(
   /\/\/ Add imports for future versions here/,
   importStatement
