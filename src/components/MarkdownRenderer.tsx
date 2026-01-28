@@ -2,6 +2,7 @@ import { marked } from "marked"
 import { createMemo, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import "./MarkdownRenderer.css"
 
@@ -51,6 +52,14 @@ marked.use({
       title?: string | null
       text: string
     }) {
+      // Handle ditto://subject/ links specially
+      if (href && href.startsWith("ditto://subject/")) {
+        const subjectID = href.replace("ditto://subject/", "")
+        const escapedText = escapeHtml(text)
+        const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
+        // Render as a styled button with network icon
+        return `<button type="button" class="subject-link-button" data-subjectid="${escapeHtml(subjectID)}"${escapedTitle}><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="subject-link-icon"><circle cx="12" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><circle cx="5" cy="19" r="3"/><line x1="12" y1="8" x2="19" y2="16"/><line x1="12" y1="8" x2="5" y2="16"/></svg>${escapedText}</button>`
+      }
       // Handle ditto://memory/ links specially
       if (href && href.startsWith("ditto://memory/")) {
         const pairID = href.replace("ditto://memory/", "")
@@ -91,8 +100,9 @@ interface MarkdownRendererProps {
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const cssClass = () => props.class || props.className || ""
 
-  // Use the shared memory viewer hook for handling memory links
+  // Use the shared viewer hooks for handling memory and subject links
   const { viewMemory } = useMemoryViewer()
+  const { viewSubjectById } = useSubjectViewer()
 
   // Use createMemo for reactive markdown parsing
   const htmlContent = createMemo(() => {
@@ -103,6 +113,27 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   // Handle copy button clicks via event delegation
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
+
+    // Check for subject link button
+    const subjectButton = target.closest(
+      ".subject-link-button"
+    ) as HTMLButtonElement
+    if (subjectButton && subjectButton.dataset.subjectid) {
+      e.preventDefault()
+      e.stopPropagation()
+
+      const subjectID = subjectButton.dataset.subjectid
+
+      // Add loading state to button for visual feedback
+      subjectButton.classList.add("loading")
+
+      try {
+        await viewSubjectById(subjectID)
+      } finally {
+        subjectButton.classList.remove("loading")
+      }
+      return
+    }
 
     // Check for memory link button
     const memoryButton = target.closest(

@@ -99,6 +99,78 @@
   }
 }
 
+/* Subject link styling - similar to memory links but with teal accent */
+.markdown-content button.subject-link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #0d9488; /* teal-600 */
+  text-decoration: none;
+  background-color: var(--muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  transition: all 0.2s ease;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.markdown-content button.subject-link-button:hover {
+  background-color: var(--muted);
+  border-color: #0d9488;
+  opacity: 1;
+  text-decoration: none;
+}
+
+.markdown-content button.subject-link-button .subject-link-icon {
+  flex-shrink: 0;
+  opacity: 0.7;
+  transition: opacity 0.2s ease;
+}
+
+.markdown-content button.subject-link-button:hover .subject-link-icon {
+  opacity: 1;
+}
+
+/* Loading state for subject link button */
+.markdown-content button.subject-link-button.loading {
+  opacity: 0.7;
+  cursor: wait;
+  pointer-events: none;
+}
+
+.markdown-content button.subject-link-button.loading .subject-link-icon {
+  display: none;
+}
+
+.markdown-content button.subject-link-button.loading::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: memory-link-spin 0.6s linear infinite;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+/* Dark mode subject link styling */
+.dark .markdown-content button.subject-link-button {
+  color: #5eead4; /* teal-300 */
+  background-color: var(--muted);
+  border-color: var(--border);
+}
+
+.dark .markdown-content button.subject-link-button:hover {
+  background-color: var(--muted);
+  border-color: #5eead4;
+}
+
 /* Dark mode memory link styling */
 .dark .markdown-content a.memory-link,
 .dark .markdown-content button.memory-link,

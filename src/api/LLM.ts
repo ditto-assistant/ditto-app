@@ -232,6 +232,11 @@ export async function prompt(opts: {
               `Failed to parse server response: ${e instanceof Error ? e.message : String(e)}`
             )
           }
+          // Propagate backend stream errors (from "error" SSE events)
+          // These are intentional error signals from the server, not parse failures
+          if (message.event === "error") {
+            throw e
+          }
           // Log but continue for non-critical errors
         }
       },

@@ -1,5 +1,6 @@
 import { Brain, Loader2, Maximize2, RotateCcw, Target } from "lucide-solid"
 import {
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -19,6 +20,10 @@ import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
+import {
+  clearPendingSubject,
+  getPendingSubject,
+} from "@/hooks/useSubjectViewer"
 import { getMemoryText } from "@/lib/memory-utils"
 import { Subject } from "@/types/common"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
@@ -209,6 +214,17 @@ export default function MemoriesDashboardContent(
       toast.error("Search failed. Please try again.")
     }
   }
+
+  // Watch for pending subject from useSubjectViewer (e.g., subject link clicks)
+  // When a subject is pending, switch to fullscreen graph and search for it
+  createEffect(() => {
+    const pending = getPendingSubject()
+    if (pending) {
+      clearPendingSubject()
+      props.setDashboardLayoutMode("fullscreen")
+      handleSearch(pending.name)
+    }
+  })
 
   // Handle subject click - search for that subject in the graph
   const handleSubjectClick = async (subject: Subject) => {

@@ -32,6 +32,7 @@ import {
 } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
+import { SubjectLinkHandler } from "@/hooks/useSubjectViewer"
 import { LazyShow } from "@/lib/LazyShow"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
@@ -269,6 +270,7 @@ function App() {
                         <MemoryNodeViewerProvider>
                           <ModalProvider registry={modalRegistry}>
                             <MemoryLinkHandler />
+                            <SubjectLinkHandler />
                             <ComposeModal />
                             <AppErrorBoundary>
                               <Router>

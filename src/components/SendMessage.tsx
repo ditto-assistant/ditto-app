@@ -523,7 +523,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (error === ErrorPaymentRequired) {
         toast.error("Please upgrade to a paid plan to continue")
         setPaymentError(true)
-        setRollbackData(null) // Clear rollback data on error
+        rollbackOptimisticMessage() // Remove pending message and clear streaming state
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
@@ -582,7 +582,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
         blobUrlsRef.clear()
         // Reset waiting state on error (but not on cancellation)
-        setRollbackData(null) // Clear rollback data on error
+        rollbackOptimisticMessage() // Remove pending message and clear streaming state
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
