@@ -122,7 +122,24 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   />
                 </Show>
 
-                <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                {/* Only render plain text content as fallback when no v2 parts exist.
+                    This prevents double rendering: input/output parts already contain
+                    the text content, so rendering content (derived from the same data
+                    via getMemoryText) would duplicate it. */}
+                <Show
+                  when={
+                    !(
+                      (props.inputParts &&
+                        props.inputParts.length > 0 &&
+                        props.isUser) ||
+                      (props.outputParts &&
+                        props.outputParts.length > 0 &&
+                        !props.isUser)
+                    )
+                  }
+                >
+                  <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                </Show>
               </div>
             </CardContent>
           </Card>
