@@ -1,0 +1,96 @@
+# ChatFeed Scrolling Test
+# Tests that the ChatFeed scrolls correctly on iOS
+#
+# Run: maestro test .maestro/flows/chatfeed-scroll.yaml
+
+appId: com.apple.mobilesafari
+tags:
+  - scroll
+  - smoke
+
+---
+
+# Open Safari and navigate to the app
+- launchApp:
+    appId: com.apple.mobilesafari
+
+- runFlow:
+    file: _navigate-to-app.yaml
+
+# Login to the app
+- runFlow:
+    file: _login.yaml
+
+# Extra delay for app to fully load after login
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 3000
+
+# Take initial screenshot
+- takeScreenshot: 01-app-loaded
+
+# Test 1: Scroll ChatFeed down (swipe up)
+- swipe:
+    start: 50%, 70%
+    end: 50%, 30%
+    duration: 800
+
+- waitForAnimationToEnd
+
+- takeScreenshot: 02-after-scroll-down
+
+# Test 2: Scroll ChatFeed up (swipe down)
+- swipe:
+    start: 50%, 30%
+    end: 50%, 70%
+    duration: 800
+
+- waitForAnimationToEnd
+
+- takeScreenshot: 03-after-scroll-up
+
+# Test 3: Rapid scrolling (momentum scroll test)
+- swipe:
+    start: 50%, 70%
+    end: 50%, 20%
+    duration: 300
+
+- swipe:
+    start: 50%, 70%
+    end: 50%, 20%
+    duration: 300
+
+- swipe:
+    start: 50%, 70%
+    end: 50%, 20%
+    duration: 300
+
+- waitForAnimationToEnd
+
+- takeScreenshot: 04-after-rapid-scroll
+
+# Test 4: Scroll back to top
+- swipe:
+    start: 50%, 20%
+    end: 50%, 80%
+    duration: 300
+
+- swipe:
+    start: 50%, 20%
+    end: 50%, 80%
+    duration: 300
+
+- swipe:
+    start: 50%, 20%
+    end: 50%, 80%
+    duration: 300
+
+- waitForAnimationToEnd
+
+- takeScreenshot: 05-scrolled-to-top
+
+# Verify app is still responsive
+- waitForAnimationToEnd
+
+- takeScreenshot: 06-final-state

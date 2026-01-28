@@ -5,9 +5,9 @@ import {
   MemoryStick,
   Settings as SettingsIcon,
   Skull,
-} from "lucide-react"
-import { useMemo } from "react"
-import { toast } from "sonner"
+  SlidersHorizontal,
+} from "lucide-solid"
+import { toast } from "sonner-solid"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
 // UI Components
@@ -19,7 +19,7 @@ import ModelPreferencesModal from "@/components/model-preferences/ModelPreferenc
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useModal } from "@/hooks/useModal"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { clearStorage } from "@/lib/deviceId"
 
 export default function Settings() {
@@ -27,15 +27,9 @@ export default function Settings() {
   const auth = getAuth()
   const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const closeModal = createCloseHandler("settings")
-
-  // Memoize the modal components
-  const modelPreferences = useMemo(() => <ModelPreferencesModal />, [])
-  const memoryControls = useMemo(() => <MemoryControlsModal />, [])
-  const subscriptionContent = useMemo(() => <SubscriptionTabContent />, [])
+  const closeModal = createCloseHandler(ModalId.settings)
 
   const handleLogout = () => {
-    console.log("logging out")
     const hasSeenTOS = localStorage.getItem("hasSeenTOS")
     localStorage.clear()
     if (hasSeenTOS) {
@@ -95,7 +89,6 @@ export default function Settings() {
 
       // Then delete the Firebase user account
       await deleteUser(currentUser)
-      console.log("Account deleted")
       clearStorage()
       closeModal()
     } catch (error: unknown) {
@@ -125,17 +118,21 @@ export default function Settings() {
   }
 
   // Create the combined general and subscription tab content
-  const generalTabContent = <div className="h-full">{subscriptionContent}</div>
+  const generalTabContent = (
+    <div class="h-full">
+      <SubscriptionTabContent />
+    </div>
+  )
 
   // Create the tab content for the danger zone
   const dangerTabContent = (
-    <div className="p-4 space-y-6">
-      <div className="bg-destructive/10 p-4 rounded-md text-sm text-destructive">
+    <div class="p-4 space-y-6">
+      <div class="bg-destructive/10 p-4 rounded-md text-sm text-destructive">
         <p>
           Warning: Actions in this section can result in irreversible data loss.
         </p>
       </div>
-      <div className="flex flex-col gap-4">
+      <div class="flex flex-col gap-4">
         <ModalButton
           variant="destructive"
           onClick={openDeleteDialog}
@@ -153,20 +150,20 @@ export default function Settings() {
       id: "general",
       label: "Account",
       content: generalTabContent,
-      icon: <Crown className="h-4 w-4" />,
+      icon: <Crown size={16} />,
     },
     {
       id: "models",
       label: "Models",
-      content: modelPreferences,
-      icon: <SettingsIcon className="h-4 w-4" />,
+      content: <ModelPreferencesModal />,
+      icon: <SlidersHorizontal size={16} />,
     },
     {
       id: "memory",
       label: "Memory",
-      content: memoryControls,
+      content: <MemoryControlsModal />,
       minimumTier: 1,
-      icon: <MemoryStick className="h-4 w-4" />,
+      icon: <MemoryStick size={16} />,
     },
 
     {
@@ -174,16 +171,18 @@ export default function Settings() {
       label: "Danger Zone",
       content: dangerTabContent,
       customClass: "danger",
-      icon: <Skull className="h-4 w-4" />,
+      icon: <Skull size={16} />,
     },
   ]
 
   return (
     <Modal
-      id="settings"
+      id={ModalId.settings}
       title="Settings"
+      icon={<SettingsIcon class="h-5 w-5 text-green-500" />}
       tabs={modalTabs}
       defaultTabId="general"
+      persistTabKey="settings:lastTab"
       notResizable={false}
     />
   )

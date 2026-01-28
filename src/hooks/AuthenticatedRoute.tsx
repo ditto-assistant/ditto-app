@@ -1,22 +1,24 @@
-import { useEffect } from "react"
-import { useNavigate } from "react-router"
+import { useNavigate } from "@solidjs/router"
+import { createEffect, JSX } from "solid-js"
 import { useAuth } from "./useAuth"
 
 type AuthenticatedRouteProps = {
-  children: React.ReactNode
+  children: JSX.Element
 }
 
-export default function AuthenticatedRoute({
-  children,
-}: AuthenticatedRouteProps) {
+export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
   const { user, isLoading } = useAuth()
   const navigate = useNavigate()
 
-  useEffect(() => {
-    if (!isLoading && (!user || !user.emailVerified)) {
+  // SolidJS: createEffect auto-tracks reactive dependencies (signals called inside)
+  // No deps array needed - signals must be called as functions
+  createEffect(() => {
+    const loading = isLoading()
+    const currentUser = user()
+    if (!loading && (!currentUser || !currentUser.emailVerified)) {
       navigate("/login")
     }
-  }, [isLoading, user, navigate])
+  })
 
-  return children
+  return props.children
 }

@@ -1,6 +1,8 @@
+import { Component, mergeProps, Show } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { version as appVersion } from "../../../package.json"
 import "./WhatsNew.css"
+import { ModalId } from "@/hooks/useModal"
 // Import all version components
 import V0_11_54 from "./versions/V0_11_54"
 import V0_11_55 from "./versions/V0_11_55"
@@ -44,13 +46,13 @@ import V0_17_3 from "./versions/V0_17_3"
 import V0_17_4 from "./versions/V0_17_4"
 import V0_18_0 from "./versions/V0_18_0"
 import V0_19_0 from "./versions/V0_19_0"
-
 import V0_19_1 from "./versions/V0_19_1"
+import V0_20_0 from "./versions/V0_20_0"
 
 // Add imports for future versions here
 
 // Map versions to their components
-const versionComponents: Record<string, React.ComponentType> = {
+const versionComponents: Record<string, Component> = {
   "0.11.54": V0_11_54,
   "0.11.55": V0_11_55,
   "0.11.56": V0_11_56,
@@ -94,6 +96,7 @@ const versionComponents: Record<string, React.ComponentType> = {
   "0.18.0": V0_18_0,
   "0.19.0": V0_19_0,
   "0.19.1": V0_19_1,
+  "0.20.0": V0_20_0,
   // Add future versions here
 }
 
@@ -101,23 +104,30 @@ interface WhatsNewProps {
   version?: string
 }
 
-const WhatsNew = ({ version = appVersion }: WhatsNewProps) => {
-  // Find the component for the current version
-  const VersionComponent = versionComponents[version]
+const WhatsNew = (rawProps: WhatsNewProps) => {
+  const props = mergeProps({ version: appVersion }, rawProps)
 
-  // If no component exists for this version, show a generic message
-  const content = VersionComponent ? (
-    <VersionComponent />
-  ) : (
-    <div className="whats-new-generic">
-      <p>Welcome to Ditto version {version}!</p>
-      <p>Check back later for detailed release notes.</p>
-    </div>
-  )
+  // Find the component for the current version (reactive getter)
+  const VersionComponent = () => versionComponents[props.version]
 
   return (
-    <Modal id="whatsNew" title={`What's New in v${version}`}>
-      <div className="whats-new-content">{content}</div>
+    <Modal id={ModalId.whatsNew} title={`What's New in v${props.version}`}>
+      <div class="whats-new-content">
+        <Show
+          when={VersionComponent()}
+          fallback={
+            <div class="whats-new-generic">
+              <p>Welcome to Ditto version {props.version}!</p>
+              <p>Check back later for detailed release notes.</p>
+            </div>
+          }
+        >
+          {(Component) => {
+            const Comp = Component()
+            return <Comp />
+          }}
+        </Show>
+      </div>
     </Modal>
   )
 }

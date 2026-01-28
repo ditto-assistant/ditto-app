@@ -1,11 +1,12 @@
 import {
   Brain,
+  ChevronLeft,
+  ChevronRight,
   LucideIcon,
-  MessageSquareWarning,
   Settings,
   UserCheck,
-} from "lucide-react"
-import React from "react"
+} from "lucide-solid"
+import { Component, JSX, Show } from "solid-js"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
@@ -13,155 +14,184 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useModal } from "@/hooks/useModal"
-import { useReadAloud } from "@/hooks/useReadAloud"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
-import TopBarAudioPlayer from "./TopBarAudioPlayer"
 
-// Main TopBar Component
-const TopBar: React.FC = () => {
+// Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
+const TopBar: Component = () => {
+  const { effectiveTheme } = useTheme()
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const { sidebarOpen, setSidebarOpen } = useMemoryNetwork()
   const modal = useModal()
-  const { theme } = useTheme()
-  const { isSupported, currentPairId } = useReadAloud()
 
-  // Calculate effective theme
-  const effectiveTheme =
-    theme === "system"
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : theme
-
-  const showAudioPlayer = isSupported && currentPairId
+  // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
+  const handleBrainClick = () => {
+    if (isWidescreen()) {
+      // Preserve scroll position during sidebar toggle
+      withScrollPreservation(() => setSidebarOpen(!sidebarOpen()))
+    } else {
+      modal.createOpenHandler(ModalIdEnum.memories)()
+    }
+  }
 
   return (
-    <>
-      <header
-        role="banner"
-        className={cn(
-          "top-bar w-full backdrop-blur-md border-b border-border/50",
-          "px-4 py-4 flex items-center justify-between relative z-10"
-        )}
-        style={{
-          background:
-            effectiveTheme === "light"
-              ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
-              : "rgba(18, 18, 18, 0.9)",
-        }}
+    <header
+      role="banner"
+      class={cn(
+        "top-bar w-full backdrop-blur-md border-b border-border/50",
+        "px-4 py-4 relative z-10"
+        // No transition or height changes - fixed height to prevent layout shift
+      )}
+      style={{
+        background:
+          effectiveTheme() === "light"
+            ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
+            : "rgba(18, 18, 18, 0.9)",
+      }}
+    >
+      <nav
+        aria-label="Main navigation"
+        class="flex items-center justify-between w-full"
       >
-        {/* Left side - Feedback and Memories buttons */}
+        {/* Left side - Settings button */}
         <TopBarButtonGroup>
           <TopBarIconButton
-            icon={MessageSquareWarning}
-            tooltip="Feedback"
-            onClick={modal.createOpenHandler("feedback")}
-            ariaLabel="Send feedback"
-            iconClassName="h-5 w-5 text-black dark:text-yellow-400 group-hover:text-gray-800 dark:group-hover:text-yellow-300 transition-colors"
-          />
-          <TopBarIconButton
-            icon={Brain}
-            tooltip="Memories"
-            onClick={modal.createOpenHandler("memories")}
-            ariaLabel="Open memories dashboard"
-            iconClassName="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
+            icon={Settings}
+            tooltip="Settings"
+            modalId={ModalIdEnum.settings}
+            ariaLabel="Open settings"
+            iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
           />
         </TopBarButtonGroup>
 
-        {/* Center - Hey Ditto Logo */}
-        <div className="flex-1 flex items-center justify-center min-w-0 px-4">
+        {/* Center - Logo (always visible, audio controls moved to bottom overlay) */}
+        <div class="flex-1 flex items-center justify-center min-w-0 px-4">
           <TopBarLogo />
         </div>
 
-        {/* Right - Personality and Settings buttons */}
+        {/* Right - Personality and Memories buttons */}
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={UserCheck}
             tooltip="My Personality"
-            onClick={modal.createOpenHandler("personalityAssessments")}
+            modalId={ModalIdEnum.personalityAssessments}
             ariaLabel="View personality assessments"
-            iconClassName="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
+            iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
           />
+          {/* Brain button - with chevron indicator in widescreen to show it controls sidebar */}
           <TopBarIconButton
-            icon={Settings}
-            tooltip="Settings"
-            onClick={modal.createOpenHandler("settings")}
-            ariaLabel="Open settings"
-            iconClassName="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
+            icon={Brain}
+            tooltip={
+              isWidescreen()
+                ? sidebarOpen()
+                  ? "Close Memories"
+                  : "Open Memories"
+                : "Memories"
+            }
+            onClick={handleBrainClick}
+            ariaLabel={
+              isWidescreen()
+                ? sidebarOpen()
+                  ? "Close memories sidebar"
+                  : "Open memories sidebar"
+                : "Open memories dashboard"
+            }
+            iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
+            showChevron={
+              isWidescreen() ? (sidebarOpen() ? "left" : "right") : undefined
+            }
           />
         </TopBarButtonGroup>
-      </header>
-
-      {/* Audio Player Row - Separate row below top bar */}
-      {showAudioPlayer && (
-        <div className="w-full px-4 py-2 border-b border-border/50 bg-background/50">
-          <div className="max-w-4xl mx-auto">
-            <TopBarAudioPlayer />
-          </div>
-        </div>
-      )}
-    </>
+      </nav>
+    </header>
   )
 }
 
 // TopBar Icon Button Component
+// Modal shells now appear instantly with skeleton loading, no button spinner needed
 interface TopBarIconButtonProps {
   icon: LucideIcon
   tooltip: string
-  onClick: () => void
   ariaLabel: string
-  iconClassName?: string
+  iconClass?: string
+  modalId?: ModalIdEnum // Optional if onClick is provided
+  initialTabId?: string
+  onClick?: () => void // Optional custom click handler (overrides modal behavior)
+  showChevron?: "left" | "right" // Show chevron indicator (for widescreen sidebar toggle)
 }
 
-const TopBarIconButton: React.FC<TopBarIconButtonProps> = ({
-  icon: Icon,
-  tooltip,
-  onClick,
-  ariaLabel,
-  iconClassName = "h-5 w-5 text-muted-foreground group-hover:text-foreground transition-colors",
-}) => {
+const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
+  const modal = useModal()
+  const Icon = props.icon
+  const iconClass = () =>
+    props.iconClass ||
+    "h-5 w-5 text-muted-foreground group-hover:text-foreground transition-colors"
+
+  // Use custom onClick if provided, otherwise create modal handler
+  const handleClick = () => {
+    if (props.onClick) {
+      props.onClick()
+    } else if (props.modalId) {
+      modal.createOpenHandler(props.modalId, props.initialTabId)()
+    }
+  }
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
-          onClick={onClick}
-          aria-label={ariaLabel}
-          className={cn(
-            "h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
+          onClick={handleClick}
+          aria-label={props.ariaLabel}
+          class={cn(
+            "h-10 p-0 border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
             "hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80",
             "transition-all group",
-            "bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent"
+            "bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent",
+            // Widescreen sidebar toggle: wider button with chevron
+            props.showChevron
+              ? "w-14 rounded-l-full rounded-r-lg gap-0.5"
+              : "w-10 rounded-full"
           )}
         >
-          <Icon className={iconClassName} />
+          <Icon class={iconClass()} />
+          <Show when={props.showChevron === "right"}>
+            <ChevronRight class="h-3 w-3 -ml-0.5 text-black/60 dark:text-cyan-400/70 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors" />
+          </Show>
+          <Show when={props.showChevron === "left"}>
+            <ChevronLeft class="h-3 w-3 -ml-0.5 text-black/60 dark:text-cyan-400/70 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors" />
+          </Show>
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">{tooltip}</TooltipContent>
+      <TooltipContent side="bottom">{props.tooltip}</TooltipContent>
     </Tooltip>
   )
 }
 
 // TopBar Logo Component
-const TopBarLogo: React.FC = () => {
+const TopBarLogo: Component = () => {
   return (
-    <div className="flex items-center">
+    <div class="flex items-center">
       <picture>
         {/* Desktop: Large logo for wide screens */}
         <source
           media="(min-width: 1024px)"
-          srcSet="/assets/logos/heyditto-icon-words-96.png"
+          srcset="/assets/logos/heyditto-icon-words-96.png"
         />
         {/* Tablet: Medium logo for medium screens */}
         <source
           media="(min-width: 640px)"
-          srcSet="/assets/logos/heyditto-icon-words-64.png"
+          srcset="/assets/logos/heyditto-icon-words-64.png"
         />
         {/* Mobile: Compact logo for narrow screens */}
         <img
           src="/assets/logos/heyditto-icon-words-48.png"
           alt="Hey Ditto"
-          className="h-8 sm:h-10 lg:h-12 w-auto"
+          class="h-8 sm:h-10 lg:h-12 w-auto"
           loading="eager"
         />
       </picture>
@@ -171,11 +201,11 @@ const TopBarLogo: React.FC = () => {
 
 // TopBar Button Group Component
 interface TopBarButtonGroupProps {
-  children: React.ReactNode
+  children: JSX.Element
 }
 
-const TopBarButtonGroup: React.FC<TopBarButtonGroupProps> = ({ children }) => {
-  return <div className="flex items-center gap-2">{children}</div>
+const TopBarButtonGroup: Component<TopBarButtonGroupProps> = (props) => {
+  return <div class="flex items-center gap-2">{props.children}</div>
 }
 
 export default TopBar

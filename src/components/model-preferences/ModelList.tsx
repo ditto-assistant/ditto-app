@@ -1,5 +1,5 @@
-import { ArrowUpDown, Check } from "lucide-react"
-import { useMemo, useState } from "react"
+import { ArrowUpDown, Check } from "lucide-solid"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import {
@@ -8,11 +8,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useModal } from "@/hooks/useModal"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
-import { cn } from "@/lib/utils"
 import { ModelCard } from "./ModelCard"
 import { ModelDetails } from "./ModelDetails"
 import { ModelRow } from "./ModelRow" // Keeping for list view if needed or fallback
@@ -25,43 +24,40 @@ interface ModelListProps {
   onResetFilters?: () => void
 }
 
-export const ModelList = ({
-  models,
-  activeTab: _activeTab,
-  groupedModels: _groupedModels,
-  viewMode = "grid",
-  onResetFilters,
-}: ModelListProps) => {
-  const { data: user } = useUser()
+export const ModelList = (props: ModelListProps) => {
+  const userQuery = useUser()
   const { createOpenHandler } = useModal()
-  const { preferences, updatePreferences } = useModelPreferences()
-  const [selectedModelDetails, setSelectedModelDetails] = useState<
+  // Don't destructure - maintain SolidJS getter reactivity
+  const modelPrefs = useModelPreferences()
+  const [selectedModelDetails, setSelectedModelDetails] = createSignal<
     LLMModel | ImageModel | null
   >(null)
-  const [sortBy, setSortBy] = useState<
+  const [sortBy, setSortBy] = createSignal<
     "speed" | "intelligence" | "cost" | null
   >(null)
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+  const [sortDirection, setSortDirection] = createSignal<"asc" | "desc">("desc")
 
-  const isLLMGroup =
-    models.length > 0 && "costPerMillionInputTokens" in models[0]
+  const user = () => userQuery.data
+
+  const isLLMGroup = () =>
+    props.models.length > 0 && "costPerMillionInputTokens" in props.models[0]
 
   // Sort models based on active sort - must be before early returns
-  const sortedModels = useMemo(() => {
-    if (!sortBy) return models
+  const sortedModels = createMemo(() => {
+    if (!sortBy()) return props.models
 
-    const sorted = [...models]
+    const sorted = [...props.models]
     sorted.sort((a, b) => {
       let aValue = 0
       let bValue = 0
 
-      if (sortBy === "speed") {
+      if (sortBy() === "speed") {
         aValue = a.speedLevel
         bValue = b.speedLevel
-      } else if (sortBy === "intelligence") {
+      } else if (sortBy() === "intelligence") {
         aValue = a.intelligenceLevel
         bValue = b.intelligenceLevel
-      } else if (sortBy === "cost" && isLLMGroup) {
+      } else if (sortBy() === "cost" && isLLMGroup()) {
         const aModel = a as LLMModel
         const bModel = b as LLMModel
         aValue =
@@ -74,137 +70,164 @@ export const ModelList = ({
           2
       }
 
-      return sortDirection === "asc" ? aValue - bValue : bValue - aValue
+      return sortDirection() === "asc" ? aValue - bValue : bValue - aValue
     })
 
     return sorted
-  }, [models, sortBy, sortDirection, isLLMGroup])
-
-  // Early returns after all hooks
-  if (!user || !preferences) return null
-
-  if (models.length === 0) {
-    return (
-      <div className="flex flex-col justify-center items-center h-64 text-muted-foreground">
-        <div className="text-4xl mb-4">👻</div>
-        <p>No models found in this crate.</p>
-        <Button
-          variant="link"
-          onClick={onResetFilters || (() => window.location.reload())}
-          className="mt-2"
-        >
-          Reset filters
-        </Button>
-      </div>
-    )
-  }
+  })
 
   // Open Settings modal with initial tab "general" (Subscription)
-  const openSettingsGeneral = createOpenHandler("settings", "general")
+  const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
   const redirectToGeneralTab = () => {
     openSettingsGeneral()
   }
 
   // Determines if an item is selected
   const isModelSelected = (item: LLMModel | ImageModel) => {
-    if (isLLMGroup) {
-      return item.name === preferences.mainModel
+    if (isLLMGroup()) {
+      return item.name === modelPrefs.preferences?.mainModel
     }
     return false
   }
 
   const handleSort = (column: "speed" | "intelligence" | "cost") => {
-    if (sortBy === column) {
-      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
+    if (sortBy() === column) {
+      setSortDirection(sortDirection() === "asc" ? "desc" : "asc")
     } else {
       setSortBy(column)
       setSortDirection("desc")
     }
   }
 
+  const viewMode = () => props.viewMode ?? "grid"
+
   return (
-    <div className="w-full h-full flex flex-col">
-      {/* Header with Sort Controls */}
-      <div className="flex justify-between items-center px-6 py-4 sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <h2 className="text-lg font-semibold tracking-tight">
-          {sortBy ? `Sorted by ${sortBy}` : "Recently Added"}
-        </h2>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-8 gap-1">
-              <ArrowUpDown className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Sort by</span>
+    <Show when={user() && modelPrefs.preferences} fallback={null}>
+      <Show
+        when={props.models.length > 0}
+        fallback={
+          <div class="flex flex-col justify-center items-center h-64 text-muted-foreground">
+            <div class="text-4xl mb-4">👻</div>
+            <p>No models found in this crate.</p>
+            <Button
+              variant="link"
+              onClick={props.onResetFilters || (() => window.location.reload())}
+              class="mt-2"
+            >
+              Reset filters
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onClick={() => handleSort("speed")}>
-              Speed
-              {sortBy === "speed" && <Check className="ml-auto h-4 w-4" />}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => handleSort("intelligence")}>
-              Intelligence
-              {sortBy === "intelligence" && (
-                <Check className="ml-auto h-4 w-4" />
-              )}
-            </DropdownMenuItem>
-            {isLLMGroup && (
-              <DropdownMenuItem onClick={() => handleSort("cost")}>
-                Cost
-                {sortBy === "cost" && <Check className="ml-auto h-4 w-4" />}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
-      {/* Grid Content */}
-      <div className="flex-1 overflow-y-auto px-6 pb-24">
-        {viewMode === "grid" ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 pb-8">
-            {sortedModels.map((item) => (
-              <ModelCard
-                key={item.name}
-                model={item}
-                isSelected={isModelSelected(item)}
-                isAccessible={item.minimumTier <= (user?.planTier || 0)}
-                onSelect={() => {
-                  triggerHaptic(VibrationPatterns.Success)
-                  updatePreferences({ mainModel: item.name })
-                }}
-                onShowDetails={() => setSelectedModelDetails(item)}
-              />
-            ))}
           </div>
-        ) : (
-          /* Fallback/Mobile List View if enforced */
-          <div className="flex flex-col pb-8">
-            {sortedModels.map((item) => (
-              <ModelRow
-                key={item.name}
-                model={item}
-                isSelected={isModelSelected(item)}
-                userTier={user?.planTier || 0}
-                allModels={isLLMGroup ? (sortedModels as LLMModel[]) : []}
-                onSelect={() => {
-                  triggerHaptic(VibrationPatterns.Success)
-                  updatePreferences({ mainModel: item.name })
-                }}
-                onShowDetails={() => setSelectedModelDetails(item)}
-                redirectToSubscription={redirectToGeneralTab}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+        }
+      >
+        <div class="w-full h-full flex flex-col">
+          {/* Header with Sort Controls */}
+          <div class="flex justify-between items-center px-6 py-4 sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+            <h2 class="text-lg font-semibold tracking-tight">
+              {sortBy() ? `Sorted by ${sortBy()}` : "Recently Added"}
+            </h2>
 
-      <ModelDetails
-        model={selectedModelDetails}
-        isOpen={!!selectedModelDetails}
-        onClose={() => setSelectedModelDetails(null)}
-      />
-    </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                as={Button}
+                variant="ghost"
+                size="sm"
+                class="h-8 gap-1"
+              >
+                <ArrowUpDown class="h-3.5 w-3.5" />
+                <span class="hidden sm:inline">Sort by</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent class="w-48">
+                <DropdownMenuItem onClick={() => handleSort("speed")}>
+                  Speed
+                  <Show when={sortBy() === "speed"}>
+                    <Check class="ml-auto h-4 w-4" />
+                  </Show>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleSort("intelligence")}>
+                  Intelligence
+                  <Show when={sortBy() === "intelligence"}>
+                    <Check class="ml-auto h-4 w-4" />
+                  </Show>
+                </DropdownMenuItem>
+                <Show when={isLLMGroup()}>
+                  <DropdownMenuItem onClick={() => handleSort("cost")}>
+                    Cost
+                    <Show when={sortBy() === "cost"}>
+                      <Check class="ml-auto h-4 w-4" />
+                    </Show>
+                  </DropdownMenuItem>
+                </Show>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          {/* Grid Content */}
+          <div class="flex-1 overflow-y-auto px-6 pb-24">
+            <Show
+              when={viewMode() === "grid"}
+              fallback={
+                /* Fallback/Mobile List View if enforced */
+                <div class="flex flex-col pb-8">
+                  <For each={sortedModels()}>
+                    {(item) => (
+                      <ModelRow
+                        model={item}
+                        isSelected={isModelSelected(item)}
+                        isPending={
+                          modelPrefs.isPending &&
+                          modelPrefs.pendingModel === item.name
+                        }
+                        userTier={user()?.planTier || 0}
+                        allModels={
+                          isLLMGroup() ? (sortedModels() as LLMModel[]) : []
+                        }
+                        onSelect={() => {
+                          if (isModelSelected(item)) return
+                          triggerHaptic(VibrationPatterns.Success)
+                          modelPrefs.updatePreferences({ mainModel: item.name })
+                        }}
+                        onShowDetails={() => setSelectedModelDetails(item)}
+                        redirectToSubscription={redirectToGeneralTab}
+                      />
+                    )}
+                  </For>
+                </div>
+              }
+            >
+              <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 pb-8">
+                <For each={sortedModels()}>
+                  {(item) => (
+                    <ModelCard
+                      model={item}
+                      isSelected={isModelSelected(item)}
+                      isAccessible={item.minimumTier <= (user()?.planTier || 0)}
+                      isPending={
+                        modelPrefs.isPending &&
+                        modelPrefs.pendingModel === item.name
+                      }
+                      onSelect={() => {
+                        if (isModelSelected(item)) return
+                        triggerHaptic(VibrationPatterns.Success)
+                        modelPrefs.updatePreferences({ mainModel: item.name })
+                      }}
+                      onShowDetails={() => setSelectedModelDetails(item)}
+                    />
+                  )}
+                </For>
+              </div>
+            </Show>
+          </div>
+
+          <ModelDetails
+            model={selectedModelDetails()}
+            isOpen={!!selectedModelDetails()}
+            onClose={() => setSelectedModelDetails(null)}
+          />
+        </div>
+      </Show>
+    </Show>
   )
 }
 
+/** @public - Used by ModelPreferencesModal */
 export default ModelList

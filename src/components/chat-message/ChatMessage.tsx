@@ -1,11 +1,12 @@
-import { toast } from "sonner"
+import { mergeProps, Show } from "solid-js"
+import { toast } from "sonner-solid"
 import { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useFontSize } from "@/hooks/useFontSize"
-import { useMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatChatTimestamp } from "@/lib/time"
@@ -13,7 +14,6 @@ import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 import MessageActions from "./MessageActions"
 import MessagePartsRenderer from "./MessagePartsRenderer"
-import SyncIndicator from "./SyncIndicator"
 import TypingIndicator from "./TypingIndicator"
 
 interface ChatMessageProps {
@@ -21,9 +21,6 @@ interface ChatMessageProps {
   timestamp: number | Date
   isUser: boolean
   isOptimistic?: boolean
-  // Sync indicator props
-  showSyncIndicator?: boolean
-  syncStage?: number
   // Action visibility control
   hideActions?: {
     delete?: boolean
@@ -40,187 +37,188 @@ interface ChatMessageProps {
   outputParts?: ContentV2[]
 }
 
-export default function ChatMessage({
-  content,
-  timestamp,
-  isUser,
-  isOptimistic = false,
-  menuProps,
-  showSyncIndicator = false,
-  syncStage = 1,
-  hideActions = {},
-  imagePartial,
-  inputParts,
-  outputParts,
-}: ChatMessageProps) {
+export default function ChatMessage(rawProps: ChatMessageProps) {
+  // SolidJS: Use mergeProps for defaults instead of destructuring
+  const props = mergeProps(
+    {
+      isOptimistic: false,
+      hideActions: {},
+    },
+    rawProps
+  )
+
   const userAvatar = useUserAvatar()
-  const avatar = isUser ? (userAvatar ?? DEFAULT_USER_AVATAR) : DITTO_AVATAR
+  const avatar = () =>
+    props.isUser ? (userAvatar ?? DEFAULT_USER_AVATAR) : DITTO_AVATAR
   const { fontSize } = useFontSize()
-  const { confirmMemoryDeletion } = useMemoryDeletion()
+  const { confirmMemoryDeletion } = createMemoryDeletion()
   const { refetch } = useConversationHistory()
 
   const onDelete = () => {
     triggerHaptic(HapticPattern.Light)
-    if (isOptimistic) return
-    confirmMemoryDeletion(menuProps.id, {
+    if (props.isOptimistic) return
+    confirmMemoryDeletion(props.menuProps.id, {
       onSuccess: () => {
         refetch()
       },
     })
   }
 
-  // Check if we have content to render
-  const hasContent =
-    content ||
-    (outputParts && outputParts.length > 0) ||
-    (inputParts && inputParts.length > 0)
+  // Check if we have content to render - make it reactive with getter
+  const hasContent = () =>
+    props.content ||
+    (props.outputParts && props.outputParts.length > 0) ||
+    (props.inputParts && props.inputParts.length > 0)
 
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
-      className={cn(
+      class={cn(
         "flex flex-col w-full", // stack each message
-        isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
+        props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
       )}
     >
-      {/* Chat bubble - only render if there's content or it's not an empty optimistic message */}
-      {hasContent && (
-        <div className="max-w-[95%] pt-2 overflow-visible relative">
+      {/* Chat bubble - render for content OR optimistic messages without content */}
+      <Show when={hasContent() || props.isOptimistic}>
+        <div class="max-w-[95%] pt-2 overflow-visible relative">
           <Card
-            className={cn(
+            class={cn(
               "py-0",
-              isUser
+              props.isUser
                 ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
                 : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
-              isOptimistic && "border border-dashed border-opacity-20"
+              props.isOptimistic && "border border-dashed border-opacity-20"
             )}
           >
-            <CardContent className="p-3 sm:p-4 relative">
+            <CardContent class="p-3 sm:p-4 relative">
               {/* Message content with markdown rendering */}
               <div
-                className={cn(
+                class={cn(
                   "prose dark:prose-invert max-w-none",
-                  fontSize === "small" && "text-sm",
-                  fontSize === "medium" && "text-base",
-                  fontSize === "large" && "text-lg"
+                  fontSize() === "small" && "text-sm",
+                  fontSize() === "medium" && "text-base",
+                  fontSize() === "large" && "text-lg"
                 )}
               >
-                {/* Render v2 parts if provided (images/files already presigned) */}
-                {inputParts && isUser && (
-                  <MessagePartsRenderer parts={inputParts} keyPrefix="in" />
-                )}
-                {outputParts && !isUser && (
-                  <MessagePartsRenderer parts={outputParts} keyPrefix="out" />
-                )}
-
-                <MarkdownRenderer>{content}</MarkdownRenderer>
-              </div>
-              {/* Sync Indicator - keep inside bubble when syncing */}
-              {!isUser && showSyncIndicator && (
-                <div className="flex items-center mt-2">
-                  <div className="text-xs opacity-70">
-                    <SyncIndicator isVisible={true} currentStage={syncStage} />
+                {/* Show skeleton placeholder for optimistic messages without content */}
+                <Show when={props.isOptimistic && !hasContent()}>
+                  <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
+                    <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
+                    <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
                   </div>
-                </div>
-              )}
+                </Show>
+
+                {/* Render v2 parts if provided (images/files already presigned) */}
+                <Show when={props.inputParts && props.isUser}>
+                  <MessagePartsRenderer
+                    parts={props.inputParts!}
+                    keyPrefix="in"
+                  />
+                </Show>
+                <Show when={props.outputParts && !props.isUser}>
+                  <MessagePartsRenderer
+                    parts={props.outputParts!}
+                    keyPrefix="out"
+                  />
+                </Show>
+
+                <MarkdownRenderer>{props.content}</MarkdownRenderer>
+              </div>
             </CardContent>
           </Card>
         </div>
-      )}
+      </Show>
 
       {/* Gutter area with Avatar, Action Buttons, and Timestamp */}
       <div
-        className={cn(
+        class={cn(
           "mt-1.5 mb-1.5 flex items-center gap-2 w-full",
-          isUser ? "flex-row-reverse" : "flex-row"
+          props.isUser ? "flex-row-reverse" : "flex-row"
         )}
       >
         {/* Avatar */}
         <div
-          className="shrink-0"
+          class="shrink-0"
           role="img"
-          aria-label={isUser ? "User message" : "Ditto assistant message"}
+          aria-label={props.isUser ? "User message" : "Ditto assistant message"}
         >
-          <Avatar className="h-7 w-7 ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50">
+          <Avatar class="h-7 w-7 ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50">
             <AvatarImage
-              src={avatar}
-              alt={isUser ? "User Avatar" : "Ditto Avatar"}
-              className="object-cover"
+              src={avatar()}
+              alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
+              class="object-cover"
               draggable={false}
             />
             <AvatarFallback aria-hidden="true">
-              {isUser ? "U" : "D"}
+              {props.isUser ? "U" : "D"}
             </AvatarFallback>
           </Avatar>
         </div>
 
-        {isOptimistic ? (
-          <>
-            {isUser ? (
-              <div className="text-xs opacity-70 shrink-0">
-                {formatChatTimestamp(timestamp)}
-              </div>
-            ) : (
-              <TypingIndicator />
-            )}
-          </>
-        ) : (
-          <div
-            className={cn(
-              "flex items-center gap-1.5 flex-1",
-              isUser ? "flex-row-reverse" : "flex-row"
-            )}
-          >
-            <div className="text-xs opacity-70 shrink-0">
-              {formatChatTimestamp(timestamp)}
-            </div>
+        {/* Unified flex container for both optimistic and non-optimistic states */}
+        <div
+          class={cn(
+            "flex items-center gap-1.5 flex-1",
+            props.isUser ? "flex-row-reverse" : "flex-row"
+          )}
+        >
+          <div class="text-xs opacity-70 shrink-0">
+            {formatChatTimestamp(props.timestamp)}
+          </div>
 
-            <MessageActions
-              isUser={isUser}
-              pairID={menuProps.id}
-              showSyncIndicator={showSyncIndicator}
-              hideActions={hideActions}
-              onCopy={() => {
-                triggerHaptic(HapticPattern.Light)
+          {/* Assistant optimistic: TypingIndicator, otherwise: MessageActions */}
+          <Show
+            when={props.isOptimistic && !props.isUser}
+            fallback={
+              <MessageActions
+                isUser={props.isUser}
+                pairID={props.menuProps.id}
+                hideActions={props.hideActions}
+                isOptimistic={props.isOptimistic}
+                onCopy={async () => {
+                  triggerHaptic(HapticPattern.Light)
 
-                // Collect all text content first
-                let textToCopy = ""
+                  // Collect all text content first
+                  let textToCopy = ""
 
-                if (inputParts) {
-                  for (let i = 0; i < inputParts.length; i++) {
-                    if (inputParts[i].type === "text") {
-                      textToCopy += inputParts[i].content
+                  if (props.inputParts) {
+                    for (let i = 0; i < props.inputParts.length; i++) {
+                      if (props.inputParts[i].type === "text") {
+                        textToCopy += props.inputParts[i].content
+                      }
                     }
-                  }
-                } else if (outputParts) {
-                  for (let i = 0; i < outputParts.length; i++) {
-                    if (outputParts[i].type === "text") {
-                      textToCopy += outputParts[i].content
+                  } else if (props.outputParts) {
+                    for (let i = 0; i < props.outputParts.length; i++) {
+                      if (props.outputParts[i].type === "text") {
+                        textToCopy += props.outputParts[i].content
+                      }
                     }
+                  } else if (props.content) {
+                    // legacy support, todo remove this once we've migrated all messages
+                    textToCopy = props.content
                   }
-                } else if (content) {
-                  // legacy support, todo remove this once we've migrated all messages
-                  textToCopy = content
-                }
 
-                // Copy once with single toast
-                if (textToCopy) {
-                  navigator.clipboard
-                    .writeText(textToCopy)
-                    .then(() => {
-                      toast.success("Copied to clipboard")
-                    })
-                    .catch((e) => {
+                  // Copy to clipboard - inline feedback handled by MessageActions
+                  if (textToCopy) {
+                    try {
+                      await navigator.clipboard.writeText(textToCopy)
+                      return true
+                    } catch (e) {
                       console.error("Failed to copy to clipboard", e)
                       toast.error("Failed to copy to clipboard")
-                    })
-                }
-              }}
-              onDelete={onDelete}
-              onShowMemories={menuProps.onShowMemories}
-            />
-          </div>
-        )}
+                      return false
+                    }
+                  }
+                  return false
+                }}
+                onDelete={onDelete}
+                onShowMemories={props.menuProps.onShowMemories}
+              />
+            }
+          >
+            <TypingIndicator />
+          </Show>
+        </div>
       </div>
     </div>
   )

@@ -1,95 +1,21 @@
 import { z } from "zod"
-import { BASE_URL } from "@/firebaseConfig"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { formatTimestamp } from "@/lib/time"
 import { Result } from "@/types/common"
 
-// ============================================================================
-// Content Types (shared across memories API)
-// ============================================================================
+// Import shared types
+import type { Memory } from "@/types/memory"
 
-export type ContentTypeV2 =
-  | "text"
-  | "image"
-  | "application/pdf"
-  | "audio/wav"
-  | "audio/mp3"
-  | "tool_call"
-  | "tool_result"
-  | "tool_result_image" // Tool result with image URL in Content field
-  | "reasoning"
-  | "seed_memories" // Seed memory IDs (pairIDs only) used as context
-
-export interface ToolCallData {
-  id: string
-  name: string
-  args: Record<string, unknown>
-  rawArguments?: string // Raw streaming text before JSON parsing
-}
-
-export interface ToolCallResponse {
-  id: string
-  output: string // JSON string or plain text
-}
-
-// Zod schema for create_image tool result metadata
-export const CreateImageResultSchema = z.object({
-  title: z.string(),
-})
-
-export type CreateImageResult = z.infer<typeof CreateImageResultSchema>
-
-export interface ContentV2 {
-  type: ContentTypeV2
-  content: string
-  // optional fields present in some tool/file responses
-  toolCall?: ToolCallData
-  toolCallResponse?: ToolCallResponse
-  annotations?: unknown
-  id?: string
-  originalFilename?: string
-  // image-specific properties
-  alt?: string
-  // reasoning-specific properties
-  isStreaming?: boolean
-}
-
-// ============================================================================
-// Memory Types
-// ============================================================================
-
-export interface Memory {
-  id: string
-  score: number
-  prompt?: string
-  response?: string
-  timestamp: Date
-  vector_distance: number
-  depth: number
-  similarity?: number // For KG pairs data
-  children?: Memory[]
-  // v2 fields
-  input?: ContentV2[]
-  output?: ContentV2[]
-  seedMemories?: Array<{
-    pairID: string
-    parent?: string
-    preview?: string
-    timestamp?: string
-  }> // Seed memory IDs (pairIDs only) used as context
-  // Image support fields
-  hasImages?: boolean
-  imageUrls?: string[]
-}
+// Re-export types for backwards compatibility
+export type { Memory } from "@/types/memory"
 
 // ============================================================================
 // V3 Memories API
 // ============================================================================
 
-const MemorySchema: z.ZodType<Memory> = z.object({
+export const MemorySchema: z.ZodType<Memory> = z.object({
   id: z.string(),
   score: z.number().optional().default(0),
-  prompt: z.string().optional(),
-  response: z.string().optional(),
   timestamp: z.coerce.date(),
   vector_distance: z.number().optional().default(0),
   depth: z.number().optional().default(0),
@@ -115,6 +41,11 @@ const MemoriesResponseSchema = z.object({
   memories: z.array(MemorySchema).nullable(),
 })
 
+// Schema that extracts memories array and handles null
+const MemoryArraySchema = MemoriesResponseSchema.transform(
+  (data) => data.memories ?? []
+)
+
 /**
  * Get a memory and its related memories by pairID.
  * GET endpoint - browser cacheable for 24 hours.
@@ -123,111 +54,125 @@ const MemoriesResponseSchema = z.object({
  * const result = await getMemoryById("userId", "pairId123")
  */
 export async function getMemoryById(
-  userID: string,
   pairID: string,
   options: { stripImages?: boolean } = {}
-): Promise<Result<Memory[]>> {
-  try {
-    const params = new URLSearchParams()
-    if (options.stripImages) {
-      params.set("stripImages", "true")
-    }
-    const queryString = params.toString()
-    const url = `${BASE_URL}/api/v3/users/${userID}/memories/${pairID}${queryString ? `?${queryString}` : ""}`
-
-    const response = await fetchWithDittoHeaders(() => url, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-    })
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const data = await response.json()
-      const validated = MemoriesResponseSchema.safeParse(data)
-      if (!validated.success) {
-        console.error("Validation error:", validated.error)
-        return { err: "Invalid response from server" }
-      }
-      return { ok: validated.data.memories ?? [] }
-    } else {
-      const errorText = await response.text()
-      return {
-        err: `Unable to get memory. Error: ${response.status} - ${errorText}`,
-      }
-    }
-  } catch (error) {
-    console.error("Error getting memory:", error)
-    return {
-      err: `Unable to get memory. Error: ${error instanceof Error ? error.message : error}`,
-    }
+) {
+  const params = new URLSearchParams()
+  if (options.stripImages) {
+    params.set("stripImages", "true")
   }
+  const queryString = params.toString()
+  const url = (userId: string) =>
+    `/api/v3/users/${userId}/memories/${pairID}${queryString ? `?${queryString}` : ""}`
+  return await fetchDittoAPIOrThrow(url, MemoryArraySchema)
 }
 
+// ============================================================================
+// Combined Search with Details (full response)
+// ============================================================================
+
+// Schema for pair subject in search response
+const SearchWithDetailsPairSubjectSchema = z.object({
+  id: z.string(),
+  subjectText: z.string(),
+  description: z.string().optional(),
+  pairCount: z.number().default(0),
+  isKeySubject: z.boolean(),
+})
+
+// Schema for pair details in search response
+const SearchWithDetailsPairSchema = z
+  .object({
+    id: z.string(),
+    firestorePairId: z.string().optional(),
+    title: z.string().nullable().optional(),
+    description: z.string().nullable().optional(),
+    timestamp: z.string().nullable(),
+    subjects: z.array(SearchWithDetailsPairSubjectSchema).default([]),
+  })
+  .transform((data) => ({
+    ...data,
+    title: data.title ?? "Memory",
+    description: data.description ?? "",
+    timestampFormatted: formatTimestamp(data.timestamp),
+  }))
+
+// Full response schema with memories and details
+const SearchWithDetailsResponseSchema = z.object({
+  memories: z.array(MemorySchema),
+  details: z.record(z.string(), SearchWithDetailsPairSchema),
+})
+
 /**
- * Batch search memories using text queries.
- * POST endpoint due to potentially long query strings.
+ * Search memories and get full memory objects with pair details in a single request.
+ * Returns complete Memory objects and comprehensive pair details.
  *
  * @example
- * // Single query
- * const result = await searchMemories("userId", ["cooking recipes"])
- *
- * // Multiple queries (batch)
- * const result = await searchMemories("userId", ["cooking recipes", "travel plans", "work projects"])
+ * const result = await searchMemoriesWithDetails("userId", ["cooking recipes"])
+ * // result.ok.memories contains full Memory objects
+ * // result.ok.details contains pair details keyed by firestorePairId
  */
-export async function searchMemories(
-  userID: string,
+export async function searchMemoriesWithDetails(
   queries: string[],
   options: {
-    stripImages?: boolean
     alreadyFoundPairIDs?: string[]
+    stripImages?: boolean
   } = {}
-): Promise<Result<Memory[]>> {
+) {
   if (!queries || queries.length === 0) {
-    return { err: "At least one query is required" }
+    return { memories: [], details: {} }
   }
-
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => `${BASE_URL}/api/v3/users/${userID}/memories/search`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          queries,
-          stripImages: options.stripImages ?? false,
-          alreadyFoundPairIDs: options.alreadyFoundPairIDs ?? [],
-        }),
-      }
-    )
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const data = await response.json()
-      const validated = MemoriesResponseSchema.safeParse(data)
-      if (!validated.success) {
-        console.error("Validation error:", validated.error)
-        return { err: "Invalid response from server" }
-      }
-      return { ok: validated.data.memories ?? [] }
-    } else {
-      const errorText = await response.text()
-      return {
-        err: `Unable to search memories. Error: ${response.status} - ${errorText}`,
-      }
-    }
-  } catch (error) {
-    console.error("Error searching memories:", error)
-    return {
-      err: `Unable to search memories. Error: ${error instanceof Error ? error.message : error}`,
-    }
+  const params = new URLSearchParams()
+  // Sort queries alphabetically for consistent cache keys
+  const sortedQueries = [...queries].sort()
+  params.set("queries", sortedQueries.join(","))
+  if (options.alreadyFoundPairIDs && options.alreadyFoundPairIDs.length > 0) {
+    // Sort pair IDs alphabetically for consistent cache keys
+    const sortedPairIDs = [...options.alreadyFoundPairIDs].sort()
+    params.set("alreadyFoundPairIDs", sortedPairIDs.join(","))
   }
+  if (options.stripImages) {
+    params.set("stripImages", "true")
+  }
+  const url = (userID: string) =>
+    `/api/v4/users/${userID}/memories/search-with-details?${params.toString()}`
+  return fetchDittoAPIOrThrow(url, SearchWithDetailsResponseSchema)
+}
+
+// ============================================================================
+// Top Memory Subjects (full response)
+// ============================================================================
+
+// Schema for graph subject (lightweight)
+const GraphSubjectSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  pairCount: z.number(),
+})
+
+// Full response schema for top memory subjects
+const TopMemorySubjectsResponseSchema = z.object({
+  memories: z.array(MemorySchema),
+  details: z.record(z.string(), SearchWithDetailsPairSchema),
+  subjects: z.array(GraphSubjectSchema),
+})
+
+export type TopMemorySubjectsResponse = z.infer<
+  typeof TopMemorySubjectsResponseSchema
+>
+
+export async function getTopMemorySubjects(
+  options: { limit?: number; stripImages?: boolean } = {}
+) {
+  const params = new URLSearchParams()
+  if (options.limit && options.limit !== 7) {
+    params.set("limit", String(options.limit))
+  }
+  if (options.stripImages) {
+    params.set("stripImages", "true")
+  }
+  const queryString = params.toString()
+  const url = (userID: string) =>
+    `/api/v4/users/${userID}/memories/top-subjects${queryString ? `?${queryString}` : ""}`
+  return await fetchDittoAPIOrThrow(url, TopMemorySubjectsResponseSchema)
 }

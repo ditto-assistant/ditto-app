@@ -1,11 +1,6 @@
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
-export interface ReadAloudJSONResponse {
-  url: string
-  transcript?: string
-}
-
 export type ReadTarget = "prompt" | "response"
 
 export async function requestReadAloud(
@@ -15,7 +10,7 @@ export async function requestReadAloud(
 ): Promise<Response> {
   const res = await fetchWithDittoHeaders(
     (userID) =>
-      `${BASE_URL}/api/v3/users/${encodeURIComponent(userID)}/conversations/${encodeURIComponent(pairID)}/${target}/readaloud`,
+      `/api/v3/users/${encodeURIComponent(userID)}/conversations/${encodeURIComponent(pairID)}/${target}/readaloud`,
     {
       method: "GET",
       headers: { Accept: "*/*" },

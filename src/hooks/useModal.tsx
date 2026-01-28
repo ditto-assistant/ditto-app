@@ -1,130 +1,42 @@
+import { AlertTriangle, RefreshCw } from "lucide-solid"
 import {
   createContext,
-  Fragment,
-  ReactNode,
-  Suspense,
-  useCallback,
+  ErrorBoundary,
+  Index,
+  JSX,
+  Show,
   useContext,
-  useMemo,
-  useReducer,
-  useRef,
-} from "react"
-import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+} from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
-export type ModalId =
-  | "feedback"
-  | "memoryNetwork"
-  | "imageViewer"
-  | "settings"
-  | "confirmationDialog"
-  | "memoryNodeViewer"
-  | "whatsNew"
-  | "tokenCheckout"
-  | "memories"
-  | "personalityAssessments"
+// Numeric const-enum pattern for O(1) array access
+export const ModalId = {
+  feedback: 0,
+  imageViewer: 1,
+  settings: 2,
+  confirmationDialog: 3,
+  memoryNodeViewer: 4,
+  whatsNew: 5,
+  tokenCheckout: 6,
+  memories: 7,
+  personalityAssessments: 8,
+} as const
+
+export type ModalId = (typeof ModalId)[keyof typeof ModalId]
+const MODAL_COUNT = Object.keys(ModalId).length
+
 type ModalRegistration = {
-  component: ReactNode
+  component: () => JSX.Element
 }
 
+// Registry uses string keys for lazy-loaded component mapping
 export type ModalRegistry = Partial<Record<ModalId, ModalRegistration>>
-
-interface ModalState {
-  modals: {
-    [key in ModalId]?: SingleModalState
-  }
-}
 
 export interface SingleModalState {
   zIndex: number
-  content: ReactNode
+  component: () => JSX.Element
   initialTabId?: string
-}
-
-type ModalAction =
-  | {
-      type: "OPEN_MODAL"
-      id: ModalId
-      content: ReactNode
-      initialTabId?: string
-    }
-  | { type: "CLOSE_MODAL"; id: ModalId }
-  | { type: "CLOSE_ALL" }
-  | { type: "BRING_TO_FRONT"; id: ModalId }
-
-const modalReducer = (state: ModalState, action: ModalAction): ModalState => {
-  switch (action.type) {
-    case "OPEN_MODAL": {
-      // Calculate the highest z-index among all modals
-      const maxZIndex = Object.values(state.modals)
-        .map((modal) => modal?.zIndex || 0)
-        .reduce((max, current) => Math.max(max, current), 0)
-
-      return {
-        ...state,
-        modals: {
-          ...state.modals,
-          [action.id]: {
-            content: action.content,
-            zIndex: maxZIndex + 1, // Set z-index higher than any existing modal
-            initialTabId: action.initialTabId,
-          },
-        },
-      }
-    }
-
-    case "CLOSE_MODAL":
-      if (!state.modals[action.id]) {
-        return state
-      }
-
-      const { [action.id]: _, ...remainingModals } = state.modals
-      return {
-        ...state,
-        modals: remainingModals,
-      }
-
-    case "CLOSE_ALL": {
-      // Only update if there are open modals
-      const hasOpenModals = Object.keys(state.modals).length > 0
-      if (!hasOpenModals) return state
-
-      return { ...state, modals: {} }
-    }
-
-    case "BRING_TO_FRONT": {
-      const currentModal = state.modals[action.id]
-      if (!currentModal) return state
-
-      // Find the highest z-index from other modals
-      const otherModals = Object.entries(state.modals)
-        .filter(([id]) => id !== action.id)
-        .map(([, modal]) => modal)
-
-      const maxZIndex = otherModals.reduce(
-        (max, modal) => Math.max(max, modal?.zIndex || 0),
-        0
-      )
-
-      // Only update if the modal's z-index isn't already higher than others
-      const currentZIndex = currentModal.zIndex || 0
-      if (currentZIndex >= maxZIndex) return state
-
-      return {
-        ...state,
-        modals: {
-          ...state.modals,
-          [action.id]: {
-            ...currentModal,
-            zIndex: maxZIndex + 1,
-          },
-        },
-      }
-    }
-
-    default:
-      return state
-  }
 }
 
 interface ModalContextType {
@@ -138,121 +50,153 @@ interface ModalContextType {
 const ModalContext = createContext<ModalContextType | null>(null)
 
 interface ModalProviderProps {
-  children: ReactNode
+  children: JSX.Element
   registry: ModalRegistry
 }
 
-export function ModalProvider({ children, registry }: ModalProviderProps) {
-  const [state, dispatch] = useReducer(modalReducer, { modals: {} })
-
-  // Store stable references to all modal handlers to avoid recreating them
-  const stableHandlers = useRef(
-    new Map<
-      ModalId,
-      {
-        // Add tabId parameter to the open function
-        open: (tabId?: string) => void
-        close: () => void
-        bringToFront: () => void
-      }
-    >()
+export function ModalProvider(props: ModalProviderProps) {
+  // Pre-sized array store for O(1) access by numeric ModalId
+  const [modals, setModals] = createStore<(SingleModalState | undefined)[]>(
+    Array(MODAL_COUNT).fill(undefined)
   )
+
+  // Store stable references to all modal handlers
+  const stableHandlers = new Map<
+    ModalId,
+    {
+      open: (tabId?: string) => void
+      close: () => void
+      bringToFront: () => void
+    }
+  >()
+
+  // Helper to get max z-index
+  const getMaxZIndex = () => {
+    return modals.reduce(
+      (max, modal) => (modal ? Math.max(max, modal.zIndex) : max),
+      0
+    )
+  }
 
   // Function to get or create a stable handler for a modal
-  const getOrCreateHandlers = useCallback(
-    (id: ModalId) => {
-      if (!stableHandlers.current.has(id)) {
-        // Create stable handlers only once per modal ID
-        stableHandlers.current.set(id, {
-          // Updated open function to accept tabId
-          open: (tabId?: string) => {
-            const registration = registry[id]
-            if (!registration) {
-              console.error(`No modal registered for id: ${id}`)
-              return
-            }
-            dispatch({
-              type: "OPEN_MODAL",
-              id,
-              content: registration.component,
-              initialTabId: tabId,
-            })
-          },
-          close: () => {
-            triggerHaptic(HapticPattern.Medium)
-            dispatch({ type: "CLOSE_MODAL", id })
-          },
-          bringToFront: () => dispatch({ type: "BRING_TO_FRONT", id }),
-        })
-      }
-      return stableHandlers.current.get(id)!
-    },
-    [registry]
-  )
+  const getOrCreateHandlers = (id: ModalId) => {
+    if (!stableHandlers.has(id)) {
+      stableHandlers.set(id, {
+        open: (tabId?: string) => {
+          const registration = props.registry[id]
+          if (!registration) {
+            console.error(`No modal registered for id: ${id}`)
+            return
+          }
+          // Store the component factory function to be called during render
+          setModals(id, {
+            component: registration.component,
+            zIndex: getMaxZIndex() + 1,
+            initialTabId: tabId,
+          })
+        },
+        close: () => {
+          triggerHaptic(HapticPattern.Medium)
+          setModals(id, undefined)
+        },
+        bringToFront: () => {
+          const currentModal = modals[id]
+          if (!currentModal) return
+
+          // Find max zIndex among other modals
+          const maxZIndex = modals.reduce(
+            (max, modal, i) =>
+              i !== id && modal ? Math.max(max, modal.zIndex) : max,
+            0
+          )
+
+          if (currentModal.zIndex >= maxZIndex) return
+
+          setModals(id, "zIndex", maxZIndex + 1)
+        },
+      })
+    }
+    return stableHandlers.get(id)!
+  }
 
   // Factory functions that return stable handler references
-  const createOpenHandler = useCallback(
-    (id: ModalId, initialTabId?: string) => {
-      const handlers = getOrCreateHandlers(id)
-      // Return the stable handler directly when no initialTabId is provided
-      if (initialTabId === undefined) {
-        return handlers.open
-      }
-      // For cases with initialTabId, we need to create a wrapper
-      return () => handlers.open(initialTabId)
-    },
-    [getOrCreateHandlers]
-  )
+  const createOpenHandler = (id: ModalId, initialTabId?: string) => {
+    const handlers = getOrCreateHandlers(id)
+    if (initialTabId === undefined) {
+      return handlers.open
+    }
+    return () => handlers.open(initialTabId)
+  }
 
-  const createCloseHandler = useCallback(
-    (id: ModalId) => {
-      return getOrCreateHandlers(id).close
-    },
-    [getOrCreateHandlers]
-  )
+  const createCloseHandler = (id: ModalId) => {
+    return getOrCreateHandlers(id).close
+  }
 
-  const createBringToFrontHandler = useCallback(
-    (id: ModalId) => {
-      return getOrCreateHandlers(id).bringToFront
-    },
-    [getOrCreateHandlers]
-  )
+  const createBringToFrontHandler = (id: ModalId) => {
+    return getOrCreateHandlers(id).bringToFront
+  }
 
-  const closeAllModals = useCallback(() => dispatch({ type: "CLOSE_ALL" }), [])
+  const closeAllModals = () => {
+    setModals(reconcile(Array(MODAL_COUNT).fill(undefined)))
+  }
 
-  const getModalState = useCallback(
-    (id: ModalId) => state.modals[id],
-    [state.modals]
-  )
+  const getModalState = (id: ModalId) => modals[id]
 
-  // Memoize the context value to prevent unnecessary rerenders
-  const contextValue = useMemo(
-    () => ({
-      createOpenHandler,
-      createCloseHandler,
-      createBringToFrontHandler,
-      closeAllModals,
-      getModalState,
-    }),
-    [
-      createOpenHandler,
-      createCloseHandler,
-      createBringToFrontHandler,
-      closeAllModals,
-      getModalState,
-    ]
+  const contextValue: ModalContextType = {
+    createOpenHandler,
+    createCloseHandler,
+    createBringToFrontHandler,
+    closeAllModals,
+    getModalState,
+  }
+
+  // Error fallback for modal chunk load failures
+  const modalErrorFallback = (error: Error, reset: () => void) => (
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+      <div class="bg-background border border-destructive/30 rounded-lg p-6 max-w-md mx-4 shadow-lg">
+        <div class="flex items-center gap-3 mb-4">
+          <div class="p-2 bg-destructive/10 rounded-full">
+            <AlertTriangle class="h-6 w-6 text-destructive" />
+          </div>
+          <h3 class="text-lg font-semibold text-foreground">
+            Failed to Load Modal
+          </h3>
+        </div>
+        <p class="text-sm text-muted-foreground mb-4">
+          There was an error loading this component. This may be due to a
+          network issue or an outdated app version.
+        </p>
+        <div class="flex gap-3">
+          <button
+            onClick={() => {
+              reset()
+              closeAllModals()
+            }}
+            class="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
+          >
+            <RefreshCw class="h-4 w-4" />
+            Retry
+          </button>
+          <button
+            onClick={() => window.location.reload()}
+            class="flex-1 px-4 py-2 border border-border rounded-md hover:bg-muted transition-colors"
+          >
+            Reload App
+          </button>
+        </div>
+      </div>
+    </div>
   )
 
   return (
     <ModalContext.Provider value={contextValue}>
-      <>
-        {children}
-        {Object.entries(state.modals).map(([id, modal]) => (
-          <Fragment key={id}>
-            <Suspense fallback={<LoadingSpinner />}>{modal.content}</Suspense>
-          </Fragment>
-        ))}
-      </>
+      {props.children}
+      {/* Render modals with ErrorBoundary to catch chunk load failures*/}
+      <ErrorBoundary fallback={modalErrorFallback}>
+        <Index each={modals}>
+          {(modal) => <Show when={modal()}>{(m) => m().component()}</Show>}
+        </Index>
+      </ErrorBoundary>
     </ModalContext.Provider>
   )
 }
@@ -267,7 +211,7 @@ export function useModal() {
 }
 
 export const DEFAULT_MODAL_STATE: SingleModalState = {
-  content: null,
+  component: () => null,
   zIndex: 1,
   initialTabId: undefined,
 }

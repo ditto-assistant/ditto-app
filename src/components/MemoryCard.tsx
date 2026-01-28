@@ -1,7 +1,8 @@
-import { ChevronDown, MessageCircle, X } from "lucide-react"
-import React, { useState } from "react"
+import { ChevronDown, MessageCircle, X } from "lucide-solid"
+import { Component, createSignal, For, Show } from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
+import { getMemoryText } from "@/lib/memory-utils"
 
 interface MemoryCardProps {
   memory: Memory
@@ -12,112 +13,109 @@ interface MemoryCardProps {
   showCloseButton?: boolean
   onClose?: () => void
   onShowChatMessage: (memory: Memory) => void
-  className?: string
+  class?: string
   variant?: "modal" | "card"
 }
 
-const MemoryCard: React.FC<MemoryCardProps> = ({
-  memory,
-  details,
-  memoryType,
-  rankDisplay,
-  showRank = false,
-  showCloseButton = false,
-  onClose,
-  onShowChatMessage,
-  className = "",
-  variant = "modal",
-}) => {
-  const [subjectsCollapsed, setSubjectsCollapsed] = useState(true)
+const MemoryCard: Component<MemoryCardProps> = (props) => {
+  const [subjectsCollapsed, setSubjectsCollapsed] = createSignal(true)
+
+  // Extract text from memory input/output arrays
+  const memoryText = () => getMemoryText(props.memory)
 
   // Clean prompt text by replacing markdown image syntax with emoji
-  const cleanPrompt = memory.prompt?.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
-  const cleanResponse =
-    memory.response?.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
+  const cleanPrompt = () =>
+    memoryText().prompt.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
+  const cleanResponse = () =>
+    memoryText().response.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️") || ""
 
   // Truncate content for overview
-  const truncatedPrompt =
-    cleanPrompt.length > 100
-      ? cleanPrompt.substring(0, 100) + "..."
-      : cleanPrompt
-  const truncatedResponse =
-    cleanResponse.length > 100
-      ? cleanResponse.substring(0, 100) + "..."
-      : cleanResponse
+  const truncatedPrompt = () => {
+    const prompt = cleanPrompt()
+    return prompt.length > 100 ? prompt.substring(0, 100) + "..." : prompt
+  }
+  const truncatedResponse = () => {
+    const response = cleanResponse()
+    return response.length > 100 ? response.substring(0, 100) + "..." : response
+  }
+
+  const variant = () => props.variant ?? "modal"
+  const showRank = () => props.showRank ?? false
+  const showCloseButton = () => props.showCloseButton ?? false
 
   return (
     <div
-      className={`${variant === "card" ? "memory-card-view" : "memory-preview-card"} ${className}`}
+      class={`${variant() === "card" ? "memory-card-view" : "memory-preview-card"} ${props.class ?? ""}`}
     >
-      <div className="memory-preview-header">
-        <div className="flex items-center gap-3">
-          <div className="memory-preview-icon">{memoryType.icon}</div>
-          <div className="memory-preview-title">
-            {memoryType.type.toUpperCase()}
+      <div class="memory-preview-header">
+        <div class="flex items-center gap-3">
+          <div class="memory-preview-icon">{props.memoryType.icon}</div>
+          <div class="memory-preview-title">
+            {props.memoryType.type.toUpperCase()}
           </div>
-          {showRank && rankDisplay && (
-            <div className="px-3 py-1 bg-primary text-primary-foreground text-sm font-medium rounded-full">
-              {rankDisplay}
+          <Show when={showRank() && props.rankDisplay}>
+            <div class="px-3 py-1 bg-primary text-primary-foreground text-sm font-medium rounded-full">
+              {props.rankDisplay}
             </div>
-          )}
+          </Show>
         </div>
-        <div className="flex items-center gap-2 ml-auto">
+        <div class="flex items-center gap-2 ml-auto">
           <button
-            onClick={() => onShowChatMessage(memory)}
-            className="p-2 hover:bg-white/10 rounded-lg transition-colors"
+            onClick={() => props.onShowChatMessage(props.memory)}
+            class="p-2 hover:bg-white/10 rounded-lg transition-colors"
             title="Show Full Thread"
+            aria-label="Show full thread"
           >
-            <MessageCircle size={16} className="text-blue-400" />
+            <MessageCircle size={16} class="text-blue-400" />
           </button>
-          {showCloseButton && onClose && (
+          <Show when={showCloseButton() && props.onClose}>
             <button
-              onClick={onClose}
-              className="p-2 hover:bg-white/10 rounded-lg transition-colors"
+              onClick={props.onClose}
+              class="p-2 hover:bg-white/10 rounded-lg transition-colors"
               title="Close"
+              aria-label="Close memory card"
             >
-              <X size={16} className="text-white/60" />
+              <X size={16} class="text-white/60" />
             </button>
-          )}
+          </Show>
         </div>
       </div>
 
-      <div className="memory-preview-content">
-        <div className="space-y-4">
+      <div class="memory-preview-content">
+        <div class="space-y-4">
           {/* Overview Section */}
-          <div className="overview-section">
-            <div className="text-sm font-medium text-white/80 mb-3">
-              Overview
-            </div>
-            <div className="space-y-3">
-              {memory.prompt && (
-                <div className="overview-item">
-                  <div className="text-xs text-white/60 mb-1">User Prompt:</div>
-                  <div className="text-sm text-white/90 bg-white/5 p-3 rounded-lg border border-white/10">
-                    {truncatedPrompt}
+          <div class="overview-section">
+            <div class="text-sm font-medium text-white/80 mb-3">Overview</div>
+            <div class="space-y-3">
+              <Show when={memoryText().prompt}>
+                <div class="overview-item">
+                  <div class="text-xs text-white/60 mb-1">User Prompt:</div>
+                  <div class="text-sm text-white/90 bg-white/5 p-3 rounded-lg border border-white/10">
+                    {truncatedPrompt()}
                   </div>
                 </div>
-              )}
-              {memory.response && (
-                <div className="overview-item">
-                  <div className="text-xs text-white/60 mb-1">AI Response:</div>
-                  <div className="text-sm text-white/90 bg-white/5 p-3 rounded-lg border border-white/10">
-                    {truncatedResponse}
+              </Show>
+              <Show when={memoryText().response}>
+                <div class="overview-item">
+                  <div class="text-xs text-white/60 mb-1">AI Response:</div>
+                  <div class="text-sm text-white/90 bg-white/5 p-3 rounded-lg border border-white/10">
+                    {truncatedResponse()}
                   </div>
                 </div>
-              )}
+              </Show>
             </div>
           </div>
 
           {/* Show Full Thread Button */}
-          <div className="show-full-thread-section">
+          <div class="show-full-thread-section">
             <button
-              onClick={() => onShowChatMessage(memory)}
-              className="w-full py-3 px-4 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 rounded-lg transition-all duration-200 flex items-center justify-center gap-2 text-blue-400 hover:text-blue-300"
+              onClick={() => props.onShowChatMessage(props.memory)}
+              class="w-full py-3 px-4 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 rounded-lg transition-all duration-200 flex items-center justify-center gap-2 text-blue-400 hover:text-blue-300"
             >
               <MessageCircle size={16} />
-              <span className="font-medium">Show Full Thread</span>
+              <span class="font-medium">Show Full Thread</span>
             </button>
-            <div className="text-xs text-white/50 text-center mt-2">
+            <div class="text-xs text-white/50 text-center mt-2">
               View the complete conversation
             </div>
           </div>
@@ -125,34 +123,37 @@ const MemoryCard: React.FC<MemoryCardProps> = ({
       </div>
 
       {/* Related Subjects */}
-      {details && details.subjects.length > 0 && (
-        <div className="subjects-section flex-shrink-0 mt-4">
+      <Show when={props.details && props.details.subjects.length > 0}>
+        <div class="subjects-section flex-shrink-0 mt-4">
           <button
-            onClick={() => setSubjectsCollapsed(!subjectsCollapsed)}
-            className="subjects-toggle flex items-center justify-between w-full text-sm font-medium text-white/80 mb-2 hover:text-white/90 transition-colors"
+            onClick={() => setSubjectsCollapsed(!subjectsCollapsed())}
+            class="subjects-toggle flex items-center justify-between w-full text-sm font-medium text-white/80 mb-2 hover:text-white/90 transition-colors"
+            aria-label="Toggle related subjects"
+            aria-expanded={!subjectsCollapsed()}
           >
-            <span>Related Subjects ({details.subjects.length})</span>
+            <span>Related Subjects ({props.details!.subjects.length})</span>
             <ChevronDown
               size={16}
-              className={`transition-transform ${subjectsCollapsed ? "rotate-180" : ""}`}
+              class={`transition-transform ${subjectsCollapsed() ? "rotate-180" : ""}`}
             />
           </button>
           <div
-            className={`subjects-content ${subjectsCollapsed ? "collapsed" : ""}`}
+            class={`subjects-content ${subjectsCollapsed() ? "collapsed" : ""}`}
           >
-            <div className="memory-preview-subjects">
-              {details.subjects.map((subj: PairSubject, idx: number) => (
-                <div
-                  key={idx}
-                  className={`memory-preview-subject ${subj.is_key_subject ? "key-subject" : ""}`}
-                >
-                  {subj.subject_text} ({subj.pair_count})
-                </div>
-              ))}
+            <div class="memory-preview-subjects">
+              <For each={props.details!.subjects}>
+                {(subj: PairSubject) => (
+                  <div
+                    class={`memory-preview-subject ${subj.isKeySubject ? "key-subject" : ""}`}
+                  >
+                    {subj.subjectText} ({subj.pairCount})
+                  </div>
+                )}
+              </For>
             </div>
           </div>
         </div>
-      )}
+      </Show>
     </div>
   )
 }

@@ -1,12 +1,22 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { User } from "firebase/auth"
-import { createContext, useContext, useEffect } from "react"
+import {
+  Accessor,
+  createContext,
+  createSignal,
+  JSX,
+  onCleanup,
+  useContext,
+} from "solid-js"
 import { auth } from "../lib/firebase"
+import { prefetchQueries } from "../lib/prefetchQueries"
 import { preloadAvatar } from "./useUserAvatar"
 
-type AuthContextType = ReturnType<typeof useAuthState> & {
-  user: User | null
+type AuthContextType = {
+  user: Accessor<User | null>
+  isLoading: Accessor<boolean>
+  error: Accessor<Error | null>
   signOut: () => Promise<void>
+  getToken: () => Promise<string | undefined>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -22,79 +32,56 @@ export const useAuth = () => {
   return context
 }
 
-/**
- * Access the authentication token.
- */
-export const useAuthToken = () => {
-  const { user } = useAuth()
-  return useQuery({
-    queryKey: ["authToken", user],
-    queryFn: async () => {
-      if (!user) return undefined
-      return user.getIdToken()
-    },
-    enabled: !!user,
-  })
-}
-
-function useAuthState() {
-  return useQuery({
-    queryKey: ["auth"],
-    queryFn: () => {
-      return new Promise<User | null>((resolve, reject) => {
-        const unsubscribe = auth.onAuthStateChanged(
-          (user) => {
-            unsubscribe()
-            resolve(user)
-          },
-          (error) => {
-            unsubscribe()
-            reject(error)
-          }
-        )
-      })
-    },
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  })
-}
-
 interface AuthProviderProps {
-  children: React.ReactNode
+  children: JSX.Element
 }
 
-export const AuthProvider = ({ children }: AuthProviderProps) => {
-  const queryClient = useQueryClient()
-  const query = useAuthState()
+export const AuthProvider = (props: AuthProviderProps) => {
+  const [user, setUser] = createSignal<User | null>(null)
+  const [isLoading, setIsLoading] = createSignal(true)
+  const [error, setError] = createSignal<Error | null>(null)
 
-  useEffect(() => {
-    // Subscribe to auth state changes
-    const unsubscribe = auth.onAuthStateChanged((user) => {
-      queryClient.setQueryData(["auth"], user)
-      if (user?.photoURL) {
-        preloadAvatar(user.photoURL)
+  // Subscribe to auth state changes
+  const unsubscribe = auth.onAuthStateChanged(
+    (firebaseUser) => {
+      setUser(firebaseUser)
+      setIsLoading(false)
+      if (firebaseUser) {
+        if (firebaseUser.photoURL) {
+          preloadAvatar(firebaseUser.photoURL)
+        }
+        // Prefetch modal queries after auth ready
+        prefetchQueries(firebaseUser.uid)
       }
-    })
+    },
+    (err) => {
+      setError(err as Error)
+      setIsLoading(false)
+    }
+  )
 
-    return () => unsubscribe()
-  }, [queryClient])
+  onCleanup(() => unsubscribe())
 
   const signOut = async () => {
     await auth.signOut()
-    queryClient.setQueryData(["auth"], null)
-    queryClient.removeQueries({ queryKey: ["authToken"] })
+    setUser(null)
+  }
+
+  const getToken = async (): Promise<string | undefined> => {
+    const currentUser = user()
+    if (!currentUser) return undefined
+    return currentUser.getIdToken()
+  }
+
+  const value: AuthContextType = {
+    user,
+    isLoading,
+    error,
+    signOut,
+    getToken,
   }
 
   return (
-    <AuthContext.Provider
-      value={{
-        ...query,
-        user: query.data ?? null,
-        signOut,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+    <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
   )
 }

@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from "react"
+import { createEffect, createSignal, onCleanup } from "solid-js"
 import { getUpdateState } from "@/lib/updateService"
-import { useAuth } from "./useAuth"
-import { useModal } from "./useModal"
+import { ModalId, useModal } from "./useModal"
 import {
   useSaveWhatsNewDismissedVersions,
   useWhatsNewDismissedVersions,
@@ -24,104 +23,85 @@ const STORAGE_KEY = "whats-new-dismissed-versions"
  */
 export default function useWhatsNew(): UseWhatsNewReturn {
   const { createOpenHandler } = useModal()
-  const openWhatsNewModal = createOpenHandler("whatsNew")
-  const [currentVersion, setCurrentVersion] = useState<string | null>(null)
-  const { user } = useAuth()
-  const uid = user?.uid
-  const { data: dismissedVersions = [] } = useWhatsNewDismissedVersions(uid)
+  const openWhatsNewModal = createOpenHandler(ModalId.whatsNew)
+  const [currentVersion, setCurrentVersion] = createSignal<string | null>(null)
+  const dismissedVersionsQuery = useWhatsNewDismissedVersions()
+  // Access data reactively - don't destructure query result in SolidJS
+  const dismissedVersions = () => dismissedVersionsQuery.data ?? []
   const saveDismissedVersions = useSaveWhatsNewDismissedVersions()
 
   // Get dismissed versions from API or localStorage fallback
-  const getDismissedVersions = useCallback(async () => {
+  const getDismissedVersions = async () => {
     // Use API data if available
-    if (dismissedVersions.length > 0) {
-      return dismissedVersions
+    const versions = dismissedVersions()
+    if (versions.length > 0) {
+      return versions
     }
 
     // Fall back to localStorage
     const savedVersions = localStorage.getItem(STORAGE_KEY)
     return savedVersions ? JSON.parse(savedVersions) : []
-  }, [dismissedVersions])
+  }
 
   // Save dismissed version to API and localStorage
-  const saveDismissedVersion = useCallback(
-    async (version: string) => {
-      try {
-        const currentVersions = await getDismissedVersions()
-        if (currentVersions.includes(version)) return
+  const saveDismissedVersion = async (version: string) => {
+    try {
+      const currentVersions = await getDismissedVersions()
+      if (currentVersions.includes(version)) return
 
-        const newDismissedVersions = [...currentVersions, version]
-
-        // Save to localStorage first as a fallback
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(newDismissedVersions))
-
-        // Save to API if user is authenticated
-        if (uid) {
-          try {
-            await saveDismissedVersions.mutateAsync(newDismissedVersions)
-          } catch (error) {
-            console.error("Error saving dismissed version to API:", error)
-            // Continue - localStorage already saved
-          }
-        }
-      } catch (error) {
-        console.error("Error saving dismissed version:", error)
-      }
-    },
-    [getDismissedVersions, uid, saveDismissedVersions]
-  )
+      const newDismissedVersions = [...currentVersions, version]
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(newDismissedVersions))
+      await saveDismissedVersions.mutateAsync(newDismissedVersions)
+    } catch (error) {
+      console.error("Error saving dismissed version:", error)
+    }
+  }
 
   // Check if we should show the modal for a specific version
-  const shouldShowForVersion = useCallback(
-    async (version: string) => {
-      const currentVersions = await getDismissedVersions()
-      return !currentVersions.includes(version)
-    },
-    [getDismissedVersions]
-  )
+  const shouldShowForVersion = async (version: string) => {
+    const currentVersions = await getDismissedVersions()
+    return !currentVersions.includes(version)
+  }
 
   // Open What's New modal
-  const openWhatsNew = useCallback(
-    async (version?: string, force: boolean = false) => {
-      const versionToShow = version || getUpdateState().currentVersion
+  const openWhatsNew = async (version?: string, force: boolean = false) => {
+    const versionToShow = version || getUpdateState().currentVersion
 
-      // Always open if force=true, otherwise check if it has been dismissed
-      if (force || (await shouldShowForVersion(versionToShow))) {
-        setCurrentVersion(versionToShow)
-        openWhatsNewModal()
+    // Always open if force=true, otherwise check if it has been dismissed
+    if (force || (await shouldShowForVersion(versionToShow))) {
+      setCurrentVersion(versionToShow)
+      openWhatsNewModal()
 
-        // Mark this version as seen if not forced
-        if (!force) {
-          await saveDismissedVersion(versionToShow)
-        }
-      }
-    },
-    [openWhatsNewModal, shouldShowForVersion, saveDismissedVersion]
-  )
-
-  // Check on mount if we should show What's New
-  useEffect(() => {
-    const checkForUpdate = async () => {
-      const updateState = getUpdateState()
-
-      if (updateState.justUpdated) {
-        // Wait a moment before showing What's New
-        setTimeout(async () => {
-          // Only show if user hasn't seen this version yet
-          if (await shouldShowForVersion(updateState.currentVersion)) {
-            setCurrentVersion(updateState.currentVersion)
-            openWhatsNewModal()
-            await saveDismissedVersion(updateState.currentVersion)
-          }
-        }, 1500)
+      // Mark this version as seen if not forced
+      if (!force) {
+        await saveDismissedVersion(versionToShow)
       }
     }
+  }
 
-    checkForUpdate()
-  }, [openWhatsNewModal, shouldShowForVersion, saveDismissedVersion])
+  // Check on mount if we should show What's New
+  createEffect(() => {
+    const updateState = getUpdateState()
+    if (!updateState.justUpdated) return
+
+    // Wait a moment before showing What's New
+    const timer = setTimeout(async () => {
+      // Only show if user hasn't seen this version yet
+      if (await shouldShowForVersion(updateState.currentVersion)) {
+        setCurrentVersion(updateState.currentVersion)
+        openWhatsNewModal()
+        await saveDismissedVersion(updateState.currentVersion)
+      }
+    }, 1500)
+
+    onCleanup(() => clearTimeout(timer))
+  })
 
   return {
     openWhatsNew,
-    currentVersion,
+    // Use getter to preserve reactivity - don't return currentVersion() directly
+    get currentVersion() {
+      return currentVersion()
+    },
   }
 }

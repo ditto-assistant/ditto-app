@@ -1,45 +1,45 @@
-import { Label } from "@radix-ui/react-label"
-import React from "react"
-import { Switch } from "@/components/ui/switch"
+import { Component } from "solid-js"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 
 interface SubscriptionToggleProps {
   isYearly: boolean
   onChange: (isYearly: boolean) => void
-  className?: string
+  class?: string
 }
 
-const SubscriptionToggle: React.FC<SubscriptionToggleProps> = ({
-  isYearly,
-  onChange,
-  className,
-}) => {
+const SubscriptionToggle: Component<SubscriptionToggleProps> = (props) => {
+  // Access props directly to maintain SolidJS reactivity (don't destructure!)
   return (
-    <div
-      className={cn("flex items-center justify-center space-x-4", className)}
-    >
-      <span
-        className={cn("text-sm", !isYearly && "font-semibold text-primary")}
+    <div class={cn("flex items-center justify-center", props.class)}>
+      <Tabs
+        value={props.isYearly ? "yearly" : "monthly"}
+        onChange={(value) => props.onChange(value === "yearly")}
+        class="w-auto"
       >
-        Monthly
-      </span>
-
-      <div className="flex items-center space-x-2">
-        <Switch
-          checked={isYearly}
-          onCheckedChange={onChange}
-          id="subscription-toggle"
-        />
-        <Label
-          htmlFor="subscription-toggle"
-          className={cn(
-            "text-sm cursor-pointer",
-            isYearly && "font-semibold text-primary"
-          )}
-        >
-          Annual (Save 20%)
-        </Label>
-      </div>
+        <TabsList class="bg-muted/50 p-1 rounded-lg">
+          <TabsTrigger
+            value="monthly"
+            class={cn(
+              "px-4 py-2 text-sm rounded-md transition-all",
+              "data-[selected]:bg-background data-[selected]:text-primary data-[selected]:font-semibold data-[selected]:shadow-sm",
+              "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            Monthly
+          </TabsTrigger>
+          <TabsTrigger
+            value="yearly"
+            class={cn(
+              "px-4 py-2 text-sm rounded-md transition-all",
+              "data-[selected]:bg-background data-[selected]:text-primary data-[selected]:font-semibold data-[selected]:shadow-sm",
+              "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            Annual (Save 20%)
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
     </div>
   )
 }

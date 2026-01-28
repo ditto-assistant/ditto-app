@@ -50,6 +50,129 @@
   - Modal windows automatically close when not needed, avoiding state persistence issues
 - **Component Composition**: UI built through composition of smaller components
 
+## State Management Patterns
+
+### Don't Merge Distinct Boolean States
+
+When two boolean conditions seem similar but have different sources or semantics, keep them as separate signals. Merging them into one boolean can hide important state distinctions.
+
+**Example**: Stream status tracking in `SendMessage.tsx`
+```typescript
+// ❌ Bad: One boolean hides important distinction
+const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
+// Problem: Can't tell if THIS device is streaming (has SSE) vs detected via polling
+
+// ✅ Good: Separate states for different sources
+const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)  // THIS device has SSE
+const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)  // UI loading state
+
+// Now query can stay enabled for polling when !isLocalStreamActive
+// even while isWaitingForResponse is true (detected stream from other device)
+enabled: !!authUser()?.uid && !isLocalStreamActive()
+```
+
+**When to split states**:
+- Different sources (local action vs polling vs SSE)
+- Different lifecycles (one resets on completion, other resets on navigation)
+- Different consumers need different behaviors based on the distinction
+
+## Solid Query
+
+- **Suspense by default**: Unlike React Query, Solid Query suspends automatically when accessing `.data` inside a Suspense boundary. Always guard `.data` access with `.isLoading` check to prevent unintended suspension:
+  ```typescript
+  // ❌ Triggers suspension - blocks entire component tree
+  const value = createMemo(() => query.data?.property)
+
+  // ✅ Safe - returns default while loading, no suspension
+  const value = createMemo(() => query.isLoading ? null : query.data?.property)
+  ```
+- **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`)
+- See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns
+
+### Hooks Requiring isLoading Guards
+
+The following hooks return query objects. When accessing `.data` or derived accessors in `createMemo`, always guard with `.isLoading` to prevent unintended Suspense:
+
+| Hook | Returns | Guard Pattern |
+|------|---------|---------------|
+| `useSubjectGraph` | `{ data, isLoading, error }` | `if (result.isLoading) return []` |
+| `useTopSubjects` | `{ subjects(), isLoading(), ... }` | `if (query.isLoading()) return []` |
+| `useMemorySearch` | Query with data | `if (query.isLoading) return fallback` |
+| `useDittoQuery` | Standard query | `if (query.isLoading) return fallback` |
+
+**Example from DesktopLayout.tsx (lines 117-136)**:
+```typescript
+// Guard .data access with .isLoading check to prevent Suspense from
+// blocking the entire layout
+const graphMemories = createMemo((): Memory[] => {
+  if (subjectGraphResult.isLoading) return []
+  const data = subjectGraphResult.data
+  if (!data) return []
+  return data.memories
+})
+```
+
+### useDittoQuery - Preferred Pattern for Data Fetching
+
+Use `useDittoQuery` from `@/lib/useDittoQuery` for all new data fetching hooks. It's a thin wrapper around `useQuery` that eliminates boilerplate:
+
+**Features:**
+- Auto-disabled until user is authenticated (configurable via `requiresAuth: false`)
+- Automatic userId in query key for cache isolation
+- Built-in Zod validation with type inference from schema
+- Uses `fetchWithDittoHeaders` for consistent auth headers
+
+**Basic Usage:**
+```typescript
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import { UserSchema } from "@/api/getUser"
+
+export function useUser() {
+  return useDittoQuery({
+    queryKey: "user",
+    url: (userId) => `/api/v2/users/${userId}`,
+    schema: UserSchema,
+    staleTime: 10 * 60 * 1000,
+  })
+}
+```
+
+**Public Endpoint (No Auth):**
+```typescript
+export function useSubscriptionTiers() {
+  return useDittoQuery({
+    queryKey: "subscriptionTiers",
+    url: "/api/v2/subscriptions",
+    schema: SubscriptionResponseSchema,
+    requiresAuth: false,
+  })
+}
+```
+
+**With Custom Enabled Logic:**
+```typescript
+export function useMemorySearch(searchTerm: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["memory-search", searchTerm()],
+    url: (userId) => `/api/v2/users/${userId}/memories/search?q=${encodeURIComponent(searchTerm())}`,
+    schema: MemorySearchResultSchema,
+    enabled: () => searchTerm().length >= 3,
+    fallback: { results: [], total: 0 },
+  })
+}
+```
+
+**Options Reference:**
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `queryKey` | `string \| unknown[]` | required | Cache key (userId auto-appended if auth required) |
+| `url` | `string \| (userId) => string` | required | API endpoint (relative paths prefixed with BASE_URL) |
+| `schema` | `ZodSchema` | required | Response validation schema |
+| `requiresAuth` | `boolean` | `true` | Whether to require authentication |
+| `enabled` | `boolean \| Accessor<boolean>` | auto | Additional enable condition |
+| `fallback` | `TData` | - | Value to return on validation failure |
+| `staleTime`, `gcTime`, etc. | - | - | Standard solid-query options |
+
 ## Code Style Guidelines
 
 - **Formatting**: 2 spaces, double quotes, ES5 trailing commas
@@ -63,6 +186,50 @@
 - **Components**: Keep components focused on a single responsibility
 - **Icons**: Use Lucide React for icons (`import { Icon } from "lucide-react"`)
 - **Toasts**: Use Sonner for toast notifications (`import { toast } from "sonner"`)
+
+## Accessibility
+
+**We always build with accessibility in mind.** Every component should be usable by everyone.
+
+- **Semantic HTML First**: Use proper elements (`<button>`, `<h1>`-`<h6>`, `<nav>`, `<main>`) over generic `<div>`s. Screen readers rely on semantic structure.
+- **Keyboard Navigation**: All interactive elements must be keyboard accessible. Use `tabindex`, `onKeyDown` handlers, and focus management.
+- **ARIA Attributes**: Add `aria-label`, `aria-expanded`, `aria-controls`, `aria-describedby` where semantic HTML isn't enough.
+- **Focus Indicators**: Never remove focus outlines without providing an alternative. Use `focus-visible:` utilities.
+- **Color Contrast**: Ensure text meets WCAG contrast ratios. Don't rely on color alone to convey meaning.
+- **Interactive Targets**: Buttons and links should have adequate touch/click targets (min 44x44px on mobile).
+
+```typescript
+// ❌ Inaccessible - div with click handler, no keyboard support
+<div onClick={handleClick}>Click me</div>
+
+// ✅ Accessible - semantic button with proper attributes
+<button onClick={handleClick} aria-expanded={isOpen}>
+  Click me
+</button>
+
+// ✅ Accessible - heading hierarchy for screen reader navigation
+<h3 class="text-lg font-bold">{title}</h3>  // Not <div class="text-lg font-bold">
+```
+
+## Styling Tips
+
+- **Tailwind v4 Gradient Syntax**: Use `bg-linear-to-r` (not `bg-gradient-to-r`) for gradients
+  ```typescript
+  // ❌ Old Tailwind v3 syntax
+  class="bg-gradient-to-r from-blue-500 to-blue-600"
+
+  // ✅ Tailwind v4 syntax
+  class="bg-linear-to-r from-blue-500 to-blue-600"
+  ```
+- **Button as Clickable Wrapper**: When using `<Button>` as a clickable container (not a styled button), use `variant="ghost"` with reset classes:
+  ```typescript
+  // ❌ Default Button adds bg-primary background
+  <Button class="w-full">...</Button>
+
+  // ✅ Ghost variant with reset for transparent clickable area
+  <Button variant="ghost" class="w-full p-0 h-auto">...</Button>
+  ```
+- **Full-Width Elements in Flex Containers**: Always add `w-full` to elements that should span full width, even in `flex-col` containers where stretch is default
 
 ## UI Migration Best Practices
 
@@ -81,3 +248,66 @@
   - Replace MUI and other UI libraries with shadcn/ui equivalents
   - Follow the pattern in components like ChatMessage.tsx and SendMessage.tsx for proper shadcn integration
   - For complex components, use existing custom components (e.g., Modal.tsx) rather than shadcn primitives
+
+## Chrome-Based Testing Guidelines
+
+When using Claude agent for browser-based testing, follow these guidelines for reliable debugging:
+
+### Use Console Logs Over Visual Inspection
+
+Due to the latency of the Claude agent taking screenshots and processing them, rely on `console.log` statements for precise debugging rather than visual inspection. Console logs provide:
+- Exact numeric values (e.g., `elementBottomInContainer: 15.953125`)
+- Timing information that screenshots miss
+- State at specific moments during streaming/animation
+
+```typescript
+// Add targeted logging for debugging
+console.log("[DEBUG] spacer created", {
+  spacerHeight,
+  elementBottom: targetElement.getBoundingClientRect().bottom,
+  containerTop: scrollContainer.getBoundingClientRect().top,
+})
+```
+
+### Hard Refresh Between Test Runs
+
+**Always use Cmd+Shift+R (hard refresh) between test runs** to rule out Vite HMR (Hot Module Replacement) issues.
+
+- Regular refresh may leave multiple module versions running simultaneously
+- HMR can cause misleading behavior that won't occur in production
+- If you see `?t=TIMESTAMP` in module URLs with different timestamps, HMR is causing issues
+- Hard refresh is more reliable than regular refresh for getting a clean slate
+
+**Common HMR pitfall**: A bug that appears during development (e.g., spacer recreation loops) may actually be an HMR artifact, not a production bug.
+
+### Screenshot Timing Matters
+
+For scroll behavior testing, capture screenshots **during streaming**, not after completion:
+- After streaming completes, animations settle and spacers collapse
+- The final state may look different from the mid-stream behavior you're testing
+- Use `getBoundingClientRect()` logging to verify positions during streaming
+
+### SolidJS Show Block Scope Issues
+
+Variables defined inside `<Show>` blocks get reset when the block re-renders:
+
+```typescript
+// ❌ Bad: hasScrolledInitially resets on each Show re-render
+<Show when={optimisticMessage()}>
+  {(() => {
+    let hasScrolledInitially = false  // Resets when optimisticMessage updates!
+    // ...
+  })()}
+</Show>
+
+// ✅ Good: Track at component level, survives re-renders
+let spacerCreatedForMessageId: string | null = null  // Outside Show block
+
+<Show when={optimisticMessage()}>
+  {(() => {
+    if (spacerCreatedForMessageId === currentMessageId) return  // Skip duplicate
+    spacerCreatedForMessageId = currentMessageId
+    // ...
+  })()}
+</Show>
+```

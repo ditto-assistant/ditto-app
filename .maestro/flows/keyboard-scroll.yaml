@@ -1,0 +1,102 @@
+# Keyboard + Scroll Interaction Test
+# Tests that scrolling works correctly when keyboard is open/closed
+#
+# Run: maestro test .maestro/flows/keyboard-scroll.yaml
+
+appId: com.apple.mobilesafari
+tags:
+  - keyboard
+  - scroll
+
+---
+
+- launchApp:
+    appId: com.apple.mobilesafari
+
+- runFlow:
+    file: _navigate-to-app.yaml
+
+# Login to the app
+- runFlow:
+    file: _login.yaml
+
+# Extra delay for app to fully load after login
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 3000
+
+- takeScreenshot: 01-initial-state
+
+# Test 1: Tap on input to open keyboard
+# The SendMessage input should be at the bottom
+- tapOn:
+    point: 50%, 90%
+
+- waitForAnimationToEnd
+
+# Extra delay for keyboard animation
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 1000
+
+- takeScreenshot: 02-keyboard-opened
+
+# Test 2: Try scrolling while keyboard is open (swipe up to scroll down)
+- swipe:
+    start: 50%, 50%
+    end: 50%, 30%
+    duration: 500
+
+- waitForAnimationToEnd
+
+- takeScreenshot: 03-scroll-with-keyboard
+
+# Test 3: Scroll up while keyboard open (swipe down)
+- swipe:
+    start: 50%, 30%
+    end: 50%, 50%
+    duration: 500
+
+- waitForAnimationToEnd
+
+- takeScreenshot: 04-scroll-up-with-keyboard
+
+# Test 4: Type some text
+- inputText: "Testing keyboard behavior"
+
+- takeScreenshot: 05-text-entered
+
+# Test 5: Dismiss keyboard (tap elsewhere on chat area)
+- tapOn:
+    point: 50%, 40%
+
+- waitForAnimationToEnd
+
+# Extra delay for keyboard dismiss animation
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 1000
+
+- takeScreenshot: 06-keyboard-dismissed
+
+# Test 6: Verify scrolling still works after keyboard dismissed
+- swipe:
+    start: 50%, 70%
+    end: 50%, 30%
+    duration: 800
+
+- waitForAnimationToEnd
+
+- takeScreenshot: 07-scroll-after-keyboard-dismissed
+
+- swipe:
+    start: 50%, 30%
+    end: 50%, 70%
+    duration: 800
+
+- waitForAnimationToEnd
+
+- takeScreenshot: 08-final-state

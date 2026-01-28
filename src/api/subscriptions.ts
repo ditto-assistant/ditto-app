@@ -1,53 +1,31 @@
-import { BASE_URL } from "@/firebaseConfig"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { Result } from "@/types/common"
+import { z } from "zod"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
-export interface SubscriptionPrice {
-  lookupKey: string
-  amount: number
-  currency: string
-  interval: "month" | "year"
-}
+const SubscriptionPriceSchema = z.object({
+  lookupKey: z.string(),
+  amount: z.number(),
+  currency: z.string(),
+  interval: z.enum(["month", "year"]),
+})
 
-export interface SubscriptionTier {
-  name: string
-  description: string
-  features: string[]
-  prices: SubscriptionPrice[]
-  mostPopular: boolean
-  planTier: number
-}
+const SubscriptionTierSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  features: z.array(z.string()),
+  prices: z.array(SubscriptionPriceSchema),
+  mostPopular: z.boolean(),
+  planTier: z.number(),
+})
 
-export interface SubscriptionResponse {
-  tiers: SubscriptionTier[]
-}
+export const SubscriptionResponseSchema = z.object({
+  tiers: z.array(SubscriptionTierSchema),
+})
 
-export async function getSubscriptionTiers(): Promise<
-  Result<SubscriptionResponse>
-> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => `${BASE_URL}/api/v2/subscriptions`,
-      {
-        method: "GET",
-        headers: { "Content-Type": "application/json" },
-      }
-    )
+export type SubscriptionTier = z.infer<typeof SubscriptionTierSchema>
 
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const data: SubscriptionResponse = await response.json()
-      return { ok: data }
-    } else {
-      return {
-        err: `Unable to fetch subscription tiers. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    console.error(error)
-    return { err: `Unable to fetch subscription tiers. Error: ${error}` }
-  }
+export function getSubscriptionTiers() {
+  return fetchDittoAPIOrThrow(
+    "/api/v2/subscriptions",
+    SubscriptionResponseSchema
+  )
 }

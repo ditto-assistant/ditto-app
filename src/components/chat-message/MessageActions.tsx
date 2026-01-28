@@ -1,5 +1,5 @@
-import { Copy, Network, Trash } from "lucide-react"
-import React from "react"
+import { Check, Copy, Network, Trash } from "lucide-solid"
+import { Component, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
@@ -8,94 +8,97 @@ import ReadAloudButton from "../ReadAloudButton"
 interface MessageActionsProps {
   isUser: boolean
   pairID: string
-  showSyncIndicator: boolean
   hideActions: {
     delete?: boolean
     memories?: boolean
   }
-  onCopy: () => void
+  isOptimistic?: boolean
+  onCopy: () => Promise<boolean>
   onDelete: () => void
   onShowMemories: () => void
 }
 
-const MessageActions: React.FC<MessageActionsProps> = ({
-  isUser,
-  pairID,
-  showSyncIndicator,
-  hideActions,
-  onCopy,
-  onDelete,
-  onShowMemories,
-}) => {
+const MessageActions: Component<MessageActionsProps> = (props) => {
+  const [copied, setCopied] = createSignal(false)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
+  const handleCopy = async () => {
+    triggerLightHaptic()
+    const success = await props.onCopy()
+    if (success) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    }
+  }
+
   return (
-    <div className={cn("flex flex-col gap-2 w-full", isUser && "items-end")}>
+    <div class={cn("flex flex-col gap-2 w-full", props.isUser && "items-end")}>
       <div
-        className={cn(
+        class={cn(
           "flex items-center gap-1.5",
-          isUser && "flex-row-reverse"
+          props.isUser && "flex-row-reverse"
         )}
       >
-        {/* Read Aloud button - for both user and bot messages */}
+        {/* Read Aloud button - disabled when optimistic */}
         <ReadAloudButton
-          pairID={pairID}
-          target={isUser ? "prompt" : "response"}
+          pairID={props.pairID}
+          target={props.isUser ? "prompt" : "response"}
           size="md"
           variant="ghost"
-          className="h-8 w-8"
+          class="h-8 w-8"
+          disabled={props.isOptimistic}
         />
 
+        {/* Copy button - always enabled, even when optimistic */}
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8 text-foreground/70 hover:bg-background/20"
-          onClick={() => {
-            triggerLightHaptic()
-            onCopy()
-          }}
-          aria-label="Copy message"
+          class="h-8 w-8 text-foreground/70 hover:bg-background/20"
+          onClick={handleCopy}
+          aria-label={copied() ? "Copied!" : "Copy message"}
         >
-          <Copy className="h-5 w-5" />
+          <Show when={copied()} fallback={<Copy class="h-5 w-5" />}>
+            <Check class="h-5 w-5 text-green-500" />
+          </Show>
         </Button>
 
-        {!hideActions.memories && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 text-foreground/70 hover:bg-background/20"
-            onClick={() => {
-              triggerLightHaptic()
-              onShowMemories()
-            }}
-            aria-label="Show memory graph"
-          >
-            <Network className="h-5 w-5" />
-          </Button>
-        )}
+        {/* Memories button - invisible when hidden, disabled when optimistic */}
+        <Button
+          variant="ghost"
+          size="icon"
+          class={cn(
+            "h-8 w-8 text-foreground/70 hover:bg-background/20",
+            props.hideActions.memories && "invisible",
+            props.isOptimistic && "opacity-40 pointer-events-none"
+          )}
+          onClick={() => {
+            triggerLightHaptic()
+            props.onShowMemories()
+          }}
+          disabled={props.hideActions.memories || props.isOptimistic}
+          aria-label="Show memory graph"
+        >
+          <Network class="h-5 w-5" />
+        </Button>
 
-        {!hideActions.delete && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className={cn(
-              "h-8 w-8 text-foreground/70 hover:bg-background/20",
-              showSyncIndicator
-                ? "opacity-50 cursor-not-allowed"
-                : "hover:text-destructive"
-            )}
-            onClick={() => {
-              if (!showSyncIndicator) {
-                triggerLightHaptic()
-                onDelete()
-              }
-            }}
-            disabled={showSyncIndicator}
-            aria-label="Delete message"
-          >
-            <Trash className="h-5 w-5" />
-          </Button>
-        )}
+        {/* Delete button - invisible when hidden, disabled when optimistic */}
+        <Button
+          variant="ghost"
+          size="icon"
+          class={cn(
+            "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-destructive",
+            props.hideActions.delete && "invisible",
+            props.isOptimistic && "opacity-40 pointer-events-none"
+          )}
+          onClick={() => {
+            triggerLightHaptic()
+            props.onDelete()
+          }}
+          disabled={props.hideActions.delete || props.isOptimistic}
+          aria-label="Delete message"
+        >
+          <Trash class="h-5 w-5" />
+        </Button>
       </div>
     </div>
   )

@@ -1,51 +1,62 @@
-import { createContext, ReactNode, useContext, useState } from "react"
-import { toast } from "sonner"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import {
+  Accessor,
+  createContext,
+  createEffect,
+  createRoot,
+  createSignal,
+  JSX,
+  Setter,
+  useContext,
+} from "solid-js"
+import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { getMemoryById } from "@/api/memories"
-import { waitForAuthReady } from "@/lib/fetch"
-import { useModal } from "./useModal"
+import { queryKeys } from "@/lib/queryKeys"
+import { withScrollPreservation } from "@/lib/scroll-preservation"
+import { useAuth } from "./useAuth"
+import { ModalId, useModal } from "./useModal"
 
-// Recursively filter out a memory by ID from a memories array
-const filterMemoryById = (memories: Memory[], idToRemove: string): Memory[] => {
-  return memories
-    .filter((memory) => memory.id !== idToRemove)
-    .map((memory) => {
-      if (memory.children && memory.children.length > 0) {
-        return {
-          ...memory,
-          children: filterMemoryById(memory.children, idToRemove),
-        }
-      }
-      return memory
-    })
-}
+const FIVE_MINUTES_MS = 5 * 60 * 1000
 
 interface MemoryNetworkContextType {
-  memories: Memory[]
-  setMemories: (memories: Memory[]) => void
-  currentRootMemory: Memory | null
-  setCurrentRootMemory: (memory: Memory | null) => void
-  loading: boolean
-  setLoading: (loading: boolean) => void
+  // Read-only accessors derived from queries
+  memories: Accessor<Memory[]>
+  pairDetails: Accessor<Record<string, ComprehensivePairDetails>>
+  loading: Accessor<boolean>
+  currentRootMemory: Accessor<Memory | null>
+
+  // Sidebar state (for widescreen mode)
+  // DesktopLayout reads this to show/hide sidebar
+  // showMemoryNetwork sets it to true, collapse button sets it to false
+  sidebarOpen: Accessor<boolean>
+  setSidebarOpen: Setter<boolean>
+
+  // Actions
+  setCurrentRootMemory: Setter<Memory | null>
   fetchMemories: (memory: Memory) => Promise<void>
   deleteMemory: (memoryId: string) => void
-  pairDetails: Record<string, ComprehensivePairDetails>
+
+  // Query utilities
+  refetch: () => void
 }
 
 const MemoryNetworkContext = createContext<
   MemoryNetworkContextType | undefined
 >(undefined)
 
-export function MemoryNetworkProvider({ children }: { children: ReactNode }) {
-  const [memories, setMemories] = useState<Memory[]>([])
-  const [loading, setLoading] = useState(false)
-  const [currentRootMemory, setCurrentRootMemory] = useState<Memory | null>(
+export function MemoryNetworkProvider(props: { children: JSX.Element }) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  const [currentRootMemory, setCurrentRootMemory] = createSignal<Memory | null>(
     null
   )
-  const [pairDetails, setPairDetails] = useState<
-    Record<string, ComprehensivePairDetails>
-  >({})
+
+  // Sidebar open state for widescreen mode
+  // Directly controlled by showMemoryNetwork (opens) and DesktopLayout (closes)
+  const [sidebarOpen, setSidebarOpen] = createSignal(true)
 
   function collectPairIds(root: Memory, children: Memory[]): string[] {
     const ids = new Set<string>()
@@ -58,106 +69,193 @@ export function MemoryNetworkProvider({ children }: { children: ReactNode }) {
     return Array.from(ids)
   }
 
+  // Primary query: Fetch memories for a given root memory
+  const memoriesQuery = useQuery<
+    { memories: Memory[]; pairIds: string[] },
+    Error
+  >(() => ({
+    queryKey: queryKeys.memoryNetwork.memories(currentRootMemory()?.id ?? ""),
+    queryFn: async () => {
+      const rootMemory = currentRootMemory()
+      if (!rootMemory || !user()?.uid) {
+        return { memories: [] as Memory[], pairIds: [] as string[] }
+      }
+      const memoriesResponse = await getMemoryById(rootMemory.id, {
+        stripImages: false,
+      })
+      const fetched = memoriesResponse
+      const allPairIds = collectPairIds(rootMemory, fetched)
+      return { memories: fetched, pairIds: allPairIds }
+    },
+    enabled: !!currentRootMemory()?.id && !!user()?.uid,
+    staleTime: FIVE_MINUTES_MS,
+  }))
+
+  // Dependent query: Fetch pair details after memories load
+  const pairDetailsQuery = useQuery<
+    Record<string, ComprehensivePairDetails>,
+    Error
+  >(() => ({
+    queryKey: queryKeys.memoryNetwork.pairDetails(
+      memoriesQuery.data?.pairIds ?? []
+    ),
+    queryFn: async () => {
+      const pairIds = memoriesQuery.data?.pairIds
+      if (!pairIds || pairIds.length === 0 || !user()?.uid) {
+        return {} as Record<string, ComprehensivePairDetails>
+      }
+
+      const detailsResp = await getComprehensivePairDetails({
+        pairIDs: pairIds,
+      })
+      if (detailsResp.err) throw new Error(detailsResp.err)
+      return detailsResp.ok || {}
+    },
+    enabled: !!memoriesQuery.data?.pairIds?.length && !!user()?.uid,
+    staleTime: FIVE_MINUTES_MS,
+  }))
+
+  // Error handling via effect
+  createEffect(() => {
+    const memError = memoriesQuery.error
+    const pairError = pairDetailsQuery.error
+
+    if (memError) {
+      console.error("Error fetching memories:", memError)
+      toast.error(`Failed to load memory network: ${memError.message}`)
+    }
+    if (pairError) {
+      console.error("Error fetching pair details:", pairError)
+      toast.error(`Failed to load pair details: ${pairError.message}`)
+    }
+  })
+
+  // Derived state from queries
+  const memories = () => memoriesQuery.data?.memories ?? []
+  const pairDetails = () => pairDetailsQuery.data ?? {}
+
+  // Loading state derived from queries
+  const loading = () => {
+    // Only show loading if we have a root memory set (otherwise we're idle)
+    if (!currentRootMemory()) return false
+    return memoriesQuery.isPending || pairDetailsQuery.isPending
+  }
+
+  // fetchMemories sets the root memory and returns a Promise that resolves when queries complete
+  // This maintains backward compatibility with consumers like DesktopLayout that use .catch()
+  // Uses reactive tracking instead of polling for efficiency (see solid-query patterns)
+  const fetchMemories = (memory: Memory): Promise<void> => {
+    setCurrentRootMemory(memory)
+
+    return new Promise((resolve, reject) => {
+      // Use createRoot to create a disposable reactive scope
+      // The effect inside will re-run when query states change
+      createRoot((dispose) => {
+        createEffect(() => {
+          // Track query states reactively - effect re-runs when these change
+          const memPending = memoriesQuery.isPending
+          const pairPending = pairDetailsQuery.isPending
+          const memError = memoriesQuery.error
+          const pairError = pairDetailsQuery.error
+
+          // Only act when queries are no longer pending
+          if (!memPending && !pairPending) {
+            // Check for errors first
+            if (memError) {
+              dispose()
+              reject(memError)
+              return
+            }
+            if (pairError) {
+              dispose()
+              reject(pairError)
+              return
+            }
+
+            // All complete and no errors
+            dispose()
+            resolve()
+          }
+        })
+      })
+    })
+  }
+
+  // Delete memory with cache invalidation
+  const deleteMemory = (memoryId: string) => {
+    if (currentRootMemory()?.id === memoryId) {
+      // Clear root memory - this will disable queries
+      setCurrentRootMemory(null)
+    }
+
+    // Invalidate the memory network cache to force refetch
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.memoryNetwork.all,
+    })
+  }
+
+  // Refetch function for manual cache invalidation
+  const refetch = () => {
+    queryClient.invalidateQueries({
+      queryKey: queryKeys.memoryNetwork.all,
+    })
+  }
+
   return (
     <MemoryNetworkContext.Provider
       value={{
         memories,
-        setMemories,
-        currentRootMemory,
-        setCurrentRootMemory,
-        loading,
-        setLoading,
         pairDetails,
-        deleteMemory: (memoryId: string) => {
-          setMemories((prevMemories) =>
-            filterMemoryById(prevMemories, memoryId)
-          )
-          if (currentRootMemory?.id === memoryId) {
-            setCurrentRootMemory(null)
-            setMemories([])
-            setPairDetails({})
-          }
-        },
-        fetchMemories: async (memory) => {
-          try {
-            // Don't set loading here - it's already set by showMemoryNetwork
-            setCurrentRootMemory(memory)
-
-            const user = await waitForAuthReady()
-            if (!user) throw new Error("User not authenticated")
-
-            // Use the V3 GET endpoint for pairID lookup (browser cacheable)
-            const memoriesResponse = await getMemoryById(user.uid, memory.id, {
-              stripImages: false,
-            })
-            if (memoriesResponse.err) throw new Error(memoriesResponse.err)
-
-            const fetched = memoriesResponse.ok || []
-            setMemories(fetched)
-
-            const allPairIds = collectPairIds(memory, fetched)
-            if (allPairIds.length > 0) {
-              const detailsResp = await getComprehensivePairDetails({
-                pairIDs: allPairIds,
-              })
-              if (detailsResp.err) throw new Error(detailsResp.err)
-              setPairDetails(detailsResp.ok || {})
-            } else {
-              setPairDetails({})
-            }
-          } catch (error: unknown) {
-            console.error("Error fetching memories:", error)
-            toast.error(
-              `Failed to load memory network: ${error instanceof Error ? error.message : "Unknown error"}`
-            )
-            setMemories([])
-            setPairDetails({})
-          } finally {
-            setLoading(false)
-          }
-        },
+        loading,
+        currentRootMemory,
+        sidebarOpen,
+        setSidebarOpen,
+        setCurrentRootMemory,
+        fetchMemories,
+        deleteMemory,
+        refetch,
       }}
     >
-      {children}
+      {props.children}
     </MemoryNetworkContext.Provider>
   )
 }
 
-export function useMemoryNetwork() {
+export function createMemoryNetwork() {
   const context = useContext(MemoryNetworkContext)
   if (context === undefined) {
     throw new Error(
-      "useMemoryNetwork must be used within a MemoryNetworkProvider"
+      "createMemoryNetwork must be used within a MemoryNetworkProvider"
     )
   }
   const { createOpenHandler, createCloseHandler } = useModal()
-  const openModal = createOpenHandler("memoryNetwork")
-  const closeModal = createCloseHandler("memoryNetwork")
+  const openModal = createOpenHandler(ModalId.memories)
+  const closeModal = createCloseHandler(ModalId.memories)
 
-  const showMemoryNetwork = async (message: Memory) => {
+  const showMemoryNetwork = (message: Memory) => {
     try {
-      // Check if we're in widescreen mode using matchMedia (same as useMediaQuery)
-      // This avoids scrollbar width inconsistencies with window.innerWidth
+      // Check if we're in widescreen mode at click time (one-shot check, NOT reactive)
       const isWidescreen = window.matchMedia("(min-width: 1280px)").matches
 
-      // Set loading and set root memory immediately
-      context.setLoading(true)
+      // Set the root memory to display
       context.setCurrentRootMemory(message)
 
-      // Only open modal if not in widescreen mode (widescreen shows sidebar instead)
-      if (!isWidescreen) {
+      if (isWidescreen) {
+        // Open sidebar in widescreen mode with scroll preservation
+        // No-op if already open (SolidJS signals don't trigger when value unchanged)
+        withScrollPreservation(() => context.setSidebarOpen(true))
+      } else {
+        // Open modal in mobile/tablet mode
         openModal()
       }
 
-      // Fetch data in background
-      await context.fetchMemories(message)
+      // Trigger the data fetch
+      context.fetchMemories(message)
     } catch (error: unknown) {
       console.error("Error showing memory network:", error)
       toast.error(
         `Failed to show memory network: ${error instanceof Error ? error.message : "Unknown error"}`
       )
-      // Ensure loading is stopped on error
-      context.setLoading(false)
     }
   }
 
@@ -167,3 +265,6 @@ export function useMemoryNetwork() {
     closeMemoryNetwork: closeModal,
   }
 }
+
+// Export as useMemoryNetwork for backward compatibility
+export const useMemoryNetwork = createMemoryNetwork

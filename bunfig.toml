@@ -1,9 +1,12 @@
 # Bun configuration
 # See: https://bun.sh/docs/runtime/bunfig
 
+# Note: Primary test runner is vitest (see vite.config.ts)
+# This bun:test config is kept for compatibility but vitest is preferred
+
 [test]
-# Preload test setup - this registers happy-dom and mocks before tests run
-preload = ["./src/test-setup.ts"]
+# Use browser conditions for SolidJS module resolution
+conditions = ["browser"]
 
 # Timeout for tests (default is 5000ms)
 timeout = 10000

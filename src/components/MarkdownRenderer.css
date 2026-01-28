@@ -26,7 +26,8 @@
 
 /* Memory link styling - Notion-inspired */
 .markdown-content a.memory-link,
-.markdown-content button.memory-link {
+.markdown-content button.memory-link,
+.markdown-content button.memory-link-button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -45,7 +46,8 @@
 }
 
 .markdown-content a.memory-link:hover,
-.markdown-content button.memory-link:hover {
+.markdown-content button.memory-link:hover,
+.markdown-content button.memory-link-button:hover {
   background-color: var(--muted);
   border-color: var(--text-link);
   opacity: 1;
@@ -53,26 +55,61 @@
 }
 
 .markdown-content a.memory-link .memory-link-icon,
-.markdown-content button.memory-link .memory-link-icon {
+.markdown-content button.memory-link .memory-link-icon,
+.markdown-content button.memory-link-button .memory-link-icon {
   flex-shrink: 0;
   opacity: 0.7;
   transition: opacity 0.2s ease;
 }
 
 .markdown-content a.memory-link:hover .memory-link-icon,
-.markdown-content button.memory-link:hover .memory-link-icon {
+.markdown-content button.memory-link:hover .memory-link-icon,
+.markdown-content button.memory-link-button:hover .memory-link-icon {
   opacity: 1;
+}
+
+/* Loading state for memory link button */
+.markdown-content button.memory-link-button.loading {
+  opacity: 0.7;
+  cursor: wait;
+  pointer-events: none;
+}
+
+/* Spinner animation for memory link loading */
+.markdown-content button.memory-link-button.loading .memory-link-icon {
+  display: none;
+}
+
+.markdown-content button.memory-link-button.loading::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: memory-link-spin 0.6s linear infinite;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+@keyframes memory-link-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* Dark mode memory link styling */
 .dark .markdown-content a.memory-link,
-.dark .markdown-content button.memory-link {
+.dark .markdown-content button.memory-link,
+.dark .markdown-content button.memory-link-button {
   background-color: var(--muted);
   border-color: var(--border);
 }
 
 .dark .markdown-content a.memory-link:hover,
-.dark .markdown-content button.memory-link:hover {
+.dark .markdown-content button.memory-link:hover,
+.dark .markdown-content button.memory-link-button:hover {
   background-color: var(--muted);
   border-color: var(--text-link);
 }
@@ -282,6 +319,48 @@
   border-radius: 4px;
   overflow: hidden;
   position: relative;
+  /* Placeholder background while loading */
+  background-color: var(--muted);
+  min-height: 100px;
+}
+
+/* Lazy-loaded image placeholder styling */
+.markdown-image {
+  opacity: 0;
+  transition: opacity 0.3s ease-in-out;
+}
+
+.markdown-image.loaded {
+  opacity: 1;
+}
+
+/* Placeholder shimmer effect while image loads */
+.image-container::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--muted-foreground / 10) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: image-shimmer 1.5s infinite;
+  z-index: 0;
+}
+
+.image-container:has(.loaded)::before {
+  display: none;
+}
+
+@keyframes image-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 /* Special placeholder styling for image containers on iOS */
@@ -299,17 +378,33 @@
 
 .markdown-image {
   max-width: 100%;
-  max-height: 300px;
-  border-radius: 4px;
+  width: auto;
+  height: auto;
+  max-height: 50vh; /* Use viewport height for responsive sizing */
+  border-radius: 8px;
   cursor: pointer;
   transition: transform 0.2s ease;
   display: block; /* Prevents inline spacing issues */
+  object-fit: contain;
 
   /* Add GPU acceleration and rendering optimizations */
   transform: translateZ(0);
   -webkit-transform: translateZ(0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+}
+
+/* Responsive breakpoints for image sizing */
+@media (max-width: 768px) {
+  .markdown-image {
+    max-height: 40vh;
+  }
+}
+
+@media (max-width: 480px) {
+  .markdown-image {
+    max-height: 35vh;
+  }
 }
 
 /* Simpler iOS fixes that don't break interactivity */
@@ -320,11 +415,13 @@
     transform: translateZ(0);
     /* Make images more responsive to taps */
     -webkit-tap-highlight-color: transparent;
+    /* iOS-specific max-height */
+    max-height: 35vh;
   }
 
   /* Ensure image container is stable */
   .image-container {
-    min-height: 100px; /* Simple minimum height */
+    min-height: 50px; /* Reduced minimum height */
   }
 }
 
@@ -337,20 +434,29 @@
   position: relative;
   margin: 12px 0;
   width: 100%;
+  max-width: 100%;
   display: block;
   border-radius: 6px;
   overflow: hidden;
   background-color: var(--more-muted);
+  /* Prevent content from breaking out */
+  box-sizing: border-box;
 }
 
 .code-container {
-  width: 100%;
   overflow-x: auto; /* Enable horizontal scrolling */
+  overflow-y: hidden;
   display: block !important; /* Override inline code display property */
   border-radius: 6px;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb-color) transparent;
   background-color: var(--more-muted);
+  box-sizing: border-box;
+  /* Enable smooth touch scrolling on mobile */
+  -webkit-overflow-scrolling: touch;
+  /* Critical: allow container to shrink and enable scroll */
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Fix for iOS code block font size */
@@ -404,19 +510,21 @@
   z-index: 10;
 }
 
-/* Override SyntaxHighlighter styles for horizontal scrolling */
+/* Override styles for horizontal scrolling */
 .code-container pre {
   white-space: pre !important; /* Ensure pre preserves whitespace */
-  overflow-x: visible !important; /* Let parent container handle scrolling */
-  min-width: min-content; /* Ensure content takes at least its minimum width */
+  overflow: visible; /* Let parent container handle scrolling */
   display: block !important;
+  margin: 0;
+  padding: 16px;
+  background: transparent !important;
+  width: max-content; /* Allow pre to expand for scroll */
+  min-width: 100%; /* But at least fill container */
 }
 
-/* SyntaxHighlighter renders multiple nested divs, ensure they don't interfere with scrolling */
-.code-container > div {
-  min-width: min-content !important; /* Ensure content doesn't shrink below its natural width */
-  max-width: none !important; /* Let parent container constrain width */
-  overflow: visible !important; /* Let the parent container handle scrolling */
+.code-container code {
+  white-space: pre;
+  display: block;
 }
 
 /* Ensure SyntaxHighlighter displays as block */

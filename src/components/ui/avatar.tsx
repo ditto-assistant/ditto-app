@@ -1,49 +1,49 @@
-import * as AvatarPrimitive from "@radix-ui/react-avatar"
-import * as React from "react"
+import { Image as ImagePrimitive } from "@kobalte/core/image"
+import { ComponentProps, JSX, splitProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
-function Avatar({
-  className,
-  ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Root>) {
+// Avatar wraps Kobalte's Image which provides the context
+// Using splitProps to prevent class from being overwritten by spread
+function Avatar(
+  props: ComponentProps<typeof ImagePrimitive> & { children?: JSX.Element }
+) {
+  const [local, rest] = splitProps(props, ["class", "children"])
   return (
-    <AvatarPrimitive.Root
+    <ImagePrimitive
       data-slot="avatar"
-      className={cn(
-        "relative flex size-8 shrink-0 overflow-hidden rounded-full",
-        className
+      class={cn(
+        "relative flex h-8 w-8 shrink-0 overflow-hidden rounded-full",
+        local.class
       )}
-      {...props}
-    />
+      {...rest}
+    >
+      {local.children}
+    </ImagePrimitive>
   )
 }
 
-function AvatarImage({
-  className,
-  ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Image>) {
+function AvatarImage(props: ComponentProps<typeof ImagePrimitive.Img>) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
-    <AvatarPrimitive.Image
+    <ImagePrimitive.Img
       data-slot="avatar-image"
-      className={cn("aspect-square size-full", className)}
-      {...props}
+      class={cn("aspect-square size-full", local.class)}
+      {...rest}
     />
   )
 }
 
-function AvatarFallback({
-  className,
-  ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Fallback>) {
+function AvatarFallback(props: ComponentProps<typeof ImagePrimitive.Fallback>) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
-    <AvatarPrimitive.Fallback
+    <ImagePrimitive.Fallback
       data-slot="avatar-fallback"
-      className={cn(
+      class={cn(
         "bg-muted flex size-full items-center justify-center rounded-full",
-        className
+        local.class
       )}
-      {...props}
+      {...rest}
     />
   )
 }

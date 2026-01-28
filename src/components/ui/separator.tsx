@@ -1,26 +1,19 @@
-"use client"
-
-import * as SeparatorPrimitive from "@radix-ui/react-separator"
-import * as React from "react"
-
+import { Separator as SeparatorPrimitive } from "@kobalte/core/separator"
+import { ComponentProps, splitProps } from "solid-js"
 import { cn } from "@/lib/utils"
 
-function Separator({
-  className,
-  orientation = "horizontal",
-  decorative = true,
-  ...props
-}: React.ComponentProps<typeof SeparatorPrimitive.Root>) {
+function Separator(props: ComponentProps<typeof SeparatorPrimitive>) {
+  const [local, rest] = splitProps(props, ["class", "orientation"])
+  const orientation = local.orientation ?? "horizontal"
   return (
-    <SeparatorPrimitive.Root
+    <SeparatorPrimitive
       data-slot="separator-root"
-      decorative={decorative}
       orientation={orientation}
-      className={cn(
+      class={cn(
         "bg-border shrink-0 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px",
-        className
+        local.class
       )}
-      {...props}
+      {...rest}
     />
   )
 }

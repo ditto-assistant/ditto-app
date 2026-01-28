@@ -9,20 +9,6 @@ export function getUserTimezoneOffset(): number {
 }
 
 /**
- * Validate content types for attachments
- */
-export const SUPPORTED_CONTENT_TYPES = {
-  IMAGE: ["image/png", "image/jpeg", "image/webp", "image/gif"],
-  DOCUMENT: ["application/pdf"],
-  AUDIO: ["audio/wav", "audio/mp3", "audio/mpeg"],
-} as const
-
-export type SupportedContentType =
-  | (typeof SUPPORTED_CONTENT_TYPES.IMAGE)[number]
-  | (typeof SUPPORTED_CONTENT_TYPES.DOCUMENT)[number]
-  | (typeof SUPPORTED_CONTENT_TYPES.AUDIO)[number]
-
-/**
  * Format timestamp for display in chat messages
  * Shows different formats based on how recent the timestamp is:
  * - Less than 24 hours: time only (HH:MM)
@@ -52,5 +38,74 @@ export function formatChatTimestamp(timestamp: number | Date): string {
       " " +
       date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     )
+  }
+}
+
+/**
+ * Format seconds to MM:SS display format for media players
+ * Used in audio/video controls for time display
+ */
+export function formatMediaTime(seconds: number): string {
+  if (!isFinite(seconds) || isNaN(seconds)) return "0:00"
+  const mins = Math.floor(seconds / 60)
+  const secs = Math.floor(seconds % 60)
+  return `${mins}:${secs.toString().padStart(2, "0")}`
+}
+
+/**
+ * Format a timestamp string for display
+ * Returns empty string for null/invalid timestamps
+ */
+export function formatTimestamp(timestamp: string | null): string {
+  if (!timestamp) return ""
+  try {
+    return new Date(timestamp).toLocaleString()
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * Format a date string with full details
+ * Returns "Unknown" for null/invalid dates
+ * Format: "Jan 15, 2024, 02:30 PM"
+ */
+export function formatDateTime(
+  dateString: string | null,
+  fallback = "Unknown"
+): string {
+  if (!dateString) return fallback
+  try {
+    return new Date(dateString).toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+  } catch {
+    return fallback
+  }
+}
+
+/**
+ * Format a date string without year
+ * Returns "Never" for null/invalid dates
+ * Format: "Jan 15, 02:30 PM"
+ */
+export function formatShortDateTime(
+  dateString: string | null,
+  fallback = "Never"
+): string {
+  if (!dateString) return fallback
+  try {
+    return new Date(dateString).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+  } catch {
+    return fallback
   }
 }

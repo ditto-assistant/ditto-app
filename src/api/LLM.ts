@@ -1,24 +1,19 @@
+import { z } from "zod"
 import { getToken } from "@/api/auth"
 import { routes } from "@/firebaseConfig"
 import { getDeviceID } from "@/lib/deviceId"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchEventSource } from "@/lib/fetch-event-source"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
+import { PromptContentType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
 
 type TextCallback = (text: string) => void
 
-// Prompt V2 content payload to mirror backend types.Content minimally
-type PromptV2ContentType =
-  | "text"
-  | "image"
-  | "application/pdf"
-  | "audio/wav"
-  | "audio/mp3"
-
 export interface PromptV2Content {
-  type: PromptV2ContentType
+  type: PromptContentType
   content: string
 }
 
@@ -30,61 +25,28 @@ export interface ToolCallInfo {
 }
 
 // Cancel an active prompt streaming request
-export async function cancelPrompt(): Promise<boolean> {
+export async function cancelPrompt() {
   try {
-    const response = await fetchWithDittoHeaders(
-      (userID) => routes.promptStop(userID),
+    await fetchDittoAPIOrThrow(
+      (userId) => `/api/v2/users/${userId}/prompt/stop`,
+      z.void(),
       { method: "POST" }
     )
-
-    if (response.status === 401) {
-      throw new Error("User not logged in")
-    }
-
-    if (response.status === 404) {
-      console.log("🛑 [LLM] No active stream to cancel")
-      return false
-    }
-
-    if (!response.ok) {
-      throw new Error(
-        `Failed to cancel prompt: ${response.status} ${response.statusText}`
-      )
-    }
-
-    console.log("🛑 [LLM] Prompt stream cancelled successfully")
     return true
-  } catch (error) {
-    console.error("🛑 [LLM] Error cancelling prompt:", error)
+  } catch {
+    // 404 (no active prompt) or any error - return false
     return false
   }
 }
 
-// Get stream status for a user
-export async function getStreamStatus(
-  userID: string
-): Promise<{ isStreaming: boolean }> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => routes.promptStatus(userID),
-      { method: "GET" }
-    )
+// Get stream status for cross-device sync
+const StreamStatusSchema = z.object({ isStreaming: z.boolean() })
 
-    if (response.status === 401) {
-      throw new Error("User not logged in")
-    }
-
-    if (!response.ok) {
-      throw new Error(
-        `Failed to get stream status: ${response.status} ${response.statusText}`
-      )
-    }
-
-    return await response.json()
-  } catch (error) {
-    console.error("🔄 [LLM] Error getting stream status:", error)
-    throw error
-  }
+export async function getStreamStatus(userID: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${userID}/prompt/status`,
+    StreamStatusSchema
+  )
 }
 
 // New simplified V2 caller that builds and sends `input` array (types.Content shape)
@@ -108,7 +70,8 @@ export async function prompt(opts: {
       timestamp?: string
     }>
   }) => void
-  personalitySummary: string
+  // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
+  personalitySummary?: string
   memoryStats?: string
 }): Promise<string> {
   const deviceID = getDeviceID()
@@ -121,10 +84,12 @@ export async function prompt(opts: {
   if (!tok.ok) throw new Error("Unable to get token")
 
   try {
+    // Backend now fetches personalitySummary and memoryStats concurrently
+    // See backend/pkg/api/v2/chatv2.go for the errgroup implementation
     const body = {
       userID: tok.ok.userID,
       input: opts.input,
-      personalitySummary: opts.personalitySummary,
+      personalitySummary: opts.personalitySummary ?? "",
       timezoneOffset,
       deviceID,
       memoryStats: opts.memoryStats ?? "",

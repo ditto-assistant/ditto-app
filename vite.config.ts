@@ -1,16 +1,28 @@
+/// <reference types="vitest/config" />
 import tailwindcss from "@tailwindcss/vite"
-import react from "@vitejs/plugin-react"
 import { resolve } from "path"
-import { defineConfig } from "vite"
 import { VitePWA } from "vite-plugin-pwa"
+import solidPlugin from "vite-plugin-solid"
+import { defineConfig } from "vitest/config"
 
 export default defineConfig({
+  test: {
+    environment: "jsdom",
+    globals: true,
+    setupFiles: ["./src/test-setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
+    // Ensure solid-js uses browser build
+    deps: {
+      optimizer: {
+        web: {
+          include: ["solid-js", "@solidjs/router"],
+        },
+      },
+    },
+  },
   plugins: [
-    // MillionLint.vite({
-    //   enabled: true,
-    // }),
     tailwindcss(),
-    react({ babel: { plugins: ["babel-plugin-react-compiler"] } }),
+    solidPlugin(),
     VitePWA({
       registerType: "prompt",
       injectRegister: false,
@@ -18,7 +30,8 @@ export default defineConfig({
         name: "Ditto",
         short_name: "Ditto",
         description: "Hey Ditto!",
-        theme_color: "#000000",
+        theme_color: "#121212",
+        background_color: "#ffffff",
         icons: [
           {
             src: "icons/round/favicon-16x16.png",
@@ -169,19 +182,20 @@ export default defineConfig({
     exclude: [],
   },
   optimizeDeps: {
+    // Exclude packages with JSX that need Solid's transform (not esbuild's React transform)
+    exclude: ["@solidjs/router", "@kobalte/core"],
+    // Include CommonJS packages that need ESM conversion (used by solid-markdown)
     include: [
-      "react",
-      "react-dom",
-      "react-router",
-      "firebase/app",
-      "firebase/auth",
-      "firebase/storage",
+      "debug",
+      "extend",
+      "bail",
+      "is-plain-obj",
+      "trough",
+      "vfile",
+      "unified",
+      "micromark",
+      "style-to-object",
+      "inline-style-parser",
     ],
-    esbuildOptions: {
-      loader: {
-        ".js": "jsx",
-        ".ts": "tsx",
-      },
-    },
   },
 })

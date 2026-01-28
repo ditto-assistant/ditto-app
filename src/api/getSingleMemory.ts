@@ -1,39 +1,27 @@
-import { Memory } from "@/api/getMemories"
-import { BASE_URL } from "@/firebaseConfig"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { Result } from "@/types/common"
+import { z } from "zod"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
-export async function fetchSingleMemory(
-  userID: string,
-  pairID: string
-): Promise<Result<Memory>> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      () => `${BASE_URL}/api/v2/users/${userID}/conversations/${pairID}`
+// Schema for single memory response from GET /api/v2/users/{user_id}/conversations/{pair_id}
+const SingleMemorySchema = z.object({
+  id: z.string(),
+  timestamp: z.coerce.date(),
+  input: z.array(z.any()).optional(),
+  output: z.array(z.any()).optional(),
+  seedMemories: z
+    .array(
+      z.object({
+        pairID: z.string(),
+        parent: z.string().optional(),
+        preview: z.string().optional(),
+        timestamp: z.string().optional(),
+      })
     )
+    .optional(),
+})
 
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (!response.ok) {
-      // Try to read error message from response body
-      let errorMessage = `Unable to retrieve memory. Error: ${response.status}`
-      try {
-        const errorText = await response.text()
-        if (errorText) {
-          errorMessage = errorText.trim()
-        }
-      } catch {
-        // If we can't read the body, use the default message
-      }
-      return { err: errorMessage }
-    }
-
-    const data = (await response.json()) as Memory
-    return { ok: data }
-  } catch (error) {
-    console.error(error)
-    return { err: `Unable to retrieve memory. Error: ${error}` }
-  }
+export function fetchSingleMemory(pairID: string) {
+  return fetchDittoAPIOrThrow(
+    (userID) => `/api/v2/users/${userID}/conversations/${pairID}`,
+    SingleMemorySchema
+  )
 }

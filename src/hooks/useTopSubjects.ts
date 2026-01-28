@@ -1,0 +1,113 @@
+import { useInfiniteQuery, useQueryClient } from "@tanstack/solid-query"
+import { getTopSubjects } from "@/api/kg"
+import { Subject } from "@/types/common"
+import { useAuth } from "./useAuth"
+
+const ONE_HOUR_MS = 1000 * 60 * 60
+const PAGE_SIZE = 15
+
+export interface TopSubjectsResult {
+  /** All loaded subjects (flattened from all pages) */
+  subjects: () => Subject[]
+  /** Just the first page (top 15) for AI context */
+  topSubjects: () => Subject[]
+  /** Whether the initial load is in progress (fetching with no cache) */
+  isLoading: () => boolean
+  /** Whether query is pending (no data yet, including when disabled/waiting for auth) */
+  isPending: () => boolean
+  /** Whether fetching more pages */
+  isFetchingNextPage: () => boolean
+  /** Whether there are more pages to fetch */
+  hasNextPage: () => boolean
+  /** Fetch the next page of subjects */
+  fetchNextPage: () => void
+  /** Error message if any */
+  error: () => string | null
+  /** Refetch the subjects */
+  refetch: () => void
+  /** Update a subject in the cache without refetching */
+  updateSubjectInCache: (
+    subjectId: string,
+    updates: Partial<Pick<Subject, "subjectText" | "description">>
+  ) => void
+}
+
+/**
+ * Single source of truth for top subjects.
+ * Uses infinite query for pagination support.
+ * Both the sidebar list and AI context derive from this.
+ */
+export function useTopSubjects(): TopSubjectsResult {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  const query = useInfiniteQuery(() => ({
+    queryKey: ["top-subjects", user()?.uid],
+    queryFn: async ({ pageParam = 0 }) => {
+      if (!user()?.uid) {
+        return { results: [] as Subject[], nextOffset: null }
+      }
+      const result = await getTopSubjects({
+        limit: PAGE_SIZE,
+        offset: pageParam,
+      })
+      const subjects = result.results ?? []
+      return {
+        results: subjects,
+        nextOffset:
+          subjects.length === PAGE_SIZE ? pageParam + PAGE_SIZE : null,
+      }
+    },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.nextOffset,
+    enabled: !!user()?.uid,
+    staleTime: ONE_HOUR_MS,
+    gcTime: ONE_HOUR_MS,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  }))
+
+  const updateSubjectInCache = (
+    subjectId: string,
+    updates: Partial<Pick<Subject, "subjectText" | "description">>
+  ) => {
+    const uid = user()?.uid
+    if (!uid) return
+
+    queryClient.setQueryData(
+      ["top-subjects", uid],
+      (
+        oldData:
+          | { pages: { results: Subject[]; nextOffset: number | null }[] }
+          | undefined
+      ) => {
+        if (!oldData) return oldData
+        return {
+          ...oldData,
+          pages: oldData.pages.map((page) => ({
+            ...page,
+            results: page.results.map((subject) =>
+              subject.id === subjectId ? { ...subject, ...updates } : subject
+            ),
+          })),
+        }
+      }
+    )
+  }
+
+  return {
+    // All subjects from all loaded pages
+    subjects: () => query.data?.pages.flatMap((page) => page.results) ?? [],
+    // Just the first page (top 15) for AI context
+    topSubjects: () => query.data?.pages[0]?.results ?? [],
+    isLoading: () => query.isLoading,
+    isPending: () => query.isPending,
+    isFetchingNextPage: () => query.isFetchingNextPage,
+    hasNextPage: () => !!query.hasNextPage,
+    fetchNextPage: () => query.fetchNextPage(),
+    error: () => (query.error ? query.error.message : null),
+    refetch: () => query.refetch(),
+    updateSubjectInCache,
+  }
+}

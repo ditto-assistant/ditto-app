@@ -1,30 +1,39 @@
-import * as CollapsiblePrimitive from "@radix-ui/react-collapsible"
+import { Collapsible as CollapsiblePrimitive } from "@kobalte/core/collapsible"
+import { ComponentProps, JSX } from "solid-js"
 
-function Collapsible({
-  ...props
-}: React.ComponentProps<typeof CollapsiblePrimitive.Root>) {
-  return <CollapsiblePrimitive.Root data-slot="collapsible" {...props} />
-}
-
-function CollapsibleTrigger({
-  ...props
-}: React.ComponentProps<typeof CollapsiblePrimitive.CollapsibleTrigger>) {
+function Collapsible(
+  props: ComponentProps<typeof CollapsiblePrimitive> & {
+    children?: JSX.Element
+  }
+) {
   return (
-    <CollapsiblePrimitive.CollapsibleTrigger
-      data-slot="collapsible-trigger"
-      {...props}
-    />
+    <CollapsiblePrimitive data-slot="collapsible" {...props}>
+      {props.children}
+    </CollapsiblePrimitive>
   )
 }
 
-function CollapsibleContent({
-  ...props
-}: React.ComponentProps<typeof CollapsiblePrimitive.CollapsibleContent>) {
+function CollapsibleTrigger(
+  props: ComponentProps<typeof CollapsiblePrimitive.Trigger> & {
+    children?: JSX.Element
+  }
+) {
   return (
-    <CollapsiblePrimitive.CollapsibleContent
-      data-slot="collapsible-content"
-      {...props}
-    />
+    <CollapsiblePrimitive.Trigger data-slot="collapsible-trigger" {...props}>
+      {props.children}
+    </CollapsiblePrimitive.Trigger>
+  )
+}
+
+function CollapsibleContent(
+  props: ComponentProps<typeof CollapsiblePrimitive.Content> & {
+    children?: JSX.Element
+  }
+) {
+  return (
+    <CollapsiblePrimitive.Content data-slot="collapsible-content" {...props}>
+      {props.children}
+    </CollapsiblePrimitive.Content>
   )
 }
 

@@ -1,68 +1,82 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react"
+import {
+  createContext,
+  createEffect,
+  createMemo,
+  createSignal,
+  JSX,
+  onMount,
+  useContext,
+} from "solid-js"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 
 type Theme = "dark" | "light" | "system"
 
 type ThemeProviderProps = {
-  children: React.ReactNode
-  defaultTheme?: Theme
-  storageKey?: string
+  children: JSX.Element
 }
 
 type ThemeProviderState = {
-  theme: Theme
+  theme: () => Theme
+  effectiveTheme: () => "dark" | "light" // Resolved theme (never "system")
   setTheme: (theme: Theme) => void
 }
 
 const initialState: ThemeProviderState = {
-  theme: "system",
+  theme: () => "system",
+  effectiveTheme: () => "light",
   setTheme: () => null,
 }
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState)
+const defaultTheme = "system"
+const storageKey = "ditto-ui-theme"
 
-export function ThemeProvider({
-  children,
-  defaultTheme = "system",
-  storageKey = "ditto-ui-theme",
-  ...props
-}: ThemeProviderProps) {
-  // Get user preferences from API
-  const { data: userData } = useUser()
-  const { mutate: updatePreferences } = useUserPreferences()
-
+export function ThemeProvider(props: ThemeProviderProps) {
+  const user = useUser()
+  const updatePreferences = useUserPreferences()
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)")
   // Local theme state - only used when user manually changes theme before preferences load
-  const [localTheme, setLocalTheme] = useState<Theme>(
-    () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
+  const [localTheme, setLocalTheme] = createSignal<Theme>(
+    (localStorage.getItem(storageKey) as Theme) || defaultTheme
   )
-
   // Derive effective theme: user preferences take priority over local state
-  const theme = useMemo(
-    () => userData?.preferences?.theme || localTheme,
-    [userData?.preferences?.theme, localTheme]
+  const theme = createMemo(() =>
+    user.isLoading
+      ? localTheme()
+      : user.data?.preferences?.theme || localTheme()
   )
-
-  // Apply theme class to document
-  useEffect(() => {
+  // Resolve "system" to actual light/dark value (reactive to OS changes)
+  const effectiveTheme = createMemo(() => {
+    const currentTheme = theme()
+    if (currentTheme === "system") {
+      return prefersDark() ? "dark" : "light"
+    }
+    return currentTheme
+  })
+  // Apply theme class to document and update theme-color meta tag
+  createEffect(() => {
     const root = window.document.documentElement
+    const resolved = effectiveTheme()
 
     root.classList.remove("light", "dark")
+    root.classList.add(resolved)
 
-    if (theme === "system") {
-      const systemTheme = window.matchMedia("(prefers-color-scheme: dark)")
-        .matches
-        ? "dark"
-        : "light"
-
-      root.classList.add(systemTheme)
-      return
+    // Update theme-color meta tag for iOS safe area
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]')
+    if (themeColorMeta) {
+      // Light mode: pure white to match the gradient's base color
+      // Dark mode: dark background
+      // This affects the iOS status bar and home indicator safe area colors
+      themeColorMeta.setAttribute(
+        "content",
+        resolved === "light" ? "#ffffff" : "#121212"
+      )
     }
-
-    root.classList.add(theme)
-  }, [theme])
+  })
 
   // Initialize font size from local storage
-  useEffect(() => {
+  onMount(() => {
     const savedFontSize = localStorage.getItem("fontSizePreference")
     if (savedFontSize) {
       const fontSizeVar =
@@ -78,27 +92,21 @@ export function ThemeProvider({
       // Force update across all elements with attribute
       document.body.setAttribute("data-font-size", savedFontSize)
     }
-  }, [])
+  })
 
-  const value = {
+  const value: ThemeProviderState = {
     theme,
+    effectiveTheme,
     setTheme: (newTheme: Theme) => {
-      // Update local state for immediate feedback
       setLocalTheme(newTheme)
-
-      // Persist to localStorage as fallback
       localStorage.setItem(storageKey, newTheme)
-
-      // Update user preferences in the API
-      if (userData) {
-        updatePreferences({ theme: newTheme })
-      }
+      updatePreferences.mutate({ theme: newTheme })
     },
   }
 
   return (
-    <ThemeProviderContext.Provider {...props} value={value}>
-      {children}
+    <ThemeProviderContext.Provider value={value}>
+      {props.children}
     </ThemeProviderContext.Provider>
   )
 }

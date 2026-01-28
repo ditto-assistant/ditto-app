@@ -23,6 +23,10 @@
   "linter": {
     "enabled": true,
     "rules": { "recommended": false },
+    "domains": {
+      "solid": "recommended",
+      "react": "none"
+    },
     "includes": [
       "**",
       "!**/functions/**",
@@ -200,15 +204,11 @@
             "noUselessTypeConstraint": "error"
           },
           "correctness": {
-            "noChildrenProp": "error",
             "noUnusedVariables": "warn",
-            "useExhaustiveDependencies": "warn",
-            "useHookAtTopLevel": "error",
-            "useJsxKeyInIterable": "error"
+            "useJsxKeyInIterable": "off"
           },
           "security": {
-            "noBlankTarget": "error",
-            "noDangerouslySetInnerHtmlWithChildren": "error"
+            "noBlankTarget": "error"
           },
           "style": {
             "noCommonJs": "error",
