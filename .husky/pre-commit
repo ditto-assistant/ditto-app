@@ -6,3 +6,4 @@ OUTPUT=$(./scripts/run-tool.ts biome check --staged 2>&1) || {
   echo "$OUTPUT"
   exit 1
 }
+

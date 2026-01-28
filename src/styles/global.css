@@ -38,6 +38,8 @@ body {
   height: 100%;
   /* Use dynamic viewport height for keyboard adjustments */
   min-height: 100dvh;
+  /* JS-calculated fallback for PWA where dvh doesn't update correctly */
+  min-height: calc(var(--vh, 1vh) * 100);
   overflow: hidden;
   position: relative;
   width: 100%;
@@ -61,8 +63,42 @@ body {
   touch-action: pan-y;
 }
 
+/* iOS safe area background - match header/footer gradient in light mode */
+/* This ensures the area behind the status bar and home indicator matches the app's chrome */
+/* background-attachment: fixed keeps the background stationary and extends into safe area */
+html:not(.dark),
+html:not(.dark) body {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(100, 120, 200, 0.08) 0%,
+      rgba(60, 180, 120, 0.08) 50%,
+      rgba(200, 160, 50, 0.08) 100%
+    ),
+    rgba(255, 255, 255, 1);
+  background-attachment: fixed;
+}
+
+/* Dark mode uses the standard dark background */
+html.dark,
+html.dark body {
+  background: #121212;
+  background-attachment: fixed;
+}
+
+/* iOS PWA: Extend background into safe area without causing scroll */
+/* Only apply to html element, and use overflow:hidden to prevent phantom scrollbar */
+@supports (-webkit-touch-callout: none) {
+  html {
+    min-height: calc(100% + env(safe-area-inset-top));
+    overflow: hidden;
+  }
+}
+
 #root {
   min-height: 100dvh;
+  /* JS-calculated fallback for PWA where dvh doesn't update correctly */
+  min-height: calc(var(--vh, 1vh) * 100);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -78,11 +114,65 @@ body {
   height: 100vh; /* legacy fallback */
   height: 100svh; /* modern small-viewport unit */
   height: 100dvh; /* dynamic viewport unit (preferred) */
+  /* JS-calculated fallback for PWA where dvh doesn't update correctly */
+  height: calc(var(--vh, 1vh) * 100);
+}
+
+/*
+ * Platform-specific viewport height handling
+ * - iOS Safari/Chrome: dvh works best, adjusts dynamically for keyboard
+ * - Android PWA: vh + JS --vh variable works best, dvh is buggy
+ */
+
+/* iOS: Use dvh which properly adjusts for keyboard */
+body.platform-ios .app {
+  height: 100dvh;
+  height: 100svh; /* Fallback for older iOS */
+}
+
+/* Android: Use vh with JS-calculated fallback - dvh is unreliable on Android */
+body.platform-android .app {
+  height: 100vh;
+  height: calc(var(--vh, 1vh) * 100);
+}
+
+/* Android PWA specifically needs the JS-calculated height */
+body.platform-android.platform-pwa .app {
+  height: calc(var(--vh, 1vh) * 100);
+}
+
+/* Android textarea internal scrolling fix
+ * Touch devices need explicit touch-action to allow internal scrolling
+ * Same pattern as platform-specific viewport height handling above
+ */
+body.platform-android textarea {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overflow-y: auto;
+  overscroll-behavior-y: contain; /* Prevent scroll chaining to parent */
+}
+
+/* Android PWA may need !important to override inherited touch-action */
+body.platform-android.platform-pwa textarea {
+  touch-action: pan-y !important;
 }
 
 code {
   font-family:
     source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;
+}
+
+/* Force disable all sheet/sidebar animations - instant snap open/close */
+[data-slot="sheet-overlay"],
+[data-slot="sheet-content"],
+[data-slot="sheet-overlay"][data-closed],
+[data-slot="sheet-content"][data-closed],
+[data-slot="sheet-overlay"][data-expanded],
+[data-slot="sheet-content"][data-expanded] {
+  animation: none !important;
+  transition: none !important;
+  animation-duration: 0s !important;
+  transition-duration: 0s !important;
 }
 
 @layer base {
@@ -123,5 +213,14 @@ code {
 
   .dark .gradient-header {
     background-image: var(--gradient-header-dark);
+  }
+
+  /* Kobalte Skeleton styles */
+  [data-kb-skeleton] {
+    @apply bg-muted rounded;
+  }
+
+  [data-kb-skeleton][data-animate] {
+    @apply animate-pulse;
   }
 }

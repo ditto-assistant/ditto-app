@@ -1,0 +1,47 @@
+# Helper flow: Actually perform login
+# Called by _login.yaml when login page is detected
+
+appId: com.apple.mobilesafari
+
+env:
+  DITTO_TEST_EMAIL: futuretreesmusic@gmail.com
+  DITTO_TEST_PASSWORD: djedjegordon
+
+---
+
+# Tap on Email field
+- tapOn:
+    text: "Email"
+
+- waitForAnimationToEnd
+
+# Enter email
+- inputText: ${DITTO_TEST_EMAIL}
+
+# Tap on Password field
+- tapOn:
+    text: "Password"
+
+- waitForAnimationToEnd
+
+# Enter password
+- inputText: ${DITTO_TEST_PASSWORD}
+
+# Hide keyboard by tapping elsewhere
+- tapOn:
+    point: 50%, 30%
+
+- waitForAnimationToEnd
+
+# Tap Sign In button
+- tapOn:
+    text: "Sign In"
+
+# Wait for login to complete and app to load
+- waitForAnimationToEnd
+
+# Extra wait for app to fully load after login
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 3000

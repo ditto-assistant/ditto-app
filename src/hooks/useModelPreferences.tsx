@@ -1,6 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createContext, useContext } from "react"
-import { toast } from "sonner"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { createMemo } from "solid-js"
 import { User } from "@/api/getUser"
 import {
   UserPreferencesUpdate,
@@ -11,168 +10,153 @@ import { ModelPreferences } from "@/types/llm"
 import { useAuth } from "./useAuth"
 import { useUser } from "./useUser"
 
-const ModelPreferencesContext = createContext<
-  ReturnType<typeof useModels> | undefined
->(undefined)
-
+/**
+ * Hook for accessing and updating model preferences.
+ *
+ * This hook derives preferences from the user query using createMemo,
+ * eliminating the query waterfall that existed when using a separate query
+ * with `enabled: !!user() && !userQuery.isLoading`.
+ */
 export function useModelPreferences() {
-  const context = useContext(ModelPreferencesContext)
-  if (context === undefined) {
-    throw new Error(
-      "useModelPreferences must be used within a ModelPreferencesProvider"
-    )
-  }
-  return context
-}
-
-export function ModelPreferencesProvider({
-  children,
-}: {
-  children: React.ReactNode
-}) {
-  const value = useModels()
-  return (
-    <ModelPreferencesContext.Provider value={value}>
-      {children}
-    </ModelPreferencesContext.Provider>
-  )
-}
-
-function useModels() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
   // Get user profile from API which includes preferences
-  const { data: userProfile, isLoading: isUserLoading } = useUser()
+  // Don't destructure - maintain SolidJS store reactivity
+  const userQuery = useUser()
 
-  // Build model preferences from user profile data
-  const preferences = useQuery({
-    queryKey: ["modelPreferences", user?.uid, userProfile],
-    queryFn: () => {
-      // Return default preferences if no user
-      if (!user?.uid) return DEFAULT_PREFERENCES
+  // Derive model preferences from user profile data using createMemo
+  // This eliminates the query waterfall since we're not creating a dependent query
+  const preferences = createMemo((): ModelPreferences => {
+    // Return defaults if user data not loaded yet
+    if (userQuery.isLoading || !userQuery.data) {
+      return DEFAULT_PREFERENCES
+    }
 
-      // Start with defaults
-      let modelPreferences = { ...DEFAULT_PREFERENCES }
+    // Start with defaults
+    let modelPreferences = { ...DEFAULT_PREFERENCES }
 
-      // Add API preferences if available
-      if (userProfile?.preferences) {
-        const prefs = userProfile.preferences
+    // Add API preferences if available
+    if (userQuery.data.preferences) {
+      const prefs = userQuery.data.preferences
 
-        if (prefs.preferredModels) {
-          // Update main model
-          if (prefs.preferredModels.mainModel) {
-            modelPreferences.mainModel = prefs.preferredModels.mainModel
-          }
-        }
-
-        // Update memory preferences
-        if (prefs.memory) {
-          modelPreferences.memory = {
-            ...modelPreferences.memory,
-            ...prefs.memory,
-          }
-
-          // Validate and truncate longTermMemoryChain if it exceeds maxChainLength
-          if (
-            modelPreferences.memory.longTermMemoryChain &&
-            modelPreferences.memory.longTermMemoryChain.length >
-              MEMORY_CONFIG.longTerm.maxChainLength
-          ) {
-            modelPreferences.memory.longTermMemoryChain =
-              modelPreferences.memory.longTermMemoryChain.slice(
-                0,
-                MEMORY_CONFIG.longTerm.maxChainLength
-              )
-          }
+      if (prefs.preferredModels) {
+        // Update main model
+        if (prefs.preferredModels.mainModel) {
+          modelPreferences.mainModel = prefs.preferredModels.mainModel
         }
       }
 
-      console.log("Built preferences from user profile:", modelPreferences)
-      return modelPreferences
-    },
-    enabled: !!user,
-    placeholderData: (prev) => prev as ModelPreferences | undefined,
+      // Update memory preferences
+      if (prefs.memory) {
+        modelPreferences.memory = {
+          ...modelPreferences.memory,
+          ...prefs.memory,
+        }
+
+        // Validate and truncate longTermMemoryChain if it exceeds maxChainLength
+        if (
+          modelPreferences.memory.longTermMemoryChain &&
+          modelPreferences.memory.longTermMemoryChain.length >
+            MEMORY_CONFIG.longTerm.maxChainLength
+        ) {
+          modelPreferences.memory.longTermMemoryChain =
+            modelPreferences.memory.longTermMemoryChain.slice(
+              0,
+              MEMORY_CONFIG.longTerm.maxChainLength
+            )
+        }
+      }
+    }
+
+    return modelPreferences
   })
 
-  // Update preferences mutation
-  const mutation = useMutation({
+  // Update preferences mutation with optimistic updates on user cache
+  const mutation = useMutation(() => ({
     mutationFn: async (newPreferences: Partial<ModelPreferences>) => {
-      if (!user?.uid) throw new Error("No user")
-
-      // For debugging
-      console.log("Updating preferences:", newPreferences)
-
-      // Get current preferences
-      const currentPrefs = preferences.data || DEFAULT_PREFERENCES
-
-      // Merge with new preferences (only for local state)
-      const updatedPreferences = {
-        ...currentPrefs,
-        ...newPreferences,
-        memory: {
-          ...currentPrefs.memory,
-          ...(newPreferences.memory || {}),
-        },
-      }
-
-      // For debugging
-      console.log("Merged preferences:", updatedPreferences)
-
-      // Create update for API with the new format
+      if (!user()?.uid) throw new Error("No user")
       const userPreferencesUpdate: UserPreferencesUpdate = {}
-
-      // Add model updates if any
       if (newPreferences.mainModel) {
         userPreferencesUpdate.preferredModels = {
           mainModel: newPreferences.mainModel,
         }
       }
-
-      // Add memory updates if any
       if (newPreferences.memory) {
         userPreferencesUpdate.memory = newPreferences.memory
       }
-
-      console.log("API update payload:", userPreferencesUpdate)
-
       // Update backend if there's anything to update
-      let updatedUser: User | null = null
       if (Object.keys(userPreferencesUpdate).length > 0) {
-        const result = await updateUserPreferences(
-          user.uid,
-          userPreferencesUpdate
-        )
-        if (result instanceof Error) {
-          throw result
-        }
-        updatedUser = result
-        console.log("Updated user from API:", updatedUser)
+        return await updateUserPreferences(userPreferencesUpdate)
       }
+      return null
+    },
+    onMutate: async (newPreferences) => {
+      // Cancel any outgoing refetches on user query
+      await queryClient.cancelQueries({
+        queryKey: ["user", user()?.uid],
+      })
 
-      return { updatedPreferences, updatedUser }
+      // Snapshot current user for rollback
+      const previousUser = queryClient.getQueryData(["user", user()?.uid])
+
+      // Optimistically update the user cache with new preferences
+      queryClient.setQueryData(
+        ["user", user()?.uid],
+        (old: User | undefined) => {
+          if (!old) return old
+          return {
+            ...old,
+            preferences: {
+              ...old.preferences,
+              preferredModels: newPreferences.mainModel
+                ? { mainModel: newPreferences.mainModel }
+                : old.preferences?.preferredModels,
+              memory: newPreferences.memory
+                ? { ...old.preferences?.memory, ...newPreferences.memory }
+                : old.preferences?.memory,
+            },
+          }
+        }
+      )
+
+      return { previousUser }
     },
     onSuccess: (data) => {
-      // Update user data directly if we got it from the API
-      if (data.updatedUser) {
-        console.log("Updating user cache with:", data.updatedUser)
-        queryClient.setQueryData(["user", user?.uid], data.updatedUser)
+      if (data) {
+        queryClient.setQueryData(["user", user()?.uid], data)
       }
     },
-    onError: (error) => {
+    onError: (error, _newPreferences, context) => {
+      // Rollback to previous user on error
+      if (context?.previousUser) {
+        queryClient.setQueryData(["user", user()?.uid], context.previousUser)
+      }
       console.error("Preference update error:", error)
-      if (error instanceof Error) {
-        toast.error(`Failed to update preferences: ${error.message}`)
-      } else {
-        toast.error("Failed to update preferences")
-      }
     },
-  })
+    onSettled: () => {
+      // Invalidate user query to ensure consistency
+      queryClient.invalidateQueries({
+        queryKey: ["user", user()?.uid],
+      })
+    },
+  }))
 
+  // Return accessors for reactive values to maintain SolidJS reactivity
   return {
-    preferences: preferences.data,
+    get preferences() {
+      return preferences() // Call the memo accessor
+    },
     updatePreferences: mutation.mutate,
-    isLoading: isUserLoading || preferences.isLoading,
-    isPending: mutation.isPending,
+    get isLoading() {
+      return userQuery.isLoading // Only depends on userQuery now
+    },
+    get isPending() {
+      return mutation.isPending
+    },
+    get pendingModel() {
+      // Return the model being changed to (for optimistic UI indicators)
+      return mutation.variables?.mainModel
+    },
   }
 }

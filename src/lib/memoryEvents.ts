@@ -6,7 +6,7 @@
  */
 
 // Event name constants
-export const MEMORY_UPDATED = "memoryUpdated" as const
+const MEMORY_UPDATED = "memoryUpdated" as const
 
 // Event payload types
 export interface MemoryUpdatedEventDetail {
@@ -15,7 +15,7 @@ export interface MemoryUpdatedEventDetail {
 }
 
 // Type-safe event names
-export type MemoryEventName = typeof MEMORY_UPDATED
+type MemoryEventName = typeof MEMORY_UPDATED
 
 // Type mapping for event details
 type MemoryEventDetailMap = {
@@ -25,7 +25,7 @@ type MemoryEventDetailMap = {
 /**
  * Dispatch a memory-related event with type safety
  */
-export function dispatchMemoryEvent<T extends MemoryEventName>(
+function dispatchMemoryEvent<T extends MemoryEventName>(
   eventName: T,
   detail?: MemoryEventDetailMap[T]
 ): void {
@@ -38,7 +38,7 @@ export function dispatchMemoryEvent<T extends MemoryEventName>(
 /**
  * Type-safe event listener for memory events
  */
-export function onMemoryEvent<T extends MemoryEventName>(
+function onMemoryEvent<T extends MemoryEventName>(
   eventName: T,
   handler: (event: CustomEvent<MemoryEventDetailMap[T]>) => void
 ): () => void {

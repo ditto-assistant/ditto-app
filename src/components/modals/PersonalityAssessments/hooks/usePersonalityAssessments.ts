@@ -1,127 +1,162 @@
-import { useCallback, useEffect, useState } from "react"
-import { routes } from "@/firebaseConfig"
-import { auth } from "@/lib/firebase"
-import { PersonalityStorage } from "@/lib/personalityStorage"
+import { useQueryClient } from "@tanstack/solid-query"
+import { z } from "zod"
+import { useAuth } from "@/hooks/useAuth"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 import { PersonalityAssessment } from "../types/assessmentTypes"
 
-interface PersonalityAssessmentsResponse {
-  assessments: PersonalityAssessment[]
-  metadata: {
-    user_id: string
-    total_count: number
-  }
+// Query key factory for consistent cache invalidation
+export const personalityKeys = {
+  assessments: (userId: string) =>
+    ["personality", "assessments", userId] as const,
 }
 
-export function usePersonalityAssessments(userId: string | undefined) {
-  const [assessments, setAssessments] = useState<PersonalityAssessment[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+// Cache configuration
+const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000
 
-  const fetchAssessmentsFromAPI = useCallback(async () => {
-    if (!userId) return []
-
-    const user = auth.currentUser
-    if (!user) {
-      throw new Error("User not authenticated")
-    }
-
-    const token = await user.getIdToken()
-
-    const response = await fetch(routes.personalityAssessments, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        user_id: userId,
-      }),
+// Zod schemas for personality assessment types
+const BigFiveResultsSchema = z.object({
+  dimension_scores: z.record(
+    z.string(),
+    z.object({
+      name: z.string(),
+      score: z.number(),
+      level: z.string(),
+      description: z.string().optional(),
+      percentile: z.number().optional(),
     })
+  ),
+  summary: z.string(),
+  descriptions: z.array(z.string()),
+})
 
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}))
-      throw new Error(
-        errorData.error || `HTTP ${response.status}: ${response.statusText}`
-      )
-    }
+const MBTIResultsSchema = z.object({
+  personality_type: z.string(),
+  type_description: z.string(),
+  dimension_details: z.record(
+    z.string(),
+    z.object({
+      preference: z.string(),
+      strength: z.number(),
+    })
+  ),
+})
 
-    const data: PersonalityAssessmentsResponse = await response.json()
-    return data.assessments || []
-  }, [userId])
+const DISCResultsSchema = z.object({
+  profile_summary: z.string(),
+  profile_description: z.string(),
+  dimension_scores: z.record(
+    z.string(),
+    z.object({
+      name: z.string(),
+      score: z.number(),
+      percentage: z.number(),
+    })
+  ),
+  primary_style: z.object({
+    id: z.string(),
+    name: z.string(),
+    description: z.string(),
+  }),
+  secondary_style: z.object({
+    id: z.string(),
+    name: z.string(),
+    description: z.string(),
+  }),
+})
 
-  const fetchAssessments = useCallback(
-    async (forceRefresh = false) => {
-      if (!userId) {
-        setAssessments([])
-        setError(null)
-        return
-      }
+const AssessmentResultsSchema = z.union([
+  BigFiveResultsSchema,
+  MBTIResultsSchema,
+  DISCResultsSchema,
+])
 
-      setLoading(true)
-      setError(null)
+const PersonalityAssessmentDataSchema = z.object({
+  assessment_id: z.string(),
+  session_id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  completed_at: z.string().nullable(),
+  results: AssessmentResultsSchema,
+  answers: z.array(
+    z.object({
+      id: z.number(),
+      value: z.number(),
+      justification: z.string(),
+      question: z.string(),
+    })
+  ),
+  questions_answered: z.number(),
+  started_at: z.number(),
+  completed: z.boolean(),
+})
 
-      try {
-        // Try to get from localStorage first (unless force refresh)
-        if (!forceRefresh) {
-          const cachedAssessments = PersonalityStorage.get(userId)
-          if (cachedAssessments) {
-            setAssessments(cachedAssessments)
-            setLoading(false)
-            return
-          }
-        }
+const PersonalityAssessmentAPISchema = z.object({
+  assessmentId: z.string(),
+  sessionId: z.string(),
+  data: PersonalityAssessmentDataSchema,
+  updatedAt: z.string().optional(),
+})
 
-        // Fetch from API if no cache or force refresh
-        const apiAssessments = await fetchAssessmentsFromAPI()
+const PersonalityAssessmentsResponseSchema = z.object({
+  results: z.array(PersonalityAssessmentAPISchema),
+})
 
-        // Update localStorage with fresh data
-        PersonalityStorage.set(userId, apiAssessments)
-
-        setAssessments(apiAssessments)
-      } catch (err) {
-        console.error("Error fetching personality assessments:", err)
-        setError(
-          err instanceof Error ? err.message : "Failed to fetch assessments"
-        )
-
-        // On error, try to fall back to cached data if available
-        const cachedAssessments = PersonalityStorage.get(userId)
-        if (cachedAssessments) {
-          setAssessments(cachedAssessments)
-        } else {
-          setAssessments([])
-        }
-      } finally {
-        setLoading(false)
-      }
-    },
-    [userId, fetchAssessmentsFromAPI]
+export async function fetchAssessmentsFromAPI(): Promise<
+  PersonalityAssessment[]
+> {
+  const data = await fetchDittoAPIOrThrow(
+    (userId) => `/api/v4/users/${userId}/personality/assessments`,
+    PersonalityAssessmentsResponseSchema
   )
+  return data.results.map((r) => r.data)
+}
 
-  useEffect(() => {
-    fetchAssessments()
-  }, [fetchAssessments])
+/**
+ * Hook to fetch and manage personality assessments using Solid Query
+ * Data is automatically cached in IndexedDB for 24 hours via persist client
+ */
+export function usePersonalityAssessments() {
+  const queryClient = useQueryClient()
+  const { user } = useAuth()
 
-  // Method to force refresh from API
-  const refetch = useCallback(() => {
-    return fetchAssessments(true)
-  }, [fetchAssessments])
+  const query = useDittoQuery({
+    queryKey: ["personality", "assessments"],
+    url: (userId) => `/api/v4/users/${userId}/personality/assessments`,
+    schema: PersonalityAssessmentsResponseSchema,
+    transform: (data) => data.results.map((r) => r.data),
+    fallback: [],
+    staleTime: TWENTY_FOUR_HOURS,
+    gcTime: TWENTY_FOUR_HOURS,
+  })
 
-  // Method to update assessments (for when sync completes)
-  const updateAssessments = useCallback(
-    (newAssessments: PersonalityAssessment[]) => {
-      if (userId) {
-        PersonalityStorage.set(userId, newAssessments)
-        setAssessments(newAssessments)
-      }
-    },
-    [userId]
-  )
+  // Force refetch from API
+  const refetch = () => {
+    const uid = user()?.uid
+    if (!uid) return
+    queryClient.invalidateQueries({
+      queryKey: personalityKeys.assessments(uid),
+    })
+  }
+
+  // Update assessments in cache (for sync completion)
+  const updateAssessments = (newAssessments: PersonalityAssessment[]) => {
+    const uid = user()?.uid
+    if (!uid) return
+    queryClient.setQueryData(personalityKeys.assessments(uid), newAssessments)
+  }
 
   return {
-    assessments,
-    loading,
-    error,
+    // Use getter to preserve reactivity
+    get assessments() {
+      return query.data ?? []
+    },
+    get loading() {
+      return query.isLoading
+    },
+    get error() {
+      return query.error?.message ?? null
+    },
     refetch,
     updateAssessments,
   }

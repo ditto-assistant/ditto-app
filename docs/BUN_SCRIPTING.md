@@ -132,6 +132,57 @@ function loadEnv(): Record<string, string> {
 }
 ```
 
+## Image Processing Pipelines
+
+### PNG to SVG Conversion (Bitmap Tracing)
+
+For converting raster images to proper vector SVGs, use **Potrace** (the industry-standard bitmap tracer used by Inkscape). Do NOT use `png2svg` or similar tools that create pixel-by-pixel `<rect>` elements (produces 12MB+ garbage files).
+
+```typescript
+import { $ } from "bun"
+
+// Pipeline: ffmpeg (grayscale) → potrace (trace) → svgo (optimize)
+await $`ffmpeg -i input.png -pix_fmt gray -f image2pipe -vcodec ppm - | potrace -s - -o - | bunx svgo -i - -o output.svg`.quiet()
+```
+
+**How it works:**
+1. `ffmpeg -pix_fmt gray -f image2pipe -vcodec ppm` - Converts PNG to grayscale PPM format (streamed)
+2. `potrace -s - -o -` - Traces bitmap into SVG vector paths (stdin/stdout)
+3. `bunx svgo -i - -o output.svg` - Optimizes SVG (removes metadata, simplifies paths)
+
+**Requirements:**
+- `brew install potrace` (macOS) or `apt install potrace` (Linux)
+- `ffmpeg` (usually pre-installed)
+- `svgo` (via bunx, no install needed)
+
+**Results:**
+- Produces clean Bézier curve `<path>` elements
+- ~16KB output vs 12MB+ from pixel-based tools
+- Suitable for icons, logos, silhouettes
+
+**Use cases:**
+- Safari mask-icon (deprecated but documented below)
+- Favicon SVG variants
+- Logo vectorization
+- Any monochrome icon conversion
+
+### Safari Mask-Icon (Deprecated)
+
+Safari's `mask-icon` for pinned tabs was **deprecated in Safari 12 (2018)**. Modern Safari uses regular favicons for pinned tabs. Even apple.com no longer uses it.
+
+**References:**
+- [Favicons in 2021 - mask-icon obsolete](https://www.leereamsnyder.com/favicons-in-2021)
+- [Apple's archived documentation](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariWebContent/pinnedTabs/pinnedTabs.html)
+
+If you ever need to generate one for legacy support:
+```html
+<link rel="mask-icon" href="/icons/mask-icon.svg" color="#000000" />
+```
+
+The `color` attribute specifies what color Safari renders the monochrome silhouette.
+
+---
+
 ## Performance Tips
 
 1. Use native Bun APIs when possible instead of Node.js equivalents

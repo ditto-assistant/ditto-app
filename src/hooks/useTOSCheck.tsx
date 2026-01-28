@@ -1,9 +1,9 @@
-import { useState } from "react"
+import { Accessor, createSignal } from "solid-js"
 import { useAuth } from "./useAuth"
 import { useTermsOfService } from "./useTermsOfService"
 
 interface UseTOSCheckResult {
-  showTOS: boolean
+  showTOS: Accessor<boolean>
   setShowTOS: (show: boolean) => void
   tos: ReturnType<typeof useTermsOfService>["tos"]
   hasAccepted: boolean
@@ -16,21 +16,19 @@ interface UseTOSCheckResult {
  */
 export function useTOSCheck(): UseTOSCheckResult {
   const { user } = useAuth()
-  const [showTOS, setShowTOS] = useState(false)
+  const [showTOS, setShowTOS] = createSignal(false)
 
-  const { tos, status, tosLoading, statusLoading } = useTermsOfService(
-    user?.uid
-  )
+  const { tos, status, tosLoading, statusLoading } = useTermsOfService()
 
   // Check if the user has already accepted the current TOS
   if (
-    user?.uid &&
+    user()?.uid &&
     !tosLoading &&
     !statusLoading &&
     status &&
     tos &&
     !status.has_accepted &&
-    !showTOS
+    !showTOS()
   ) {
     setShowTOS(true)
   }

@@ -1,80 +1,38 @@
 const MODE = import.meta.env.MODE
-// const MODE = "staging"
 
 function getBaseURL(dittoEnv: string) {
   switch (dittoEnv) {
     case "development":
       return "http://localhost:3400"
     case "production":
-      return "https://backend-22790208601.us-central1.run.app"
+      return "https://api.heyditto.ai"
     case "staging":
-      return "https://staging-backend-22790208601.us-central1.run.app"
+      return "https://staging-api.heyditto.ai"
     default:
-      return "https://backend-22790208601.us-central1.run.app"
-  }
-}
-
-const getPGVectorAPIURL = (dittoEnv: string) => {
-  switch (dittoEnv) {
-    case "development":
-      return "http://localhost:8080"
-    case "staging":
-      return "https://agentic-pipelines-22790208601.us-central1.run.app"
-    case "production":
-    default:
-      return "https://agentic-pipelines-prod-22790208601.us-central1.run.app"
+      return "https://api.heyditto.ai"
   }
 }
 
 export const BASE_URL = getBaseURL(MODE)
-const PG_VECTOR_API_URL = getPGVectorAPIURL(MODE)
 
+/**
+ * Legacy routes object - Only keep routes that REQUIRE full URLs.
+ *
+ * These are used for:
+ * - HTML form `action` attributes (Stripe checkout/portal forms)
+ * - External libraries like fetchEventSource that don't use our fetch utilities
+ *
+ * For API calls using fetchWithDittoHeaders, fetchDittoAPI, or useDittoQuery,
+ * use RELATIVE paths instead (e.g., `/api/v2/users/${userId}`).
+ * These utilities automatically prepend BASE_URL.
+ */
 export const routes = {
-  // v1 API
+  // Stripe forms - require full URLs for HTML form action attribute
   checkoutSession: BASE_URL + "/v1/stripe/checkout-session",
   createPortalSession: BASE_URL + "/v1/stripe/portal-session",
 
-  // v2 API
-  promptStatus: (userID: string) =>
-    BASE_URL + `/api/v2/users/${userID}/prompt/status`,
-  promptStop: (userID: string) =>
-    BASE_URL + `/api/v2/users/${userID}/prompt/stop`,
+  // SSE streaming endpoint - used with fetchEventSource which needs full URL
   promptV2: BASE_URL + "/api/v2/prompt",
-
-  // v3 API
-  personalitySyncStatus: (userID: string) =>
-    BASE_URL + `/api/v3/users/${userID}/personality-sync-status`,
-  syncStatus: (userID: string) =>
-    BASE_URL + `/api/v3/users/${userID}/sync-status`,
-  whatsNewPreferences: (userID: string) =>
-    BASE_URL + `/api/v3/users/${userID}/app-preferences/whats-new`,
-
-  // Knowledge Graph Endpoints (PG Vector API)
-  kgPairsSearch: PG_VECTOR_API_URL + "/kg/pairs/search",
-  kgSubjectPairs: PG_VECTOR_API_URL + "/kg/subjects/pairs",
-  kgSubjectPairsRecent: PG_VECTOR_API_URL + "/kg/subjects/pairs/recent",
-  kgSubjectsSearch: PG_VECTOR_API_URL + "/kg/subjects/search",
-  kgTopSubjects: PG_VECTOR_API_URL + "/kg/subjects/top",
-  kgTopSubjectsWithPairs:
-    PG_VECTOR_API_URL + "/kg/subjects/top-with-recent-pairs",
-
-  // Memory Management Endpoints (PG Vector API)
-  kgDeleteMemoryPair: (pairId: string) =>
-    PG_VECTOR_API_URL + `/memory/pairs/${pairId}/delete`,
-  kgRenameSubject: (subjectId: string) =>
-    PG_VECTOR_API_URL + `/kg/subjects/${subjectId}/rename`,
-  kgUpdateSubjectDescription: (subjectId: string) =>
-    PG_VECTOR_API_URL + `/kg/subjects/${subjectId}/description`,
-
-  // Personality Assessment Endpoints (PG Vector API)
-  pairDetails: PG_VECTOR_API_URL + "/pairs/details",
-  pairSubjects: PG_VECTOR_API_URL + "/pairs/subjects",
-  personalityAssessmentStart: PG_VECTOR_API_URL + "/personality-assessment",
-  personalityAssessments: PG_VECTOR_API_URL + "/personality/assessments",
-  personalityLastSync: PG_VECTOR_API_URL + "/personality/last-sync",
-
-  // Sync Endpoints (PG Vector API)
-  kgSyncUser: PG_VECTOR_API_URL + "/sync-user",
 }
 
 // Firebase Configuration

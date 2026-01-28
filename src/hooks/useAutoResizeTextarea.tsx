@@ -1,5 +1,5 @@
 import { debounce } from "perfect-debounce"
-import { RefObject, useEffect } from "react"
+import { Accessor, createEffect, onCleanup } from "solid-js"
 
 interface UseAutoResizeTextareaOptions {
   value: string
@@ -13,19 +13,22 @@ interface UseAutoResizeTextareaOptions {
  * Uses debouncing to prevent excessive DOM updates.
  */
 export function useAutoResizeTextarea(
-  textAreaRef: RefObject<HTMLTextAreaElement | null>,
+  textAreaRef: Accessor<HTMLTextAreaElement | null>,
   options: UseAutoResizeTextareaOptions
 ): void {
-  const { value, maxHeight = 200, debounceMs = 100, onScrollChange } = options
+  const { maxHeight = 200, debounceMs = 100, onScrollChange } = options
 
-  // value is intentionally in deps to trigger resize when content changes,
-  // even though it's not directly read in the effect body
-  // biome-ignore lint/correctness/useExhaustiveDependencies: value triggers resize on content change
-  useEffect(() => {
+  createEffect(() => {
+    // Access options.value to track changes and trigger resize when content changes
+    void options.value
+
+    let rafId: number | null = null
+
     const autoResizeTextarea = () => {
-      if (!textAreaRef.current) return
+      const element = textAreaRef()
+      if (!element) return
 
-      const ta = textAreaRef.current
+      const ta = element
       const currentHeight = ta.clientHeight
 
       // Reset height to auto to get accurate scrollHeight
@@ -42,11 +45,17 @@ export function useAutoResizeTextarea(
     }
 
     const debouncedResize = debounce(() => {
-      requestAnimationFrame(() => {
+      rafId = requestAnimationFrame(() => {
         autoResizeTextarea()
       })
     }, debounceMs)
 
     debouncedResize()
-  }, [value, maxHeight, debounceMs, onScrollChange, textAreaRef])
+
+    onCleanup(() => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId)
+      }
+    })
+  })
 }

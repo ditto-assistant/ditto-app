@@ -1,4 +1,14 @@
-import React from "react"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { Section, VersionSection } from "./VersionTemplate"
 
 const sections: Section[] = [
@@ -44,9 +54,7 @@ const sections: Section[] = [
 
 const V0_12_1 = () => (
   <div>
-    {sections.map((section, index) => (
-      <VersionSection key={index} {...section} />
-    ))}
+    <For each={sections}>{(section) => <VersionSection {...section} />}</For>
   </div>
 )
 

@@ -1,0 +1,32 @@
+import type { ContentV2, Memory } from "@/api/getMemories"
+
+/**
+ * Extract text content from a Memory object.
+ * In V4 API, prompt/response are deprecated - actual content is in input/output arrays.
+ * This function extracts text from the ContentV2 arrays.
+ */
+export function getMemoryText(memory: Memory): {
+  prompt: string
+  response: string
+} {
+  let prompt = ""
+  let response = ""
+
+  // Extract from input array (user messages)
+  if (memory.input) {
+    prompt = memory.input
+      .filter((c: ContentV2) => c.type === "text")
+      .map((c: ContentV2) => c.content)
+      .join("\n")
+  }
+
+  // Extract from output array (assistant messages)
+  if (memory.output) {
+    response = memory.output
+      .filter((c: ContentV2) => c.type === "text")
+      .map((c: ContentV2) => c.content)
+      .join("\n")
+  }
+
+  return { prompt, response }
+}

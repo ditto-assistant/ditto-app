@@ -1,22 +1,42 @@
-import { Trash } from "lucide-react"
-import { toast } from "sonner"
+import { Trash } from "lucide-solid"
+import { createMemo, Show } from "solid-js"
+import { toast } from "sonner-solid"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
-import { useMemoryNodeViewer } from "@/hooks/useMemoryNodeViewer"
+import {
+  createMemoryNodeViewer,
+  getMemoryLinkStore,
+  setNodeData as setStoreNodeData,
+} from "@/hooks/useMemoryNodeViewer"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { getMemoryText } from "@/lib/memory-utils"
 import ChatMessage from "../chat-message/ChatMessage"
 import { Button } from "../ui/button"
 import Modal from "./Modal"
 
 export default function MemoryNodeModal() {
-  const { nodeData, onDelete, hideMemoryNode } = useMemoryNodeViewer()
+  // Use optional mode since modal is rendered outside MemoryNodeViewerProvider
+  const viewer = createMemoryNodeViewer({ optional: true })
   const { showMemoryNetwork } = useMemoryNetwork()
-  const isRootNode = nodeData?.depth === 0
+  const { createCloseHandler } = useModal()
+  const closeModal = createCloseHandler(ModalId.memoryNodeViewer)
+  const store = getMemoryLinkStore()
+
+  // Use context nodeData if available, otherwise fall back to store nodeData
+  // Store is used for memory links from MarkdownRenderer
+  const nodeData = createMemo(() => viewer.nodeData() || store.nodeData)
+  const isRootNode = () => nodeData()?.depth === 0
 
   const handleDelete = () => {
     try {
-      if (nodeData && typeof onDelete === "function") {
-        onDelete(nodeData)
+      const data = nodeData()
+      const deleteCallback = viewer.onDelete()
+      if (data && typeof deleteCallback === "function") {
+        deleteCallback(data)
       }
-      hideMemoryNode()
+      // Clear both context and store
+      viewer.hideMemoryNode()
+      setStoreNodeData(null)
+      closeModal()
     } catch (error) {
       console.error("Error deleting node:", error)
       toast.error("Failed to delete memory")
@@ -24,48 +44,60 @@ export default function MemoryNodeModal() {
   }
 
   return (
-    <Modal id="memoryNodeViewer" title={isRootNode ? "Your Prompt" : "Memory"}>
-      <div className="flex flex-col h-full w-full overflow-hidden relative">
-        {nodeData && (
-          <>
-            <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 max-h-[calc(100%-60px)]">
-              <div className="flex flex-col gap-6 pb-8 w-full">
-                {/* User prompt message - use v2 input array or fallback to legacy prompt */}
-                <ChatMessage
-                  content={nodeData.prompt}
-                  inputParts={nodeData.input}
-                  timestamp={nodeData.timestamp}
-                  isUser={true}
-                  menuProps={{
-                    id: nodeData.id,
-                    onShowMemories: () => showMemoryNetwork(nodeData),
-                  }}
-                />
+    <Modal
+      id={ModalId.memoryNodeViewer}
+      title={isRootNode() ? "Your Prompt" : "Memory"}
+    >
+      <div class="flex flex-col h-full w-full overflow-hidden relative">
+        <Show when={nodeData()}>
+          {(data) => (
+            <>
+              <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 max-h-[calc(100%-60px)]">
+                <div class="flex flex-col gap-6 pb-8 w-full">
+                  {(() => {
+                    const { prompt, response } = getMemoryText(data())
+                    return (
+                      <>
+                        {/* User prompt message - use v2 input array */}
+                        <ChatMessage
+                          content={prompt}
+                          inputParts={data().input}
+                          timestamp={data().timestamp}
+                          isUser={true}
+                          menuProps={{
+                            id: data().id,
+                            onShowMemories: () => showMemoryNetwork(data()),
+                          }}
+                        />
 
-                {/* Response message - use v2 output array or fallback to legacy response */}
-                <ChatMessage
-                  content={nodeData.response}
-                  outputParts={nodeData.output}
-                  timestamp={nodeData.timestamp}
-                  isUser={false}
-                  menuProps={{
-                    id: nodeData.id,
-                    onShowMemories: () => showMemoryNetwork(nodeData),
-                  }}
-                />
+                        {/* Response message - use v2 output array */}
+                        <ChatMessage
+                          content={response}
+                          outputParts={data().output}
+                          timestamp={data().timestamp}
+                          isUser={false}
+                          menuProps={{
+                            id: data().id,
+                            onShowMemories: () => showMemoryNetwork(data()),
+                          }}
+                        />
+                      </>
+                    )
+                  })()}
+                </div>
               </div>
-            </div>
-            <div className="flex justify-end p-3 border-t min-h-[60px] bg-background/5 z-10">
-              <Button
-                variant="destructive"
-                onClick={handleDelete}
-                className="flex items-center gap-2"
-              >
-                <Trash className="h-4 w-4" /> Delete
-              </Button>
-            </div>
-          </>
-        )}
+              <div class="flex justify-end p-3 border-t min-h-[60px] bg-background/5 z-10">
+                <Button
+                  variant="destructive"
+                  onClick={handleDelete}
+                  class="flex items-center gap-2"
+                >
+                  <Trash size={16} /> Delete
+                </Button>
+              </div>
+            </>
+          )}
+        </Show>
       </div>
     </Modal>
   )

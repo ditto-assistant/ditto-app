@@ -1,5 +1,5 @@
 import { type ClassValue, clsx } from "clsx"
-import { toast } from "sonner"
+import { toast } from "sonner-solid"
 import { twMerge } from "tailwind-merge"
 
 export function cn(...inputs: ClassValue[]) {

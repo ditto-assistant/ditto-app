@@ -1,10 +1,14 @@
-import React from "react"
-import ReactDOM from "react-dom/client"
+// Early Firebase initialization - must be first to ensure auth state is ready ASAP
+import "./lib/firebase"
+
+import { render } from "solid-js/web"
 import "./styles/global.css"
 import App from "./App"
 
-ReactDOM.createRoot(document.getElementById("root")).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-)
+const root = document.getElementById("root")
+
+if (!root) {
+  throw new Error("Root element not found")
+}
+
+render(() => <App />, root)

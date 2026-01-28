@@ -1,82 +1,82 @@
-import { useQueryClient } from "@tanstack/react-query"
-import { Suspense, useCallback, useEffect, useRef, useState } from "react"
-import { useSearchParams } from "react-router"
+import { useQueryClient } from "@tanstack/solid-query"
+import { createEffect, createSignal, onMount, Suspense } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
+import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
-import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import WidescreenLayout from "@/components/WidescreenLayout"
 import { useAuth } from "@/hooks/useAuth"
-import { ModalId, useModal } from "@/hooks/useModal"
-import { usePersonalityPreload } from "@/hooks/usePersonalityPreload"
+import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
-import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
+import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
-  const userQuery = useUser()
   const modal = useModal()
   const { showTOS, setShowTOS } = useTOSCheck()
-  const [searchParams, setSearchParams] = useSearchParams()
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
   // Camera modal state
-  const [isCameraOpen, setIsCameraOpen] = useState(false)
-  const imageCaptureHandlerRef = useRef<
-    ((imageDataURL: string) => void) | null
-  >(null)
+  const [isCameraOpen, setIsCameraOpen] = createSignal(false)
+  let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
-  // Removed Live Mode modal state
+  // Prefetch lazy-loaded modal chunks after app is interactive
+  onMount(() => prefetchModals())
 
-  usePersonalityPreload(user?.uid)
-
-  // Handle URL parameters for opening modals
-  useEffect(() => {
-    const openModal = searchParams.get("openModal") as ModalId
-    const openTab = searchParams.get("openTab")
-    const tokenSuccess = searchParams.get("tokenSuccess")
-    const subStatus = searchParams.get("sub_status")
-    const portalReturn = searchParams.get("portalReturn")
-
-    // Clean up URL parameters immediately to prevent reopening on refresh
-    // Using setSearchParams instead of window.history.replaceState to avoid conflicts
-    if (openModal || tokenSuccess || subStatus || portalReturn) {
-      setSearchParams({}, { replace: true })
+  // Handle URL parameters for opening modals - runs once on mount
+  // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues
+  onMount(() => {
+    // Read directly from browser URL to avoid router timing issues in dev mode
+    const urlParams = new URLSearchParams(window.location.search)
+    const openModalParam = urlParams.get("openModal")
+    const openTab = urlParams.get("openTab")
+    const tokenSuccess = urlParams.get("tokenSuccess")
+    const portalReturn = urlParams.get("portalReturn")
+    // Exit early if no params to process
+    if (!openModalParam && !tokenSuccess && !portalReturn) {
+      return
     }
-
-    // Invalidate user cache after subscription checkout to show updated subscription status
-    if (subStatus) {
-      queryClient.invalidateQueries({ queryKey: ["user", user?.uid] })
+    // Clear URL parameters using non-reactive history API
+    window.history.replaceState({}, document.title, window.location.pathname)
+    // Invalidate user cache after returning from billing portal to show updated subscription status
+    if (portalReturn) {
+      queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
     }
-
+    // Handle token success redirect
     if (tokenSuccess === "true") {
-      const openTokenModal = modal.createOpenHandler("tokenCheckout")
+      const openTokenModal = modal.createOpenHandler(ModalIdEnum.tokenCheckout)
       openTokenModal()
-
-      // This will be detected in the TokenModal component via initialSuccess prop
       window.sessionStorage.setItem("token_success", "true")
-    } else if (openModal) {
-      // Use the enhanced createOpenHandler with the tab ID
-      if (openModal === "settings" && openTab) {
-        const openSettingsWithTab = modal.createOpenHandler("settings", openTab)
+      return
+    }
+    // Handle modal opening from URL params
+    // Convert string param to numeric ModalId
+    const openModal =
+      openModalParam !== null
+        ? ModalIdEnum[openModalParam as keyof typeof ModalIdEnum]
+        : undefined
+    if (openModal !== undefined) {
+      if (openModal === ModalIdEnum.settings && openTab) {
+        const openSettingsWithTab = modal.createOpenHandler(
+          ModalIdEnum.settings,
+          openTab
+        )
         openSettingsWithTab()
       } else {
         const openModalHandler = modal.createOpenHandler(openModal)
         openModalHandler()
       }
     }
-  }, [searchParams, modal, setSearchParams, queryClient, user?.uid])
+  })
 
   // Handle showing What's New modal when app is reloaded after update
-  useEffect(() => {
+  createEffect(() => {
     const forceReloadLazy = localStorage.getItem("force-reload-lazy") === "true"
     if (forceReloadLazy) {
-      console.log("App mounted after update - clearing force-reload-lazy flag")
       localStorage.removeItem("force-reload-lazy")
 
       // Force aggressive viewport recalculation after PWA update
@@ -109,7 +109,7 @@ export default function HomeScreen() {
         }
       }
     }
-  }, [openWhatsNew])
+  })
 
   const handleCameraOpen = () => {
     setIsCameraOpen(true)
@@ -119,40 +119,35 @@ export default function HomeScreen() {
     setIsCameraOpen(false)
   }
 
-  const handleCaptureImage = useCallback((imageDataURL: string) => {
+  const handleCaptureImage = (imageDataURL: string) => {
     // Forward the capture to SendMessage's handler
-    if (imageCaptureHandlerRef.current) {
-      imageCaptureHandlerRef.current(imageDataURL)
+    if (imageCaptureHandlerRef) {
+      imageCaptureHandlerRef(imageDataURL)
     }
-  }, [])
-
-  // Removed Live Mode handlers
+  }
 
   return (
     <>
-      <Suspense fallback={<FullScreenSpinner />}>
-        <WidescreenLayout
-          topBar={<TopBar />}
-          chatFeed={<ChatFeed />}
-          sendMessage={
-            /* Keep SendMessage mounted when camera is open to preserve attachment state */
-            <div style={{ display: isCameraOpen ? "none" : "block" }}>
-              <SendMessage
-                onCameraOpen={handleCameraOpen}
-                onImageCapture={(handler) => {
-                  imageCaptureHandlerRef.current = handler
-                }}
-                onStop={() => {
-                  userQuery.refetch()
-                }}
-              />
-            </div>
-          }
-        />
-      </Suspense>
+      <LayoutSelector
+        topBar={<TopBar />}
+        chatFeed={
+          <ChatFeed
+            sendMessage={
+              <div style={{ display: isCameraOpen() ? "none" : "block" }}>
+                <SendMessage
+                  onCameraOpen={handleCameraOpen}
+                  onImageCapture={(handler) => {
+                    imageCaptureHandlerRef = handler
+                  }}
+                />
+              </div>
+            }
+          />
+        }
+      />
 
       <CameraModal
-        isOpen={isCameraOpen}
+        isOpen={isCameraOpen()}
         onClose={handleCameraClose}
         onCapture={handleCaptureImage}
       />

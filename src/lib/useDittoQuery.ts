@@ -1,0 +1,184 @@
+import { UseQueryResult, useQuery } from "@tanstack/solid-query"
+import { Accessor } from "solid-js"
+import { ZodType, z } from "zod"
+import { useAuth } from "@/hooks/useAuth"
+import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
+
+/**
+ * Solid-query options passed through to useQuery.
+ * Uses primitive types only (solid-query allows function overloads we don't need).
+ */
+interface QueryOptionsPassthrough {
+  staleTime?: number
+  gcTime?: number
+  refetchOnWindowFocus?: boolean
+  refetchOnMount?: boolean | "always"
+  refetchInterval?: number | false
+  retry?: boolean | number
+  retryDelay?: number | ((attemptIndex: number) => number)
+}
+
+/**
+ * Options for useDittoQuery - extends solid-query options with Ditto-specific features
+ */
+export interface DittoQueryOptions<
+  TSchema extends ZodType<unknown>,
+  TData = z.infer<TSchema>,
+> extends QueryOptionsPassthrough {
+  /**
+   * Unique query key. Can be:
+   * - A string (will be wrapped in array, userId auto-appended)
+   * - An array of values (userId auto-appended if requiresAuth)
+   */
+  queryKey: string | readonly unknown[]
+
+  /**
+   * URL configuration. Can be:
+   * - Static string: "/api/v2/subscriptions"
+   * - Template function: (userId) => `/api/v2/users/${userId}`
+   *
+   * Relative paths are prefixed with BASE_URL automatically.
+   */
+  url: string | ((userId: string) => string)
+
+  /** Zod schema for response validation - return type is inferred from this */
+  schema: TSchema
+
+  /** HTTP method (default: "GET") */
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+
+  /** Request body for non-GET requests */
+  body?: unknown | (() => unknown)
+
+  /**
+   * Enable/disable query (combined with auth check if requiresAuth is true)
+   * - `true`: Always enabled (still respects auth check)
+   * - `false`: Always disabled
+   * - `Accessor<boolean>`: Custom reactive condition
+   * - Omitted: Auto-enabled when user is authenticated (if requiresAuth)
+   */
+  enabled?: boolean | Accessor<boolean>
+
+  /**
+   * Require authentication (default: true)
+   * - When true: Query is disabled until user is authenticated,
+   *   userId is appended to query key, and auth headers are added
+   * - When false: Query runs without auth check
+   */
+  requiresAuth?: boolean
+
+  /** Transform validated data after Zod parsing */
+  transform?: (data: z.infer<TSchema>) => TData
+
+  /** Fallback value if fetch/validation fails (prevents throwing) */
+  fallback?: TData
+}
+
+/**
+ * useDittoQuery - A thin wrapper around useQuery with Ditto-specific defaults
+ *
+ * Features:
+ * - Automatic auth gating (queries disabled until user authenticated)
+ * - Built-in Zod validation with type inference
+ * - Unified fetch layer with auth headers via fetchWithDittoHeaders
+ * - Smart URL building with userId templates
+ *
+ * @example
+ * ```tsx
+ * // Simple authenticated query
+ * export function useUser() {
+ *   return useDittoQuery({
+ *     queryKey: "user",
+ *     url: (userId) => `/api/v2/users/${userId}`,
+ *     schema: UserSchema,
+ *     staleTime: 10 * 60 * 1000,
+ *   })
+ * }
+ *
+ * // With custom enabled logic
+ * export function useMemorySearch(searchTerm: Accessor<string>) {
+ *   return useDittoQuery({
+ *     queryKey: ["memory-search", searchTerm()],
+ *     url: (userId) => `/api/v2/users/${userId}/memories/search?q=${encodeURIComponent(searchTerm())}`,
+ *     schema: MemorySearchResultSchema,
+ *     enabled: () => searchTerm().length >= 3,
+ *     fallback: { results: [], total: 0 },
+ *   })
+ * }
+ *
+ * // Public query (no auth required)
+ * export function useSubscriptionTiers() {
+ *   return useDittoQuery({
+ *     queryKey: "subscriptionTiers",
+ *     url: "/api/v2/subscriptions",
+ *     schema: SubscriptionTiersSchema,
+ *     requiresAuth: false,
+ *   })
+ * }
+ * ```
+ */
+export function useDittoQuery<
+  TSchema extends ZodType<unknown>,
+  TData = z.infer<TSchema>,
+>(options: DittoQueryOptions<TSchema, TData>): UseQueryResult<TData, Error> {
+  const { user: authUser } = useAuth()
+
+  // Default requiresAuth to true
+  const requiresAuth = options.requiresAuth !== false
+
+  return useQuery<TData, Error>(() => {
+    const userId = authUser()?.uid
+
+    // Build query key - append userId for cache isolation if auth required
+    const baseKey =
+      typeof options.queryKey === "string"
+        ? [options.queryKey]
+        : [...options.queryKey]
+    const queryKey = requiresAuth ? [...baseKey, userId] : baseKey
+
+    // Resolve enabled state
+    let enabled = true
+    if (options.enabled !== undefined) {
+      enabled =
+        typeof options.enabled === "function"
+          ? options.enabled()
+          : options.enabled
+    }
+    // If auth required, also check for user
+    if (requiresAuth) {
+      enabled = enabled && !!userId
+    }
+
+    return {
+      queryKey,
+      queryFn: async (): Promise<TData> => {
+        try {
+          const data = await fetchDittoAPIOrThrow(options.url, options.schema, {
+            method: options.method,
+            body:
+              typeof options.body === "function"
+                ? options.body()
+                : options.body,
+          })
+
+          // Optional transformation
+          return options.transform ? options.transform(data) : (data as TData)
+        } catch (error) {
+          // Return fallback if provided
+          if (options.fallback !== undefined) {
+            return options.fallback
+          }
+          throw error
+        }
+      },
+      enabled,
+      staleTime: options.staleTime,
+      gcTime: options.gcTime,
+      refetchOnWindowFocus: options.refetchOnWindowFocus,
+      refetchOnMount: options.refetchOnMount,
+      refetchInterval: options.refetchInterval,
+      retry: options.retry,
+      retryDelay: options.retryDelay,
+    }
+  })
+}

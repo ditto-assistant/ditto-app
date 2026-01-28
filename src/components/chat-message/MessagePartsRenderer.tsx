@@ -8,8 +8,16 @@ import {
   Play,
   Volume2,
   Wrench,
-} from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+} from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { z } from "zod"
 import { ContentV2, CreateImageResultSchema } from "@/api/getMemories"
 import { Button } from "@/components/ui/button"
@@ -19,7 +27,9 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import { formatMediaTime } from "@/lib/time"
 import MarkdownRenderer from "../MarkdownRenderer"
+import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 
@@ -28,36 +38,39 @@ interface MessagePartsRendererProps {
   keyPrefix: string
 }
 
-const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
-  parts,
-  keyPrefix,
-}) => {
+const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
-  const [collapsedStates, setCollapsedStates] = useState<
+  const [collapsedStates, setCollapsedStates] = createSignal<
     Record<string, boolean>
   >({})
 
-  const toggleCollapsed = (key: string) => {
+  // Separate image parts from other parts for carousel rendering
+  const imageParts = createMemo(() =>
+    props.parts.filter((p) => p.type === "image")
+  )
+  const nonImageParts = createMemo(() =>
+    props.parts.filter((p) => p.type !== "image")
+  )
+
+  // Use direct state setter instead of toggle to work correctly with Kobalte's onOpenChange
+  const setOpenState = (key: string, isOpen: boolean) => {
     setCollapsedStates((prev) => ({
       ...prev,
-      [key]: prev[key] === undefined ? false : !prev[key],
+      [key]: isOpen,
     }))
   }
 
-  const AudioPlayer = ({
-    url,
-    filename,
-  }: {
+  const AudioPlayer: Component<{
     url: string
     filename: string
-  }) => {
-    const [isPlaying, setIsPlaying] = useState(false)
-    const [currentTime, setCurrentTime] = useState(0)
-    const [duration, setDuration] = useState(0)
-    const audioRef = useRef<HTMLAudioElement>(null)
+  }> = (audioProps) => {
+    const [isPlaying, setIsPlaying] = createSignal(false)
+    const [currentTime, setCurrentTime] = createSignal(0)
+    const [duration, setDuration] = createSignal(0)
+    let audioRef!: HTMLAudioElement
 
-    useEffect(() => {
-      const audio = audioRef.current
+    createEffect(() => {
+      const audio = audioRef
       if (!audio) return
 
       const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
@@ -68,70 +81,71 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
       audio.addEventListener("loadedmetadata", handleLoadedMetadata)
       audio.addEventListener("ended", handleEnded)
 
-      return () => {
+      onCleanup(() => {
         audio.removeEventListener("timeupdate", handleTimeUpdate)
         audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
         audio.removeEventListener("ended", handleEnded)
-      }
-    }, [])
+      })
+    })
 
     const handlePlayPause = () => {
-      const audio = audioRef.current
+      const audio = audioRef
       if (!audio) return
 
-      if (isPlaying) {
+      if (isPlaying()) {
         audio.pause()
       } else {
         audio.play()
       }
-      setIsPlaying(!isPlaying)
+      setIsPlaying(!isPlaying())
     }
 
-    const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const audio = audioRef.current
+    const handleSeek = (
+      e: InputEvent & { currentTarget: HTMLInputElement }
+    ) => {
+      const audio = audioRef
       if (!audio) return
 
-      const newTime = (parseFloat(e.target.value) / 100) * duration
+      const newTime = (parseFloat(e.currentTarget.value) / 100) * duration()
       audio.currentTime = newTime
       setCurrentTime(newTime)
     }
 
-    const formatTime = (time: number) => {
-      const minutes = Math.floor(time / 60)
-      const seconds = Math.floor(time % 60)
-      return `${minutes}:${seconds.toString().padStart(2, "0")}`
-    }
-
     return (
-      <div className="flex items-center gap-3 p-3 border border-border rounded-md bg-muted/20">
-        <audio ref={audioRef} src={url} preload="metadata" />
+      <div class="flex items-center gap-3 p-3 border border-border rounded-md bg-muted/20">
+        <audio ref={audioRef} src={audioProps.url} preload="metadata" />
         <Button
           variant="outline"
           size="sm"
           onClick={handlePlayPause}
-          className="shrink-0"
+          class="shrink-0"
         >
-          {isPlaying ? <Pause size={16} /> : <Play size={16} />}
+          <Show when={isPlaying()} fallback={<Play size={16} />}>
+            <Pause size={16} />
+          </Show>
         </Button>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <Volume2 size={14} className="text-muted-foreground" />
-            <span className="text-sm font-medium truncate">{filename}</span>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 mb-1">
+            <Volume2 size={14} class="text-muted-foreground" />
+            <span class="text-sm font-medium truncate">
+              {audioProps.filename}
+            </span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground w-10 text-right">
-              {formatTime(currentTime)}
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-muted-foreground w-10 text-right">
+              {formatMediaTime(currentTime())}
             </span>
             <input
               type="range"
               min="0"
               max="100"
-              value={duration ? (currentTime / duration) * 100 : 0}
-              onChange={handleSeek}
-              className="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer slider"
+              value={duration() ? (currentTime() / duration()) * 100 : 0}
+              onInput={handleSeek}
+              class="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer slider"
+              aria-label="Audio progress"
             />
-            <span className="text-xs text-muted-foreground w-10">
-              {formatTime(duration)}
+            <span class="text-xs text-muted-foreground w-10">
+              {formatMediaTime(duration())}
             </span>
           </div>
         </div>
@@ -140,63 +154,53 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
   }
 
   const renderPart = (part: ContentV2, index: number) => {
-    const key = `${keyPrefix}-${index}`
+    const key = `${props.keyPrefix}-${index}`
 
     switch (part.type) {
       case "text":
-        return <MarkdownRenderer key={key}>{part.content}</MarkdownRenderer>
-      case "image":
-        return (
-          <img
-            key={key}
-            src={part.content}
-            alt={part.alt || `${keyPrefix} image`}
-            className="rounded-md border border-border max-w-md max-h-64 w-auto h-auto object-contain cursor-pointer hover:opacity-90 transition-opacity"
-            draggable={false}
-            onClick={(e) => {
-              e.stopPropagation()
-              handleImageClick(part.content)
-            }}
-          />
-        )
+        return <MarkdownRenderer>{part.content}</MarkdownRenderer>
+      // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
       case "tool_call":
         if (!part.toolCall) return null
         const { name, args } = part.toolCall
         const toolCallKey = `${key}-tool-call`
         // Auto-open when streaming (has rawArguments), auto-close when completed (only has args)
         const isStreaming = !!part.toolCall.rawArguments
-        const isToolCallOpen =
-          collapsedStates[toolCallKey] !== undefined
-            ? collapsedStates[toolCallKey]
+        // Use getter function to maintain reactivity when accessing signal
+        const getToolCallOpen = () =>
+          collapsedStates()[toolCallKey] !== undefined
+            ? collapsedStates()[toolCallKey]
             : isStreaming
         return (
           <Collapsible
-            key={key}
-            open={isToolCallOpen}
-            onOpenChange={() => toggleCollapsed(toolCallKey)}
+            open={getToolCallOpen()}
+            onOpenChange={(isOpen) => setOpenState(toolCallKey, isOpen)}
           >
-            <div className="bg-muted/50 rounded-md border border-border">
+            <div class="bg-muted/50 rounded-md border border-border">
               <CollapsibleTrigger asChild>
-                <div className="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/70 transition-colors">
-                  <Wrench size={16} className="text-muted-foreground" />
-                  <div className="flex-1 flex items-center gap-2">
-                    <span className="text-sm font-medium text-muted-foreground">
+                <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/70 transition-colors">
+                  <Wrench size={16} class="text-muted-foreground" />
+                  <div class="flex-1 flex items-center gap-2">
+                    <span class="text-sm font-medium text-muted-foreground">
                       Tool Call:
                     </span>
-                    <span className="text-sm font-mono bg-background px-2 py-0.5 rounded border">
+                    <span class="text-sm font-mono bg-background px-2 py-0.5 rounded border">
                       {name}
                     </span>
                   </div>
-                  {isToolCallOpen ? (
-                    <ChevronDown size={16} className="text-muted-foreground" />
-                  ) : (
-                    <ChevronRight size={16} className="text-muted-foreground" />
-                  )}
+                  <Show
+                    when={getToolCallOpen()}
+                    fallback={
+                      <ChevronRight size={16} class="text-muted-foreground" />
+                    }
+                  >
+                    <ChevronDown size={16} class="text-muted-foreground" />
+                  </Show>
                 </div>
               </CollapsibleTrigger>
-              <CollapsibleContent className="px-3 pb-3">
-                <div className="text-xs text-muted-foreground">
-                  <pre className="whitespace-pre-wrap wrap-break-word font-mono">
+              <CollapsibleContent class="px-3 pb-3">
+                <div class="text-xs text-muted-foreground">
+                  <pre class="whitespace-pre-wrap wrap-break-word font-mono">
                     {part.toolCall.rawArguments ||
                       (typeof args === "string"
                         ? args
@@ -231,66 +235,85 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
         const isCompleted = imageURL && !imageURL.startsWith("data:")
 
         // Image blocks should default to open (expanded)
-        const isImageOpen =
-          collapsedStates[imageToolResultKey] !== undefined
-            ? collapsedStates[imageToolResultKey]
+        // Use getter function to maintain reactivity when accessing signal
+        const getImageOpen = () =>
+          collapsedStates()[imageToolResultKey] !== undefined
+            ? collapsedStates()[imageToolResultKey]
             : true
         return (
           <Collapsible
-            key={key}
-            open={isImageOpen}
-            onOpenChange={() => toggleCollapsed(imageToolResultKey)}
+            open={getImageOpen()}
+            onOpenChange={(isOpen) => setOpenState(imageToolResultKey, isOpen)}
           >
-            <div className="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
+            <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
               <CollapsibleTrigger asChild>
-                <div className="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
+                <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
                   <ImageIcon
                     size={16}
-                    className="text-green-600 dark:text-green-400"
+                    class="text-green-600 dark:text-green-400"
                   />
-                  <div className="flex-1 text-left">
-                    <div className="text-sm font-medium text-green-700 dark:text-green-300">
+                  <div class="flex-1 text-left">
+                    <div class="text-sm font-medium text-green-700 dark:text-green-300">
                       {metadata?.title || "Image Generated"}
                     </div>
-                    <div className="text-xs text-muted-foreground">
+                    <div class="text-xs text-muted-foreground">
                       {isCompleted
                         ? "Image generation completed"
                         : "Generating image..."}
                     </div>
                   </div>
-                  {isImageOpen ? (
+                  <Show
+                    when={getImageOpen()}
+                    fallback={
+                      <ChevronRight
+                        size={16}
+                        class="text-green-600 dark:text-green-400"
+                      />
+                    }
+                  >
                     <ChevronDown
                       size={16}
-                      className="text-green-600 dark:text-green-400"
+                      class="text-green-600 dark:text-green-400"
                     />
-                  ) : (
-                    <ChevronRight
-                      size={16}
-                      className="text-green-600 dark:text-green-400"
-                    />
-                  )}
+                  </Show>
                 </div>
               </CollapsibleTrigger>
-              <CollapsibleContent className="px-3 pb-3">
-                <div className="space-y-2">
-                  {imageURL ? (
+              <CollapsibleContent class="px-3 pb-3">
+                <div class="space-y-2">
+                  <Show
+                    when={imageURL}
+                    fallback={
+                      <div class="rounded-md border border-border max-w-md aspect-square bg-muted/50 flex flex-col items-center justify-center gap-3 animate-pulse">
+                        <div class="relative">
+                          <ImageIcon
+                            size={32}
+                            class="text-muted-foreground/50"
+                          />
+                          <div class="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 rounded-full animate-ping" />
+                        </div>
+                        <div class="flex flex-col items-center gap-1">
+                          <span class="text-sm font-medium text-muted-foreground">
+                            Generating image...
+                          </span>
+                          <span class="text-xs text-muted-foreground/70">
+                            This may take a moment
+                          </span>
+                        </div>
+                      </div>
+                    }
+                  >
                     <img
                       src={imageURL}
                       alt={metadata?.title || "Generated image"}
-                      className="rounded-md border border-border max-w-md max-h-64 w-auto h-auto object-contain cursor-pointer hover:opacity-90 transition-opacity"
+                      class="rounded-md border border-border max-w-md w-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
+                      style={{ "aspect-ratio": "1 / 1" }}
                       draggable={false}
                       onClick={(e) => {
                         e.stopPropagation()
                         handleImageClick(imageURL)
                       }}
                     />
-                  ) : (
-                    <div className="rounded-md border border-border max-w-full h-64 bg-muted animate-pulse flex items-center justify-center">
-                      <span className="text-sm text-muted-foreground">
-                        Generating image...
-                      </span>
-                    </div>
-                  )}
+                  </Show>
                 </div>
               </CollapsibleContent>
             </div>
@@ -314,121 +337,137 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
         // Handle 2D query structure for search_web and search_memories: {queries: [{query, rationale, reasoning, results: [...]}]}
         if (parsedOutput.queries && Array.isArray(parsedOutput.queries)) {
           return (
-            <div key={key} className="space-y-2">
-              {parsedOutput.queries.map((queryData: any, qIdx: number) => {
-                const queryKey = `${toolResultKey}-q${qIdx}`
-                const isQueryOpen = collapsedStates[queryKey] ?? false
-                const resultCount = queryData.results?.length || 0
-                const resultType = queryData.results?.[0]?.id ? "memory" : "url"
+            <div class="space-y-2">
+              <For each={parsedOutput.queries}>
+                {(queryData: any, qIdx) => {
+                  const queryKey = `${toolResultKey}-q${qIdx()}`
+                  // Use getter function to maintain reactivity when accessing signal
+                  const getQueryOpen = () =>
+                    collapsedStates()[queryKey] ?? false
+                  const resultCount = queryData.results?.length || 0
+                  // Detect result type: subjects have `name`, memories have `prompt`, URLs have neither
+                  const resultType = queryData.results?.[0]?.name
+                    ? "subject"
+                    : queryData.results?.[0]?.id
+                      ? "memory"
+                      : "url"
 
-                return (
-                  <Collapsible
-                    key={qIdx}
-                    open={isQueryOpen}
-                    onOpenChange={() => toggleCollapsed(queryKey)}
-                  >
-                    <div className="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
-                      <CollapsibleTrigger asChild>
-                        <div className="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
-                          <FileText
-                            size={16}
-                            className="text-green-600 dark:text-green-400"
-                          />
-                          <div className="flex-1 text-left">
-                            <div className="text-sm font-medium text-green-700 dark:text-green-300">
-                              {queryData.query}
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                              {resultCount}{" "}
-                              {resultCount === 1 ? "result" : "results"}
-                            </div>
-                          </div>
-                          {isQueryOpen ? (
-                            <ChevronDown
+                  return (
+                    <Collapsible
+                      open={getQueryOpen()}
+                      onOpenChange={(isOpen) => setOpenState(queryKey, isOpen)}
+                    >
+                      <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
+                        <CollapsibleTrigger asChild>
+                          <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
+                            <FileText
                               size={16}
-                              className="text-green-600 dark:text-green-400"
+                              class="text-green-600 dark:text-green-400"
                             />
-                          ) : (
-                            <ChevronRight
-                              size={16}
-                              className="text-green-600 dark:text-green-400"
-                            />
-                          )}
-                        </div>
-                      </CollapsibleTrigger>
-                      <CollapsibleContent className="px-3 pb-3">
-                        <div className="text-xs text-muted-foreground mb-2 italic">
-                          {queryData.rationale}
-                        </div>
-                        <div className="space-y-2">
-                          {queryData.results?.map(
-                            (result: any, rIdx: number) => (
-                              <MemoryResultCard
-                                key={rIdx}
-                                result={result}
-                                type={resultType}
+                            <div class="flex-1 text-left">
+                              <div class="text-sm font-medium text-green-700 dark:text-green-300">
+                                {queryData.query}
+                              </div>
+                              <div class="text-xs text-muted-foreground">
+                                {resultCount}{" "}
+                                {resultCount === 1 ? "result" : "results"}
+                              </div>
+                            </div>
+                            <Show
+                              when={getQueryOpen()}
+                              fallback={
+                                <ChevronRight
+                                  size={16}
+                                  class="text-green-600 dark:text-green-400"
+                                />
+                              }
+                            >
+                              <ChevronDown
+                                size={16}
+                                class="text-green-600 dark:text-green-400"
                               />
-                            )
-                          )}
-                        </div>
-                      </CollapsibleContent>
-                    </div>
-                  </Collapsible>
-                )
-              })}
+                            </Show>
+                          </div>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent class="px-3 pb-3">
+                          <div class="text-xs text-muted-foreground mb-2 italic">
+                            {queryData.rationale}
+                          </div>
+                          <div class="space-y-2">
+                            <For each={queryData.results || []}>
+                              {(result: any) => (
+                                <MemoryResultCard
+                                  result={result}
+                                  type={resultType}
+                                />
+                              )}
+                            </For>
+                          </div>
+                        </CollapsibleContent>
+                      </div>
+                    </Collapsible>
+                  )
+                }}
+              </For>
             </div>
           )
         }
 
         // Handle simple array structure for read_links: {reasoning, results: [{url, summary}]}
         if (parsedOutput.results && Array.isArray(parsedOutput.results)) {
-          const isReadLinksOpen = collapsedStates[toolResultKey] ?? false
+          // Use getter function to maintain reactivity when accessing signal
+          const getReadLinksOpen = () =>
+            collapsedStates()[toolResultKey] ?? false
           const resultCount = parsedOutput.results.length
 
           return (
             <Collapsible
-              key={key}
-              open={isReadLinksOpen}
-              onOpenChange={() => toggleCollapsed(toolResultKey)}
+              open={getReadLinksOpen()}
+              onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
             >
-              <div className="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
+              <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
                 <CollapsibleTrigger asChild>
-                  <div className="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
+                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
                     <FileText
                       size={16}
-                      className="text-green-600 dark:text-green-400"
+                      class="text-green-600 dark:text-green-400"
                     />
-                    <div className="flex-1 text-left">
-                      <div className="text-sm font-medium text-green-700 dark:text-green-300">
+                    <div class="flex-1 text-left">
+                      <div class="text-sm font-medium text-green-700 dark:text-green-300">
                         Link Reading Results
                       </div>
-                      <div className="text-xs text-muted-foreground">
+                      <div class="text-xs text-muted-foreground">
                         {resultCount} {resultCount === 1 ? "link" : "links"}
                       </div>
                     </div>
-                    {isReadLinksOpen ? (
+                    <Show
+                      when={getReadLinksOpen()}
+                      fallback={
+                        <ChevronRight
+                          size={16}
+                          class="text-green-600 dark:text-green-400"
+                        />
+                      }
+                    >
                       <ChevronDown
                         size={16}
-                        className="text-green-600 dark:text-green-400"
+                        class="text-green-600 dark:text-green-400"
                       />
-                    ) : (
-                      <ChevronRight
-                        size={16}
-                        className="text-green-600 dark:text-green-400"
-                      />
-                    )}
+                    </Show>
                   </div>
                 </CollapsibleTrigger>
-                <CollapsibleContent className="px-3 pb-3">
-                  {parsedOutput.reasoning && (
-                    <div className="text-xs text-muted-foreground mb-2 italic">
+                <CollapsibleContent class="px-3 pb-3">
+                  <Show when={parsedOutput.reasoning}>
+                    <div class="text-xs text-muted-foreground mb-2 italic">
                       {parsedOutput.reasoning}
                     </div>
-                  )}
-                  <div className="space-y-2">
-                    {parsedOutput.results.map((result: any, rIdx: number) => (
-                      <MemoryResultCard key={rIdx} result={result} type="url" />
-                    ))}
+                  </Show>
+                  <div class="space-y-2">
+                    <For each={parsedOutput.results}>
+                      {(result: any) => (
+                        <MemoryResultCard result={result} type="url" />
+                      )}
+                    </For>
                   </div>
                 </CollapsibleContent>
               </div>
@@ -439,54 +478,61 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
         // Fallback for old formats or plain text
         const isXML = isStringFallback && output.trim().startsWith("<")
         const toolName = isXML ? "Memory Search" : "Research"
-        const isResultOpen = collapsedStates[toolResultKey] ?? false
+        // Use getter function to maintain reactivity when accessing signal
+        const getResultOpen = () => collapsedStates()[toolResultKey] ?? false
 
         return (
           <Collapsible
-            key={key}
-            open={isResultOpen}
-            onOpenChange={() => toggleCollapsed(toolResultKey)}
+            open={getResultOpen()}
+            onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
           >
-            <div className="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
+            <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
               <CollapsibleTrigger asChild>
-                <div className="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
+                <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
                   <FileText
                     size={16}
-                    className="text-green-600 dark:text-green-400"
+                    class="text-green-600 dark:text-green-400"
                   />
-                  <div className="flex-1">
-                    <span className="text-sm font-medium text-green-700 dark:text-green-300">
+                  <div class="flex-1">
+                    <span class="text-sm font-medium text-green-700 dark:text-green-300">
                       {toolName} Results
                     </span>
                   </div>
-                  {isResultOpen ? (
+                  <Show
+                    when={getResultOpen()}
+                    fallback={
+                      <ChevronRight
+                        size={16}
+                        class="text-green-600 dark:text-green-400"
+                      />
+                    }
+                  >
                     <ChevronDown
                       size={16}
-                      className="text-green-600 dark:text-green-400"
+                      class="text-green-600 dark:text-green-400"
                     />
-                  ) : (
-                    <ChevronRight
-                      size={16}
-                      className="text-green-600 dark:text-green-400"
-                    />
-                  )}
+                  </Show>
                 </div>
               </CollapsibleTrigger>
-              <CollapsibleContent className="px-3 pb-3">
-                <div className="text-sm text-green-800 dark:text-green-200">
-                  {isStringFallback ? (
-                    isXML ? (
-                      <pre className="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96">
+              <CollapsibleContent class="px-3 pb-3">
+                <div class="text-sm text-green-800 dark:text-green-200">
+                  <Show
+                    when={isStringFallback}
+                    fallback={
+                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96">
+                        {JSON.stringify(parsedOutput, null, 2)}
+                      </pre>
+                    }
+                  >
+                    <Show
+                      when={isXML}
+                      fallback={<MarkdownRenderer>{output}</MarkdownRenderer>}
+                    >
+                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96">
                         {output}
                       </pre>
-                    ) : (
-                      <MarkdownRenderer>{output}</MarkdownRenderer>
-                    )
-                  ) : (
-                    <pre className="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96">
-                      {JSON.stringify(parsedOutput, null, 2)}
-                    </pre>
-                  )}
+                    </Show>
+                  </Show>
                 </div>
               </CollapsibleContent>
             </div>
@@ -512,50 +558,51 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
         ) {
           return null
         }
-        return (
-          <SeedMemoriesDisplay key={key} memories={seedMemoriesData.memories} />
-        )
+        return <SeedMemoriesDisplay memories={seedMemoriesData.memories} />
       case "reasoning":
         const reasoningKey = `${key}-reasoning`
         // Auto-open if streaming, auto-collapse if not streaming
         const isReasoningStreaming = part.isStreaming ?? false
-        const isReasoningOpen =
-          collapsedStates[reasoningKey] !== undefined
-            ? collapsedStates[reasoningKey]
+        // Use getter function to maintain reactivity when accessing signal
+        const getReasoningOpen = () =>
+          collapsedStates()[reasoningKey] !== undefined
+            ? collapsedStates()[reasoningKey]
             : isReasoningStreaming
         return (
           <Collapsible
-            key={key}
-            open={isReasoningOpen}
-            onOpenChange={() => toggleCollapsed(reasoningKey)}
+            open={getReasoningOpen()}
+            onOpenChange={(isOpen) => setOpenState(reasoningKey, isOpen)}
           >
-            <div className="bg-blue-50 dark:bg-blue-950/20 rounded-md border border-blue-200 dark:border-blue-800">
+            <div class="bg-blue-50 dark:bg-blue-950/20 rounded-md border border-blue-200 dark:border-blue-800">
               <CollapsibleTrigger asChild>
-                <div className="flex items-center gap-2 p-3 cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-950/30 transition-colors">
+                <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-950/30 transition-colors">
                   <Brain
                     size={16}
-                    className={`${isReasoningStreaming ? "animate-pulse" : ""} text-blue-600 dark:text-blue-400`}
+                    class={`${isReasoningStreaming ? "animate-pulse" : ""} text-blue-600 dark:text-blue-400`}
                   />
-                  <div className="flex-1">
-                    <span className="text-sm font-medium text-blue-700 dark:text-blue-300">
+                  <div class="flex-1">
+                    <span class="text-sm font-medium text-blue-700 dark:text-blue-300">
                       {isReasoningStreaming ? "Thinking..." : "Thinking"}
                     </span>
                   </div>
-                  {isReasoningOpen ? (
+                  <Show
+                    when={getReasoningOpen()}
+                    fallback={
+                      <ChevronRight
+                        size={16}
+                        class="text-blue-600 dark:text-blue-400"
+                      />
+                    }
+                  >
                     <ChevronDown
                       size={16}
-                      className="text-blue-600 dark:text-blue-400"
+                      class="text-blue-600 dark:text-blue-400"
                     />
-                  ) : (
-                    <ChevronRight
-                      size={16}
-                      className="text-blue-600 dark:text-blue-400"
-                    />
-                  )}
+                  </Show>
                 </div>
               </CollapsibleTrigger>
-              <CollapsibleContent className="px-3 pb-3">
-                <div className="text-sm text-blue-800 dark:text-blue-200 leading-relaxed">
+              <CollapsibleContent class="px-3 pb-3">
+                <div class="text-sm text-blue-800 dark:text-blue-200 leading-relaxed">
                   <MarkdownRenderer>{part.content}</MarkdownRenderer>
                 </div>
               </CollapsibleContent>
@@ -564,41 +611,27 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
         )
       case "application/pdf":
         return (
-          <div
-            key={key}
-            className="flex items-center gap-3 p-3 border border-border rounded-md bg-muted/20 hover:bg-muted/30 transition-colors cursor-pointer"
+          <button
+            type="button"
+            class="flex items-center gap-3 p-3 border border-border rounded-md bg-muted/20 hover:bg-muted/40 transition-colors cursor-pointer w-full text-left"
             onClick={(e) => {
-              console.log(
-                "📄 [MessagePartsRenderer] PDF clicked:",
-                part.content
-              )
               e.preventDefault()
               e.stopPropagation()
               handleImageClick(part.content)
-              return false
             }}
+            aria-label={`Open PDF: ${part.originalFilename || "document.pdf"}`}
           >
-            <FileText size={20} className="text-muted-foreground" />
-            <div className="flex-1">
-              <p className="text-sm font-medium">PDF Document</p>
-              <p className="text-xs text-muted-foreground truncate">
+            <FileText size={20} class="text-muted-foreground shrink-0" />
+            <div class="flex-1 min-w-0">
+              <p class="text-sm font-medium">PDF Document</p>
+              <p class="text-xs text-muted-foreground truncate">
                 {part.originalFilename ||
                   part.content.split("/").pop()?.split("?")[0] ||
                   "document.pdf"}
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={(e) => {
-                e.stopPropagation()
-                handleImageClick(part.content)
-              }}
-              className="shrink-0"
-            >
-              View PDF
-            </Button>
-          </div>
+            <ChevronRight size={16} class="text-muted-foreground shrink-0" />
+          </button>
         )
       case "audio/wav":
       case "audio/mp3":
@@ -606,11 +639,27 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
           part.originalFilename ||
           part.content.split("/").pop()?.split("?")[0] ||
           `audio.${part.type.split("/")[1]}`
-        return <AudioPlayer key={key} url={part.content} filename={filename} />
+        return <AudioPlayer url={part.content} filename={filename} />
       default:
         return null
     }
   }
+
+  // Render a single image (used when there's only one image)
+  // Uses aspect-ratio to reserve space before load, preventing CLS (layout shift)
+  const renderSingleImage = (image: ContentV2) => (
+    <img
+      src={image.content}
+      alt={image.alt || `${props.keyPrefix} image`}
+      class="rounded-md border border-border max-w-md w-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
+      style={{ "aspect-ratio": "4 / 3" }}
+      draggable={false}
+      onClick={(e) => {
+        e.stopPropagation()
+        handleImageClick(image.content)
+      }}
+    />
+  )
 
   return (
     <>
@@ -645,8 +694,23 @@ const MessagePartsRenderer: React.FC<MessagePartsRendererProps> = ({
           border-radius: 2px;
         }
       `}</style>
-      <div className="mb-2 space-y-2">
-        {parts.map((p, i) => renderPart(p, i))}
+      <div class="mb-2 space-y-2">
+        {/* Render images: carousel for multiple, single image otherwise */}
+        <Show when={imageParts().length > 0}>
+          <Show
+            when={imageParts().length > 1}
+            fallback={renderSingleImage(imageParts()[0])}
+          >
+            <ImageCarousel
+              images={imageParts()}
+              keyPrefix={props.keyPrefix}
+              onImageClick={handleImageClick}
+            />
+          </Show>
+        </Show>
+
+        {/* Render non-image parts */}
+        <For each={nonImageParts()}>{(p, i) => renderPart(p, i())}</For>
       </div>
     </>
   )

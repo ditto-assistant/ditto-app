@@ -1,6 +1,6 @@
-import { Slot } from "@radix-ui/react-slot"
+import { Polymorphic } from "@kobalte/core"
 import { cva, type VariantProps } from "class-variance-authority"
-import * as React from "react"
+import { ComponentProps, splitProps, ValidComponent } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
@@ -35,32 +35,44 @@ const buttonVariants = cva(
   }
 )
 
-function Button({
-  className,
-  variant,
-  size,
-  asChild = false,
-  ...props
-}: React.ComponentProps<"button"> &
+type ButtonProps<T extends ValidComponent = "button"> = ComponentProps<T> &
   VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-  }) {
-  const Comp = asChild ? Slot : "button"
+    as?: T
+    class?: string
+    className?: string
+  }
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
+  const [local, rest] = splitProps(props as ButtonProps<"button">, [
+    "class",
+    "className",
+    "variant",
+    "size",
+    "as",
+    "onPointerDown",
+  ])
+
+  const handlePointerDown = (e: PointerEvent) => {
     // Vibrate on press for tactile feedback (10ms is subtle, 20ms for destructive)
-    navigator.vibrate?.(variant === "destructive" ? 20 : 10)
+    navigator.vibrate?.(local.variant === "destructive" ? 20 : 10)
 
     // Forward the original onPointerDown handler if it exists
-    props.onPointerDown?.(e)
+    if (typeof local.onPointerDown === "function") {
+      ;(local.onPointerDown as (e: PointerEvent) => void)(e)
+    }
   }
 
   return (
-    <Comp
+    <Polymorphic
+      as={local.as || "button"}
+      type={local.as ? undefined : "button"}
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-      onPointerDown={asChild ? props.onPointerDown : handlePointerDown}
+      class={cn(
+        buttonVariants({ variant: local.variant, size: local.size }),
+        local.class || local.className
+      )}
+      {...rest}
+      onPointerDown={local.as ? local.onPointerDown : handlePointerDown}
     />
   )
 }

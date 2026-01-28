@@ -160,49 +160,6 @@
   transform: translate(-50%, -50%) scale(0.95);
 }
 
-/* Expand button when collapsed */
-.widescreen-resize-handle-collapsed {
-  position: relative;
-  width: 8px;
-  background: rgba(114, 137, 218, 0.15);
-  margin: 0 -4px;
-  cursor: pointer;
-}
-
-.widescreen-resize-handle-expand {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--background);
-  border: 1px solid var(--border);
-  color: var(--foreground);
-  border-radius: 6px;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  z-index: 11;
-  pointer-events: all;
-  padding: 0;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-}
-
-.widescreen-resize-handle-expand:hover {
-  background: var(--accent);
-  border-color: var(--primary);
-  color: var(--primary);
-  transform: translate(-50%, -50%) scale(1.05);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-.widescreen-resize-handle-expand:active {
-  transform: translate(-50%, -50%) scale(0.95);
-}
-
 /* Memory Network Sidebar */
 .widescreen-sidebar {
   height: 100%;
@@ -211,10 +168,7 @@
   position: relative;
   z-index: 2;
   padding: 0;
-  transition:
-    width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-    min-width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 0.2s ease;
+  /* No transitions - instant snap open/close */
   overflow: hidden;
 }
 
@@ -319,18 +273,18 @@
 
 /* Removed - let neural-dashboard-container handle its own styling */
 
-/* Smooth transitions */
+/* No transitions - instant snap open/close */
 .widescreen-layout,
 .widescreen-chat-container {
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* transition removed for instant snap */
 }
 
 .widescreen-chat-content {
-  transition: border-radius 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* transition removed for instant snap */
 }
 
 .widescreen-sidebar-content {
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* transition removed for instant snap */
 }
 
 /* Ensure TopBar adapts to rounded container */
@@ -422,7 +376,7 @@
   overflow: hidden;
 }
 
-/* Sidebar header styling - match TopBar height and padding */
+/* Sidebar header styling - match TopBar height and background */
 .widescreen-sidebar-header {
   flex-shrink: 0;
   display: flex;
@@ -433,8 +387,21 @@
   padding-left: 12px;
   padding-right: 12px;
   min-height: 60px;
-  background: var(--background-primary);
+  /* Match TopBar gradient background for visual continuity */
+  background:
+    linear-gradient(
+      135deg,
+      rgba(100, 120, 200, 0.08) 0%,
+      rgba(60, 180, 120, 0.08) 50%,
+      rgba(200, 160, 50, 0.08) 100%
+    ),
+    rgba(255, 255, 255, 0.95);
   border-bottom: 1px solid var(--border);
+}
+
+/* Dark mode sidebar header - match TopBar dark background */
+.dark .widescreen-sidebar-header {
+  background: rgba(18, 18, 18, 0.9);
 }
 
 .widescreen-sidebar-toggle-group {

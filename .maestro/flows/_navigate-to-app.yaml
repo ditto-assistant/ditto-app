@@ -1,0 +1,18 @@
+# Helper flow: Navigate to app URL in Safari
+# Uses openLink command which properly opens URLs
+
+appId: com.apple.mobilesafari
+
+---
+
+# Open the URL directly - this properly navigates instead of searching
+- openLink: http://localhost:3000
+
+# Wait for page to load
+- waitForAnimationToEnd
+
+# Give it extra time to fully load
+- extendedWaitUntil:
+    visible:
+      text: ".*"
+    timeout: 15000

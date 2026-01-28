@@ -1,6 +1,5 @@
 import { z } from "zod"
-import { BASE_URL } from "@/firebaseConfig"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 import { Model } from "@/types/llm"
 
@@ -56,44 +55,11 @@ export const UserSchema = z.object({
   preferences: UserPreferencesSchema,
 })
 
-export type UserPreferences = z.infer<typeof UserPreferencesSchema>
 export type PreferredModels = z.infer<typeof PreferredModelsSchema>
 export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type User = z.infer<typeof UserSchema>
 
-export async function getUser(): Promise<Result<User>> {
-  try {
-    const response = await fetchWithDittoHeaders(
-      (userID) => `${BASE_URL}/api/v2/users/${userID}`,
-      {
-        method: "GET",
-        headers: { "Content-Type": "application/json" },
-      }
-    )
-
-    if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-
-    if (response.ok) {
-      const rawData: unknown = await response.json()
-      const result = UserSchema.safeParse(rawData)
-      if (result.success) {
-        return { ok: result.data }
-      } else {
-        console.error("Zod validation error:", result.error.flatten())
-        return {
-          err: `Invalid user data received from API. Error: ${result.error.message}`,
-        }
-      }
-    } else {
-      return {
-        err: `Unable to fetch user data. Error: ${response.status}`,
-      }
-    }
-  } catch (error) {
-    console.error("Fetch error:", error)
-    return { err: `Unable to fetch user data. Error: ${error}` }
-  }
+export function getUser(): Promise<Result<User>> {
+  return fetchDittoAPI((userId) => `/api/v2/users/${userId}`, UserSchema)
 }

@@ -1,208 +1,328 @@
-import { ReactQueryDevtools } from "@tanstack/react-query-devtools"
-import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client"
-import React, { lazy, Suspense } from "react"
-import { createPortal } from "react-dom"
-import {
-  createBrowserRouter,
-  createRoutesFromElements,
-  Route,
-  RouterProvider,
-} from "react-router"
+import { Route, Router } from "@solidjs/router"
+import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
+import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
+import { Brain, Image, Settings as SettingsIcon, UserCheck } from "lucide-solid"
+import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
+import { Portal } from "solid-js/web"
+import { Toaster } from "sonner-solid"
+import ComposeModal from "@/components/modals/ComposeModal"
+import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
+import Modal from "@/components/modals/Modal"
+import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
+import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
+import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
+import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
+import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
-import { Toaster } from "@/components/ui/sonner"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import { ComposeProvider } from "@/contexts/ComposeContext"
-import { MemorySyncProvider } from "@/contexts/MemorySyncContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AuthProvider } from "@/hooks/useAuth"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import { ImageViewerProvider } from "@/hooks/useImageViewer"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
-import { MemoryCountProvider } from "@/hooks/useMemoryCount"
 import { MemoryNetworkProvider } from "@/hooks/useMemoryNetwork"
-import { MemoryNodeViewerProvider } from "@/hooks/useMemoryNodeViewer"
-import { ModalProvider, ModalRegistry } from "@/hooks/useModal"
-import { ModelPreferencesProvider } from "@/hooks/useModelPreferences"
-import { PromptStorageProvider } from "@/hooks/usePromptStorage"
+import {
+  MemoryLinkHandler,
+  MemoryNodeViewerProvider,
+} from "@/hooks/useMemoryNodeViewer"
+import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
-import { ServicesProvider } from "@/hooks/useServices"
-import { getPlatformInfo } from "@/lib/platform"
-import { persistOptions, queryClient } from "@/lib/queryClient"
+import { SubjectLinkHandler } from "@/hooks/useSubjectViewer"
+import { LazyShow } from "@/lib/LazyShow"
+import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import Layout from "./components/ui/Layout"
 import { ConversationProvider } from "./hooks/useConversationHistory"
+import { persistOptions, queryClient } from "./lib/queryClient"
 
-initUpdateService()
-
-const AppErrorBoundary = ({ children }: { children: React.ReactNode }) => {
-  const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
-  if (isOutdated) {
-    return <UpdateNotification />
-  }
-  return <ErrorBoundaryWrapper>{children}</ErrorBoundaryWrapper>
-}
-
-const loadE = <T extends React.ComponentType>(
-  importFn: () => Promise<{ default: T }>
-) => {
-  return lazy(async () => {
-    try {
-      return await importFn()
-    } catch (error) {
-      console.error("Failed to load component:", error)
-      throw error
-    }
+// Defer service worker registration to avoid blocking Firebase auth
+// Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
+// from service worker registration can delay auth resolution by 20+ seconds
+if (typeof window !== "undefined") {
+  // Use requestIdleCallback to defer until browser is idle
+  // Falls back to setTimeout for browsers without requestIdleCallback
+  const deferInit = window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
+  deferInit(() => {
+    initUpdateService()
   })
 }
 
-const Login = loadE(() => import("@/components/Login"))
-const FeedbackModal = loadE(() => import("@/components/modals/FeedbackModal"))
-const ImageViewer = loadE(() => import("@/components/modals/ImageViewer"))
-const HomeScreen = loadE(() => import("@/components/HomeScreen"))
-const Settings = loadE(() => import("@/components/modals/Settings"))
-const TokenModal = loadE(() => import("@/components/modals/TokenModal"))
-const MemoriesDashboardOverlay = loadE(
-  () => import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
-)
-const MemoryNetworkModal = loadE(
-  () => import("@/components/modals/MemoryNetwork")
-)
-const MemoryNodeModal = loadE(
-  () => import("@/components/modals/MemoryNodeModal")
-)
-const PersonalityAssessmentOverlay = loadE(
-  () =>
-    import(
-      "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
-    )
-)
-const ComposeModal = loadE(() => import("@/components/modals/ComposeModal"))
-// const TestWhatsNew = loadE(() => import("@/components/WhatsNew/TestWhatsNew"))
-const router = createBrowserRouter(
-  createRoutesFromElements(
-    <Route path="/" errorElement={<RouterErrorBoundary />}>
-      <Route element={<Layout className="login-layout" />}>
-        <Route path="login" Component={Login} />
-      </Route>
+const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
+  const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
+  if (isOutdated()) {
+    return <UpdateNotification />
+  }
+  return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
+}
 
-      <Route
-        element={
-          <Suspense fallback={<FullScreenSpinner />}>
-            <AuthenticatedRoute>
-              <Layout className="main-layout" />
-            </AuthenticatedRoute>
-          </Suspense>
-        }
-      >
-        <Route index Component={HomeScreen} />
-        {/* <Route path="test">
-          <Route path="whatsnew" Component={TestWhatsNew} />
-        </Route> */}
-      </Route>
-    </Route>
-  )
+// Lazy load route components
+const Login = lazy(() => import("@/components/Login"))
+const HomeScreen = lazy(() => import("@/components/HomeScreen"))
+
+// Full skeleton modal for Settings which renders its own Modal internally
+const SettingsSkeletonModal = () => (
+  <Modal
+    id={ModalId.settings}
+    title="Settings"
+    icon={<SettingsIcon class="h-5 w-5 text-green-500" />}
+  >
+    <SettingsSkeleton />
+  </Modal>
+)
+
+// Full skeleton modal for Personality which renders its own Modal internally
+const PersonalitySkeletonModal = () => (
+  <Modal
+    id={ModalId.personalityAssessments}
+    title="Ditto's Personality"
+    icon={<UserCheck class="h-5 w-5 text-purple-500" />}
+  >
+    <PersonalitySkeleton />
+  </Modal>
+)
+
+// Skeleton for ImageViewer - shows placeholder for media content area
+const ImageViewerSkeletonModal = () => (
+  <Modal
+    id={ModalId.imageViewer}
+    title="Image Preview"
+    headerRightContent={
+      <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+    }
+  >
+    <div class="flex flex-col h-full items-center justify-center p-4 min-h-[400px]">
+      {/* Media placeholder */}
+      <div class="relative w-full max-w-md aspect-square bg-muted/60 rounded-lg animate-skeleton-pulse flex items-center justify-center">
+        <Image class="h-16 w-16 text-muted-foreground/40" />
+      </div>
+      {/* Controls placeholder */}
+      <div class="flex gap-2 mt-4">
+        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
+      </div>
+    </div>
+  </Modal>
 )
 
 const modalRegistry: ModalRegistry = {
-  feedback: {
-    component: <FeedbackModal />,
+  [ModalId.imageViewer]: {
+    // ImageViewer - use LazyShow so only chunk load shows skeleton
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/modals/ImageViewer")}
+        fallback={<ImageViewerSkeletonModal />}
+      >
+        {(ImageViewer) => <ImageViewer />}
+      </LazyShow>
+    ),
   },
-  imageViewer: {
-    component: <ImageViewer />,
+  [ModalId.settings]: {
+    // Settings - use LazyShow so only chunk load shows skeleton, not internal data fetches
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/modals/Settings")}
+        fallback={<SettingsSkeletonModal />}
+      >
+        {(Settings) => <Settings />}
+      </LazyShow>
+    ),
   },
-  settings: {
-    component: <Settings />,
+  [ModalId.memories]: {
+    // Memories - use LazyShow since MemoriesDashboardOverlay renders its own Modal
+    // with lifted state for layout mode and header buttons
+    component: () => (
+      <LazyShow
+        load={() =>
+          import(
+            "@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay"
+          )
+        }
+        fallback={
+          <Modal
+            id={ModalId.memories}
+            title="Neural Memory Network"
+            icon={<Brain class="h-5 w-5 text-cyan-500" />}
+          >
+            <MemoriesSkeleton />
+          </Modal>
+        }
+      >
+        {(MemoriesOverlay) => <MemoriesOverlay />}
+      </LazyShow>
+    ),
   },
-  memories: {
-    component: <MemoriesDashboardOverlay />,
+  [ModalId.memoryNodeViewer]: {
+    component: () => <MemoryNodeModal />,
   },
-  memoryNetwork: {
-    component: <MemoryNetworkModal />,
+  [ModalId.personalityAssessments]: {
+    // Personality - use LazyShow so only chunk load shows skeleton, not internal data fetches
+    component: () => (
+      <LazyShow
+        load={() =>
+          import(
+            "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
+          )
+        }
+        fallback={<PersonalitySkeletonModal />}
+      >
+        {(PersonalityOverlay) => <PersonalityOverlay />}
+      </LazyShow>
+    ),
   },
-  memoryNodeViewer: {
-    component: <MemoryNodeModal />,
+  [ModalId.whatsNew]: {
+    component: () => <WhatsNew />,
   },
-  personalityAssessments: {
-    component: <PersonalityAssessmentOverlay />,
+  [ModalId.tokenCheckout]: {
+    component: () => <TokenModal />,
   },
-  whatsNew: {
-    component: <WhatsNew />,
-  },
-  tokenCheckout: {
-    component: <TokenModal />,
-  },
-} as const
+}
 
-// Component to handle dynamic toast offset based on PWA vs web
+// Component to handle dynamic toast offset based on PWA vs web and screen size
 const ToasterWrapper = () => {
   const { isPWA } = getPlatformInfo()
+  const isSmallScreen = window.innerHeight < 700
+  // PWA needs more offset to clear iOS safe area (status bar/notch)
+  const offset = isPWA ? (isSmallScreen ? 120 : 120) : isSmallScreen ? 50 : 50
 
-  // PWA needs more offset to account for different top bar behavior
-  // Web uses 80px, PWA needs more space (120px for Android PWA)
-  const offset = isPWA ? 120 : 80
-
-  return createPortal(
-    <Toaster position="top-center" closeButton richColors offset={offset} />,
-    document.getElementById("toast-root")!
+  return (
+    <Portal mount={document.getElementById("toast-root")!}>
+      <Toaster position="top-center" closeButton richColors offset={offset} />
+    </Portal>
   )
 }
 
 function App() {
+  onMount(() => {
+    const { isIOS, isAndroid } = getPlatformInfo()
+    applyPlatformClasses()
+
+    // --- Android PWA viewport height fix ---
+    // Only needed on Android where 100dvh is unreliable
+    // iOS uses dvh which handles keyboard automatically
+    let timeoutId: ReturnType<typeof setTimeout> | null = null
+    const updateHeight = () => {
+      const vh = window.innerHeight * 0.01
+      document.documentElement.style.setProperty("--vh", `${vh}px`)
+    }
+    if (isAndroid) {
+      updateHeight()
+      timeoutId = setTimeout(updateHeight, 500) // After-update hack
+      window.addEventListener("resize", updateHeight)
+      window.addEventListener("orientationchange", updateHeight)
+      window.visualViewport?.addEventListener("resize", updateHeight)
+    }
+
+    // --- iOS keyboard handling ---
+    // Detects keyboard open/close for CSS targeting (ios-keyboard-open class)
+    let initialHeight = window.visualViewport?.height ?? 0
+    const handleKeyboard = () => {
+      const vv = window.visualViewport
+      if (!vv) return
+
+      const keyboardHeight = initialHeight - vv.height
+      const isKeyboardOpen = keyboardHeight > 150
+
+      document.documentElement.style.setProperty(
+        "--ios-keyboard-height",
+        isKeyboardOpen ? `${keyboardHeight}px` : "0px"
+      )
+      document.body.classList.toggle("ios-keyboard-open", isKeyboardOpen)
+    }
+    if (isIOS && window.visualViewport) {
+      window.visualViewport.addEventListener("resize", handleKeyboard)
+    }
+
+    onCleanup(() => {
+      if (isAndroid) {
+        if (timeoutId) clearTimeout(timeoutId)
+        window.removeEventListener("resize", updateHeight)
+        window.removeEventListener("orientationchange", updateHeight)
+        window.visualViewport?.removeEventListener("resize", updateHeight)
+      }
+
+      if (isIOS) {
+        window.visualViewport?.removeEventListener("resize", handleKeyboard)
+        document.body.classList.remove("ios-keyboard-open")
+      }
+    })
+  })
+
   return (
     <PersistQueryClientProvider
       client={queryClient}
       persistOptions={persistOptions}
     >
       <AuthProvider>
-        <MemoryCountProvider>
-          <ModelPreferencesProvider>
-            <ImageViewerProvider>
-              <MemoryNetworkProvider>
-                <ConfirmationDialogProvider>
-                  <MemoryNodeViewerProvider>
-                    <ConversationProvider>
-                      <ServicesProvider>
-                        <PromptStorageProvider>
-                          <ComposeProvider>
-                            <MemorySyncProvider>
-                              <ReadAloudProvider>
-                                <ThemeProvider
-                                  defaultTheme="system"
-                                  storageKey="ditto-ui-theme"
+        <ImageViewerProvider>
+          <ThemeProvider>
+            <FontSizeProvider>
+              <ConfirmationDialogProvider>
+                <MemoryNetworkProvider>
+                  <ConversationProvider>
+                    <ComposeProvider>
+                      <ReadAloudProvider>
+                        <MemoryNodeViewerProvider>
+                          <ModalProvider registry={modalRegistry}>
+                            <MemoryLinkHandler />
+                            <SubjectLinkHandler />
+                            <ComposeModal />
+                            <AppErrorBoundary>
+                              <Router>
+                                <Route
+                                  path="/"
+                                  component={(props) => (
+                                    <RouterErrorBoundary>
+                                      {props.children}
+                                    </RouterErrorBoundary>
+                                  )}
                                 >
-                                  <FontSizeProvider>
-                                    <ComposeModal />
-                                    <ModalProvider registry={modalRegistry}>
-                                      <AppErrorBoundary>
-                                        <RouterProvider router={router} />
-                                      </AppErrorBoundary>
-                                      <UpdateNotification />
-
-                                      <ToasterWrapper />
-                                      {/* <ReactQueryDevtools
-                                          buttonPosition="top-left"
-                                          initialIsOpen={false}
-                                        /> */}
-                                    </ModalProvider>
-                                  </FontSizeProvider>
-                                </ThemeProvider>
-                              </ReadAloudProvider>
-                            </MemorySyncProvider>
-                          </ComposeProvider>
-                        </PromptStorageProvider>
-                      </ServicesProvider>
-                    </ConversationProvider>
-                  </MemoryNodeViewerProvider>
-                </ConfirmationDialogProvider>
-              </MemoryNetworkProvider>
-            </ImageViewerProvider>
-          </ModelPreferencesProvider>
-        </MemoryCountProvider>
+                                  <Route
+                                    path="/login"
+                                    component={() => (
+                                      <Layout class="login-layout">
+                                        <Suspense
+                                          fallback={<FullScreenSpinner />}
+                                        >
+                                          <Login />
+                                        </Suspense>
+                                      </Layout>
+                                    )}
+                                  />
+                                  <Route
+                                    path="/"
+                                    component={() => (
+                                      <Suspense fallback={<AppSkeleton />}>
+                                        <AuthenticatedRoute>
+                                          <Layout class="main-layout">
+                                            <HomeScreen />
+                                          </Layout>
+                                        </AuthenticatedRoute>
+                                      </Suspense>
+                                    )}
+                                  />
+                                </Route>
+                              </Router>
+                            </AppErrorBoundary>
+                            <UpdateNotification />
+                            <ToasterWrapper />
+                          </ModalProvider>
+                        </MemoryNodeViewerProvider>
+                      </ReadAloudProvider>
+                    </ComposeProvider>
+                  </ConversationProvider>
+                </MemoryNetworkProvider>
+              </ConfirmationDialogProvider>
+            </FontSizeProvider>
+          </ThemeProvider>
+        </ImageViewerProvider>
       </AuthProvider>
+      <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
     </PersistQueryClientProvider>
   )
 }

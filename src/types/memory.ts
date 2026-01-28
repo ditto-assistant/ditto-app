@@ -1,0 +1,62 @@
+/**
+ * Shared memory type definitions for the Ditto app.
+ * Single source of truth for memory-related types used across API and components.
+ */
+
+import { StoredContentType } from "@/types/content"
+
+// ============================================================================
+// Content Types (shared across memories API)
+// ============================================================================
+
+export type ContentTypeV2 = StoredContentType
+
+export interface ToolCallData {
+  id: string
+  name: string
+  args: Record<string, unknown>
+  rawArguments?: string // Raw streaming text before JSON parsing
+}
+
+export interface ToolCallResponse {
+  id: string
+  output: string // JSON string or plain text
+}
+
+export interface ContentV2 {
+  type: ContentTypeV2
+  content: string
+  // optional fields present in some tool/file responses
+  toolCall?: ToolCallData
+  toolCallResponse?: ToolCallResponse
+  annotations?: unknown
+  id?: string
+  originalFilename?: string
+  // image-specific properties
+  alt?: string
+  // reasoning-specific properties
+  isStreaming?: boolean
+}
+
+// ============================================================================
+// Memory Types
+// ============================================================================
+
+export interface Memory {
+  id: string
+  timestamp: Date
+  // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
+  input?: ContentV2[]
+  output?: ContentV2[]
+  seedMemories?: Array<{
+    pairID: string
+    parent?: string
+    preview?: string
+    timestamp?: string
+  }> // Seed memory IDs (pairIDs only) used as context
+  // Fields populated by memory search endpoints (not single memory fetch)
+  score?: number
+  vector_distance?: number
+  depth?: number
+  children?: Memory[]
+}

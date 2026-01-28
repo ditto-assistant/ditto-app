@@ -51,8 +51,16 @@ export interface DISCResults {
 // Union type for all assessment results
 export type AssessmentResults = BigFiveResults | MBTIResults | DISCResults
 
-// Assessment answers - keeping as Record for flexibility since the structure varies
-export type AssessmentAnswers = Record<string, unknown>
+// Individual assessment answer
+export interface AssessmentAnswer {
+  id: number
+  value: number // 1-5 scale
+  justification: string
+  question: string // The question text
+}
+
+// Assessment answers as sorted array
+export type AssessmentAnswers = AssessmentAnswer[]
 
 // Main personality assessment interface
 export interface PersonalityAssessment {

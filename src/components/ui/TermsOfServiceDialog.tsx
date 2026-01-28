@@ -1,5 +1,6 @@
-import { useNavigate } from "react-router"
-import { toast } from "sonner"
+import { useNavigate } from "@solidjs/router"
+import { Accessor } from "solid-js"
+import { toast } from "sonner-solid"
 import { deleteUserAccount } from "@/api/userContent"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,7 +17,7 @@ import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 
 export interface TermsOfServiceProps {
-  open: boolean
+  open: Accessor<boolean> | boolean
   onOpenChange: (open: boolean) => void
   isNewAccount?: boolean
   onAccept?: () => void
@@ -25,53 +26,54 @@ export interface TermsOfServiceProps {
   tosContent?: string
 }
 
-export default function TermsOfServiceDialog({
-  open,
-  onOpenChange,
-  isNewAccount = false,
-  onAccept,
-  tosVersion,
-  tosContent,
-}: TermsOfServiceProps) {
+export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const { tos, tosLoading, statusLoading, error, acceptTOS } =
-    useTermsOfService(user?.uid, tosVersion)
+  // Helper to get open value (handles both Accessor and boolean)
+  const isOpen = () =>
+    typeof props.open === "function" ? props.open() : props.open
+
+  // Don't destructure tos/tosLoading/statusLoading/error - access via object to maintain getter reactivity
+  const tosService = useTermsOfService(props.tosVersion)
+  const { acceptTOS } = tosService
 
   // Use provided content or the content from the backend
-  const content = tosContent || (tos ? tos.content : "")
-  const isLoading = tosLoading || statusLoading
+  const content = () =>
+    props.tosContent || (tosService.tos ? tosService.tos.content : "")
+  const isLoading = () => tosService.tosLoading || tosService.statusLoading
+  const hasError = () => tosService.error
 
   const handleAccept = async () => {
-    if (!user?.uid) {
+    const currentUser = user()
+    if (!currentUser?.uid) {
       console.error("Missing user ID")
       toast.error("Unable to accept terms of service. Please try again.")
       return
     }
 
-    if (!tos?.id) {
+    if (!tosService.tos?.id) {
       console.error("Missing TOS ID")
       toast.error("Unable to accept terms of service. Please try again.")
       return
     }
 
     try {
-      const success = await acceptTOS(tos.id)
+      const success = await acceptTOS(tosService.tos.id)
 
       if (success) {
-        if (isNewAccount) {
+        if (props.isNewAccount) {
           // Set hasSeenTOS in localStorage when accepting during account creation
           localStorage.setItem("hasSeenTOS", "true")
 
           // Call the onAccept callback if provided (for sign-up process)
-          if (onAccept) {
-            onAccept()
+          if (props.onAccept) {
+            props.onAccept()
           }
         }
 
-        onOpenChange(false)
+        props.onOpenChange(false)
       } else {
         toast.error("Failed to record terms acceptance")
       }
@@ -82,7 +84,7 @@ export default function TermsOfServiceDialog({
   }
 
   const handleDecline = async () => {
-    if (isNewAccount) {
+    if (props.isNewAccount) {
       showConfirmationDialog({
         title: "Delete Account",
         content:
@@ -92,7 +94,8 @@ export default function TermsOfServiceDialog({
         variant: "destructive",
         onConfirm: async () => {
           // Delete the user's account
-          if (user?.uid) {
+          const currentUser = user()
+          if (currentUser?.uid) {
             const result = await deleteUserAccount()
             if (result instanceof Error) {
               console.error("Error deleting user account:", result)
@@ -108,51 +111,51 @@ export default function TermsOfServiceDialog({
         },
       })
     } else {
-      onOpenChange(false)
+      props.onOpenChange(false)
     }
   }
 
   return (
     <Dialog
-      open={open}
-      onOpenChange={isNewAccount ? () => {} : onOpenChange}
+      open={isOpen()}
+      onOpenChange={props.isNewAccount ? () => {} : props.onOpenChange}
       modal
     >
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
+      <DialogContent class="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
         <DialogHeader>
-          <DialogTitle className="text-xl font-bold">
+          <DialogTitle class="text-xl font-bold">
             Terms of Service
-            {tos?.version && (
-              <span className="ml-2 text-sm font-normal text-muted-foreground">
-                v{tos.version}
+            {tosService.tos?.version && (
+              <span class="ml-2 text-sm font-normal text-muted-foreground">
+                v{tosService.tos.version}
               </span>
             )}
           </DialogTitle>
         </DialogHeader>
 
-        {isLoading ? (
-          <div className="flex items-center justify-center py-16">
-            <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full"></div>
+        {isLoading() ? (
+          <div class="flex items-center justify-center py-16">
+            <div class="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full"></div>
           </div>
-        ) : error ? (
-          <div className="p-4 text-destructive">
+        ) : hasError() ? (
+          <div class="p-4 text-destructive">
             <p>
               There was an error loading the Terms of Service. Please try again
               later.
             </p>
-            <p className="text-xs mt-2">{error}</p>
+            <p class="text-xs mt-2">{hasError()}</p>
           </div>
         ) : (
           // Use a native scrolling container
           <div
-            className="flex-1 rounded border my-4 overflow-y-auto custom-scrollbar"
+            class="flex-1 rounded border my-4 overflow-y-auto custom-scrollbar"
             style={{
-              WebkitOverflowScrolling: "touch", // For smoother iOS scrolling
+              "-webkit-overflow-scrolling": "touch", // For smoother iOS scrolling
             }}
           >
-            <div className="p-4">
+            <div class="p-4">
               <MarkdownRenderer
-                className={cn(
+                class={cn(
                   "prose prose-invert max-w-none",
                   "prose-headings:text-primary prose-headings:font-semibold",
                   "prose-h1:text-2xl prose-h2:text-xl prose-h3:text-lg",
@@ -162,26 +165,26 @@ export default function TermsOfServiceDialog({
                   "prose-li:text-foreground/90 prose-ul:my-3 prose-ol:my-3"
                 )}
               >
-                {content}
+                {content()}
               </MarkdownRenderer>
             </div>
           </div>
         )}
 
-        <DialogFooter className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
-          {isNewAccount ? (
+        <DialogFooter class="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
+          {props.isNewAccount ? (
             <>
               <Button
                 variant="destructive"
                 onClick={handleDecline}
-                disabled={isLoading}
+                disabled={isLoading()}
               >
                 Decline
               </Button>
               <Button
                 variant="default"
                 onClick={handleAccept}
-                disabled={isLoading || !tos}
+                disabled={isLoading() || !tosService.tos}
               >
                 Accept
               </Button>
@@ -190,7 +193,7 @@ export default function TermsOfServiceDialog({
             <Button
               variant="default"
               onClick={handleDecline}
-              disabled={isLoading}
+              disabled={isLoading()}
             >
               Close
             </Button>

@@ -48,6 +48,9 @@
   --spacing-xs: 4px;
   --spacing-sm: 8px;
   --spacing-md: 16px;
+
+  /* iOS Keyboard - JS updates this when keyboard opens */
+  --ios-keyboard-height: 0px;
   --spacing-lg: 24px;
   --spacing-xl: 32px;
 
@@ -84,7 +87,11 @@
   --popover: #ffffff;
   --popover-foreground: #121212;
   --primary: #2563eb; /* Strong blue for text and accent usage */
+  --primary-rgb: 37, 99, 235; /* RGB values for rgba() usage */
+  --primary-hover: #1d4ed8; /* Darker blue for hover states */
   --primary-foreground: #ffffff; /* White text on primary background */
+  --gradient-start-color: var(--background); /* For fade gradients */
+  --gradient-end-color: transparent; /* For fade gradients */
   --secondary: #cce4ff; /* Light blue for user message backgrounds */
   --secondary-foreground: #0d3b66; /* Dark blue text on light blue background */
   --muted: #f0ebe0; /* Sepia-compatible muted */
@@ -235,7 +242,11 @@
   --popover: #1e1e1e;
   --popover-foreground: #f1f3f5;
   --primary: #3684c9; /* Adjusted blue from the logo with better contrast on dark */
+  --primary-rgb: 54, 132, 201; /* RGB values for rgba() usage */
+  --primary-hover: #2563eb; /* Lighter blue for hover states in dark mode */
   --primary-foreground: #ffffff; /* White text on primary background */
+  --gradient-start-color: var(--background); /* For fade gradients */
+  --gradient-end-color: transparent; /* For fade gradients */
   --secondary: #3684c9; /* Blue for user message backgrounds in dark mode */
   --secondary-foreground: #f1f3f5;
   --muted: #2d2d2d;

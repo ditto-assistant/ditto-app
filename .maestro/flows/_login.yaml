@@ -1,0 +1,26 @@
+# Helper flow: Login to Ditto (if not already logged in)
+# Uses DITTO_TEST_EMAIL and DITTO_TEST_PASSWORD env vars
+
+appId: com.apple.mobilesafari
+
+env:
+  DITTO_TEST_EMAIL: futuretreesmusic@gmail.com
+  DITTO_TEST_PASSWORD: djedjegordon
+
+---
+
+# Wait for page to load
+- waitForAnimationToEnd
+
+# Extra wait for page to stabilize
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 2000
+
+# Check if we're on the login page (Email field visible)
+# If not visible, we're already logged in - skip login
+- runFlow:
+    when:
+      visible: "Email"
+    file: _do-login.yaml

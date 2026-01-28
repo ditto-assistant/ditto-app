@@ -1,24 +1,20 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  getWhatsNewDismissedVersions,
-  saveWhatsNewDismissedVersions,
-} from "@/api/appPreferences"
-import { useAuth } from "./useAuth"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { z } from "zod"
+import { useAuth } from "@/hooks/useAuth"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 
-export function useWhatsNewDismissedVersions(userID: string | undefined) {
-  return useQuery<string[], Error>({
-    queryKey: ["whatsNewDismissedVersions", userID],
-    queryFn: async () => {
-      if (!userID) return []
-      const result = await getWhatsNewDismissedVersions(userID)
-      if (result instanceof Error) {
-        // Fallback to empty array on error
-        console.error("Failed to get dismissed versions:", result)
-        return []
-      }
-      return result
-    },
-    enabled: !!userID,
+const WhatsNewPreferencesSchema = z.object({
+  dismissedVersions: z.array(z.string()),
+})
+
+export function useWhatsNewDismissedVersions() {
+  return useDittoQuery({
+    queryKey: "whatsNewDismissedVersions",
+    url: (userId) => `/api/v3/users/${userId}/app-preferences/whats-new`,
+    schema: WhatsNewPreferencesSchema,
+    transform: (data) => data.dismissedVersions,
+    fallback: [],
     staleTime: 5 * 60 * 1000, // Consider data fresh for 5 minutes
   })
 }
@@ -26,23 +22,18 @@ export function useWhatsNewDismissedVersions(userID: string | undefined) {
 export function useSaveWhatsNewDismissedVersions() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-
-  return useMutation<void, Error, string[]>({
+  return useMutation<void, Error, string[]>(() => ({
     mutationFn: async (dismissedVersions: string[]) => {
-      if (!user?.uid) throw new Error("User not authenticated")
-      const result = await saveWhatsNewDismissedVersions(
-        user.uid,
-        dismissedVersions
+      return await fetchDittoAPIOrThrow(
+        (userID) => `/api/v3/users/${userID}/app-preferences/whats-new`,
+        z.void(),
+        { method: "POST", body: { dismissedVersions } }
       )
-      if (result instanceof Error) {
-        throw result
-      }
     },
     onSuccess: () => {
-      // Invalidate and refetch dismissed versions
       queryClient.invalidateQueries({
-        queryKey: ["whatsNewDismissedVersions", user?.uid],
+        queryKey: ["whatsNewDismissedVersions", user()?.uid],
       })
     },
-  })
+  }))
 }

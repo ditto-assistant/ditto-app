@@ -1,35 +1,33 @@
+import { For, Show } from "solid-js"
 import "../../../styles/animations.css"
 
-export default function FullScreenSpinner({ text }: { text?: string }) {
+export default function FullScreenSpinner(props: { text?: string }) {
   return (
-    <div className="loading-spinner-overlay">
+    <div class="loading-spinner-overlay">
       <LoadingSpinner size={100} />
-      {text && <div className="loading-spinner-text">{text}</div>}
+      <Show when={props.text}>
+        <div class="loading-spinner-text">{props.text}</div>
+      </Show>
     </div>
   )
 }
 
-export function LoadingSpinner({
-  size = 50,
-  inline = false,
-}: {
-  size?: number
-  inline?: boolean
-}) {
-  const containerClassName = `loading-spinner-container ${inline ? "inline" : "fullscreen"}`
+export function LoadingSpinner(props: { size?: number; inline?: boolean }) {
+  const size = () => props.size ?? 50
+  const inline = () => props.inline ?? false
+  const containerClass = () =>
+    `loading-spinner-container ${inline() ? "inline" : "fullscreen"}`
 
   return (
     <div
-      className={containerClassName}
+      class={containerClass()}
       style={{
-        width: inline ? size : "100%",
-        height: inline ? size : "100%",
-        ["--spinner-size" as string]: `${size}px`,
+        width: inline() ? `${size()}px` : "100%",
+        height: inline() ? `${size()}px` : "100%",
+        "--spinner-size": `${size()}px`,
       }}
     >
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="spinner-ring" />
-      ))}
+      <For each={[0, 1, 2, 3]}>{() => <div class="spinner-ring" />}</For>
     </div>
   )
 }

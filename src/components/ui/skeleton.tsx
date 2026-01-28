@@ -1,11 +1,13 @@
+import { ComponentProps, splitProps } from "solid-js"
 import { cn } from "@/lib/utils"
 
-function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
+function Skeleton(props: ComponentProps<"div">) {
+  const [local, rest] = splitProps(props, ["class"])
   return (
     <div
       data-slot="skeleton"
-      className={cn("bg-accent animate-pulse rounded-md", className)}
-      {...props}
+      class={cn("bg-accent animate-pulse rounded-md", local.class)}
+      {...rest}
     />
   )
 }

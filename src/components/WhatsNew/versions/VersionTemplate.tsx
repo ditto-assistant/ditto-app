@@ -1,7 +1,7 @@
-import React from "react"
+import { For, Match, Switch } from "solid-js"
 
 // Feature types
-export type FeatureType = "new" | "improved" | "fixed"
+type FeatureType = "new" | "improved" | "fixed"
 
 // Feature item interface
 export interface Feature {
@@ -17,45 +17,49 @@ export interface Section {
 }
 
 // Icons for each feature type
-export const FeatureIcon = ({ type }: { type: FeatureType }) => {
-  switch (type) {
-    case "new":
-      return <span>✨</span>
-    case "improved":
-      return <span>⚡️</span>
-    case "fixed":
-      return <span>🐛</span>
-    default:
-      return null
-  }
+const FeatureIcon = (props: { type: FeatureType }) => {
+  return (
+    <Switch fallback={null}>
+      <Match when={props.type === "new"}>
+        <span>✨</span>
+      </Match>
+      <Match when={props.type === "improved"}>
+        <span>⚡️</span>
+      </Match>
+      <Match when={props.type === "fixed"}>
+        <span>🐛</span>
+      </Match>
+    </Switch>
+  )
 }
 
 // Feature item component
-export const FeatureItem = ({ type, title, description }: Feature) => (
-  <li className={`whats-new-feature-item feature-${type}`}>
-    <div className="whats-new-feature-icon">
-      <FeatureIcon type={type} />
+const FeatureItem = (props: Feature) => (
+  <li class={`whats-new-feature-item feature-${props.type}`}>
+    <div class="whats-new-feature-icon">
+      <FeatureIcon type={props.type} />
     </div>
-    <div className="whats-new-feature-text">
-      <h4>{title}</h4>
-      <p>{description}</p>
+    <div class="whats-new-feature-text">
+      <h4>{props.title}</h4>
+      <p>{props.description}</p>
     </div>
   </li>
 )
 
 // Section component
-export const VersionSection = ({ title, features }: Section) => (
-  <div className="whats-new-section">
-    <h3>{title}</h3>
-    <ul className="whats-new-feature-list">
-      {features.map((feature, index) => (
-        <FeatureItem
-          key={index}
-          type={feature.type}
-          title={feature.title}
-          description={feature.description}
-        />
-      ))}
+export const VersionSection = (props: Section) => (
+  <div class="whats-new-section">
+    <h3>{props.title}</h3>
+    <ul class="whats-new-feature-list">
+      <For each={props.features}>
+        {(feature) => (
+          <FeatureItem
+            type={feature.type}
+            title={feature.title}
+            description={feature.description}
+          />
+        )}
+      </For>
     </ul>
   </div>
 )
@@ -67,7 +71,8 @@ export const VersionSection = ({ title, features }: Section) => (
  *    (e.g., V0_11_55.tsx for version 0.11.55)
  *
  * 2. Import the necessary components:
- *    import { VersionSection } from './VersionTemplate';
+ *    import { For } from "solid-js"
+ *    import { Section, VersionSection } from './VersionTemplate';
  *
  * 3. Define your sections and features:
  *    const sections = [
@@ -86,9 +91,9 @@ export const VersionSection = ({ title, features }: Section) => (
  * 4. Create and export your component:
  *    const V0_11_55 = () => (
  *      <div>
- *        {sections.map((section, index) => (
- *          <VersionSection key={index} {...section} />
- *        ))}
+ *        <For each={sections}>
+ *          {(section) => <VersionSection {...section} />}
+ *        </For>
  *      </div>
  *    );
  *    export default V0_11_55;

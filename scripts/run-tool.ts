@@ -16,8 +16,7 @@ import { join } from "path"
 // Map of tool names to their package names in package.json
 const TOOL_PACKAGES: Record<string, string> = {
   biome: "@biomejs/biome",
-  depcheck: "depcheck",
-  "ts-prune": "ts-prune",
+  knip: "knip",
 }
 
 function getPackageVersion(packageName: string): string {

@@ -3,6 +3,11 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 start:
 	bun run start
 
+# Run dev server connected to staging infrastructure
+start-staging:
+	bun run vite --mode staging
+alias ss := start-staging
+
 build:
 	bun run build
 
@@ -14,6 +19,8 @@ build-dev:
 
 # build and serve the development version
 bs: build-dev serve
+bss:
+	bun run build:staging && bun run serve
 
 # Format only staged files
 format:
@@ -156,3 +163,45 @@ dev-setup: check-gcloud setup-dev-env
 
 depcheck:
     bun run depcheck
+
+# Show PR diff lines of code (excluding docs). Use -c for cumulative mode.
+pr-loc *args="":
+    ./scripts/pr-loc.sh {{args}}
+
+# ================================
+# Maestro UI Tests (iOS Simulator)
+# ================================
+
+# Run all Maestro UI tests
+maestro-test:
+    ./scripts/tests/maestro-runner.sh
+
+# Run Maestro smoke test
+maestro-smoke:
+    ./scripts/tests/maestro-runner.sh smoke-test
+alias ms := maestro-smoke
+
+# Run Maestro scroll tests
+maestro-scroll:
+    ./scripts/tests/maestro-runner.sh chatfeed-scroll
+
+# Run Maestro keyboard test
+maestro-keyboard:
+    ./scripts/tests/maestro-runner.sh keyboard-scroll
+
+# Run Maestro with custom URL (e.g., staging)
+maestro-url url:
+    ./scripts/tests/maestro-runner.sh --url {{url}}
+
+# Boot iOS Simulator for testing
+sim-boot:
+    xcrun simctl boot "iPhone 15 Pro" 2>/dev/null || true
+    open -a Simulator
+
+# Shutdown iOS Simulator
+sim-shutdown:
+    xcrun simctl shutdown all
+
+# Open Maestro Studio (interactive test builder)
+maestro-studio:
+    export PATH="$$PATH:$$HOME/.maestro/bin" && maestro studio

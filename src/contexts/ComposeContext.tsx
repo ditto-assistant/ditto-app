@@ -1,24 +1,23 @@
 import { debounce } from "perfect-debounce"
-import React, {
+import {
+  Accessor,
   createContext,
-  ReactNode,
-  useCallback,
+  createEffect,
+  createSignal,
+  JSX,
   useContext,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+} from "solid-js"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 
 interface ComposeContextType {
-  message: string
+  message: Accessor<string>
   setMessage: (message: string) => void
   appendToMessage: (textToAppend: string) => void
   handleSubmit: () => void
-  isWaitingForResponse: boolean
+  isWaitingForResponse: Accessor<boolean>
   setIsWaitingForResponse: (isWaiting: boolean) => void
   registerSubmitCallback: (callback: () => void) => void
-  isOpen: boolean
+  isOpen: Accessor<boolean>
   setIsOpen: (isOpen: boolean) => void
   openComposeModal: () => void
   closeComposeModal: () => void
@@ -26,65 +25,72 @@ interface ComposeContextType {
 
 const ComposeContext = createContext<ComposeContextType | undefined>(undefined)
 
-export const ComposeProvider: React.FC<{ children: ReactNode }> = ({
-  children,
-}) => {
-  const { promptData, savePrompt } = usePromptStorage()
-  const [isOpen, setIsOpen] = useState(false)
-
+export function ComposeProvider(props: { children: JSX.Element }) {
+  // Don't destructure promptData - access via object to maintain getter reactivity
+  const promptStorage = usePromptStorage()
+  const [isOpen, setIsOpen] = createSignal(false)
+  const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
   // Use local state for better typing performance
-  const [localMessage, setLocalMessage] = useState("")
-  const [isInitialized, setIsInitialized] = useState(false)
+  const [localMessage, setLocalMessage] = createSignal("")
+  const [isInitialized, setIsInitialized] = createSignal(false)
+  // Track if user has typed - prevents draft API response from overwriting user input
+  const [userHasTyped, setUserHasTyped] = createSignal(false)
 
   // Initialize with saved prompt data only once when promptData first loads
-  // We do this during render to avoid useEffect synchronization issues
-  if (!isInitialized && promptData) {
-    if (promptData.prompt && localMessage === "") {
-      setLocalMessage(promptData.prompt)
+  // Use createEffect to reactively wait for promptData to be available
+  createEffect(() => {
+    const data = promptStorage.promptData
+    // Mark as initialized once we have a response (even if empty)
+    if (!isInitialized() && data !== undefined) {
+      // Only populate draft if user hasn't typed and message is still empty
+      if (!userHasTyped() && localMessage() === "" && data?.prompt) {
+        setLocalMessage(data.prompt)
+      }
+      setIsInitialized(true)
     }
-    setIsInitialized(true)
-  }
+  })
 
   // Debounced save function
-  const debouncedSave = useMemo(
-    () => debounce((text: string) => savePrompt(text), 1500),
-    [savePrompt]
+  const debouncedSave = debounce(
+    (text: string) => promptStorage.savePrompt(text),
+    500
   )
 
   // Custom setter that updates local state immediately and debounces storage
-  const setMessage = useCallback(
-    (msg: string) => {
-      setLocalMessage(msg)
-      debouncedSave(msg)
-    },
-    [debouncedSave]
-  )
-
-  // Function to append text to existing message
-  const appendToMessage = useCallback(
-    (textToAppend: string) => {
-      const newMessage = localMessage + textToAppend
-      setLocalMessage(newMessage)
-      debouncedSave(newMessage)
-    },
-    [localMessage, debouncedSave]
-  )
-
-  const submitCallback = useRef<(() => void) | null>(null)
-  const registerSubmitCallback = (callback: () => void) => {
-    submitCallback.current = callback
+  const setMessage = (msg: string) => {
+    // Mark that user has typed - prevents draft from overwriting
+    if (!userHasTyped() && msg !== "") {
+      setUserHasTyped(true)
+    }
+    setLocalMessage(msg)
+    debouncedSave(msg)
   }
 
-  const handleSubmit = useCallback(() => {
-    if (submitCallback.current) {
-      submitCallback.current()
+  // Function to append text to existing message
+  const appendToMessage = (textToAppend: string) => {
+    const newMessage = localMessage() + textToAppend
+    // Mark that user has typed if appending non-empty content
+    if (!userHasTyped() && textToAppend.trim() !== "") {
+      setUserHasTyped(true)
     }
-  }, [])
+    setLocalMessage(newMessage)
+    debouncedSave(newMessage)
+  }
 
-  const openComposeModal = useCallback(() => setIsOpen(true), [])
-  const closeComposeModal = useCallback(() => setIsOpen(false), [])
+  // Store submit callback
+  let submitCallback: (() => void) | null = null
+  const registerSubmitCallback = (callback: () => void) => {
+    submitCallback = callback
+  }
 
-  const [isWaitingForResponse, setIsWaitingForResponse] = React.useState(false)
+  const handleSubmit = () => {
+    if (submitCallback) {
+      submitCallback()
+    }
+  }
+
+  const openComposeModal = () => setIsOpen(true)
+  const closeComposeModal = () => setIsOpen(false)
 
   return (
     <ComposeContext.Provider
@@ -102,7 +108,7 @@ export const ComposeProvider: React.FC<{ children: ReactNode }> = ({
         closeComposeModal,
       }}
     >
-      {children}
+      {props.children}
     </ComposeContext.Provider>
   )
 }

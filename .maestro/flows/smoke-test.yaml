@@ -1,0 +1,64 @@
+# Smoke Test
+# Quick sanity check that the app loads and basic interactions work
+#
+# Run: maestro test .maestro/flows/smoke-test.yaml
+
+appId: com.apple.mobilesafari
+tags:
+  - smoke
+
+---
+
+- launchApp:
+    appId: com.apple.mobilesafari
+
+- runFlow:
+    file: _navigate-to-app.yaml
+
+# Login to the app
+- runFlow:
+    file: _login.yaml
+
+# Extra delay for app to fully load after login
+- swipe:
+    start: 50%, 50%
+    end: 50%, 50%
+    duration: 2000
+
+- takeScreenshot: smoke-01-app-loaded
+
+# Test basic scroll down (swipe up to scroll down)
+- swipe:
+    start: 50%, 70%
+    end: 50%, 30%
+    duration: 800
+
+- waitForAnimationToEnd
+
+- takeScreenshot: smoke-02-after-scroll-down
+
+# Test scroll up (swipe down to scroll up)
+- swipe:
+    start: 50%, 30%
+    end: 50%, 70%
+    duration: 800
+
+- waitForAnimationToEnd
+
+- takeScreenshot: smoke-03-after-scroll-up
+
+# Test tap on input area (bottom of screen)
+- tapOn:
+    point: 50%, 85%
+
+- waitForAnimationToEnd
+
+- takeScreenshot: smoke-04-input-tapped
+
+# Dismiss keyboard if opened - tap elsewhere
+- tapOn:
+    point: 50%, 30%
+
+- waitForAnimationToEnd
+
+- takeScreenshot: smoke-05-final
