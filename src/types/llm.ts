@@ -13,6 +13,7 @@ export type Vendor =
   | "meta"
   | "cerebras"
   | "xai"
+  | "moonshotai"
 
 export type MemoryPreferences = {
   shortTermMemoryCount: number
