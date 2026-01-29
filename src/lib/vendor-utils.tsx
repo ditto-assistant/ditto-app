@@ -1,4 +1,4 @@
-import { Bolt, Microchip } from "lucide-solid"
+import { Bolt, Microchip, Moon } from "lucide-solid"
 import { JSXElement } from "solid-js"
 import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
@@ -12,6 +12,7 @@ export const VENDOR_COLORS: Record<Vendor, string> = {
   meta: "#0668E1",
   cerebras: "#FF4B4B",
   xai: "#000000",
+  moonshotai: "#1E3A5F",
 }
 
 export const getVendorIcon = (
@@ -34,6 +35,8 @@ export const getVendorIcon = (
       return <Bolt {...props} />
     case "cerebras":
       return <Microchip {...props} />
+    case "moonshotai":
+      return <Moon {...props} />
     default:
       return null
   }

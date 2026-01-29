@@ -53,6 +53,12 @@ const sections: Section[] = [
         description:
           "Toggle the sidebar on desktop to give yourself more room for conversations, or expand it to browse your memory network alongside your chat.",
       },
+      {
+        type: "new",
+        title: "Kimi K2.5 Model",
+        description:
+          "Moonshot AI's Kimi K2.5 is now available — a powerful multimodal model with state-of-the-art visual coding and agentic capabilities. Great for complex reasoning and tool-calling tasks.",
+      },
     ],
   },
   {
