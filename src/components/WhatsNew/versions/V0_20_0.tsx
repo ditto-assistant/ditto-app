@@ -129,6 +129,12 @@ const sections: Section[] = [
         description:
           "Fixed issues with the memory viewer that could cause it to display incorrectly or fail to load.",
       },
+      {
+        type: "fixed",
+        title: "Pinch-to-Zoom in Image Viewer",
+        description:
+          "Fixed pinch zoom so it zooms toward the center of your fingers instead of jumping around. The gesture is now smooth and responsive.",
+      },
     ],
   },
 ]
