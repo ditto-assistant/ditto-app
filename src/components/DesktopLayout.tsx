@@ -32,6 +32,7 @@ import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
@@ -437,19 +438,12 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     const containerRect = container.getBoundingClientRect()
     const newWidth = containerRect.right - e.clientX
 
-    const minWidth = 450
+    const minWidth = 350
     const maxWidth = Math.min(800, containerRect.width * 0.5)
 
-    if (newWidth >= minWidth && newWidth <= maxWidth) {
-      setSidebarWidth(newWidth)
-    } else if (newWidth < minWidth) {
-      // Dragged past minimum — collapse sidebar.
-      // Clean up directly since setSidebarOpen(false) unmounts the resize
-      // handle and can interfere with effect cleanup ordering.
-      cleanupResize()
-      setSidebarOpen(false)
-      setIsResizing(false)
-    }
+    // Clamp to [minWidth, maxWidth] — never collapse from resizing
+    const clampedWidth = Math.max(minWidth, Math.min(maxWidth, newWidth))
+    setSidebarWidth(clampedWidth)
   }
 
   const cleanupResize = () => {
@@ -957,8 +951,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                                           : `#${item().rank}`
                                       }
                                       showRank={true}
-                                      onShowChatMessage={() => {
-                                        // Could scroll to this memory's message
+                                      onShowChatMessage={(memory) => {
+                                        setPendingMemory(memory)
                                       }}
                                       variant="card"
                                       class="h-full"
