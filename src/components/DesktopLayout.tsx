@@ -7,6 +7,7 @@ import {
   List,
   MessageSquare,
   Network,
+  UserCheck,
 } from "lucide-solid"
 import {
   createEffect,
@@ -26,6 +27,7 @@ import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import MemoryCard from "@/components/MemoryCard"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import SubjectsManagementView from "@/components/modals/MemoriesDashboard/SubjectsManagementView"
+import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 import SettingsSidebarContent from "@/components/SettingsSidebarContent"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
@@ -102,8 +104,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let leftSidebarRef!: HTMLElement
   let leftResizeHandleRef!: HTMLDivElement
 
-  // Track which view to show in the sidebar: subjects list, graph view, or chats
-  type SidebarView = "subjects" | "graph" | "chats"
+  // Track which view to show in the sidebar: subjects list, graph view, chats, or personality
+  type SidebarView = "subjects" | "graph" | "chats" | "personality"
   const [sidebarView, setSidebarView] = createSignal<SidebarView>("subjects")
 
   // Card slider state for Chats view
@@ -756,6 +758,21 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       <MessageSquare class="h-3.5 w-3.5" />
                       <span>Chats</span>
                     </button>
+                    <button
+                      class={cn(
+                        "widescreen-sidebar-toggle-button",
+                        sidebarView() === "personality" &&
+                          "widescreen-sidebar-toggle-button-active"
+                      )}
+                      onClick={() => {
+                        triggerHaptic(HapticPattern.Light)
+                        setSidebarView("personality")
+                      }}
+                      aria-label="Show personality insights"
+                    >
+                      <UserCheck class="h-3.5 w-3.5" />
+                      <span>Personality</span>
+                    </button>
                   </div>
                 </div>
               </Show>
@@ -1033,6 +1050,19 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         </div>
                       </Show>
                     </Show>
+                  </Suspense>
+                </Show>
+
+                {/* Personality View */}
+                <Show when={sidebarView() === "personality"}>
+                  <Suspense
+                    fallback={
+                      <div class="widescreen-sidebar-loading">
+                        <LoadingSpinner size={50} inline={true} />
+                      </div>
+                    }
+                  >
+                    <PersonalitySidebarContent />
                   </Suspense>
                 </Show>
               </Show>
