@@ -184,7 +184,7 @@ export default function Settings() {
       defaultTabId="general"
       persistTabKey="settings:lastTab"
       fixedCentered={true}
-      initialSize={{ width: 1000, height: 800 }}
+      initialSize={{ width: 1300, height: 850 }}
     />
   )
 }

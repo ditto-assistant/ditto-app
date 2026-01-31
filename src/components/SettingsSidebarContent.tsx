@@ -1,39 +1,30 @@
-import { deleteUser, getAuth } from "firebase/auth"
 import {
   ChevronDown,
-  ChevronRight,
   CreditCard,
   Crown,
-  Edit3,
   LogOut,
   MemoryStick,
   Moon,
   Palette,
   Settings,
-  Skull,
-  SlidersHorizontal,
   Sparkles,
   Sun,
   Zap,
 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
-import { deleteUserAccount } from "@/api/userContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFontSize } from "@/hooks/useFontSize"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
-import { APP_VERSION, clearStorage } from "@/lib/deviceId"
+import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
@@ -42,25 +33,22 @@ const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
 
 /**
  * Settings sidebar content optimized for narrow sidebar layout.
- * Uses collapsible sections instead of tabs for better UX in vertical space.
+ * Uses collapsible sections for inline controls, with Settings button
+ * for access to full settings modal.
  */
 const SettingsSidebarContent: Component = () => {
   const { signOut, user } = useAuth()
-  const auth = getAuth()
-  const { showConfirmationDialog } = useConfirmationDialog()
   const { setLeftSidebarOpen } = useSettingsSidebar()
   const { effectiveTheme, setTheme } = useTheme()
   const { fontSize, setFontSize } = useFontSize()
   const userQuery = useUser()
   const subscriptionQuery = useSubscriptionTiers()
   const userAvatar = useUserAvatar()
-  const modelPrefs = useModelPreferences()
   const modal = useModal()
 
   // Collapsible section states
   const [displayOpen, setDisplayOpen] = createSignal(false)
   const [memoryOpen, setMemoryOpen] = createSignal(false)
-  const [dangerOpen, setDangerOpen] = createSignal(false)
 
   const handleLogout = () => {
     const hasSeenTOS = localStorage.getItem("hasSeenTOS")
@@ -70,81 +58,6 @@ const SettingsSidebarContent: Component = () => {
     }
     signOut()
     setLeftSidebarOpen(false)
-  }
-
-  const handleDeleteAccount = async () => {
-    if (!user) {
-      console.error("No user currently signed in")
-      toast.error(
-        "You are not currently signed in. Please sign in and try again."
-      )
-      handleLogout()
-      return
-    }
-
-    const openReauthenticationDialog = () =>
-      showConfirmationDialog({
-        title: "Re-authentication Required",
-        content:
-          "For security reasons, you need to sign in again before deleting your account. Would you like to sign out now?",
-        confirmLabel: "Sign Out",
-        cancelLabel: "Cancel",
-        onConfirm: handleLogout,
-        variant: "default",
-      })
-
-    try {
-      const currentUser = auth.currentUser
-      if (!currentUser) {
-        throw new Error("Firebase auth user not found")
-      }
-
-      const metadata = currentUser.metadata
-      const lastSignInTime = metadata.lastSignInTime
-        ? new Date(metadata.lastSignInTime).getTime()
-        : 0
-      const now = new Date().getTime()
-      const fiveMinutes = 5 * 60 * 1000
-
-      if (now - lastSignInTime > fiveMinutes) {
-        openReauthenticationDialog()
-        return
-      }
-
-      const result = await deleteUserAccount()
-      if (result instanceof Error) {
-        console.error("Error deleting user data:", result)
-        toast.error("Failed to delete user data")
-        return
-      }
-
-      await deleteUser(currentUser)
-      clearStorage()
-      setLeftSidebarOpen(false)
-    } catch (error: unknown) {
-      if (error instanceof Error) {
-        console.error("Error deleting account: ", error)
-        if (error.message === "auth/requires-recent-login") {
-          openReauthenticationDialog()
-        } else {
-          toast.error(`Error deleting account: ${error.message}`)
-        }
-      } else {
-        console.error("Error deleting account: ", error)
-      }
-    }
-  }
-
-  const openDeleteDialog = () => {
-    showConfirmationDialog({
-      title: "Confirm Account Deletion",
-      content:
-        "Are you sure you want to delete your account? This action cannot be undone.",
-      confirmLabel: "Delete",
-      cancelLabel: "Cancel",
-      onConfirm: handleDeleteAccount,
-      variant: "destructive",
-    })
   }
 
   const openSettingsModal = (tabId?: string) => {
@@ -168,16 +81,11 @@ const SettingsSidebarContent: Component = () => {
     )
   }
 
-  // Get current model name
-  const currentModelName = () => {
-    return modelPrefs.preferences?.modelID || "Default"
-  }
-
   return (
     <div class="flex flex-col h-full overflow-hidden bg-background">
       {/* Scrollable Content */}
       <div class="flex-1 overflow-y-auto">
-        {/* Profile Section - Always visible */}
+        {/* Profile Section - Display only */}
         <div class="p-4 border-b border-border">
           <div class="flex items-center gap-3">
             <img
@@ -195,23 +103,11 @@ const SettingsSidebarContent: Component = () => {
                 {user()?.email}
               </div>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-8 w-8 p-0 flex-shrink-0"
-              onClick={() => openSettingsModal("general")}
-              title="Edit Profile"
-            >
-              <Edit3 class="h-4 w-4" />
-            </Button>
           </div>
         </div>
 
-        {/* Subscription Status */}
-        <button
-          class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
-          onClick={() => openSettingsModal("general")}
-        >
+        {/* Subscription Status - Static display with optional upgrade badge */}
+        <div class="p-4 border-b border-border">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-3">
               <div class="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
@@ -229,16 +125,16 @@ const SettingsSidebarContent: Component = () => {
               </div>
             </div>
             <Show when={!isSubscribed()}>
-              <Badge class="bg-primary text-primary-foreground text-xs">
+              <Badge
+                class="bg-primary text-primary-foreground text-xs cursor-pointer hover:bg-primary/90"
+                onClick={() => openSettingsModal("general")}
+              >
                 <Sparkles class="h-3 w-3 mr-1" />
                 Upgrade
               </Badge>
             </Show>
-            <Show when={isSubscribed()}>
-              <ChevronRight class="h-4 w-4 text-muted-foreground" />
-            </Show>
           </div>
-        </button>
+        </div>
 
         {/* Token Balance */}
         <button
@@ -267,31 +163,6 @@ const SettingsSidebarContent: Component = () => {
               <Zap class="h-3 w-3 mr-1" />
               Buy
             </Badge>
-          </div>
-        </button>
-
-        {/* Current Model */}
-        <button
-          class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
-          onClick={() => openSettingsModal("models")}
-        >
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-3">
-              <div class="h-8 w-8 rounded-full bg-blue-500/10 flex items-center justify-center">
-                <SlidersHorizontal class="h-4 w-4 text-blue-500" />
-              </div>
-              <div>
-                <div class="text-sm font-medium">AI Model</div>
-                <div class="text-xs text-muted-foreground truncate max-w-[150px]">
-                  {modelPrefs.isLoading ? (
-                    <Skeleton class="h-3 w-24" />
-                  ) : (
-                    currentModelName()
-                  )}
-                </div>
-              </div>
-            </div>
-            <ChevronRight class="h-4 w-4 text-muted-foreground" />
           </div>
         </button>
 
@@ -377,7 +248,7 @@ const SettingsSidebarContent: Component = () => {
           </Show>
         </div>
 
-        {/* Memory Section - Collapsible */}
+        {/* Memory Section - Collapsible (Spark+ only) */}
         <Show when={(userQuery.data?.planTier || 0) >= 1}>
           <div class="border-b border-border">
             <button
@@ -407,47 +278,6 @@ const SettingsSidebarContent: Component = () => {
             </Show>
           </div>
         </Show>
-
-        {/* Danger Zone - Collapsible */}
-        <div class="border-b border-border">
-          <button
-            class="w-full p-4 hover:bg-muted/50 transition-colors text-left flex items-center justify-between"
-            onClick={() => {
-              triggerHaptic(HapticPattern.Light)
-              setDangerOpen(!dangerOpen())
-            }}
-          >
-            <div class="flex items-center gap-3">
-              <div class="h-8 w-8 rounded-full bg-destructive/10 flex items-center justify-center">
-                <Skull class="h-4 w-4 text-destructive" />
-              </div>
-              <div class="text-sm font-medium text-destructive">
-                Danger Zone
-              </div>
-            </div>
-            <ChevronDown
-              class={cn(
-                "h-4 w-4 text-muted-foreground transition-transform",
-                dangerOpen() && "rotate-180"
-              )}
-            />
-          </button>
-          <Show when={dangerOpen()}>
-            <div class="px-4 pb-4 space-y-3">
-              <div class="bg-destructive/10 p-3 rounded-md text-xs text-destructive">
-                Actions here cannot be undone.
-              </div>
-              <Button
-                variant="destructive"
-                onClick={openDeleteDialog}
-                class="w-full"
-                size="sm"
-              >
-                Delete Account
-              </Button>
-            </div>
-          </Show>
-        </div>
 
         {/* Spacer */}
         <div class="flex-1 min-h-8" />

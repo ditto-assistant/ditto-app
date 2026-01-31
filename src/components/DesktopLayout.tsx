@@ -506,14 +506,9 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     const minWidth = 350
     const maxWidth = Math.min(600, containerRect.width * 0.4)
 
-    if (newWidth >= minWidth && newWidth <= maxWidth) {
-      setLeftSidebarWidth(newWidth)
-    } else if (newWidth < minWidth) {
-      // Dragged past minimum — collapse sidebar
-      cleanupLeftResize()
-      setLeftSidebarOpen(false)
-      setIsResizingLeft(false)
-    }
+    // Clamp to [minWidth, maxWidth] — never collapse from resizing
+    const clampedWidth = Math.max(minWidth, Math.min(maxWidth, newWidth))
+    setLeftSidebarWidth(clampedWidth)
   }
 
   const cleanupLeftResize = () => {
