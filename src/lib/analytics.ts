@@ -93,6 +93,14 @@ export const trackModalOpen = (modalId: string) =>
   track("open_modal", { modal_id: modalId })
 
 /**
+ * Track modal close events.
+ * Combined with open_modal timestamps, this allows calculating view duration.
+ * @param modalId - Unique identifier for the modal
+ */
+export const trackModalClose = (modalId: string) =>
+  track("close_modal", { modal_id: modalId })
+
+/**
  * Track user actions.
  * @param actionId - Unique identifier for the action
  * @param context - Optional context about the action (e.g., theme name, model name)
