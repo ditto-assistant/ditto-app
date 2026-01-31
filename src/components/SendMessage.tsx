@@ -21,6 +21,7 @@ import {
   Match,
   on,
   onCleanup,
+  onMount,
   Show,
   Suspense,
   Switch,
@@ -822,6 +823,13 @@ export default function SendMessage(props: SendMessageProps) {
     value: message(),
     maxHeight: 200,
     debounceMs: 100,
+  })
+
+  // Auto-focus textarea on mount (desktop only - mobile would show keyboard)
+  onMount(() => {
+    if (!isMobile && textAreaRef) {
+      textAreaRef.focus()
+    }
   })
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
