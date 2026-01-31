@@ -1,5 +1,6 @@
 import {
   ChevronDown,
+  ChevronRight,
   CreditCard,
   Crown,
   LogOut,
@@ -9,6 +10,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  UserCheck,
   Zap,
 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
@@ -163,6 +165,29 @@ const SettingsSidebarContent: Component = () => {
               <Zap class="h-3 w-3 mr-1" />
               Buy
             </Badge>
+          </div>
+        </button>
+
+        {/* Personality */}
+        <button
+          class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
+          onClick={() => {
+            modal.createOpenHandler(ModalId.personalityAssessments)()
+          }}
+        >
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="h-8 w-8 rounded-full bg-purple-500/10 flex items-center justify-center">
+                <UserCheck class="h-4 w-4 text-purple-500" />
+              </div>
+              <div>
+                <div class="text-sm font-medium">My Personality</div>
+                <div class="text-xs text-muted-foreground">
+                  View your personality insights
+                </div>
+              </div>
+            </div>
+            <ChevronRight class="h-4 w-4 text-muted-foreground" />
           </div>
         </button>
 

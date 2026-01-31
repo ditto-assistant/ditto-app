@@ -106,15 +106,18 @@ const TopBar: Component = () => {
           <TopBarLogo />
         </div>
 
-        {/* Right - Personality and Memories buttons */}
+        {/* Right - Personality (mobile only) and Memories buttons */}
         <TopBarButtonGroup>
-          <TopBarIconButton
-            icon={UserCheck}
-            tooltip="My Personality"
-            modalId={ModalIdEnum.personalityAssessments}
-            ariaLabel="View personality assessments"
-            iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
-          />
+          {/* Personality button - only shown on mobile/tablet, moved to left sidebar on widescreen */}
+          <Show when={!isWidescreen()}>
+            <TopBarIconButton
+              icon={UserCheck}
+              tooltip="My Personality"
+              modalId={ModalIdEnum.personalityAssessments}
+              ariaLabel="View personality assessments"
+              iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
+            />
+          </Show>
           {/* Brain button - with chevron indicator in widescreen to show it controls sidebar */}
           <TopBarIconButton
             icon={Brain}
