@@ -1,6 +1,7 @@
 import { Check, Copy, Network, Trash } from "lucide-solid"
 import { Component, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { trackAction } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import ReadAloudButton from "../ReadAloudButton"
@@ -24,6 +25,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
 
   const handleCopy = async () => {
     triggerLightHaptic()
+    trackAction("copy_message")
     const success = await props.onCopy()
     if (success) {
       setCopied(true)
@@ -73,6 +75,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           )}
           onClick={() => {
             triggerLightHaptic()
+            trackAction("show_memory_graph")
             props.onShowMemories()
           }}
           disabled={props.hideActions.memories || props.isOptimistic}
@@ -92,6 +95,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           )}
           onClick={() => {
             triggerLightHaptic()
+            trackAction("delete_message")
             props.onDelete()
           }}
           disabled={props.hideActions.delete || props.isOptimistic}

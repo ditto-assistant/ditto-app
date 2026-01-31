@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { trackAction } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
@@ -52,6 +53,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       props.onClose()
       return
     }
+    trackAction("select_model", modelName)
     triggerHaptic(VibrationPatterns.Success)
     modelPrefs.updatePreferences({ mainModel: modelName })
     props.onClose()

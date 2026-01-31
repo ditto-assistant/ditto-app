@@ -14,6 +14,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useReadAloud } from "@/hooks/useReadAloud"
+import { trackAction } from "@/lib/analytics"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -89,7 +90,15 @@ const AudioControlsOverlay: Component = () => {
                   variant="ghost"
                   size="icon"
                   class="h-12 w-12 p-0 rounded-full ring-2 ring-primary/50 bg-primary/10"
-                  onClick={() => (isPlaying() ? pause() : resume())}
+                  onClick={() => {
+                    if (isPlaying()) {
+                      trackAction("audio_pause")
+                      pause()
+                    } else {
+                      trackAction("audio_play")
+                      resume()
+                    }
+                  }}
                   disabled={isLoading()}
                   aria-label={isPlaying() ? "Pause" : "Play"}
                 >

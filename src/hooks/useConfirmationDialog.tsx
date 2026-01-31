@@ -15,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { trackAction } from "@/lib/analytics"
 
 interface ConfirmationDialogConfig {
   title: string
@@ -24,6 +25,8 @@ interface ConfirmationDialogConfig {
   onConfirm?: () => void
   onCancel?: () => void
   variant?: "default" | "destructive"
+  /** Optional analytics ID to track confirm/cancel actions (e.g., "delete_message" -> "delete_message_confirm"/"delete_message_cancel") */
+  analyticsId?: string
 }
 
 interface ConfirmationDialogContextType {
@@ -63,15 +66,23 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   }
 
   const handleCancel = () => {
-    if (config()?.onCancel) {
-      config()!.onCancel!()
+    const currentConfig = config()
+    if (currentConfig?.analyticsId) {
+      trackAction(`${currentConfig.analyticsId}_cancel`)
+    }
+    if (currentConfig?.onCancel) {
+      currentConfig.onCancel()
     }
     hideConfirmationDialog()
   }
 
   const handleConfirm = () => {
-    if (config()?.onConfirm) {
-      config()!.onConfirm!()
+    const currentConfig = config()
+    if (currentConfig?.analyticsId) {
+      trackAction(`${currentConfig.analyticsId}_confirm`)
+    }
+    if (currentConfig?.onConfirm) {
+      currentConfig.onConfirm()
     }
     hideConfirmationDialog()
   }

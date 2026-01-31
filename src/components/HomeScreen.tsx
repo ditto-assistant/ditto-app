@@ -10,6 +10,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
+import { trackModalOpen } from "@/lib/analytics"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
@@ -49,6 +50,7 @@ export default function HomeScreen() {
     // Handle token success redirect
     if (tokenSuccess === "true") {
       const openTokenModal = modal.createOpenHandler(ModalIdEnum.tokenCheckout)
+      trackModalOpen("token_checkout")
       openTokenModal()
       window.sessionStorage.setItem("token_success", "true")
       return

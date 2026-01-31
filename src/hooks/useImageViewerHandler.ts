@@ -1,3 +1,4 @@
+import { trackModalOpen } from "@/lib/analytics"
 import { useImageViewer } from "./useImageViewer"
 import { ModalId, useModal } from "./useModal"
 
@@ -8,6 +9,7 @@ export function useImageViewerHandler() {
 
   const handleImageClick = (src: string) => {
     setMediaUrl(src)
+    trackModalOpen("image_viewer")
     // SolidJS state updates are synchronous - no delay needed
     openImageViewer()
   }
