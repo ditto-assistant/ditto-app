@@ -68,6 +68,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
+import { trackAction, trackModalOpen } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo } from "@/lib/platform"
@@ -672,6 +673,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Validate file sizes before adding
     const validFiles = Array.from(files).filter(validateFileSizeCallback)
     if (validFiles.length > 0) {
+      trackAction("attach_image")
       setImages((prev) => [...prev, ...validFiles])
     }
   }
@@ -685,6 +687,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Validate file sizes before adding
     const validFiles = Array.from(files).filter(validateFileSizeCallback)
     if (validFiles.length > 0) {
+      trackAction("attach_pdf")
       setDocuments((prev) => [...prev, ...validFiles])
     }
   }
@@ -698,6 +701,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Validate file sizes before adding
     const validFiles = Array.from(files).filter(validateFileSizeCallback)
     if (validFiles.length > 0) {
+      trackAction("attach_audio")
       setAudios((prev) => [...prev, ...validFiles])
     }
   }
@@ -787,11 +791,13 @@ export default function SendMessage(props: SendMessageProps) {
     e.preventDefault()
     e.stopPropagation()
     triggerHaptic(HapticPattern.Light)
+    trackModalOpen("compose")
     openComposeModal()
   }
 
   const handleImagePreviewClick = (imageUrl: string) => {
     setMediaUrl(imageUrl)
+    trackModalOpen("image_viewer")
     modal.createOpenHandler(ModalId.imageViewer)()
   }
 
@@ -979,7 +985,10 @@ export default function SendMessage(props: SendMessageProps) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => props.onCameraOpen()}
+                          onClick={() => {
+                            trackModalOpen("camera")
+                            props.onCameraOpen()
+                          }}
                           disabled={isUploading()}
                           aria-label="Open camera"
                           class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
@@ -1042,7 +1051,10 @@ export default function SendMessage(props: SendMessageProps) {
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => setIsModelSwitchOpen(true)}
+                        onClick={() => {
+                          trackModalOpen("model_switch")
+                          setIsModelSwitchOpen(true)
+                        }}
                         disabled={isUploading()}
                         aria-label="Switch model"
                         class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"

@@ -33,6 +33,7 @@ import {
 import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SubjectLinkHandler } from "@/hooks/useSubjectViewer"
+import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
 import { LazyShow } from "@/lib/LazyShow"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"

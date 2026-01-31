@@ -1,5 +1,6 @@
 import { toast } from "sonner-solid"
 import { deleteConversation } from "@/api/userContent"
+import { trackAction } from "@/lib/analytics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { useAuth } from "./useAuth"
 import { useConfirmationDialog } from "./useConfirmationDialog"
@@ -11,6 +12,7 @@ export const createMemoryDeletion = () => {
   const deleteMemory = async (docId, options = {}) => {
     if (!user()?.uid) return
     if (!docId) return
+    trackAction("delete_memory")
     try {
       const toastId = toast.loading("Deleting memory...")
 
@@ -88,6 +90,7 @@ export const createMemoryDeletion = () => {
       confirmLabel: "Delete",
       cancelLabel: "Cancel",
       variant: "destructive",
+      analyticsId: "delete_message",
       onConfirm: () => deleteMemory(docId, options),
     })
   }
