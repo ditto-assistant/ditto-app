@@ -1,4 +1,5 @@
 import { createEffect, createSignal, onCleanup } from "solid-js"
+import { trackModalOpen } from "@/lib/analytics"
 import { getUpdateState } from "@/lib/updateService"
 import { ModalId, useModal } from "./useModal"
 import {
@@ -70,6 +71,7 @@ export default function useWhatsNew(): UseWhatsNewReturn {
     // Always open if force=true, otherwise check if it has been dismissed
     if (force || (await shouldShowForVersion(versionToShow))) {
       setCurrentVersion(versionToShow)
+      trackModalOpen("whats_new")
       openWhatsNewModal()
 
       // Mark this version as seen if not forced
@@ -89,6 +91,7 @@ export default function useWhatsNew(): UseWhatsNewReturn {
       // Only show if user hasn't seen this version yet
       if (await shouldShowForVersion(updateState.currentVersion)) {
         setCurrentVersion(updateState.currentVersion)
+        trackModalOpen("whats_new")
         openWhatsNewModal()
         await saveDismissedVersion(updateState.currentVersion)
       }

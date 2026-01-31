@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
+import { trackAction } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 
@@ -291,6 +292,9 @@ export default function Modal({
 
   const handleTabChange = (tabId: string) => {
     triggerHaptic(HapticPattern.Light)
+    // Track tab switch with modal name and tab ID as context
+    const modalName = title.toLowerCase().replace(/\s+/g, "_")
+    trackAction("switch_tab", `${modalName}:${tabId}`)
     setActiveTabId(tabId)
     // Persist to localStorage if persistTabKey is set
     if (persistTabKey) {

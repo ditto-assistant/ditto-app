@@ -46,6 +46,7 @@ const VENDOR_COLORS: Record<Vendor, string> = {
   meta: "#0668E1",
   cerebras: "#FF4B4B",
   xai: "#000000",
+  moonshotai: "#1E3A5F",
 }
 
 // Function to get model stats

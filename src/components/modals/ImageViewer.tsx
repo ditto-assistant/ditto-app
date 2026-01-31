@@ -64,10 +64,18 @@ function MediaViewer(props: MediaViewerProps) {
   const [scale, setScale] = createSignal(1)
   const [position, setPosition] = createSignal({ x: 0, y: 0 })
   const [isDragging, setIsDragging] = createSignal(false)
+  const [isPinching, setIsPinching] = createSignal(false)
   const [dragStart, setDragStart] = createSignal({ x: 0, y: 0 })
   const [isPlaying, setIsPlaying] = createSignal(false)
   const [currentTime, setCurrentTime] = createSignal(0)
   const [duration, setDuration] = createSignal(0)
+
+  // Pinch zoom state (using refs to avoid reactivity overhead during gestures)
+  let pinchStartDistance = 0
+  let pinchStartScale = 1
+  // The point in IMAGE coordinates that was under the pinch center at gesture start
+  // This stays fixed as we zoom, making the zoom feel anchored to what you're looking at
+  let pinchImagePoint = { x: 0, y: 0 }
 
   let imageRef!: HTMLImageElement
   let audioRef!: HTMLAudioElement
@@ -99,7 +107,7 @@ function MediaViewer(props: MediaViewerProps) {
   }
 
   const toggleControls = (e: MouseEvent) => {
-    if (isDragging()) return // Don't toggle controls if we're dragging
+    if (isDragging() || isPinching()) return // Don't toggle controls if we're dragging or pinching
 
     // Check if click was on a control button
     const target = e.target as HTMLElement
@@ -179,48 +187,98 @@ function MediaViewer(props: MediaViewerProps) {
     }
   }
 
-  // Touch event handling for pinch zoom
+  // Unified touch event handling for pinch zoom
   createEffect(() => {
     const container = containerRef
-    if (!container) return
+    if (!container || props.type !== "image") return
 
-    let initialDistance = 0
-    let initialScale = 1
+    const getDistance = (t1: Touch, t2: Touch) =>
+      Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY)
+
+    const getCenter = (t1: Touch, t2: Touch) => ({
+      x: (t1.clientX + t2.clientX) / 2,
+      y: (t1.clientY + t2.clientY) / 2,
+    })
 
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
-        initialDistance = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY
-        )
-        initialScale = scale()
+        e.preventDefault()
+        setIsPinching(true)
+        setIsDragging(false)
+
+        pinchStartDistance = getDistance(e.touches[0], e.touches[1])
+        pinchStartScale = scale()
+
+        // Calculate pinch center in screen coords relative to container center
+        const containerRect = container.getBoundingClientRect()
+        const center = getCenter(e.touches[0], e.touches[1])
+        const pinchScreenX =
+          center.x - containerRect.left - containerRect.width / 2
+        const pinchScreenY =
+          center.y - containerRect.top - containerRect.height / 2
+
+        // Convert to IMAGE coordinates - this is the point in the image under the pinch
+        // This accounts for current pan position, so zoom feels anchored to content
+        const currentPos = position()
+        pinchImagePoint = {
+          x: (pinchScreenX - currentPos.x) / pinchStartScale,
+          y: (pinchScreenY - currentPos.y) / pinchStartScale,
+        }
       }
     }
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        e.preventDefault()
+      if (!isPinching() || e.touches.length !== 2) return
+      e.preventDefault()
 
-        // Calculate new distance between touch points
-        const currentDistance = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY
-        )
+      // Get current pinch center in screen coords
+      const containerRect = container.getBoundingClientRect()
+      const currentCenter = getCenter(e.touches[0], e.touches[1])
+      const pinchScreenX =
+        currentCenter.x - containerRect.left - containerRect.width / 2
+      const pinchScreenY =
+        currentCenter.y - containerRect.top - containerRect.height / 2
 
-        // Calculate new scale based on distance change
-        const pinchScale = currentDistance / initialDistance
-        const newScale = Math.min(Math.max(initialScale * pinchScale, 1), 4) // Min fit-to-screen, max 4x
+      // Calculate new scale
+      const currentDistance = getDistance(e.touches[0], e.touches[1])
+      const scaleRatio = currentDistance / pinchStartDistance
+      const newScale = Math.min(Math.max(pinchStartScale * scaleRatio, 1), 4)
 
-        setScale(newScale)
+      // Calculate position so the same IMAGE point stays under the current pinch center
+      // This makes zoom feel anchored to what you're looking at, even after panning
+      const newPosition = {
+        x: pinchScreenX - pinchImagePoint.x * newScale,
+        y: pinchScreenY - pinchImagePoint.y * newScale,
+      }
+
+      // If zooming back to 1x, reset position
+      if (newScale <= 1) {
+        setPosition({ x: 0, y: 0 })
+      } else {
+        setPosition(newPosition)
+      }
+
+      setScale(newScale)
+    }
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        setIsPinching(false)
       }
     }
 
-    container.addEventListener("touchstart", handleTouchStart)
+    container.addEventListener("touchstart", handleTouchStart, {
+      passive: false,
+    })
     container.addEventListener("touchmove", handleTouchMove, { passive: false })
+    container.addEventListener("touchend", handleTouchEnd)
+    container.addEventListener("touchcancel", handleTouchEnd)
 
     onCleanup(() => {
       container.removeEventListener("touchstart", handleTouchStart)
       container.removeEventListener("touchmove", handleTouchMove)
+      container.removeEventListener("touchend", handleTouchEnd)
+      container.removeEventListener("touchcancel", handleTouchEnd)
     })
   })
 
@@ -232,8 +290,9 @@ function MediaViewer(props: MediaViewerProps) {
     }
   }
 
-  const handleTouchStart = (e: TouchEvent) => {
-    if (scale() > 1 && e.touches.length === 1) {
+  const handleTouchStartDrag = (e: TouchEvent) => {
+    // Only start drag if single finger and not pinching and zoomed in
+    if (scale() > 1 && e.touches.length === 1 && !isPinching()) {
       setIsDragging(true)
       setDragStart({
         x: e.touches[0].clientX - position().x,
@@ -252,8 +311,9 @@ function MediaViewer(props: MediaViewerProps) {
     }
   }
 
-  const handleTouchMove = (e: TouchEvent) => {
-    if (isDragging() && e.touches.length === 1) {
+  const handleTouchMoveDrag = (e: TouchEvent) => {
+    // Only drag if single finger and not pinching
+    if (isDragging() && e.touches.length === 1 && !isPinching()) {
       e.preventDefault()
       const newPosition = {
         x: e.touches[0].clientX - dragStart().x,
@@ -359,9 +419,10 @@ function MediaViewer(props: MediaViewerProps) {
               class="media-viewer-content image-viewer-img"
               style={{
                 transform: `scale(${scale()}) translate(${position().x / scale()}px, ${position().y / scale()}px)`,
-                transition: isDragging()
-                  ? "none"
-                  : "transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+                transition:
+                  isDragging() || isPinching()
+                    ? "none"
+                    : "transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
                 "max-width": scale() <= 1 ? "100%" : "none",
                 "max-height": scale() <= 1 ? "100%" : "none",
               }}
@@ -428,8 +489,8 @@ function MediaViewer(props: MediaViewerProps) {
         onMouseMove={canZoom() ? handleMouseMove : undefined}
         onMouseUp={canZoom() ? handleDragEnd : undefined}
         onMouseLeave={canZoom() ? handleDragEnd : undefined}
-        onTouchStart={canZoom() ? handleTouchStart : undefined}
-        onTouchMove={canZoom() ? handleTouchMove : undefined}
+        onTouchStart={canZoom() ? handleTouchStartDrag : undefined}
+        onTouchMove={canZoom() ? handleTouchMoveDrag : undefined}
         onTouchEnd={canZoom() ? handleDragEnd : undefined}
         onClick={toggleControls}
         onDblClick={canZoom() ? handleDoubleClick : undefined}

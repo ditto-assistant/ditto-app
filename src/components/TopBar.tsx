@@ -18,6 +18,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
+import { trackModalOpen } from "@/lib/analytics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
@@ -35,6 +36,7 @@ const TopBar: Component = () => {
       // Preserve scroll position during sidebar toggle
       withScrollPreservation(() => setSidebarOpen(!sidebarOpen()))
     } else {
+      trackModalOpen("memories")
       modal.createOpenHandler(ModalIdEnum.memories)()
     }
   }
@@ -166,6 +168,20 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
     if (props.onClick) {
       props.onClick()
     } else if (props.modalId) {
+      // Track modal opens - map modal IDs to analytics names
+      const modalIdToAnalytics: Partial<Record<ModalIdEnum, string>> = {
+        [ModalIdEnum.settings]: "settings",
+        [ModalIdEnum.personalityAssessments]: "personality_assessments",
+        [ModalIdEnum.memories]: "memories",
+        [ModalIdEnum.memoryNodeViewer]: "memory_node",
+        [ModalIdEnum.imageViewer]: "image_viewer",
+        [ModalIdEnum.tokenCheckout]: "token_checkout",
+        [ModalIdEnum.whatsNew]: "whats_new",
+      }
+      const analyticsId = modalIdToAnalytics[props.modalId]
+      if (analyticsId) {
+        trackModalOpen(analyticsId)
+      }
       modal.createOpenHandler(props.modalId, props.initialTabId)()
     }
   }

@@ -1,16 +1,41 @@
+import { JSX } from "solid-js"
 import { toast } from "sonner-solid"
-import { deleteConversation } from "@/api/userContent"
+import {
+  DeleteConversationResponse,
+  deleteConversation,
+} from "@/api/userContent"
+import { trackAction } from "@/lib/analytics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { useAuth } from "./useAuth"
 import { useConfirmationDialog } from "./useConfirmationDialog"
 
-export const createMemoryDeletion = () => {
+interface MemoryDeletionOptions {
+  onSuccess?: (docId: string) => void
+  onError?: (error: Error | DeleteConversationResponse) => void
+}
+
+interface MemoryDeletionResult {
+  deleteMemory: (
+    docId: string,
+    options?: MemoryDeletionOptions
+  ) => Promise<void>
+  confirmMemoryDeletion: (
+    docId: string,
+    options?: MemoryDeletionOptions
+  ) => void
+}
+
+export const createMemoryDeletion = (): MemoryDeletionResult => {
   const { showConfirmationDialog } = useConfirmationDialog()
   const { user } = useAuth()
 
-  const deleteMemory = async (docId, options = {}) => {
+  const deleteMemory = async (
+    docId: string,
+    options: MemoryDeletionOptions = {}
+  ): Promise<void> => {
     if (!user()?.uid) return
     if (!docId) return
+    trackAction("delete_memory")
     try {
       const toastId = toast.loading("Deleting memory...")
 
@@ -22,7 +47,7 @@ export const createMemoryDeletion = () => {
         let successMessage = "Memory deleted"
         const stats = result.cleanupStats
         if (stats) {
-          const details = []
+          const details: string[] = []
           if (stats.firestoreDeleted) details.push("conversation")
           if (stats.kgPairDeleted) details.push("knowledge graph")
           if (stats.subjectsOrphaned > 0)
@@ -53,12 +78,17 @@ export const createMemoryDeletion = () => {
       console.error("Error deleting memory:", error)
       toast.error("Failed to delete memory")
       if (options.onError) {
-        options.onError(error)
+        options.onError(
+          error instanceof Error ? error : new Error("Unknown error")
+        )
       }
     }
   }
 
-  const confirmMemoryDeletion = (docId, options = {}) => {
+  const confirmMemoryDeletion = (
+    docId: string,
+    options: MemoryDeletionOptions = {}
+  ): void => {
     if (!user()?.uid) return
     const title = "Delete Memory?"
     const content =
@@ -84,10 +114,11 @@ export const createMemoryDeletion = () => {
             </div>
           )}
         </div>
-      ),
+      ) as JSX.Element,
       confirmLabel: "Delete",
       cancelLabel: "Cancel",
       variant: "destructive",
+      analyticsId: "delete_message",
       onConfirm: () => deleteMemory(docId, options),
     })
   }
