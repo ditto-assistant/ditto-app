@@ -4,6 +4,7 @@ import {
   ChevronRight,
   LucideIcon,
   Menu,
+  Settings,
   UserCheck,
 } from "lucide-solid"
 import { Component, JSX, Show } from "solid-js"
@@ -73,7 +74,7 @@ const TopBar: Component = () => {
         {/* Left side - Menu/Settings button */}
         <TopBarButtonGroup>
           <TopBarIconButton
-            icon={Menu}
+            icon={isWidescreen() ? Menu : Settings}
             tooltip={
               isWidescreen()
                 ? leftSidebarOpen()
