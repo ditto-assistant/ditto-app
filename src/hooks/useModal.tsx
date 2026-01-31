@@ -8,6 +8,7 @@ import {
   useContext,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
+import { trackModalClose } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 // Numeric const-enum pattern for O(1) array access
@@ -24,6 +25,19 @@ export const ModalId = {
 } as const
 
 export type ModalId = (typeof ModalId)[keyof typeof ModalId]
+
+// Map numeric ModalId to analytics string names
+const modalIdToAnalyticsName: Record<ModalId, string> = {
+  [ModalId.feedback]: "feedback",
+  [ModalId.imageViewer]: "image_viewer",
+  [ModalId.settings]: "settings",
+  [ModalId.confirmationDialog]: "confirmation_dialog",
+  [ModalId.memoryNodeViewer]: "memory_node",
+  [ModalId.whatsNew]: "whats_new",
+  [ModalId.tokenCheckout]: "token_checkout",
+  [ModalId.memories]: "memories",
+  [ModalId.personalityAssessments]: "personality_assessments",
+}
 const MODAL_COUNT = Object.keys(ModalId).length
 
 type ModalRegistration = {
@@ -97,6 +111,7 @@ export function ModalProvider(props: ModalProviderProps) {
         },
         close: () => {
           triggerHaptic(HapticPattern.Medium)
+          trackModalClose(modalIdToAnalyticsName[id])
           setModals(id, undefined)
         },
         bringToFront: () => {
