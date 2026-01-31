@@ -8,12 +8,22 @@
  * - Development: Disabled (no tracking)
  */
 
+type PlausibleArgs = [
+  string,
+  { props?: Record<string, string | number | boolean> }?,
+]
+
+interface PlausibleFunction {
+  (
+    eventName: string,
+    options?: { props?: Record<string, string | number | boolean> }
+  ): void
+  q?: PlausibleArgs[]
+}
+
 declare global {
   interface Window {
-    plausible?: (
-      eventName: string,
-      options?: { props?: Record<string, string | number | boolean> }
-    ) => void
+    plausible?: PlausibleFunction
   }
 }
 
@@ -32,12 +42,22 @@ const getAnalyticsDomain = (): string | null => {
 export const ANALYTICS_DOMAIN = getAnalyticsDomain()
 
 /**
- * Inject Plausible script on first import (runs once).
- * Only injects in production/staging environments.
+ * Initialize Plausible queue and inject script.
+ * Only runs in production/staging environments.
+ *
+ * The queue pattern ensures events fired before the script loads
+ * are captured and processed once Plausible initializes.
  */
-const injectPlausibleScript = () => {
+const initPlausible = () => {
   const domain = getAnalyticsDomain()
   if (!domain) return // Skip in development
+
+  // Set up queue function - Plausible will process queued events on load
+  window.plausible =
+    window.plausible ||
+    function (...args: PlausibleArgs) {
+      ;(window.plausible!.q = window.plausible!.q || []).push(args)
+    }
 
   const script = document.createElement("script")
   script.defer = true
@@ -48,12 +68,13 @@ const injectPlausibleScript = () => {
 
 // Auto-inject on module load
 if (typeof window !== "undefined") {
-  injectPlausibleScript()
+  initPlausible()
 }
 
 /**
  * Track a custom event with optional properties.
- * No-op in development or if Plausible isn't loaded.
+ * Events are queued if called before Plausible loads.
+ * No-op in development.
  */
 export const track = (
   eventName: string,
