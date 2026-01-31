@@ -7,9 +7,7 @@ import {
   Brain,
   ChevronDown,
   ChevronRight,
-  Info,
   Sparkles,
-  UserCheck,
 } from "lucide-solid"
 import {
   createEffect,
@@ -22,7 +20,6 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
-import { BigFivePentagon } from "@/components/modals/PersonalityAssessments/components/BigFivePentagon"
 import BigFiveResults from "@/components/modals/PersonalityAssessments/components/BigFiveResults"
 import DISCResults from "@/components/modals/PersonalityAssessments/components/DISCResults"
 import MBTIResults from "@/components/modals/PersonalityAssessments/components/MBTIResults"
@@ -55,29 +52,36 @@ interface LastSyncStatus {
   status?: string | null
 }
 
-// Assessment type icons and colors
-const ASSESSMENT_CONFIG = {
-  bigfive: {
+// Assessment type icons and colors - keys match assessment_id values
+const ASSESSMENT_CONFIG: Record<
+  string,
+  { icon: string; color: string; bgColor: string; label: string }
+> = {
+  "big-five": {
     icon: "🎯",
     color: "from-blue-500 to-cyan-500",
     bgColor: "bg-blue-500/10",
+    label: "Big Five",
   },
   disc: {
     icon: "💼",
     color: "from-green-500 to-emerald-500",
     bgColor: "bg-green-500/10",
+    label: "DISC",
   },
   mbti: {
     icon: "🧠",
     color: "from-purple-500 to-pink-500",
     bgColor: "bg-purple-500/10",
+    label: "MBTI",
   },
 }
 
 export default function PersonalitySidebarContent() {
   const { user } = useAuth()
-  const { count: messageCount, loading: memoryCountLoading } = useMemoryCount()
-  const { assessments, loading, error, refetch } = usePersonalityAssessments()
+  const memoryCount = useMemoryCount()
+  // Don't destructure - preserve reactivity by accessing through the object
+  const personalityQuery = usePersonalityAssessments()
   const jobStatusQuery = usePersonalityJobStatus()
   const lastSyncQuery = usePersonalityLastSync()
   const [selectedAssessment, setSelectedAssessment] =
@@ -114,16 +118,17 @@ export default function PersonalitySidebarContent() {
     }
   })
 
-  const hasEnoughMessages = createMemo(() => messageCount >= 30)
+  const hasEnoughMessages = createMemo(() => memoryCount.count >= 30)
   const isLoading = createMemo(
-    () => loading || memoryCountLoading || lastSyncQuery.isLoading
+    () =>
+      personalityQuery.loading || memoryCount.loading || lastSyncQuery.isLoading
   )
 
   // Handle sync completion
   createEffect(() => {
     const jobData = jobStatusQuery.data?.status
     if (jobData?.status === "completed") {
-      refetch()
+      personalityQuery.refetch()
     } else if (jobData?.status === "error") {
       toast.error(
         jobData.errorMessage || "Ditto couldn't update their understanding"
@@ -132,7 +137,7 @@ export default function PersonalitySidebarContent() {
   })
 
   const handleRefresh = () => {
-    refetch()
+    personalityQuery.refetch()
     toast.success("Refreshed Ditto's personality understanding")
   }
 
@@ -159,6 +164,7 @@ export default function PersonalitySidebarContent() {
 
   // Render selected assessment detail
   const renderAssessmentDetail = (assessment: PersonalityAssessment) => {
+    const config = ASSESSMENT_CONFIG[assessment.assessment_id]
     return (
       <div class="flex flex-col h-full">
         {/* Back button */}
@@ -171,21 +177,23 @@ export default function PersonalitySidebarContent() {
             <ChevronDown class="h-4 w-4 rotate-90" />
             Back
           </Button>
-          <span class="text-sm font-medium">{assessment.assessmentType}</span>
+          <span class="text-sm font-medium">
+            {config?.label || assessment.name}
+          </span>
         </div>
 
         {/* Assessment content */}
         <div class="flex-1 overflow-y-auto p-4">
           <Switch>
-            <Match when={assessment.assessmentType === "bigfive"}>
+            <Match when={assessment.assessment_id === "big-five"}>
               <BigFiveResults
                 results={assessment.results as BigFiveResultsType}
               />
             </Match>
-            <Match when={assessment.assessmentType === "disc"}>
+            <Match when={assessment.assessment_id === "disc"}>
               <DISCResults results={assessment.results as DISCResultsType} />
             </Match>
-            <Match when={assessment.assessmentType === "mbti"}>
+            <Match when={assessment.assessment_id === "mbti"}>
               <MBTIResults results={assessment.results as MBTIResultsType} />
             </Match>
           </Switch>
@@ -236,32 +244,8 @@ export default function PersonalitySidebarContent() {
           </Show>
 
           {/* Main content states */}
-          <Switch>
-            {/* Loading state */}
-            <Match when={isLoading()}>
-              <div class="flex items-center justify-center h-48">
-                <div class="flex flex-col items-center gap-3">
-                  <Spinner size="lg" />
-                  <p class="text-muted-foreground text-sm">Loading...</p>
-                </div>
-              </div>
-            </Match>
-
-            {/* Error state */}
-            <Match when={error}>
-              <ErrorState
-                class="h-48"
-                iconBgClass="bg-red-100 dark:bg-red-900/20"
-                icon={<AlertCircle class="h-6 w-6 text-red-500" />}
-                title="Couldn't load insights"
-                message={error || "An error occurred"}
-                onRetry={handleRefresh}
-                retryLabel="Retry"
-              />
-            </Match>
-
-            {/* Empty state */}
-            <Match when={assessments.length === 0 && !isSyncing()}>
+          <Switch
+            fallback={
               <div class="text-center py-8">
                 <div class="w-16 h-16 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-4">
                   <Brain class="h-8 w-8 text-white" />
@@ -272,7 +256,7 @@ export default function PersonalitySidebarContent() {
                 <p class="text-muted-foreground text-sm mb-4">
                   {hasEnoughMessages()
                     ? "Start your first personality analysis"
-                    : `Send ${30 - messageCount} more messages to unlock`}
+                    : `Send ${30 - memoryCount.count} more messages to unlock`}
                 </p>
                 <Show when={hasEnoughMessages()}>
                   <Button
@@ -285,10 +269,33 @@ export default function PersonalitySidebarContent() {
                   </Button>
                 </Show>
               </div>
+            }
+          >
+            {/* Loading state */}
+            <Match when={isLoading()}>
+              <div class="flex items-center justify-center h-48">
+                <div class="flex flex-col items-center gap-3">
+                  <Spinner size="lg" />
+                  <p class="text-muted-foreground text-sm">Loading...</p>
+                </div>
+              </div>
+            </Match>
+
+            {/* Error state */}
+            <Match when={personalityQuery.error}>
+              <ErrorState
+                class="h-48"
+                iconBgClass="bg-red-100 dark:bg-red-900/20"
+                icon={<AlertCircle class="h-6 w-6 text-red-500" />}
+                title="Couldn't load insights"
+                message={personalityQuery.error || "An error occurred"}
+                onRetry={handleRefresh}
+                retryLabel="Retry"
+              />
             </Match>
 
             {/* Assessments list */}
-            <Match when={assessments.length > 0}>
+            <Match when={personalityQuery.assessments.length > 0}>
               <div class="space-y-3">
                 {/* Last sync info */}
                 <Show when={lastSyncStatus()?.lastSyncTime}>
@@ -299,12 +306,9 @@ export default function PersonalitySidebarContent() {
                 </Show>
 
                 {/* Assessment cards */}
-                <For each={assessments}>
+                <For each={personalityQuery.assessments}>
                   {(assessment) => {
-                    const config =
-                      ASSESSMENT_CONFIG[
-                        assessment.assessmentType as keyof typeof ASSESSMENT_CONFIG
-                      ]
+                    const config = ASSESSMENT_CONFIG[assessment.assessment_id]
 
                     return (
                       <Card
@@ -317,32 +321,15 @@ export default function PersonalitySidebarContent() {
                         <CardContent class="p-3">
                           <div class="flex items-center justify-between">
                             <div class="flex items-center gap-2">
-                              <span class="text-lg">{config?.icon}</span>
+                              <span class="text-lg">
+                                {config?.icon || "📊"}
+                              </span>
                               <div>
-                                <div class="font-medium text-sm capitalize">
-                                  {assessment.assessmentType}
+                                <div class="font-medium text-sm">
+                                  {config?.label || assessment.name}
                                 </div>
                                 <Show
-                                  when={
-                                    assessment.assessmentType === "bigfive" &&
-                                    (assessment.results as BigFiveResultsType)
-                                      .traits
-                                  }
-                                >
-                                  <div class="h-8 w-20 mt-1">
-                                    <BigFivePentagon
-                                      traits={
-                                        (
-                                          assessment.results as BigFiveResultsType
-                                        ).traits
-                                      }
-                                      size={40}
-                                      interactive={false}
-                                    />
-                                  </div>
-                                </Show>
-                                <Show
-                                  when={assessment.assessmentType === "mbti"}
+                                  when={assessment.assessment_id === "mbti"}
                                 >
                                   <Badge
                                     variant="secondary"
@@ -350,12 +337,12 @@ export default function PersonalitySidebarContent() {
                                   >
                                     {
                                       (assessment.results as MBTIResultsType)
-                                        .type
+                                        .personality_type
                                     }
                                   </Badge>
                                 </Show>
                                 <Show
-                                  when={assessment.assessmentType === "disc"}
+                                  when={assessment.assessment_id === "disc"}
                                 >
                                   <Badge
                                     variant="secondary"
@@ -363,7 +350,7 @@ export default function PersonalitySidebarContent() {
                                   >
                                     {
                                       (assessment.results as DISCResultsType)
-                                        .primaryStyle
+                                        .primary_style?.name
                                     }
                                   </Badge>
                                 </Show>
