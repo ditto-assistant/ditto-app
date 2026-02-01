@@ -232,10 +232,10 @@ export default function PersonalitySidebarContent() {
           {/* Header */}
           <div class="mb-4">
             <h2 class="text-lg font-bold text-foreground">
-              Ditto's Personality
+              How Well Does Ditto Know You?
             </h2>
             <p class="text-muted-foreground text-sm">
-              How well does Ditto know you?
+              Based on your conversations and shared experiences
             </p>
           </div>
 
