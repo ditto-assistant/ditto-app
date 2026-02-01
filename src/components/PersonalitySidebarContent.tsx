@@ -183,7 +183,7 @@ export default function PersonalitySidebarContent() {
     }
 
     try {
-      await triggerPersonalityAssessment(currentUser.uid)
+      await triggerPersonalityAssessment()
       toast.success("Starting personality analysis...")
       jobStatusQuery.refetch()
     } catch {
