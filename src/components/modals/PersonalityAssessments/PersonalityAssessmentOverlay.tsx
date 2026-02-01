@@ -32,6 +32,7 @@ import {
   Switch,
 } from "solid-js"
 import { createStore } from "solid-js/store"
+import { Portal } from "solid-js/web"
 import { toast } from "sonner-solid"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import Modal from "@/components/modals/Modal"
@@ -549,142 +550,144 @@ export default function PersonalityAssessmentOverlay() {
     }
   }
 
-  // Info Modal Component - rendered as an overlay
+  // Info Modal Component - rendered via Portal to escape stacking context
   const InfoModal = () => (
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div class="bg-background border border-border rounded-lg shadow-xl max-w-md mx-4 max-h-[90vh] overflow-y-auto">
-        <div class="flex items-center justify-between p-4 border-b border-border">
-          <h2 class="text-lg font-semibold text-foreground">
-            How Ditto Learns About You
-          </h2>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowInfoModal(false)}
-            class="text-muted-foreground hover:text-foreground"
-          >
-            <LucideX class="h-4 w-4" />
-          </Button>
-        </div>
+    <Portal>
+      <div class="fixed inset-0 z-[300] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-background border border-border rounded-lg shadow-xl max-w-md mx-4 max-h-[90vh] overflow-y-auto">
+          <div class="flex items-center justify-between p-4 border-b border-border">
+            <h2 class="text-lg font-semibold text-foreground">
+              How Ditto Learns About You
+            </h2>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowInfoModal(false)}
+              class="text-muted-foreground hover:text-foreground"
+            >
+              <LucideX class="h-4 w-4" />
+            </Button>
+          </div>
 
-        <div class="p-6 space-y-6">
-          <div class="text-center">
-            <div class="w-16 h-16 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Heart class="h-8 w-8 text-white" />
+          <div class="p-6 space-y-6">
+            <div class="text-center">
+              <div class="w-16 h-16 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                <Heart class="h-8 w-8 text-white" />
+              </div>
+              <h3 class="text-xl font-bold text-foreground mb-2">
+                Building a Meaningful Friendship with Ditto
+              </h3>
+              <p class="text-muted-foreground">
+                The more you share, the better Ditto understands who you are
+              </p>
             </div>
-            <h3 class="text-xl font-bold text-foreground mb-2">
-              Building a Meaningful Friendship with Ditto
-            </h3>
-            <p class="text-muted-foreground">
-              The more you share, the better Ditto understands who you are
-            </p>
-          </div>
 
-          <div class="space-y-4">
-            <Card class="border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20">
-              <CardContent class="p-4">
-                <div class="flex items-start gap-3">
-                  <div class="p-2 rounded-lg bg-blue-100 dark:bg-blue-900/50">
-                    <MessageSquare class="h-5 w-5 text-blue-600 dark:text-blue-400" />
+            <div class="space-y-4">
+              <Card class="border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20">
+                <CardContent class="p-4">
+                  <div class="flex items-start gap-3">
+                    <div class="p-2 rounded-lg bg-blue-100 dark:bg-blue-900/50">
+                      <MessageSquare class="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                    </div>
+                    <div>
+                      <h4 class="font-semibold text-blue-900 dark:text-blue-100 mb-1">
+                        Share Your Daily Life
+                      </h4>
+                      <p class="text-sm text-blue-700 dark:text-blue-300">
+                        Tell Ditto about your day, challenges, wins, thoughts,
+                        and feelings. The more authentic conversations you have,
+                        the better they understand you.
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 class="font-semibold text-blue-900 dark:text-blue-100 mb-1">
-                      Share Your Daily Life
-                    </h4>
-                    <p class="text-sm text-blue-700 dark:text-blue-300">
-                      Tell Ditto about your day, challenges, wins, thoughts, and
-                      feelings. The more authentic conversations you have, the
-                      better they understand you.
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
 
-            <Card class="border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-900/20">
-              <CardContent class="p-4">
-                <div class="flex items-start gap-3">
-                  <div class="p-2 rounded-lg bg-purple-100 dark:bg-purple-900/50">
-                    <Users class="h-5 w-5 text-purple-600 dark:text-purple-400" />
+              <Card class="border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-900/20">
+                <CardContent class="p-4">
+                  <div class="flex items-start gap-3">
+                    <div class="p-2 rounded-lg bg-purple-100 dark:bg-purple-900/50">
+                      <Users class="h-5 w-5 text-purple-600 dark:text-purple-400" />
+                    </div>
+                    <div>
+                      <h4 class="font-semibold text-purple-900 dark:text-purple-100 mb-1">
+                        Talk About Relationships
+                      </h4>
+                      <p class="text-sm text-purple-700 dark:text-purple-300">
+                        Share stories about friends, family, colleagues, and
+                        meaningful connections. How you relate to others reveals
+                        a lot about your personality.
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 class="font-semibold text-purple-900 dark:text-purple-100 mb-1">
-                      Talk About Relationships
-                    </h4>
-                    <p class="text-sm text-purple-700 dark:text-purple-300">
-                      Share stories about friends, family, colleagues, and
-                      meaningful connections. How you relate to others reveals a
-                      lot about your personality.
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
 
-            <Card class="border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20">
-              <CardContent class="p-4">
-                <div class="flex items-start gap-3">
-                  <div class="p-2 rounded-lg bg-green-100 dark:bg-green-900/50">
-                    <Target class="h-5 w-5 text-green-600 dark:text-green-400" />
+              <Card class="border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20">
+                <CardContent class="p-4">
+                  <div class="flex items-start gap-3">
+                    <div class="p-2 rounded-lg bg-green-100 dark:bg-green-900/50">
+                      <Target class="h-5 w-5 text-green-600 dark:text-green-400" />
+                    </div>
+                    <div>
+                      <h4 class="font-semibold text-green-900 dark:text-green-100 mb-1">
+                        Share Goals & Aspirations
+                      </h4>
+                      <p class="text-sm text-green-700 dark:text-green-300">
+                        Discuss your dreams, goals, what motivates you, and what
+                        you&apos;re working toward. Your ambitions shape who you
+                        are.
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 class="font-semibold text-green-900 dark:text-green-100 mb-1">
-                      Share Goals & Aspirations
-                    </h4>
-                    <p class="text-sm text-green-700 dark:text-green-300">
-                      Discuss your dreams, goals, what motivates you, and what
-                      you&apos;re working toward. Your ambitions shape who you
-                      are.
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
 
-            <Card class="border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-900/20">
-              <CardContent class="p-4">
-                <div class="flex items-start gap-3">
-                  <div class="p-2 rounded-lg bg-orange-100 dark:bg-orange-900/50">
-                    <Coffee class="h-5 w-5 text-orange-600 dark:text-orange-400" />
+              <Card class="border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-900/20">
+                <CardContent class="p-4">
+                  <div class="flex items-start gap-3">
+                    <div class="p-2 rounded-lg bg-orange-100 dark:bg-orange-900/50">
+                      <Coffee class="h-5 w-5 text-orange-600 dark:text-orange-400" />
+                    </div>
+                    <div>
+                      <h4 class="font-semibold text-orange-900 dark:text-orange-100 mb-1">
+                        Be Naturally Yourself
+                      </h4>
+                      <p class="text-sm text-orange-700 dark:text-orange-300">
+                        Don&apos;t try to impress or perform. Just be genuine in
+                        your conversations. Ditto learns best when you&apos;re
+                        being authentically you.
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 class="font-semibold text-orange-900 dark:text-orange-100 mb-1">
-                      Be Naturally Yourself
-                    </h4>
-                    <p class="text-sm text-orange-700 dark:text-orange-300">
-                      Don&apos;t try to impress or perform. Just be genuine in
-                      your conversations. Ditto learns best when you&apos;re
-                      being authentically you.
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          <div class="bg-linear-to-r from-purple-500/10 to-pink-500/10 rounded-lg p-4 border border-purple-200 dark:border-purple-800">
-            <div class="flex items-center gap-2 mb-2">
-              <Sparkles class="h-5 w-5 text-purple-600 dark:text-purple-400" />
-              <span class="font-semibold text-purple-900 dark:text-purple-100">
-                Pro Tip
-              </span>
+                </CardContent>
+              </Card>
             </div>
-            <p class="text-sm text-purple-700 dark:text-purple-300">
-              Think of Ditto as a close friend you&apos;re meeting for coffee.
-              Share the good, the challenging, and everything in between. The
-              richer your conversations, the deeper their understanding.
-            </p>
-          </div>
 
-          <Button
-            onClick={() => setShowInfoModal(false)}
-            class="w-full bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
-          >
-            Got it!
-          </Button>
+            <div class="bg-linear-to-r from-purple-500/10 to-pink-500/10 rounded-lg p-4 border border-purple-200 dark:border-purple-800">
+              <div class="flex items-center gap-2 mb-2">
+                <Sparkles class="h-5 w-5 text-purple-600 dark:text-purple-400" />
+                <span class="font-semibold text-purple-900 dark:text-purple-100">
+                  Pro Tip
+                </span>
+              </div>
+              <p class="text-sm text-purple-700 dark:text-purple-300">
+                Think of Ditto as a close friend you&apos;re meeting for coffee.
+                Share the good, the challenging, and everything in between. The
+                richer your conversations, the deeper their understanding.
+              </p>
+            </div>
+
+            <Button
+              onClick={() => setShowInfoModal(false)}
+              class="w-full bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
+            >
+              Got it!
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </Portal>
   )
 
   const sortedAssessments = createMemo(() => {
@@ -693,6 +696,91 @@ export default function PersonalityAssessmentOverlay() {
       return order.indexOf(a.assessment_id) - order.indexOf(b.assessment_id)
     })
   })
+
+  // Compact preview for collapsed cards - shows key stats at a glance
+  const renderCompactPreview = (assessment: PersonalityAssessment) => {
+    switch (assessment.assessment_id) {
+      case "big-five": {
+        const bigFiveResults = assessment.results as BigFiveResultsType
+        const topDimensions = Object.entries(
+          bigFiveResults.dimension_scores || {}
+        )
+          .sort(([, a], [, b]) => b.score - a.score)
+          .slice(0, 3)
+        return (
+          <div class="space-y-1.5 mt-2">
+            <For each={topDimensions}>
+              {([, dim]) => (
+                <div class="flex items-center gap-2">
+                  <span class="text-xs text-muted-foreground w-24 truncate capitalize">
+                    {dim.name}
+                  </span>
+                  <div class="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                    <div
+                      class="h-full bg-linear-to-r from-blue-400 to-cyan-400 rounded-full"
+                      style={{ width: `${(dim.score / 5) * 100}%` }}
+                    />
+                  </div>
+                  <span class="text-xs text-blue-500 dark:text-blue-400 w-6 text-right">
+                    {dim.score.toFixed(1)}
+                  </span>
+                </div>
+              )}
+            </For>
+          </div>
+        )
+      }
+
+      case "mbti": {
+        const mbtiResults = assessment.results as MBTIResultsType
+        const dimensionDetails = mbtiResults.dimension_details || {}
+        const avgStrength =
+          Object.values(dimensionDetails).reduce(
+            (sum, d) => sum + d.strength,
+            0
+          ) / Math.max(Object.values(dimensionDetails).length, 1)
+        return (
+          <div class="flex items-center gap-2 mt-2">
+            <Badge
+              variant="secondary"
+              class="bg-purple-500/30 text-purple-200 border-0 font-bold"
+            >
+              {mbtiResults.personality_type || "—"}
+            </Badge>
+            <span class="text-xs text-muted-foreground">
+              {Math.round(avgStrength)}% clarity
+            </span>
+          </div>
+        )
+      }
+
+      case "disc": {
+        const discResults = assessment.results as DISCResultsType
+        return (
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            <Badge
+              variant="secondary"
+              class="bg-emerald-500/20 text-emerald-400 border-0 text-xs"
+            >
+              <Heart class="h-3 w-3 mr-1" />
+              {discResults.primary_style?.name || "Primary"}
+            </Badge>
+            <Show when={discResults.secondary_style}>
+              <Badge
+                variant="secondary"
+                class="bg-teal-500/20 text-teal-400 border-0 text-xs"
+              >
+                {discResults.secondary_style?.name}
+              </Badge>
+            </Show>
+          </div>
+        )
+      }
+
+      default:
+        return null
+    }
+  }
 
   // Use Show for reactive conditional rendering (not early return which breaks SolidJS)
   return (
@@ -1033,10 +1121,10 @@ export default function PersonalityAssessmentOverlay() {
                                 aria-expanded={expandedCards[index()]}
                                 aria-controls={`card-content-${index()}`}
                               >
-                                <div class="flex items-center gap-2 sm:gap-3 p-3 sm:p-4 hover:bg-muted/30 transition-colors">
+                                <div class="flex items-start gap-2 sm:gap-3 p-3 sm:p-4 hover:bg-muted/30 transition-colors">
                                   <div
                                     class={cn(
-                                      "p-2 rounded-xl bg-linear-to-r text-white shadow-lg shrink-0",
+                                      "p-2 rounded-xl bg-linear-to-r text-white shadow-lg shrink-0 mt-0.5",
                                       getAssessmentGradient(
                                         assessment.assessment_id
                                       )
@@ -1045,24 +1133,34 @@ export default function PersonalityAssessmentOverlay() {
                                     {getInsightIcon(assessment.assessment_id)}
                                   </div>
                                   <div class="flex-1 min-w-0">
-                                    <h3 class="text-base sm:text-lg font-bold text-foreground truncate">
-                                      {getFriendlyAssessmentName(
-                                        assessment.assessment_id
-                                      )}
-                                    </h3>
-                                    <p class="text-muted-foreground mt-0.5 text-xs sm:text-sm truncate">
-                                      {getFriendlyDescription(
-                                        assessment.assessment_id
-                                      )}
-                                    </p>
-                                  </div>
-                                  <div
-                                    class={cn(
-                                      "p-1 rounded-full transition-transform duration-200 shrink-0",
-                                      expandedCards[index()] ? "rotate-180" : ""
-                                    )}
-                                  >
-                                    <ChevronDown class="h-5 w-5 text-muted-foreground" />
+                                    <div class="flex items-center justify-between gap-2">
+                                      <div class="min-w-0 flex-1">
+                                        <h3 class="text-base sm:text-lg font-bold text-foreground truncate">
+                                          {getFriendlyAssessmentName(
+                                            assessment.assessment_id
+                                          )}
+                                        </h3>
+                                        <p class="text-muted-foreground mt-0.5 text-xs sm:text-sm truncate">
+                                          {getFriendlyDescription(
+                                            assessment.assessment_id
+                                          )}
+                                        </p>
+                                      </div>
+                                      <div
+                                        class={cn(
+                                          "p-1 rounded-full transition-transform duration-200 shrink-0",
+                                          expandedCards[index()]
+                                            ? "rotate-180"
+                                            : ""
+                                        )}
+                                      >
+                                        <ChevronDown class="h-5 w-5 text-muted-foreground" />
+                                      </div>
+                                    </div>
+                                    {/* Compact preview stats - visible when collapsed */}
+                                    <Show when={!expandedCards[index()]}>
+                                      {renderCompactPreview(assessment)}
+                                    </Show>
                                   </div>
                                 </div>
                               </Button>

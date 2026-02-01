@@ -35,6 +35,10 @@ interface ModalProps {
   notResizable?: boolean
   /** localStorage key for persisting the active tab across sessions */
   persistTabKey?: string
+  /** If true, modal is centered with fixed size (no fullscreen, no resize) */
+  fixedCentered?: boolean
+  /** Initial/fixed size for the modal when not fullscreen */
+  initialSize?: { width: number; height: number }
 }
 
 const MIN_WIDTH = 280
@@ -73,6 +77,8 @@ export default function Modal({
   headerRightContent,
   notResizable = false,
   persistTabKey,
+  fixedCentered = false,
+  initialSize,
 }: ModalProps) {
   const {
     createBringToFrontHandler,
@@ -87,8 +93,13 @@ export default function Modal({
   const [isDragging, setIsDragging] = createSignal(false)
   const [dragOffset, setDragOffset] = createSignal({ x: 0, y: 0 })
   const [position, setPosition] = createSignal({ x: 100, y: 100 })
-  const [size, setSize] = createSignal({ width: 250, height: 400 })
-  const [isFullscreen, setIsFullscreen] = createSignal(fullScreen)
+  const [size, setSize] = createSignal(
+    initialSize ?? { width: 250, height: 400 }
+  )
+  // If fixedCentered, never start in fullscreen mode
+  const [isFullscreen, setIsFullscreen] = createSignal(
+    fixedCentered ? false : fullScreen
+  )
   const [localTransform, setLocalTransform] = createSignal({ x: 0, y: 0 })
   const [isResizing, setIsResizing] = createSignal(false)
   const [resizeStart, setResizeStart] = createSignal({ x: 0, y: 0 })
@@ -122,6 +133,11 @@ export default function Modal({
   const handleStartDrag = (e: MouseEvent | TouchEvent) => {
     // Skip if target is a control element
     if ((e.target as HTMLElement).closest("[data-modal-control]")) return
+    // Skip dragging for fixed centered modals
+    if (fixedCentered) {
+      bringToFront()
+      return
+    }
 
     setIsDragging(true)
     const clientX = "touches" in e ? e.touches[0].clientX : e.clientX
@@ -301,39 +317,69 @@ export default function Modal({
 
   if (!modalState) return null
 
-  const modalStyle = () =>
-    isFullscreen()
-      ? {
-          "z-index": zIndex,
-          width: "100%",
-          height: "100%",
-          position: "fixed" as const,
-          top: "0",
-          left: "0",
-          right: "0",
-          bottom: "0",
-          "padding-bottom": "env(safe-area-inset-bottom)",
-          "padding-top": "env(safe-area-inset-top)",
-          "padding-left": "env(safe-area-inset-left)",
-          "padding-right": "env(safe-area-inset-right)",
-        }
-      : {
-          "z-index": zIndex,
-          position: "fixed" as const,
-          left: `${position().x}px`,
-          top: `${position().y}px`,
-          width: `${size().width}px`,
-          height: `${size().height}px`,
-          transform: `translate(${localTransform().x}px, ${localTransform().y}px)`,
-        }
+  const modalStyle = () => {
+    // Fixed centered mode - centered on screen with fixed size
+    if (fixedCentered) {
+      const modalSize = initialSize ?? { width: 600, height: 700 }
+      return {
+        "z-index": zIndex,
+        position: "fixed" as const,
+        top: "50%",
+        left: "50%",
+        transform: "translate(-50%, -50%)",
+        width: `${modalSize.width}px`,
+        height: `${modalSize.height}px`,
+        "max-width": "calc(100vw - 32px)",
+        "max-height": "calc(100vh - 32px)",
+      }
+    }
+
+    // Fullscreen mode
+    if (isFullscreen()) {
+      return {
+        "z-index": zIndex,
+        width: "100%",
+        height: "100%",
+        position: "fixed" as const,
+        top: "0",
+        left: "0",
+        right: "0",
+        bottom: "0",
+        "padding-bottom": "env(safe-area-inset-bottom)",
+        "padding-top": "env(safe-area-inset-top)",
+        "padding-left": "env(safe-area-inset-left)",
+        "padding-right": "env(safe-area-inset-right)",
+      }
+    }
+
+    // Draggable/resizable mode
+    return {
+      "z-index": zIndex,
+      position: "fixed" as const,
+      left: `${position().x}px`,
+      top: `${position().y}px`,
+      width: `${size().width}px`,
+      height: `${size().height}px`,
+      transform: `translate(${localTransform().x}px, ${localTransform().y}px)`,
+    }
+  }
 
   return (
     <Portal mount={document.getElementById("modal-root")!}>
+      {/* Backdrop overlay for fixedCentered modals */}
+      <Show when={fixedCentered}>
+        <div
+          class="fixed inset-0 bg-background/80 backdrop-blur-sm"
+          style={{ "z-index": zIndex - 1 }}
+          onClick={closeModal}
+        />
+      </Show>
       <div
         ref={modalRef}
         class={cn(
           "bg-background border shadow-lg flex flex-col rounded-lg overflow-hidden",
-          isFullscreen() ? "fullscreen" : ""
+          isFullscreen() ? "fullscreen" : "",
+          fixedCentered && "shadow-2xl"
         )}
         style={modalStyle()}
         onMouseDown={(e) => {
@@ -381,7 +427,7 @@ export default function Modal({
 
           <div class="flex items-center gap-2" data-modal-control>
             {headerRightContent}
-            <Show when={!notResizable}>
+            <Show when={!notResizable && !fixedCentered}>
               <button
                 onClick={() => {
                   triggerHaptic(HapticPattern.Light)
@@ -518,8 +564,8 @@ export default function Modal({
           </Tabs>
         </Show>
 
-        {/* Resize Handles - only shown when not fullscreen and not marked as notResizable */}
-        <Show when={!isFullscreen() && !notResizable}>
+        {/* Resize Handles - only shown when not fullscreen, not notResizable, and not fixedCentered */}
+        <Show when={!isFullscreen() && !notResizable && !fixedCentered}>
           <div
             class="absolute top-0 left-1/2 -translate-x-1/2 w-full h-1 cursor-n-resize"
             onMouseDown={(e) => handleStartResize(e, "n")}

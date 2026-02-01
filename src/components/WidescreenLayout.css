@@ -411,7 +411,7 @@
   border-radius: 8px;
   padding: 2px;
   width: 100%;
-  max-width: 280px;
+  max-width: 380px;
 }
 
 .widescreen-sidebar-toggle-button {
@@ -419,12 +419,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 4px;
+  padding: 6px 8px;
   border-radius: 6px;
   border: none;
   background: transparent;
   color: var(--muted-foreground);
+  white-space: nowrap;
+  min-width: 0;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -494,4 +496,141 @@
 /* Adjust padding for widescreen chat container */
 .widescreen-chat-content .message-pair {
   padding: 0px 16px;
+}
+
+/* ========================
+   LEFT SIDEBAR (Settings)
+   ======================== */
+
+/* Left Sidebar Container - mirrors right sidebar */
+.widescreen-left-sidebar {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  z-index: 2;
+  padding: 0;
+  overflow: hidden;
+}
+
+.widescreen-left-sidebar-collapsed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.widescreen-left-sidebar-content {
+  width: 100%;
+  height: 100%;
+  background: var(--background);
+  border-radius: 0;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+}
+
+/* Left sidebar uses its own header styling - no widescreen-sidebar-header needed */
+.widescreen-left-sidebar-content > div {
+  height: 100%;
+}
+
+/* Left Resize Handle - positioned on right edge of left sidebar */
+.widescreen-resize-handle-left {
+  width: 4px;
+  height: 100%;
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 0 -2px;
+}
+
+.widescreen-resize-handle-left:hover,
+.widescreen-resize-handle-left-active {
+  width: 8px;
+  background: rgba(114, 137, 218, 0.15);
+  margin: 0 -4px;
+}
+
+.widescreen-resize-handle-left-active {
+  background: rgba(114, 137, 218, 0.3);
+}
+
+.widescreen-resize-handle-left .widescreen-resize-handle-grip {
+  width: 2px;
+  height: 40px;
+  background: rgba(114, 137, 218, 0.5);
+  border-radius: 2px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.widescreen-resize-handle-left:hover .widescreen-resize-handle-grip,
+.widescreen-resize-handle-left-active .widescreen-resize-handle-grip {
+  opacity: 1;
+}
+
+/* Collapse button for left sidebar - chevron faces left */
+.widescreen-resize-handle-left .widescreen-resize-handle-collapse {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--background);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  border-radius: 6px;
+  opacity: 0;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 11;
+  pointer-events: all;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.widescreen-resize-handle-left:hover .widescreen-resize-handle-collapse {
+  opacity: 1;
+}
+
+.widescreen-resize-handle-left .widescreen-resize-handle-collapse:hover {
+  background: var(--accent);
+  border-color: var(--primary);
+  color: var(--primary);
+  transform: translate(-50%, -50%) scale(1.05);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.widescreen-resize-handle-left .widescreen-resize-handle-collapse:active {
+  transform: translate(-50%, -50%) scale(0.95);
+}
+
+/* Light theme adjustments for left resize handle */
+:not(.dark) .widescreen-resize-handle-left:hover,
+:not(.dark) .widescreen-resize-handle-left-active {
+  background: rgba(114, 137, 218, 0.15);
+}
+
+:not(.dark) .widescreen-resize-handle-left .widescreen-resize-handle-grip {
+  background: rgba(114, 137, 218, 0.4);
+}
+
+/* Border between left sidebar and main content */
+.widescreen-left-sidebar-content {
+  border-right: 1px solid var(--border);
 }

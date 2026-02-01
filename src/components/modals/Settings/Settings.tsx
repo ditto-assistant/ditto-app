@@ -19,6 +19,7 @@ import ModelPreferencesModal from "@/components/model-preferences/ModelPreferenc
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { clearStorage } from "@/lib/deviceId"
 
@@ -27,6 +28,7 @@ export default function Settings() {
   const auth = getAuth()
   const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const closeModal = createCloseHandler(ModalId.settings)
 
   const handleLogout = () => {
@@ -183,7 +185,8 @@ export default function Settings() {
       tabs={modalTabs}
       defaultTabId="general"
       persistTabKey="settings:lastTab"
-      notResizable={false}
+      fixedCentered={isWidescreen()}
+      initialSize={{ width: 1300, height: 850 }}
     />
   )
 }

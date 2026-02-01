@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   LucideIcon,
+  Menu,
   Settings,
   UserCheck,
 } from "lucide-solid"
@@ -17,6 +18,7 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { trackModalOpen } from "@/lib/analytics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
@@ -26,6 +28,7 @@ const TopBar: Component = () => {
   const { effectiveTheme } = useTheme()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { sidebarOpen, setSidebarOpen } = useMemoryNetwork()
+  const { leftSidebarOpen, setLeftSidebarOpen } = useSettingsSidebar()
   const modal = useModal()
 
   // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
@@ -36,6 +39,16 @@ const TopBar: Component = () => {
     } else {
       trackModalOpen("memories")
       modal.createOpenHandler(ModalIdEnum.memories)()
+    }
+  }
+
+  // Settings/Menu button handler: toggle left sidebar on widescreen, open modal on mobile/tablet
+  const handleSettingsClick = () => {
+    if (isWidescreen()) {
+      // Preserve scroll position during sidebar toggle
+      withScrollPreservation(() => setLeftSidebarOpen(!leftSidebarOpen()))
+    } else {
+      modal.createOpenHandler(ModalIdEnum.settings)()
     }
   }
 
@@ -58,14 +71,33 @@ const TopBar: Component = () => {
         aria-label="Main navigation"
         class="flex items-center justify-between w-full"
       >
-        {/* Left side - Settings button */}
+        {/* Left side - Menu/Settings button */}
         <TopBarButtonGroup>
           <TopBarIconButton
-            icon={Settings}
-            tooltip="Settings"
-            modalId={ModalIdEnum.settings}
-            ariaLabel="Open settings"
+            icon={isWidescreen() ? Menu : Settings}
+            tooltip={
+              isWidescreen()
+                ? leftSidebarOpen()
+                  ? "Close Settings"
+                  : "Open Settings"
+                : "Settings"
+            }
+            onClick={handleSettingsClick}
+            ariaLabel={
+              isWidescreen()
+                ? leftSidebarOpen()
+                  ? "Close settings sidebar"
+                  : "Open settings sidebar"
+                : "Open settings"
+            }
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
+            showChevron={
+              isWidescreen()
+                ? leftSidebarOpen()
+                  ? "left"
+                  : "right"
+                : undefined
+            }
           />
         </TopBarButtonGroup>
 
@@ -74,15 +106,18 @@ const TopBar: Component = () => {
           <TopBarLogo />
         </div>
 
-        {/* Right - Personality and Memories buttons */}
+        {/* Right - Personality (mobile only) and Memories buttons */}
         <TopBarButtonGroup>
-          <TopBarIconButton
-            icon={UserCheck}
-            tooltip="My Personality"
-            modalId={ModalIdEnum.personalityAssessments}
-            ariaLabel="View personality assessments"
-            iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
-          />
+          {/* Personality button - only shown on mobile/tablet, moved to left sidebar on widescreen */}
+          <Show when={!isWidescreen()}>
+            <TopBarIconButton
+              icon={UserCheck}
+              tooltip="My Personality"
+              modalId={ModalIdEnum.personalityAssessments}
+              ariaLabel="View personality assessments"
+              iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
+            />
+          </Show>
           {/* Brain button - with chevron indicator in widescreen to show it controls sidebar */}
           <TopBarIconButton
             icon={Brain}
