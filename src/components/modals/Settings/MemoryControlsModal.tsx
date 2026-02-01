@@ -17,10 +17,13 @@ const redirectToGeneralTab = () => {
 
 type MemoryControlsModalProps = {
   minimumTier?: number
+  /** Whether to show the Memory Structure visualization diagram. Defaults to true. */
+  showVisualization?: boolean
 }
 
 const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
   const minimumTier = () => props.minimumTier ?? 1
+  const showVisualization = () => props.showVisualization ?? true
   // Don't destructure preferences - access via object to maintain getter reactivity
   const modelPrefs = useModelPreferences()
   const { updatePreferences } = modelPrefs
@@ -134,30 +137,32 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
           </Show>
         </div>
 
-        {/* Memory Visualization */}
-        <div class="bg-muted/50 rounded-lg p-4 mt-6">
-          <h4 class="text-sm font-semibold mb-3 text-foreground">
-            Memory Structure
-          </h4>
-          <div class="h-64">
-            <MemoryVisualization
-              shortTermCount={
-                modelPrefs.preferences?.memory?.shortTermMemoryCount ??
-                DEFAULT_PREFERENCES.memory.shortTermMemoryCount
-              }
-              longTermLevel1={
-                modelPrefs.preferences?.memory?.longTermMemoryChain?.[0] ??
-                DEFAULT_PREFERENCES.memory.longTermMemoryChain[0]
-              }
-              longTermLevel2={
-                modelPrefs.preferences?.memory?.longTermMemoryChain?.[1] ??
-                DEFAULT_PREFERENCES.memory.longTermMemoryChain[1]
-              }
-              isPending={modelPrefs.isPending}
-              class="w-full h-full"
-            />
+        {/* Memory Visualization - hidden in compact mode (e.g. sidebar) */}
+        <Show when={showVisualization()}>
+          <div class="bg-muted/50 rounded-lg p-4 mt-6">
+            <h4 class="text-sm font-semibold mb-3 text-foreground">
+              Memory Structure
+            </h4>
+            <div class="h-64">
+              <MemoryVisualization
+                shortTermCount={
+                  modelPrefs.preferences?.memory?.shortTermMemoryCount ??
+                  DEFAULT_PREFERENCES.memory.shortTermMemoryCount
+                }
+                longTermLevel1={
+                  modelPrefs.preferences?.memory?.longTermMemoryChain?.[0] ??
+                  DEFAULT_PREFERENCES.memory.longTermMemoryChain[0]
+                }
+                longTermLevel2={
+                  modelPrefs.preferences?.memory?.longTermMemoryChain?.[1] ??
+                  DEFAULT_PREFERENCES.memory.longTermMemoryChain[1]
+                }
+                isPending={modelPrefs.isPending}
+                class="w-full h-full"
+              />
+            </div>
           </div>
-        </div>
+        </Show>
 
         <Show when={isLocked()}>
           <div onClick={redirectToGeneralTab} class="upgrade-overlay">
