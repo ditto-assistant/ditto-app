@@ -15,7 +15,7 @@
     "firebase": "12.7.0",
     "lucide-solid": "^0.462.0",
     "marked": "^17.0.1",
-    "perfect-debounce": "^2.0.0",
+    "perfect-debounce": "^2.1.0",
     "solid-icons": "^1.1.0",
     "solid-js": "1.9.10",
     "sonner-solid": "^1.2.1",
