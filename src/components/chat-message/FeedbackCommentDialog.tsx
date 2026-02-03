@@ -12,29 +12,33 @@ import {
 } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 
-interface FeedbackDialogProps {
+interface FeedbackCommentDialogProps {
   open: boolean
   feedbackType: FeedbackType | null
-  onSubmit: (comment?: string) => Promise<void>
+  onSubmit: (comment: string) => Promise<void>
   onClose: () => void
 }
 
-const FeedbackDialog: Component<FeedbackDialogProps> = (props) => {
+/**
+ * Simplified dialog for adding a comment to already-submitted feedback
+ * This is shown after user clicks "Add comment" in the success toast
+ */
+const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
+  props
+) => {
   const [comment, setComment] = createSignal("")
   const [isSubmitting, setIsSubmitting] = createSignal(false)
 
-  const handleSubmit = async (withComment: boolean) => {
+  const handleSubmit = async () => {
+    if (!comment().trim()) return
     setIsSubmitting(true)
     try {
-      await props.onSubmit(withComment ? comment() : undefined)
+      await props.onSubmit(comment())
       setComment("")
     } finally {
       setIsSubmitting(false)
     }
   }
-
-  const handleQuickSubmit = () => handleSubmit(false)
-  const handleSubmitWithComment = () => handleSubmit(true)
 
   const handleOpenChange = (isOpen: boolean) => {
     if (!isOpen) {
@@ -47,7 +51,7 @@ const FeedbackDialog: Component<FeedbackDialogProps> = (props) => {
 
   return (
     <Dialog open={props.open} onOpenChange={handleOpenChange}>
-      <DialogContent class="max-w-sm">
+      <DialogContent class="max-w-sm sm:max-w-md">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <Show
@@ -56,40 +60,45 @@ const FeedbackDialog: Component<FeedbackDialogProps> = (props) => {
             >
               <ThumbsUp class="h-5 w-5 text-green-500" />
             </Show>
-            {isLike() ? "Like this response?" : "Dislike this response?"}
+            Add a comment
           </DialogTitle>
           <DialogDescription>
-            Your feedback helps improve Ditto. Add an optional comment to
-            explain why.
+            Tell us more about why you {isLike() ? "liked" : "didn't like"} this
+            response.
           </DialogDescription>
         </DialogHeader>
 
         <div class="py-2">
           <textarea
             class={cn(
-              "w-full min-h-[80px] rounded-md border bg-background px-3 py-2 text-sm",
+              "w-full min-h-[100px] rounded-md border bg-background px-3 py-2 text-sm",
               "placeholder:text-muted-foreground focus:outline-none focus:ring-2",
               "focus:ring-ring focus:ring-offset-2 disabled:opacity-50",
               "resize-none"
             )}
-            placeholder="What did you like/dislike about this response? (optional)"
+            placeholder={
+              isLike()
+                ? "What made this response helpful?"
+                : "How could this response be improved?"
+            }
             value={comment()}
             onInput={(e) => setComment(e.currentTarget.value)}
             disabled={isSubmitting()}
+            autofocus
           />
         </div>
 
-        <DialogFooter class="flex-row gap-2">
+        <DialogFooter class="flex-row gap-2 sm:flex-row">
           <Button
             variant="outline"
-            onClick={handleQuickSubmit}
+            onClick={() => props.onClose()}
             disabled={isSubmitting()}
             class="flex-1"
           >
-            {isSubmitting() ? "Submitting..." : "Submit without comment"}
+            Skip
           </Button>
           <Button
-            onClick={handleSubmitWithComment}
+            onClick={handleSubmit}
             disabled={isSubmitting() || !comment().trim()}
             class={cn(
               "flex-1",
@@ -98,7 +107,7 @@ const FeedbackDialog: Component<FeedbackDialogProps> = (props) => {
                 : "bg-red-600 hover:bg-red-700"
             )}
           >
-            {isSubmitting() ? "Submitting..." : "Submit with comment"}
+            {isSubmitting() ? "Saving..." : "Save comment"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -106,4 +115,4 @@ const FeedbackDialog: Component<FeedbackDialogProps> = (props) => {
   )
 }
 
-export default FeedbackDialog
+export default FeedbackCommentDialog
