@@ -3,10 +3,17 @@
 
 let transitionTimeoutId: ReturnType<typeof setTimeout> | null = null
 
+// Tolerance for "at bottom" detection (accounts for rounding and subpixel rendering)
+const BOTTOM_TOLERANCE = 20
+
 /**
  * Preserves scroll position during layout changes that affect viewport width.
- * Uses absolute pixel preservation for users not at bottom, and keeps users
- * at bottom if they were already there.
+ * Uses relative position (scroll ratio) preservation to handle content reflow
+ * when width changes cause text to wrap differently.
+ *
+ * For normal column flow (oldest at top, newest at bottom):
+ * - scrollTop = 0 means at the top (oldest messages)
+ * - scrollTop = scrollHeight - clientHeight means at the bottom (newest messages)
  *
  * @param action - The synchronous action that causes the layout change
  * @param scrollSelector - CSS selector for the scroll container (default: ".messages-scroll-view")
@@ -25,13 +32,22 @@ export function withScrollPreservation(
     scrollSelector
   ) as HTMLElement | null
 
-  let savedScrollTop = 0
+  let scrollRatio = 0
   let wasAtBottom = false
 
   if (scrollContainer) {
-    savedScrollTop = scrollContainer.scrollTop
-    // With column-reverse: scrollTop near 0 = at visual bottom
-    wasAtBottom = Math.abs(scrollContainer.scrollTop) < 10
+    const { scrollTop, scrollHeight, clientHeight } = scrollContainer
+    const maxScroll = scrollHeight - clientHeight
+
+    // Normal column flow: at bottom when scrollTop is near maxScroll
+    const distanceFromBottom = maxScroll - scrollTop
+    wasAtBottom = distanceFromBottom < BOTTOM_TOLERANCE
+
+    // Save scroll ratio for relative position restoration
+    // This handles content reflow when width changes
+    if (maxScroll > 0) {
+      scrollRatio = scrollTop / maxScroll
+    }
   }
 
   action()
@@ -45,13 +61,16 @@ export function withScrollPreservation(
           scrollSelector
         ) as HTMLElement | null
         if (container) {
+          const newMaxScroll = container.scrollHeight - container.clientHeight
+
           if (wasAtBottom) {
             // User was at bottom, keep them at bottom
-            // With column-reverse: scrollTop = 0 is visual bottom
-            container.scrollTop = 0
+            // Normal column flow: scrollTop = maxScroll is at bottom
+            container.scrollTop = newMaxScroll
           } else {
-            // User was scrolled up, restore absolute position
-            container.scrollTop = savedScrollTop
+            // User was scrolled up, restore relative position
+            // This accounts for content height changes due to width reflow
+            container.scrollTop = scrollRatio * newMaxScroll
           }
         }
 
