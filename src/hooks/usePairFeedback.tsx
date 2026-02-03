@@ -76,7 +76,7 @@ export function usePairFeedback(
       setLocalFeedbackType(type)
     },
     onSuccess: (response) => {
-      trackAction("submit_feedback", { type: response.feedbackType })
+      trackAction("submit_feedback", response.feedbackType)
       options.onSuccess?.(response)
     },
     onError: (error, variables) => {
