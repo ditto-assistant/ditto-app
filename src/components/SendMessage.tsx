@@ -533,7 +533,8 @@ export default function SendMessage(props: SendMessageProps) {
         }
       } else if (
         error instanceof Error &&
-        error.message === "Request cancelled"
+        (error.message === "Request cancelled" ||
+          error.message.includes("context canceled"))
       ) {
         if (process.env.NODE_ENV === "development") {
           console.log("⏹️ [SendMessage] Prompt was cancelled by user")

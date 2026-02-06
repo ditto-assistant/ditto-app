@@ -105,7 +105,10 @@ export function usePairFeedback(
         setConfirmedType(type)
         setIsPending(false)
       })
-      track("feedback", { action: "create", context: response.feedbackType })
+      track("feedback", {
+        action: "create",
+        context: response.feedbackType ?? type,
+      })
       // Notify parent to show toast (only if no comment was included)
       if (!comment) {
         options.onFeedbackSubmitted?.(type)
