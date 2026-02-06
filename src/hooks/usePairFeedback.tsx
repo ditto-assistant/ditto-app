@@ -8,7 +8,7 @@ import {
   submitPairFeedback,
 } from "@/api/pairFeedback"
 import { useAuth } from "@/hooks/useAuth"
-import { trackAction } from "@/lib/analytics"
+import { track } from "@/lib/analytics"
 
 interface UsePairFeedbackOptions {
   pairId: string
@@ -105,7 +105,10 @@ export function usePairFeedback(
         setConfirmedType(type)
         setIsPending(false)
       })
-      trackAction("submit_feedback", response.feedbackType)
+      track("feedback", {
+        action: "create",
+        context: response.feedbackType ?? type,
+      })
       // Notify parent to show toast (only if no comment was included)
       if (!comment) {
         options.onFeedbackSubmitted?.(type)
@@ -129,7 +132,7 @@ export function usePairFeedback(
 
     try {
       await submitMutation.mutateAsync({ type: currentType, comment })
-      trackAction("add_feedback_comment", currentType)
+      track("feedback", { action: "update", context: "comment" })
       return true
     } catch (error) {
       console.error("Failed to add comment:", error)
@@ -156,7 +159,7 @@ export function usePairFeedback(
         setConfirmedType(null)
         setIsPending(false)
       })
-      trackAction("remove_feedback")
+      track("feedback", { action: "delete" })
     } catch (error) {
       // On error, rollback
       batch(() => {

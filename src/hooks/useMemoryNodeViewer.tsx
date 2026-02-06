@@ -10,6 +10,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Memory } from "@/api/getMemories"
+import { track } from "@/lib/analytics"
 import { ModalId, useModal } from "./useModal"
 
 // Store for memory link state - shared across components
@@ -130,6 +131,7 @@ export function createMemoryNodeViewer(options?: { optional?: boolean }) {
     node: Memory,
     deleteCallback?: (node: Memory) => void
   ) => {
+    track("memory_detail", { action: "view" })
     const modalState = getModalState(ModalId.memoryNodeViewer)
     const isModalActuallyOpen = !!modalState
     const currentNodeData = context.nodeData()

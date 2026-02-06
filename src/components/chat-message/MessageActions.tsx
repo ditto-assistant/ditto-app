@@ -12,7 +12,7 @@ import { toast } from "sonner-solid"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
-import { trackAction } from "@/lib/analytics"
+import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import ReadAloudButton from "../ReadAloudButton"
@@ -79,7 +79,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
 
   const handleCopy = async () => {
     triggerLightHaptic()
-    trackAction("copy_message")
+    track("conversation", { action: "copy" })
     const success = await props.onCopy()
     if (success) {
       setCopied(true)
@@ -193,7 +193,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           )}
           onClick={() => {
             triggerLightHaptic()
-            trackAction("show_memory_graph")
+            track("memory_graph", { action: "view", entry: "inline" })
             props.onShowMemories()
           }}
           disabled={props.hideActions.memories || props.isOptimistic}
@@ -213,7 +213,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           )}
           onClick={() => {
             triggerLightHaptic()
-            trackAction("delete_message")
+            track("conversation", { action: "delete" })
             props.onDelete()
           }}
           disabled={props.hideActions.delete || props.isOptimistic}

@@ -69,7 +69,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
-import { trackAction, trackModalOpen } from "@/lib/analytics"
+import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo } from "@/lib/platform"
@@ -533,7 +533,8 @@ export default function SendMessage(props: SendMessageProps) {
         }
       } else if (
         error instanceof Error &&
-        error.message === "Request cancelled"
+        (error.message === "Request cancelled" ||
+          error.message.includes("context canceled"))
       ) {
         if (process.env.NODE_ENV === "development") {
           console.log("⏹️ [SendMessage] Prompt was cancelled by user")
@@ -674,7 +675,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Validate file sizes before adding
     const validFiles = Array.from(files).filter(validateFileSizeCallback)
     if (validFiles.length > 0) {
-      trackAction("attach_image")
+      track("compose", { action: "attach", context: "image" })
       setImages((prev) => [...prev, ...validFiles])
     }
   }
@@ -688,7 +689,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Validate file sizes before adding
     const validFiles = Array.from(files).filter(validateFileSizeCallback)
     if (validFiles.length > 0) {
-      trackAction("attach_pdf")
+      track("compose", { action: "attach", context: "pdf" })
       setDocuments((prev) => [...prev, ...validFiles])
     }
   }
@@ -702,7 +703,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Validate file sizes before adding
     const validFiles = Array.from(files).filter(validateFileSizeCallback)
     if (validFiles.length > 0) {
-      trackAction("attach_audio")
+      track("compose", { action: "attach", context: "audio" })
       setAudios((prev) => [...prev, ...validFiles])
     }
   }
@@ -792,13 +793,13 @@ export default function SendMessage(props: SendMessageProps) {
     e.preventDefault()
     e.stopPropagation()
     triggerHaptic(HapticPattern.Light)
-    trackModalOpen("compose")
+    track("compose", { action: "view" })
     openComposeModal()
   }
 
   const handleImagePreviewClick = (imageUrl: string) => {
     setMediaUrl(imageUrl)
-    trackModalOpen("image_viewer")
+    track("media", { action: "view", context: "image" })
     modal.createOpenHandler(ModalId.imageViewer)()
   }
 
@@ -994,7 +995,10 @@ export default function SendMessage(props: SendMessageProps) {
                           variant="ghost"
                           size="icon"
                           onClick={() => {
-                            trackModalOpen("camera")
+                            track("media", {
+                              action: "view",
+                              context: "camera",
+                            })
                             props.onCameraOpen()
                           }}
                           disabled={isUploading()}
@@ -1060,7 +1064,11 @@ export default function SendMessage(props: SendMessageProps) {
                         variant="ghost"
                         size="icon"
                         onClick={() => {
-                          trackModalOpen("model_switch")
+                          track("settings", {
+                            action: "view",
+                            context: "model",
+                            entry: "inline",
+                          })
                           setIsModelSwitchOpen(true)
                         }}
                         disabled={isUploading()}
