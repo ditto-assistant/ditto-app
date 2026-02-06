@@ -49,7 +49,7 @@
     "vite-env": "^1.0.0",
     "@vitest/coverage-v8": "^4.0.16",
     "vite-plugin-solid": "^2.10.2",
-    "vitest": "^4.0.16"
+    "vitest": "^4.0.18"
   },
   "scripts": {
     "start": "vite",
