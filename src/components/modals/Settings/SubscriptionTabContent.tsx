@@ -29,7 +29,7 @@ import { useToken } from "@/hooks/useToken"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import useWhatsNew from "@/hooks/useWhatsNew"
-import { trackModalOpen } from "@/lib/analytics"
+import { track } from "@/lib/analytics"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { cn } from "@/lib/utils"
@@ -414,7 +414,11 @@ const SubscriptionTabContent: Component = () => {
                       size="sm"
                       onClick={() => {
                         closeSettingsModal()
-                        trackModalOpen("token_checkout")
+                        track("subscription", {
+                          action: "view",
+                          context: "checkout",
+                          entry: "settings",
+                        })
                         openTokenModal()
                       }}
                     >

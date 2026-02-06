@@ -6,6 +6,9 @@
  * - Production: assistant.heyditto.ai
  * - Staging: staging-assistant.heyditto.ai
  * - Development: Disabled (no tracking)
+ *
+ * Script: script.pageview-props.js — does NOT include scroll-depth extension.
+ * Scroll tracking is intentionally excluded.
  */
 
 type PlausibleArgs = [
@@ -84,29 +87,3 @@ export const track = (
     window.plausible(eventName, { props })
   }
 }
-
-/**
- * Track modal open events.
- * @param modalId - Unique identifier for the modal
- */
-export const trackModalOpen = (modalId: string) =>
-  track("open_modal", { modal_id: modalId })
-
-/**
- * Track modal close events.
- * Combined with open_modal timestamps, this allows calculating view duration.
- * @param modalId - Unique identifier for the modal
- */
-export const trackModalClose = (modalId: string) =>
-  track("close_modal", { modal_id: modalId })
-
-/**
- * Track user actions.
- * @param actionId - Unique identifier for the action
- * @param context - Optional context about the action (e.g., theme name, model name)
- */
-export const trackAction = (actionId: string, context?: string) =>
-  track("take_action", {
-    action_id: actionId,
-    ...(context && { action_context: context }),
-  })

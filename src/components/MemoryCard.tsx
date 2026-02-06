@@ -2,7 +2,7 @@ import { ChevronDown, MessageCircle, X } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
-import { trackAction } from "@/lib/analytics"
+import { track } from "@/lib/analytics"
 import { getMemoryText } from "@/lib/memory-utils"
 
 interface MemoryCardProps {
@@ -63,7 +63,7 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
         <div class="flex items-center gap-2 ml-auto">
           <button
             onClick={() => {
-              trackAction("view_thread")
+              track("memory_detail", { action: "view" })
               props.onShowChatMessage(props.memory)
             }}
             class="p-2 hover:bg-white/10 rounded-lg transition-colors"
@@ -114,7 +114,7 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
           <div class="show-full-thread-section">
             <button
               onClick={() => {
-                trackAction("view_thread")
+                track("memory_detail", { action: "view" })
                 props.onShowChatMessage(props.memory)
               }}
               class="w-full py-3 px-4 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 rounded-lg transition-all duration-200 flex items-center justify-center gap-2 text-blue-400 hover:text-blue-300"
@@ -134,7 +134,10 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
         <div class="subjects-section flex-shrink-0 mt-4">
           <button
             onClick={() => {
-              trackAction("toggle_subjects")
+              track("memory_detail", {
+                action: "navigate",
+                context: "subjects",
+              })
               setSubjectsCollapsed(!subjectsCollapsed())
             }}
             class="subjects-toggle flex items-center justify-between w-full text-sm font-medium text-white/80 mb-2 hover:text-white/90 transition-colors"

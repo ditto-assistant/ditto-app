@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { trackAction } from "@/lib/analytics"
+import { track } from "@/lib/analytics"
 
 export function ModeToggle() {
   const { setTheme } = useTheme()
@@ -24,7 +24,7 @@ export function ModeToggle() {
       <DropdownMenuContent align="end">
         <DropdownMenuItem
           onClick={() => {
-            trackAction("change_theme", "light")
+            track("settings", { action: "update", context: "theme" })
             setTheme("light")
           }}
         >
@@ -32,7 +32,7 @@ export function ModeToggle() {
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => {
-            trackAction("change_theme", "dark")
+            track("settings", { action: "update", context: "theme" })
             setTheme("dark")
           }}
         >
@@ -40,7 +40,7 @@ export function ModeToggle() {
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => {
-            trackAction("change_theme", "system")
+            track("settings", { action: "update", context: "theme" })
             setTheme("system")
           }}
         >

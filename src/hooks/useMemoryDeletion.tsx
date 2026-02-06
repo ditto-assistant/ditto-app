@@ -4,7 +4,7 @@ import {
   DeleteConversationResponse,
   deleteConversation,
 } from "@/api/userContent"
-import { trackAction } from "@/lib/analytics"
+import { track } from "@/lib/analytics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { useAuth } from "./useAuth"
 import { useConfirmationDialog } from "./useConfirmationDialog"
@@ -35,7 +35,7 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
   ): Promise<void> => {
     if (!user()?.uid) return
     if (!docId) return
-    trackAction("delete_memory")
+    track("memory_detail", { action: "delete" })
     try {
       const toastId = toast.loading("Deleting memory...")
 
@@ -118,7 +118,6 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       confirmLabel: "Delete",
       cancelLabel: "Cancel",
       variant: "destructive",
-      analyticsId: "delete_message",
       onConfirm: () => deleteMemory(docId, options),
     })
   }

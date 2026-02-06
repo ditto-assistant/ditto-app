@@ -19,7 +19,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
-import { trackModalOpen } from "@/lib/analytics"
+import { track } from "@/lib/analytics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
@@ -34,10 +34,12 @@ const TopBar: Component = () => {
   // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
   const handleBrainClick = () => {
     if (isWidescreen()) {
-      // Preserve scroll position during sidebar toggle
+      if (!sidebarOpen()) {
+        track("memory_graph", { action: "view", entry: "nav" })
+      }
       withScrollPreservation(() => setSidebarOpen(!sidebarOpen()))
     } else {
-      trackModalOpen("memories")
+      track("memory_graph", { action: "view", entry: "nav" })
       modal.createOpenHandler(ModalIdEnum.memories)()
     }
   }
@@ -45,11 +47,20 @@ const TopBar: Component = () => {
   // Settings/Menu button handler: toggle left sidebar on widescreen, open modal on mobile/tablet
   const handleSettingsClick = () => {
     if (isWidescreen()) {
-      // Preserve scroll position during sidebar toggle
+      if (!leftSidebarOpen()) {
+        track("settings", { action: "view", entry: "nav" })
+      }
       withScrollPreservation(() => setLeftSidebarOpen(!leftSidebarOpen()))
     } else {
+      track("settings", { action: "view", entry: "nav" })
       modal.createOpenHandler(ModalIdEnum.settings)()
     }
+  }
+
+  // Personality button handler (mobile only)
+  const handlePersonalityClick = () => {
+    track("personality_dashboard", { action: "view", entry: "nav" })
+    modal.createOpenHandler(ModalIdEnum.personalityAssessments)()
   }
 
   return (
@@ -113,7 +124,7 @@ const TopBar: Component = () => {
             <TopBarIconButton
               icon={UserCheck}
               tooltip="My Personality"
-              modalId={ModalIdEnum.personalityAssessments}
+              onClick={handlePersonalityClick}
               ariaLabel="View personality assessments"
               iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
             />
@@ -172,20 +183,6 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
     if (props.onClick) {
       props.onClick()
     } else if (props.modalId) {
-      // Track modal opens - map modal IDs to analytics names
-      const modalIdToAnalytics: Partial<Record<ModalIdEnum, string>> = {
-        [ModalIdEnum.settings]: "settings",
-        [ModalIdEnum.personalityAssessments]: "personality_assessments",
-        [ModalIdEnum.memories]: "memories",
-        [ModalIdEnum.memoryNodeViewer]: "memory_node",
-        [ModalIdEnum.imageViewer]: "image_viewer",
-        [ModalIdEnum.tokenCheckout]: "token_checkout",
-        [ModalIdEnum.whatsNew]: "whats_new",
-      }
-      const analyticsId = modalIdToAnalytics[props.modalId]
-      if (analyticsId) {
-        trackModalOpen(analyticsId)
-      }
       modal.createOpenHandler(props.modalId, props.initialTabId)()
     }
   }

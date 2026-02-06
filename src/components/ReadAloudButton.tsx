@@ -3,7 +3,7 @@ import { Component, Match, Switch } from "solid-js"
 import { ReadTarget } from "@/api/readAloud"
 import { Button } from "@/components/ui/button"
 import { useReadAloud } from "@/hooks/useReadAloud"
-import { trackAction } from "@/lib/analytics"
+import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
 interface ReadAloudButtonProps {
@@ -54,7 +54,7 @@ const ReadAloudButton: Component<ReadAloudButtonProps> = (props) => {
     if (isThisAudioPlaying()) {
       pause()
     } else {
-      trackAction("read_aloud")
+      track("media", { action: "play", context: "read_aloud" })
       await play(props.pairID, target())
     }
   }

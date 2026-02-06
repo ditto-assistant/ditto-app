@@ -39,6 +39,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
+import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getMemoryText } from "@/lib/memory-utils"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
@@ -766,6 +767,10 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       )}
                       onClick={() => {
                         triggerHaptic(HapticPattern.Light)
+                        track("personality_dashboard", {
+                          action: "view",
+                          entry: "nav",
+                        })
                         setSidebarView("personality")
                       }}
                       aria-label="Show personality insights"

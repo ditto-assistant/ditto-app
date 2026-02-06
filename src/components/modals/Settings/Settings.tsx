@@ -21,6 +21,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { track } from "@/lib/analytics"
 import { clearStorage } from "@/lib/deviceId"
 
 export default function Settings() {
@@ -177,6 +178,10 @@ export default function Settings() {
     },
   ]
 
+  const handleTabChange = (tabId: string) => {
+    track("settings", { action: "navigate", context: tabId })
+  }
+
   return (
     <Modal
       id={ModalId.settings}
@@ -184,6 +189,7 @@ export default function Settings() {
       icon={<SettingsIcon class="h-5 w-5 text-green-500" />}
       tabs={modalTabs}
       defaultTabId="general"
+      onTabChange={handleTabChange}
       persistTabKey="settings:lastTab"
       fixedCentered={isWidescreen()}
       initialSize={{ width: 1300, height: 850 }}
