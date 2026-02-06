@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Eye } from "lucide-solid"
+import { Brain, ChevronDown, ChevronRight, Eye } from "lucide-solid"
 import {
   Component,
   createMemo,
@@ -16,13 +16,27 @@ import {
 } from "@/components/ui/collapsible"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 
+interface SeedMemory {
+  pairID: string
+  parent?: string
+  preview?: string
+  timestamp?: string
+  cosineSim?: number
+  recencyScore?: number
+  frequencyScore?: number
+  compositeScore?: number
+}
+
+interface RetrievalInfo {
+  w1Similarity: number
+  w2Recency: number
+  w3Frequency: number
+  predictedIntent: string
+}
+
 interface SeedMemoriesDisplayProps {
-  memories: Array<{
-    pairID: string
-    parent?: string
-    preview?: string
-    timestamp?: string
-  }>
+  memories: SeedMemory[]
+  retrieval?: RetrievalInfo
 }
 
 interface MemoryNodeData {
@@ -30,6 +44,10 @@ interface MemoryNodeData {
   parent?: string
   preview?: string
   timestamp?: string
+  cosineSim?: number
+  recencyScore?: number
+  frequencyScore?: number
+  compositeScore?: number
   children: string[]
 }
 
@@ -41,6 +59,29 @@ interface MemoryNodeProps {
   isLoading: (pairID: string) => boolean
   onToggleExpansion: (pairID: string) => void
   onViewMemory: (pairID: string) => void
+  showScores: boolean
+}
+
+/** Format a 0-1 score as a percentage string */
+function pct(v: number | undefined): string {
+  if (v == null || v === 0) return "--"
+  return `${(v * 100).toFixed(0)}%`
+}
+
+/** Small colored bar representing a 0-1 value */
+function ScoreBar(props: { value: number; color: string; label: string }) {
+  return (
+    <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+      <span class="w-8 text-right">{props.label}</span>
+      <div class="w-12 h-1.5 bg-muted rounded-full overflow-hidden">
+        <div
+          class={`h-full rounded-full ${props.color}`}
+          style={{ width: `${Math.min(props.value * 100, 100)}%` }}
+        />
+      </div>
+      <span class="w-7 tabular-nums">{pct(props.value)}</span>
+    </div>
+  )
 }
 
 // Separate component for each memory node to maintain proper SolidJS reactivity
@@ -49,16 +90,17 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
   const hasChildren = () => (node()?.children.length ?? 0) > 0
   const isNodeExpanded = () => props.expandedNodes[props.pairID] === true
   const isNodeLoading = () => props.isLoading(props.pairID)
+  const hasScores = () => props.showScores && (node()?.compositeScore ?? 0) > 0
 
   return (
     <Show when={node()}>
       {(nodeData) => (
         <div class={props.depth > 0 ? "ml-4 mt-2" : ""}>
-          <div class="flex items-center gap-2 p-2 bg-background/50 rounded border border-green-300/30 hover:bg-background/70 transition-colors">
+          <div class="flex items-start gap-2 p-2 bg-background/50 rounded border border-green-300/30 hover:bg-background/70 transition-colors">
             <Show when={hasChildren()}>
               <button
                 onClick={() => props.onToggleExpansion(props.pairID)}
-                class="text-muted-foreground hover:text-foreground"
+                class="text-muted-foreground hover:text-foreground mt-0.5"
                 aria-label={
                   isNodeExpanded() ? "Collapse children" : "Expand children"
                 }
@@ -72,34 +114,65 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                 </Show>
               </button>
             </Show>
-            <button
-              onClick={() => props.onViewMemory(props.pairID)}
-              disabled={isNodeLoading()}
-              class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-1 text-left min-w-0"
-              aria-label="View memory details"
-            >
-              <Eye size={14} class="shrink-0" />
-              <div class="flex-1 min-w-0 flex flex-col gap-0.5">
-                <Switch>
-                  <Match when={isNodeLoading()}>
-                    <span>Loading...</span>
-                  </Match>
-                  <Match when={nodeData().preview}>
-                    <span class="truncate text-xs">{nodeData().preview}</span>
-                  </Match>
-                  <Match when={true}>
-                    <span class="text-xs">
-                      View Memory {props.pairID.slice(-8)}
+            <div class="flex-1 min-w-0">
+              <button
+                onClick={() => props.onViewMemory(props.pairID)}
+                disabled={isNodeLoading()}
+                class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
+                aria-label="View memory details"
+              >
+                <Eye size={14} class="shrink-0" />
+                <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+                  <div class="flex items-center gap-2">
+                    <Switch>
+                      <Match when={isNodeLoading()}>
+                        <span>Loading...</span>
+                      </Match>
+                      <Match when={nodeData().preview}>
+                        <span class="truncate text-xs">
+                          {nodeData().preview}
+                        </span>
+                      </Match>
+                      <Match when={true}>
+                        <span class="text-xs">
+                          View Memory {props.pairID.slice(-8)}
+                        </span>
+                      </Match>
+                    </Switch>
+                    <Show when={hasScores()}>
+                      <span class="shrink-0 text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300">
+                        {pct(nodeData().compositeScore)}
+                      </span>
+                    </Show>
+                  </div>
+                  <Show when={nodeData().timestamp}>
+                    <span class="text-xs text-muted-foreground">
+                      {nodeData().timestamp}
                     </span>
-                  </Match>
-                </Switch>
-                <Show when={nodeData().timestamp}>
-                  <span class="text-xs text-muted-foreground">
-                    {nodeData().timestamp}
-                  </span>
-                </Show>
-              </div>
-            </button>
+                  </Show>
+                </div>
+              </button>
+              {/* Score breakdown */}
+              <Show when={hasScores()}>
+                <div class="mt-1.5 flex gap-3 pl-5">
+                  <ScoreBar
+                    value={nodeData().cosineSim ?? 0}
+                    color="bg-blue-500"
+                    label="cos"
+                  />
+                  <ScoreBar
+                    value={nodeData().recencyScore ?? 0}
+                    color="bg-amber-500"
+                    label="rec"
+                  />
+                  <ScoreBar
+                    value={nodeData().frequencyScore ?? 0}
+                    color="bg-emerald-500"
+                    label="freq"
+                  />
+                </div>
+              </Show>
+            </div>
           </div>
           <Show when={hasChildren() && isNodeExpanded()}>
             <div class="mt-1">
@@ -113,6 +186,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     isLoading={props.isLoading}
                     onToggleExpansion={props.onToggleExpansion}
                     onViewMemory={props.onViewMemory}
+                    showScores={props.showScores}
                   />
                 )}
               </For>
@@ -124,12 +198,22 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
   )
 }
 
+const intentLabels: Record<string, string> = {
+  semantic: "Semantic",
+  temporal: "Temporal",
+  frequency: "Frequency",
+}
+
 export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   const { viewMemory, isLoading } = useMemoryViewer()
   const [isExpanded, setIsExpanded] = createSignal(false) // Default to collapsed
   const [expandedNodes, setExpandedNodes] = createStore<
     Record<string, boolean>
   >({})
+
+  const hasScores = createMemo(() =>
+    props.memories.some((m) => (m.compositeScore ?? 0) > 0)
+  )
 
   // Build parent/child tree structure
   const memoryTree = createMemo(() => {
@@ -142,6 +226,10 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         parent: mem.parent,
         preview: mem.preview,
         timestamp: mem.timestamp,
+        cosineSim: mem.cosineSim,
+        recencyScore: mem.recencyScore,
+        frequencyScore: mem.frequencyScore,
+        compositeScore: mem.compositeScore,
         children: [],
       })
     })
@@ -175,10 +263,18 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
           <CollapsibleTrigger asChild>
             <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-purple-100 dark:hover:bg-purple-950/30 transition-colors">
               <Eye size={16} class="text-purple-600 dark:text-purple-400" />
-              <div class="flex-1">
+              <div class="flex-1 flex items-center gap-2">
                 <span class="text-sm font-medium text-purple-700 dark:text-purple-300">
                   Seed Memories ({props.memories.length})
                 </span>
+                <Show when={props.retrieval}>
+                  {(r) => (
+                    <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-200/60 dark:bg-purple-800/40 text-purple-600 dark:text-purple-300">
+                      {intentLabels[r().predictedIntent] ?? r().predictedIntent}{" "}
+                      intent
+                    </span>
+                  )}
+                </Show>
               </div>
               <Show
                 when={isExpanded()}
@@ -197,6 +293,40 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
             </div>
           </CollapsibleTrigger>
           <CollapsibleContent class="px-3 pb-3">
+            {/* Retrieval metadata */}
+            <Show when={props.retrieval}>
+              {(r) => (
+                <div class="mb-2 px-2 py-1.5 rounded bg-purple-100/50 dark:bg-purple-900/20 border border-purple-200/50 dark:border-purple-800/50">
+                  <div class="flex items-center gap-1.5 mb-1">
+                    <Brain
+                      size={12}
+                      class="text-purple-500 dark:text-purple-400"
+                    />
+                    <span class="text-[11px] font-medium text-purple-700 dark:text-purple-300">
+                      Retrieval Weights
+                    </span>
+                  </div>
+                  <div class="flex gap-3 text-[10px] font-mono text-muted-foreground">
+                    <span>
+                      <span class="text-blue-600 dark:text-blue-400">cos</span>{" "}
+                      {(r().w1Similarity * 100).toFixed(0)}%
+                    </span>
+                    <span>
+                      <span class="text-amber-600 dark:text-amber-400">
+                        rec
+                      </span>{" "}
+                      {(r().w2Recency * 100).toFixed(0)}%
+                    </span>
+                    <span>
+                      <span class="text-emerald-600 dark:text-emerald-400">
+                        freq
+                      </span>{" "}
+                      {(r().w3Frequency * 100).toFixed(0)}%
+                    </span>
+                  </div>
+                </div>
+              )}
+            </Show>
             <div class="space-y-1">
               <For each={memoryTree().roots}>
                 {(root) => (
@@ -208,6 +338,7 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                     isLoading={isLoading}
                     onToggleExpansion={toggleNodeExpansion}
                     onViewMemory={viewMemory}
+                    showScores={hasScores()}
                   />
                 )}
               </For>

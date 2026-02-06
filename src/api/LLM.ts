@@ -68,7 +68,17 @@ export async function prompt(opts: {
       parent?: string
       preview?: string
       timestamp?: string
+      cosineSim?: number
+      recencyScore?: number
+      frequencyScore?: number
+      compositeScore?: number
     }>
+    retrieval?: {
+      w1Similarity: number
+      w2Recency: number
+      w3Frequency: number
+      predictedIntent: string
+    }
   }) => void
   // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
   personalitySummary?: string

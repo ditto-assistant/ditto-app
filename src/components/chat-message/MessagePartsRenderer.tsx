@@ -545,7 +545,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             parent?: string
             preview?: string
             timestamp?: string
+            cosineSim?: number
+            recencyScore?: number
+            frequencyScore?: number
+            compositeScore?: number
           }>
+          retrieval?: {
+            w1Similarity: number
+            w2Recency: number
+            w3Frequency: number
+            predictedIntent: string
+          }
         }
         try {
           seedMemoriesData = JSON.parse(part.content)
@@ -558,7 +568,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         ) {
           return null
         }
-        return <SeedMemoriesDisplay memories={seedMemoriesData.memories} />
+        return (
+          <SeedMemoriesDisplay
+            memories={seedMemoriesData.memories}
+            retrieval={seedMemoriesData.retrieval}
+          />
+        )
       case "reasoning":
         const reasoningKey = `${key}-reasoning`
         // Auto-open if streaming, auto-collapse if not streaming
