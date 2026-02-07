@@ -2,6 +2,7 @@ import {
   ChevronDown,
   CreditCard,
   Crown,
+  ExternalLink,
   LogOut,
   MemoryStick,
   Moon,
@@ -13,6 +14,7 @@ import {
 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
+import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -124,14 +126,29 @@ const SettingsSidebarContent: Component = () => {
                 </div>
               </div>
             </div>
-            <Show when={!isSubscribed()}>
-              <Badge
-                class="bg-primary text-primary-foreground text-xs cursor-pointer hover:bg-primary/90"
-                onClick={() => openSettingsModal("general")}
-              >
-                <Sparkles class="h-3 w-3 mr-1" />
-                Upgrade
-              </Badge>
+            <Show
+              when={isSubscribed()}
+              fallback={
+                <Badge
+                  class="bg-primary text-primary-foreground text-xs cursor-pointer hover:bg-primary/90"
+                  onClick={() => openSettingsModal("general")}
+                >
+                  <Sparkles class="h-3 w-3 mr-1" />
+                  Upgrade
+                </Badge>
+              }
+            >
+              <ManageSubscriptionForm>
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  class="h-6 px-2 text-xs"
+                >
+                  <ExternalLink class="h-3 w-3 mr-1" />
+                  Manage
+                </Button>
+              </ManageSubscriptionForm>
             </Show>
           </div>
         </div>

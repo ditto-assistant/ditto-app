@@ -13,6 +13,7 @@ import { toast } from "sonner-solid"
 import { User } from "@/api/getUser"
 import { updateUserName } from "@/api/updateUserName"
 import { ModeToggle } from "@/components/mode-toggle"
+import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
 import SubscriptionCard from "@/components/subscription/SubscriptionCard"
 import SubscriptionToggle from "@/components/subscription/SubscriptionToggle"
 import { Badge } from "@/components/ui/badge"
@@ -337,31 +338,11 @@ const SubscriptionTabContent: Component = () => {
                       </Show>
                     </div>
                     <Show when={isSubscribed()}>
-                      <form
-                        action={routes.createPortalSession}
-                        method="post"
-                        class="inline-block"
-                      >
-                        <input
-                          type="hidden"
-                          name="stripe_customer_id"
-                          value={userData()?.stripeCustomerID || ""}
-                        />
-                        <input
-                          type="hidden"
-                          name="base_url"
-                          value={window.location.origin}
-                        />
-                        <input type="hidden" name="user_id" value={uid} />
-                        <input
-                          type="hidden"
-                          name="authorization"
-                          value={`Bearer ${token.data}`}
-                        />
+                      <ManageSubscriptionForm>
                         <Button type="submit" variant="outline" size="sm">
                           Manage Subscription
                         </Button>
-                      </form>
+                      </ManageSubscriptionForm>
                     </Show>
                   </div>
 
