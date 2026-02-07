@@ -72,7 +72,7 @@ function pct(v: number | undefined): string {
 function ScoreBar(props: { value: number; color: string; label: string }) {
   return (
     <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-      <span class="w-8 text-right">{props.label}</span>
+      <span class="w-10 text-right">{props.label}</span>
       <div class="w-12 h-1.5 bg-muted rounded-full overflow-hidden">
         <div
           class={`h-full rounded-full ${props.color}`}
@@ -96,7 +96,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
     <Show when={node()}>
       {(nodeData) => (
         <div class={props.depth > 0 ? "ml-4 mt-2" : ""}>
-          <div class="flex items-start gap-2 p-2 bg-background/50 rounded border border-green-300/30 hover:bg-background/70 transition-colors">
+          <div class="flex items-start gap-2 p-2 bg-background/50 rounded border border-green-300/30 hover:bg-background/70 transition-colors overflow-hidden">
             <Show when={hasChildren()}>
               <button
                 onClick={() => props.onToggleExpansion(props.pairID)}
@@ -154,21 +154,21 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
               </button>
               {/* Score breakdown */}
               <Show when={hasScores()}>
-                <div class="mt-1.5 flex gap-3 pl-5">
+                <div class="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 pl-5">
                   <ScoreBar
                     value={nodeData().cosineSim ?? 0}
                     color="bg-blue-500"
-                    label="cos"
+                    label="match"
                   />
                   <ScoreBar
                     value={nodeData().recencyScore ?? 0}
                     color="bg-amber-500"
-                    label="rec"
+                    label="recent"
                   />
                   <ScoreBar
                     value={nodeData().frequencyScore ?? 0}
                     color="bg-emerald-500"
-                    label="freq"
+                    label="often"
                   />
                 </div>
               </Show>
@@ -259,7 +259,7 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   return (
     <Show when={memoryTree().roots.length > 0}>
       <Collapsible open={isExpanded()} onOpenChange={setIsExpanded}>
-        <div class="bg-purple-50 dark:bg-purple-950/20 rounded-md border border-purple-200 dark:border-purple-800 mb-2">
+        <div class="bg-purple-50 dark:bg-purple-950/20 rounded-md border border-purple-200 dark:border-purple-800 mb-2 overflow-hidden">
           <CollapsibleTrigger asChild>
             <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-purple-100 dark:hover:bg-purple-950/30 transition-colors">
               <Eye size={16} class="text-purple-600 dark:text-purple-400" />
@@ -306,20 +306,22 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                       Retrieval Weights
                     </span>
                   </div>
-                  <div class="flex gap-3 text-[10px] font-mono text-muted-foreground">
+                  <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono text-muted-foreground">
                     <span>
-                      <span class="text-blue-600 dark:text-blue-400">cos</span>{" "}
+                      <span class="text-blue-600 dark:text-blue-400">
+                        match
+                      </span>{" "}
                       {(r().w1Similarity * 100).toFixed(0)}%
                     </span>
                     <span>
                       <span class="text-amber-600 dark:text-amber-400">
-                        rec
+                        recent
                       </span>{" "}
                       {(r().w2Recency * 100).toFixed(0)}%
                     </span>
                     <span>
                       <span class="text-emerald-600 dark:text-emerald-400">
-                        freq
+                        often
                       </span>{" "}
                       {(r().w3Frequency * 100).toFixed(0)}%
                     </span>
