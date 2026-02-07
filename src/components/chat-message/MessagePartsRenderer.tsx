@@ -664,12 +664,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "reasoning":
         const reasoningKey = `${key}-reasoning`
         // Auto-open if streaming, auto-collapse if not streaming
-        const isReasoningStreaming = part.isStreaming ?? false
+        // Must be a reactive getter so SolidJS re-evaluates when part.isStreaming changes
+        const isReasoningStreaming = () => part.isStreaming ?? false
         // Use getter function to maintain reactivity when accessing signal
         const getReasoningOpen = () =>
           collapsedStates()[reasoningKey] !== undefined
             ? collapsedStates()[reasoningKey]
-            : isReasoningStreaming
+            : isReasoningStreaming()
         return (
           <Collapsible
             open={getReasoningOpen()}
@@ -680,11 +681,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-950/30 transition-colors">
                   <Brain
                     size={16}
-                    class={`${isReasoningStreaming ? "animate-pulse" : ""} text-blue-600 dark:text-blue-400`}
+                    class={`${isReasoningStreaming() ? "animate-pulse" : ""} text-blue-600 dark:text-blue-400`}
                   />
                   <div class="flex-1">
                     <span class="text-sm font-medium text-blue-700 dark:text-blue-300">
-                      {isReasoningStreaming ? "Thinking..." : "Thought process"}
+                      {isReasoningStreaming()
+                        ? "Thinking..."
+                        : "Thought process"}
                     </span>
                   </div>
                   <Show
