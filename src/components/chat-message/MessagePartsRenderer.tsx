@@ -59,6 +59,11 @@ const TOOL_META: Record<
     activeLabel: "Searching topics...",
     doneLabel: "Searched topics",
   },
+  search_memories_in_subjects: {
+    icon: BookOpen,
+    activeLabel: "Searching memories in topics...",
+    doneLabel: "Searched memories in topics",
+  },
   read_links: {
     icon: Link,
     activeLabel: "Reading links...",
@@ -237,13 +242,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const meta = TOOL_META[name] ?? DEFAULT_TOOL_META
         const ToolIcon = meta.icon
         // Tool is complete once its matching tool_result arrives; still pending otherwise
-        const isToolDone = completedToolCallIds().has(part.toolCall.id)
-        const isStreaming = !isToolDone
+        // Must be reactive getters (not plain booleans) so SolidJS re-evaluates
+        // when completedToolCallIds memo updates during streaming
+        const isToolDone = () => completedToolCallIds().has(part.toolCall!.id)
+        const isStreaming = () => !isToolDone()
         // Use getter function to maintain reactivity when accessing signal
         const getToolCallOpen = () =>
           collapsedStates()[toolCallKey] !== undefined
             ? collapsedStates()[toolCallKey]
-            : isStreaming
+            : isStreaming()
         return (
           <Collapsible
             open={getToolCallOpen()}
@@ -254,11 +261,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
                   <ToolIcon
                     size={16}
-                    class={`text-muted-foreground ${isStreaming ? "animate-pulse" : ""}`}
+                    class={`text-muted-foreground ${isStreaming() ? "animate-pulse" : ""}`}
                   />
                   <div class="flex-1">
                     <span class="text-sm font-medium text-muted-foreground">
-                      {isStreaming ? meta.activeLabel : meta.doneLabel}
+                      {isStreaming() ? meta.activeLabel : meta.doneLabel}
                     </span>
                   </div>
                   <Show
