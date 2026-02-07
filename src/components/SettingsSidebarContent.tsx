@@ -29,6 +29,7 @@ import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
 const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
@@ -189,7 +190,7 @@ const SettingsSidebarContent: Component = () => {
             class="w-full p-4 hover:bg-muted/50 transition-colors text-left flex items-center justify-between"
             onClick={() => {
               triggerHaptic(HapticPattern.Light)
-              setDisplayOpen(!displayOpen())
+              withScrollPreservation(() => setDisplayOpen(!displayOpen()))
             }}
           >
             <div class="flex items-center gap-3">
@@ -272,7 +273,7 @@ const SettingsSidebarContent: Component = () => {
               class="w-full p-4 hover:bg-muted/50 transition-colors text-left flex items-center justify-between"
               onClick={() => {
                 triggerHaptic(HapticPattern.Light)
-                setMemoryOpen(!memoryOpen())
+                withScrollPreservation(() => setMemoryOpen(!memoryOpen()))
               }}
             >
               <div class="flex items-center gap-3">
