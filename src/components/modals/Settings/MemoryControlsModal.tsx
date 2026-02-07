@@ -1,32 +1,15 @@
-import { X, Zap } from "lucide-solid"
+import { X } from "lucide-solid"
 import { Component, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { MemorySlider } from "@/components/ui/sliders/MemorySlider"
 import { MEMORY_CONFIG } from "@/constants"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { useUser } from "@/hooks/useUser"
 import "./MemoryControlsModal.css"
 
-const redirectToGeneralTab = () => {
-  const generalTab = document.querySelector('.modal-tab[data-tab-id="general"]')
-  if (generalTab) {
-    ;(generalTab as HTMLElement).click()
-  }
-}
-
-type MemoryControlsModalProps = {
-  minimumTier?: number
-}
-
-const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
-  const minimumTier = () => props.minimumTier ?? 1
+const MemoryControlsModal: Component = () => {
   // Don't destructure preferences - access via object to maintain getter reactivity
   const modelPrefs = useModelPreferences()
   const { updatePreferences } = modelPrefs
-  // Don't destructure - access properties directly to maintain SolidJS reactivity
-  const userQuery = useUser()
-
-  const isLocked = () => (userQuery.data?.planTier || 0) < minimumTier()
 
   const handleShortTermChange = (newValues: number[]) => {
     if (!modelPrefs.preferences) return
@@ -52,7 +35,6 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
             max={MEMORY_CONFIG.shortTerm.max}
             step={MEMORY_CONFIG.shortTerm.step}
             onInfoClick={() => setShowShortTermInfo(true)}
-            minimumTier={minimumTier()}
             disabled={modelPrefs.isPending}
           />
           <Show when={showShortTermInfo()}>
@@ -83,13 +65,6 @@ const MemoryControlsModal: Component<MemoryControlsModalProps> = (props) => {
           weights. Ditto dynamically ranks your past conversations by relevance,
           recency, and frequency to find the best context for each message.
         </p>
-
-        <Show when={isLocked()}>
-          <div onClick={redirectToGeneralTab} class="upgrade-overlay">
-            <Zap class="h-4 w-4" />
-            <span>Upgrade to Spark to customize memory settings</span>
-          </div>
-        </Show>
       </div>
     </Show>
   )

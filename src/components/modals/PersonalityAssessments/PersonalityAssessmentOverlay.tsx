@@ -344,8 +344,10 @@ export default function PersonalityAssessmentOverlay() {
                 <For each={sortedDimensions}>
                   {([key, dim]) => (
                     <div class="flex items-center justify-between text-sm min-w-0">
-                      <span class="capitalize shrink-0">{key}</span>
-                      <div class="flex items-center gap-1 min-w-0 ml-2">
+                      <span class="capitalize truncate min-w-0">
+                        {compactDimensionName(key)}
+                      </span>
+                      <div class="flex items-center gap-1 shrink-0 ml-2">
                         <div class="flex shrink-0">
                           <Index each={[...Array(5)]}>
                             {(_, i) => (
@@ -697,6 +699,25 @@ export default function PersonalityAssessmentOverlay() {
     })
   })
 
+  /** Short dimension names that fit on narrow/mobile screens */
+  const compactDimensionName = (name: string): string => {
+    switch (name.toLowerCase()) {
+      case "conscientiousness":
+        return "Conscientious"
+      case "openness to experience":
+      case "openness":
+        return "Openness"
+      case "agreeableness":
+        return "Agreeable"
+      case "extraversion":
+        return "Extraversion"
+      case "neuroticism":
+        return "Neuroticism"
+      default:
+        return name
+    }
+  }
+
   // Compact preview for collapsed cards - shows key stats at a glance
   const renderCompactPreview = (assessment: PersonalityAssessment) => {
     switch (assessment.assessment_id) {
@@ -711,17 +732,17 @@ export default function PersonalityAssessmentOverlay() {
           <div class="space-y-1.5 mt-2">
             <For each={topDimensions}>
               {([, dim]) => (
-                <div class="flex items-center gap-2">
-                  <span class="text-xs text-muted-foreground w-24 truncate capitalize">
-                    {dim.name}
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-xs text-muted-foreground w-24 shrink-0 truncate">
+                    {compactDimensionName(dim.name)}
                   </span>
-                  <div class="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                  <div class="flex-1 h-1.5 bg-muted rounded-full overflow-hidden min-w-8">
                     <div
                       class="h-full bg-linear-to-r from-blue-400 to-cyan-400 rounded-full"
                       style={{ width: `${(dim.score / 5) * 100}%` }}
                     />
                   </div>
-                  <span class="text-xs text-blue-500 dark:text-blue-400 w-6 text-right">
+                  <span class="text-xs text-blue-500 dark:text-blue-400 w-8 text-right shrink-0">
                     {dim.score.toFixed(1)}
                   </span>
                 </div>
