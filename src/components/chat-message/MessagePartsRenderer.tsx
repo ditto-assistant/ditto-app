@@ -113,13 +113,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     props.parts.filter((p) => p.type !== "image")
   )
 
-  // Set of tool call IDs that have a matching tool_result, meaning the tool has completed
+  // Set of tool call IDs that have a matching tool_result, meaning the tool has completed.
+  // For tool_result_image, only count as complete when the final presigned URL arrives
+  // (not during partial streaming with data: URLs, and not when initially empty).
   const completedToolCallIds = createMemo(() => {
     const ids = new Set<string>()
     for (const p of props.parts) {
-      if (
-        (p.type === "tool_result" || p.type === "tool_result_image") &&
-        p.toolCallResponse?.id
+      if (p.type === "tool_result" && p.toolCallResponse?.id) {
+        ids.add(p.toolCallResponse.id)
+      } else if (
+        p.type === "tool_result_image" &&
+        p.toolCallResponse?.id &&
+        p.content &&
+        !p.content.startsWith("data:")
       ) {
         ids.add(p.toolCallResponse.id)
       }
@@ -292,11 +298,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Collapsible>
         )
       }
-      case "tool_result_image":
+      case "tool_result_image": {
         // Tool result with image URL in Content field (e.g., create_image tool)
-        if (!part.toolCallResponse || !part.content) return null
+        if (!part.toolCallResponse) return null
         const imageToolResultKey = `${key}-tool-result-image`
-        const imageURL = part.content // Image URL is in Content field (already presigned by backend)
+        // Reactive getters so SolidJS re-evaluates when content changes
+        // (empty → data URL partial → final presigned URL)
+        const imageURL = () => part.content
+        const isCompleted = () =>
+          !!imageURL() && !imageURL()!.startsWith("data:")
 
         // Parse metadata JSON from ToolCallResponse with Zod validation
         let metadata: z.infer<typeof CreateImageResultSchema> | null = null
@@ -311,9 +321,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         } catch {
           // If parsing fails, use defaults
         }
-
-        // Determine if image is completed (has final URL, not data URL)
-        const isCompleted = imageURL && !imageURL.startsWith("data:")
 
         // Image blocks should default to open (expanded)
         // Use getter function to maintain reactivity when accessing signal
@@ -331,14 +338,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
                   <ImageIcon
                     size={16}
-                    class="text-green-600 dark:text-green-400"
+                    class={`text-green-600 dark:text-green-400 ${!isCompleted() ? "animate-pulse" : ""}`}
                   />
                   <div class="flex-1 text-left">
                     <div class="text-sm font-medium text-green-700 dark:text-green-300">
                       {metadata?.title || "Image Generated"}
                     </div>
                     <div class="text-xs text-muted-foreground">
-                      {isCompleted
+                      {isCompleted()
                         ? "Image generation completed"
                         : "Generating image..."}
                     </div>
@@ -362,7 +369,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <CollapsibleContent class="px-3 pb-3">
                 <div class="space-y-2">
                   <Show
-                    when={imageURL}
+                    when={imageURL()}
                     fallback={
                       <div class="rounded-md border border-border max-w-md aspect-square bg-muted/50 flex flex-col items-center justify-center gap-3 animate-pulse">
                         <div class="relative">
@@ -384,14 +391,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     }
                   >
                     <img
-                      src={imageURL}
+                      src={imageURL()!}
                       alt={metadata?.title || "Generated image"}
                       class="rounded-md border border-border max-w-md w-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
                       style={{ "aspect-ratio": "1 / 1" }}
                       draggable={false}
                       onClick={(e) => {
                         e.stopPropagation()
-                        handleImageClick(imageURL)
+                        handleImageClick(imageURL()!)
                       }}
                     />
                   </Show>
@@ -400,6 +407,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </div>
           </Collapsible>
         )
+      }
       case "tool_result":
         if (!part.toolCallResponse) return null
         const { output } = part.toolCallResponse
