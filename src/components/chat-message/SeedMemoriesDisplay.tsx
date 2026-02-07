@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-solid"
 import {
   BrainCircuit,
   ChevronDown,
@@ -8,7 +9,6 @@ import {
   Repeat,
   Sparkles,
 } from "lucide-solid"
-import type { LucideIcon } from "lucide-solid/dist/types/types"
 import {
   Component,
   createMemo,
