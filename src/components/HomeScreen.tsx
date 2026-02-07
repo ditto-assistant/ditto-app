@@ -43,8 +43,12 @@ export default function HomeScreen() {
     }
     // Clear URL parameters using non-reactive history API
     window.history.replaceState({}, document.title, window.location.pathname)
-    // Invalidate user cache after returning from billing portal to show updated subscription status
-    if (portalReturn) {
+    // Invalidate user cache after returning from Stripe to show updated balance/subscription
+    if (
+      portalReturn ||
+      tokenSuccess === "true" ||
+      urlParams.get("success") === "true"
+    ) {
       queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
     }
     // Handle token success redirect
