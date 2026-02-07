@@ -1,5 +1,5 @@
 import {
-  Brain,
+  BrainCircuit,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -272,7 +272,10 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         <div class="bg-purple-50 dark:bg-purple-950/20 rounded-md border border-purple-200 dark:border-purple-800 mb-2 overflow-hidden">
           <CollapsibleTrigger asChild>
             <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-purple-100 dark:hover:bg-purple-950/30 transition-colors">
-              <Brain size={16} class="text-purple-600 dark:text-purple-400" />
+              <BrainCircuit
+                size={16}
+                class="text-purple-600 dark:text-purple-400"
+              />
               <div class="flex-1 flex items-center gap-2">
                 <span class="text-sm font-medium text-purple-700 dark:text-purple-300">
                   Recalled Memories ({props.memories.length})
