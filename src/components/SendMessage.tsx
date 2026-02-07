@@ -468,10 +468,11 @@ export default function SendMessage(props: SendMessageProps) {
         onToolCallProgress: (toolCallData) => {
           // Handle image previews from tool call progress
           if (toolCallData.type === "image_preview") {
+            const tcId = String(toolCallData.id || "")
             const index = Number(toolCallData.index ?? 0)
             const b64 = String(toolCallData.b64 || "")
             if (!Number.isNaN(index) && b64) {
-              setImagePartial(index, b64)
+              setImagePartial(tcId, index, b64)
             }
           } else {
             // Handle regular tool call argument streaming
