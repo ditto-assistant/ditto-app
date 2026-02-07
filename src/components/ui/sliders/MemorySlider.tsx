@@ -13,7 +13,6 @@ interface MemorySliderProps {
   max?: number
   step?: number
   onInfoClick?: () => void
-  showLongTermLevels?: boolean
   minimumTier?: number
   disabled?: boolean
 }
@@ -49,13 +48,7 @@ export const MemorySlider: Component<MemorySliderProps> = (props) => {
     props.onChange(next)
   }
 
-  // Ensure we always have exactly 2 values for long-term memory
-  const displayValues = () => {
-    const vals = localValues()
-    return props.showLongTermLevels
-      ? [...vals.slice(0, 2), ...(vals.length < 2 ? [0] : [])]
-      : vals
-  }
+  const displayValues = () => localValues()
 
   return (
     <div
@@ -87,11 +80,6 @@ export const MemorySlider: Component<MemorySliderProps> = (props) => {
         <Index each={displayValues()}>
           {(value, index) => (
             <div class="flex items-center gap-3">
-              <Show when={props.showLongTermLevels}>
-                <div class="text-sm text-muted-foreground min-w-[60px]">
-                  Level {index + 1}
-                </div>
-              </Show>
               <div class="flex-1 flex items-center gap-2">
                 <span class="text-xs text-muted-foreground w-4 text-center">
                   {min}
@@ -103,11 +91,7 @@ export const MemorySlider: Component<MemorySliderProps> = (props) => {
                   maxValue={max}
                   step={step}
                   disabled={isDisabled()}
-                  aria-label={
-                    props.showLongTermLevels
-                      ? `${props.label} Level ${index + 1}`
-                      : props.label
-                  }
+                  aria-label={props.label}
                   class="relative flex w-full touch-none items-center select-none flex-1 data-[disabled]:opacity-50"
                 >
                   <SliderPrimitive.Track class="bg-muted relative grow overflow-hidden rounded-full h-3 w-full">

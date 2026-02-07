@@ -17,5 +17,4 @@ export type Vendor =
 
 export type MemoryPreferences = {
   shortTermMemoryCount: number
-  longTermMemoryChain: number[]
 }
