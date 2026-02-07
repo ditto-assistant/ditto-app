@@ -78,7 +78,7 @@ interface ConversationContextType {
   updateOptimisticResponse: (responseChunk: string) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
   rollbackOptimisticMessage: () => RollbackData | null
-  setImagePartial: (index: number, b64: string) => void
+  setImagePartial: (toolCallId: string, index: number, b64: string) => void
   setImageCompleted: (toolCallId: string, url: string, title: string) => void
   addToolCalls: (toolCalls: ToolCallInfo[]) => void
   addToolCallProgress: (toolCallData: ToolCallProgressData) => void
@@ -428,7 +428,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   // Image generation progressive updates (partial frames)
-  const setImagePartial = (_index: number, b64: string) => {
+  const setImagePartial = (toolCallId: string, _index: number, b64: string) => {
     if (!b64) return
     const dataUrl = `data:image/png;base64,${b64}`
 
@@ -438,7 +438,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
         const output = state.output
 
-        // Find and update the most recent tool_result_image block
+        // Primary: match by tool_call_id
+        if (toolCallId) {
+          for (let i = output.length - 1; i >= 0; i--) {
+            if (
+              output[i].type === "tool_result_image" &&
+              output[i].toolCallResponse?.id === toolCallId
+            ) {
+              output[i].content = dataUrl
+              state.generatedImagePartial = undefined
+              return
+            }
+          }
+        }
+
+        // Fallback: most recent (handles race where partial arrives before block created)
         for (let i = output.length - 1; i >= 0; i--) {
           if (output[i].type === "tool_result_image") {
             output[i].content = dataUrl
@@ -447,17 +461,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           }
         }
 
-        // If no tool_result_image block exists yet, create one
-        // This can happen if image.partial arrives before tool.call.completed
+        // Create new block if none exists yet
         const toolResultImageContent: ContentV2 = {
           type: "tool_result_image",
           content: dataUrl,
           toolCallResponse: {
-            id: "", // Will be set when tool call completes
+            id: toolCallId || "",
             output: JSON.stringify({ title: "Image" }),
           },
         }
-
         output.push(toolResultImageContent)
         state.generatedImagePartial = undefined
       })

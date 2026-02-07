@@ -54,7 +54,7 @@ export async function prompt(opts: {
   input: PromptV2Content[]
   textCallback?: TextCallback | null
   onPairID?: (pairID: string) => void
-  onImagePartial?: (index: number, b64: string) => void
+  onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
   onToolCalls?: (toolCalls: ToolCallInfo[]) => void
   onToolCallProgress?: (toolCallData: any) => void
@@ -188,10 +188,12 @@ export async function prompt(opts: {
               break
 
             case "image.partial":
-              // Backend sends: EventContent{Data: {"index": 0, "b64": "..."}} -> {"data": {"index": 0, "b64": "..."}}
+              // Backend sends: EventContent{Data: {"id": "...", "index": 0, "b64": "..."}} -> {"data": {"id": "...", "index": 0, "b64": "..."}}
+              const imgPartialId = String(eventData?.data?.id || "")
               const idx = Number(eventData?.data?.index ?? 0)
               const b64 = String(eventData?.data?.b64 || "")
-              if (!Number.isNaN(idx) && b64) opts.onImagePartial?.(idx, b64)
+              if (!Number.isNaN(idx) && b64)
+                opts.onImagePartial?.(imgPartialId, idx, b64)
               break
 
             case "image.completed":
