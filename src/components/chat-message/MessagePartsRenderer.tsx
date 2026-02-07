@@ -1,14 +1,20 @@
 import {
+  BookOpen,
   Brain,
   ChevronDown,
   ChevronRight,
   FileText,
+  Globe,
   Image as ImageIcon,
+  Link,
+  Palette,
   Pause,
   Play,
+  Search,
   Volume2,
   Wrench,
 } from "lucide-solid"
+import type { LucideIcon } from "lucide-solid/dist/types/types"
 import {
   Component,
   createEffect,
@@ -33,6 +39,56 @@ import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 
+/** User-friendly metadata for each tool */
+const TOOL_META: Record<
+  string,
+  { icon: LucideIcon; activeLabel: string; doneLabel: string }
+> = {
+  search_web: {
+    icon: Globe,
+    activeLabel: "Searching the web...",
+    doneLabel: "Searched the web",
+  },
+  search_memories: {
+    icon: BookOpen,
+    activeLabel: "Searching memories...",
+    doneLabel: "Searched memories",
+  },
+  search_subjects: {
+    icon: Search,
+    activeLabel: "Searching topics...",
+    doneLabel: "Searched topics",
+  },
+  read_links: {
+    icon: Link,
+    activeLabel: "Reading links...",
+    doneLabel: "Read links",
+  },
+  read_link: {
+    icon: Link,
+    activeLabel: "Reading link...",
+    doneLabel: "Read link",
+  },
+  create_image: {
+    icon: Palette,
+    activeLabel: "Creating image...",
+    doneLabel: "Created image",
+  },
+}
+
+const DEFAULT_TOOL_META = {
+  icon: Wrench,
+  activeLabel: "Using tool...",
+  doneLabel: "Used tool",
+}
+
+/** Icon for tool_result query blocks based on the tool that produced them */
+const TOOL_RESULT_ICON: Record<string, LucideIcon> = {
+  search_web: Globe,
+  search_memories: BookOpen,
+  search_subjects: Search,
+}
+
 interface MessagePartsRendererProps {
   parts: ContentV2[]
   keyPrefix: string
@@ -51,6 +107,20 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const nonImageParts = createMemo(() =>
     props.parts.filter((p) => p.type !== "image")
   )
+
+  // Set of tool call IDs that have a matching tool_result, meaning the tool has completed
+  const completedToolCallIds = createMemo(() => {
+    const ids = new Set<string>()
+    for (const p of props.parts) {
+      if (
+        (p.type === "tool_result" || p.type === "tool_result_image") &&
+        p.toolCallResponse?.id
+      ) {
+        ids.add(p.toolCallResponse.id)
+      }
+    }
+    return ids
+  })
 
   // Use direct state setter instead of toggle to work correctly with Kobalte's onOpenChange
   const setOpenState = (key: string, isOpen: boolean) => {
@@ -160,12 +230,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "text":
         return <MarkdownRenderer>{part.content}</MarkdownRenderer>
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
-      case "tool_call":
+      case "tool_call": {
         if (!part.toolCall) return null
         const { name, args } = part.toolCall
         const toolCallKey = `${key}-tool-call`
-        // Auto-open when streaming (has rawArguments), auto-close when completed (only has args)
-        const isStreaming = !!part.toolCall.rawArguments
+        const meta = TOOL_META[name] ?? DEFAULT_TOOL_META
+        const ToolIcon = meta.icon
+        // Tool is complete once its matching tool_result arrives; still pending otherwise
+        const isToolDone = completedToolCallIds().has(part.toolCall.id)
+        const isStreaming = !isToolDone
         // Use getter function to maintain reactivity when accessing signal
         const getToolCallOpen = () =>
           collapsedStates()[toolCallKey] !== undefined
@@ -176,16 +249,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             open={getToolCallOpen()}
             onOpenChange={(isOpen) => setOpenState(toolCallKey, isOpen)}
           >
-            <div class="bg-muted/50 rounded-md border border-border">
+            <div class="bg-muted/30 rounded-md border border-border">
               <CollapsibleTrigger asChild>
-                <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/70 transition-colors">
-                  <Wrench size={16} class="text-muted-foreground" />
-                  <div class="flex-1 flex items-center gap-2">
+                <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
+                  <ToolIcon
+                    size={16}
+                    class={`text-muted-foreground ${isStreaming ? "animate-pulse" : ""}`}
+                  />
+                  <div class="flex-1">
                     <span class="text-sm font-medium text-muted-foreground">
-                      Tool Call:
-                    </span>
-                    <span class="text-sm font-mono bg-background px-2 py-0.5 rounded border">
-                      {name}
+                      {isStreaming ? meta.activeLabel : meta.doneLabel}
                     </span>
                   </div>
                   <Show
@@ -211,6 +284,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </div>
           </Collapsible>
         )
+      }
       case "tool_result_image":
         // Tool result with image URL in Content field (e.g., create_image tool)
         if (!part.toolCallResponse || !part.content) return null
@@ -351,6 +425,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     : queryData.results?.[0]?.id
                       ? "memory"
                       : "url"
+                  const ResultIcon =
+                    resultType === "url"
+                      ? Globe
+                      : resultType === "memory"
+                        ? BookOpen
+                        : Search
 
                   return (
                     <Collapsible
@@ -360,7 +440,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
                         <CollapsibleTrigger asChild>
                           <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
-                            <FileText
+                            <ResultIcon
                               size={16}
                               class="text-green-600 dark:text-green-400"
                             />
@@ -428,16 +508,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
                 <CollapsibleTrigger asChild>
                   <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
-                    <FileText
+                    <Link
                       size={16}
                       class="text-green-600 dark:text-green-400"
                     />
                     <div class="flex-1 text-left">
                       <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                        Link Reading Results
+                        Pages Read
                       </div>
                       <div class="text-xs text-muted-foreground">
-                        {resultCount} {resultCount === 1 ? "link" : "links"}
+                        {resultCount} {resultCount === 1 ? "page" : "pages"}
                       </div>
                     </div>
                     <Show
@@ -597,7 +677,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   />
                   <div class="flex-1">
                     <span class="text-sm font-medium text-blue-700 dark:text-blue-300">
-                      {isReasoningStreaming ? "Thinking..." : "Thinking"}
+                      {isReasoningStreaming ? "Thinking..." : "Thought process"}
                     </span>
                   </div>
                   <Show

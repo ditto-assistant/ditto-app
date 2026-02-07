@@ -1,4 +1,14 @@
-import { Brain, ChevronDown, ChevronRight, Eye } from "lucide-solid"
+import {
+  Brain,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Eye,
+  Lightbulb,
+  Repeat,
+  Sparkles,
+} from "lucide-solid"
+import type { LucideIcon } from "lucide-solid/dist/types/types"
 import {
   Component,
   createMemo,
@@ -72,7 +82,7 @@ function pct(v: number | undefined): string {
 function ScoreBar(props: { value: number; color: string; label: string }) {
   return (
     <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-      <span class="w-10 text-right">{props.label}</span>
+      <span class="w-14 text-right">{props.label}</span>
       <div class="w-12 h-1.5 bg-muted rounded-full overflow-hidden">
         <div
           class={`h-full rounded-full ${props.color}`}
@@ -158,7 +168,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                   <ScoreBar
                     value={nodeData().cosineSim ?? 0}
                     color="bg-blue-500"
-                    label="match"
+                    label="relevance"
                   />
                   <ScoreBar
                     value={nodeData().recencyScore ?? 0}
@@ -198,10 +208,10 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
   )
 }
 
-const intentLabels: Record<string, string> = {
-  semantic: "Semantic",
-  temporal: "Temporal",
-  frequency: "Frequency",
+const intentMeta: Record<string, { label: string; icon: LucideIcon }> = {
+  semantic: { label: "By meaning", icon: Sparkles },
+  temporal: { label: "By recency", icon: Clock },
+  frequency: { label: "By frequency", icon: Repeat },
 }
 
 export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
@@ -262,18 +272,26 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         <div class="bg-purple-50 dark:bg-purple-950/20 rounded-md border border-purple-200 dark:border-purple-800 mb-2 overflow-hidden">
           <CollapsibleTrigger asChild>
             <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-purple-100 dark:hover:bg-purple-950/30 transition-colors">
-              <Eye size={16} class="text-purple-600 dark:text-purple-400" />
+              <Brain size={16} class="text-purple-600 dark:text-purple-400" />
               <div class="flex-1 flex items-center gap-2">
                 <span class="text-sm font-medium text-purple-700 dark:text-purple-300">
-                  Seed Memories ({props.memories.length})
+                  Recalled Memories ({props.memories.length})
                 </span>
                 <Show when={props.retrieval}>
-                  {(r) => (
-                    <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-200/60 dark:bg-purple-800/40 text-purple-600 dark:text-purple-300">
-                      {intentLabels[r().predictedIntent] ?? r().predictedIntent}{" "}
-                      intent
-                    </span>
-                  )}
+                  {(r) => {
+                    const meta = () => intentMeta[r().predictedIntent]
+                    return (
+                      <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-200/60 dark:bg-purple-800/40 text-purple-600 dark:text-purple-300 inline-flex items-center gap-1">
+                        <Show when={meta()?.icon}>
+                          {(icon) => {
+                            const Icon = icon()
+                            return <Icon size={10} />
+                          }}
+                        </Show>
+                        {meta()?.label ?? r().predictedIntent}
+                      </span>
+                    )
+                  }}
                 </Show>
               </div>
               <Show
@@ -298,18 +316,18 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
               {(r) => (
                 <div class="mb-2 px-2 py-1.5 rounded bg-purple-100/50 dark:bg-purple-900/20 border border-purple-200/50 dark:border-purple-800/50">
                   <div class="flex items-center gap-1.5 mb-1">
-                    <Brain
+                    <Lightbulb
                       size={12}
                       class="text-purple-500 dark:text-purple-400"
                     />
                     <span class="text-[11px] font-medium text-purple-700 dark:text-purple-300">
-                      Retrieval Weights
+                      How these were ranked
                     </span>
                   </div>
                   <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono text-muted-foreground">
                     <span>
                       <span class="text-blue-600 dark:text-blue-400">
-                        match
+                        relevance
                       </span>{" "}
                       {(r().w1Similarity * 100).toFixed(0)}%
                     </span>
