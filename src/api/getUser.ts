@@ -19,9 +19,10 @@ const ToolPreferencesSchema = z.object({
 })
 
 // Define the memory preferences schema
+// longTermMemoryChain is kept optional for backward compatibility with existing API responses
 const MemoryPreferencesSchema = z.object({
   shortTermMemoryCount: z.number(),
-  longTermMemoryChain: z.array(z.number()),
+  longTermMemoryChain: z.array(z.number()).optional(),
 })
 
 // Define the preferences schema

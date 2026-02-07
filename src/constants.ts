@@ -10,7 +10,6 @@ export const DEFAULT_PREFERENCES: ModelPreferences = {
   mainModel: "gpt-oss-120b",
   memory: {
     shortTermMemoryCount: 15,
-    longTermMemoryChain: [4, 3],
   },
 } as const
 
@@ -19,11 +18,5 @@ export const MEMORY_CONFIG = {
     min: 0,
     max: 15,
     step: 1,
-  },
-  longTerm: {
-    min: 0,
-    max: 8,
-    step: 1,
-    maxChainLength: 2,
   },
 } as const

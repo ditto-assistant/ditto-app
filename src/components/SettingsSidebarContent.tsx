@@ -273,10 +273,7 @@ const SettingsSidebarContent: Component = () => {
             </button>
             <Show when={memoryOpen()}>
               <div class="px-4 pb-4">
-                <MemoryControlsModal
-                  minimumTier={1}
-                  showVisualization={false}
-                />
+                <MemoryControlsModal />
               </div>
             </Show>
           </div>

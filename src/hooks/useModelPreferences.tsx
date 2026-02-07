@@ -5,7 +5,7 @@ import {
   UserPreferencesUpdate,
   updateUserPreferences,
 } from "@/api/userPreferences"
-import { DEFAULT_PREFERENCES, MEMORY_CONFIG } from "@/constants"
+import { DEFAULT_PREFERENCES } from "@/constants"
 import { ModelPreferences } from "@/types/llm"
 import { useAuth } from "./useAuth"
 import { useUser } from "./useUser"
@@ -47,24 +47,13 @@ export function useModelPreferences() {
         }
       }
 
-      // Update memory preferences
+      // Update memory preferences (only shortTermMemoryCount is user-configurable)
       if (prefs.memory) {
         modelPreferences.memory = {
           ...modelPreferences.memory,
-          ...prefs.memory,
-        }
-
-        // Validate and truncate longTermMemoryChain if it exceeds maxChainLength
-        if (
-          modelPreferences.memory.longTermMemoryChain &&
-          modelPreferences.memory.longTermMemoryChain.length >
-            MEMORY_CONFIG.longTerm.maxChainLength
-        ) {
-          modelPreferences.memory.longTermMemoryChain =
-            modelPreferences.memory.longTermMemoryChain.slice(
-              0,
-              MEMORY_CONFIG.longTerm.maxChainLength
-            )
+          shortTermMemoryCount:
+            prefs.memory.shortTermMemoryCount ??
+            modelPreferences.memory.shortTermMemoryCount,
         }
       }
     }

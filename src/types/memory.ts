@@ -53,7 +53,17 @@ export interface Memory {
     parent?: string
     preview?: string
     timestamp?: string
-  }> // Seed memory IDs (pairIDs only) used as context
+    cosineSim?: number
+    recencyScore?: number
+    frequencyScore?: number
+    compositeScore?: number
+  }> // Seed memory IDs with optional composite scores
+  retrievalMetadata?: {
+    w1Similarity: number
+    w2Recency: number
+    w3Frequency: number
+    predictedIntent: string
+  }
   // Fields populated by memory search endpoints (not single memory fetch)
   score?: number
   vector_distance?: number

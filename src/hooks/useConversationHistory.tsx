@@ -92,7 +92,17 @@ interface ConversationContextType {
       parent?: string
       preview?: string
       timestamp?: string
+      cosineSim?: number
+      recencyScore?: number
+      frequencyScore?: number
+      compositeScore?: number
     }>
+    retrieval?: {
+      w1Similarity: number
+      w2Recency: number
+      w3Frequency: number
+      predictedIntent: string
+    }
   }) => void
   cancelPrompt: () => Promise<boolean>
 }
@@ -696,7 +706,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       parent?: string
       preview?: string
       timestamp?: string
+      cosineSim?: number
+      recencyScore?: number
+      frequencyScore?: number
+      compositeScore?: number
     }>
+    retrieval?: {
+      w1Similarity: number
+      w2Recency: number
+      w3Frequency: number
+      predictedIntent: string
+    }
   }) => {
     if (!seedMemories?.memories || seedMemories.memories.length === 0) return
 

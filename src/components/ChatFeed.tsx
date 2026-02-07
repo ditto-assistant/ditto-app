@@ -352,6 +352,9 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                               type: "seed_memories",
                               content: JSON.stringify({
                                 memories: message.seedMemories,
+                                ...(message.retrievalMetadata && {
+                                  retrieval: message.retrievalMetadata,
+                                }),
                               }),
                             },
                             ...(message.output || []),

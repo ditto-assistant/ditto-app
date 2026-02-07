@@ -112,6 +112,25 @@ const getAssessmentIcon = (assessmentId: string) => {
   }
 }
 
+/** Short dimension names that fit on narrow/mobile screens */
+const compactDimensionName = (name: string): string => {
+  switch (name.toLowerCase()) {
+    case "conscientiousness":
+      return "Conscientious"
+    case "openness to experience":
+    case "openness":
+      return "Openness"
+    case "agreeableness":
+      return "Agreeable"
+    case "extraversion":
+      return "Extraversion"
+    case "neuroticism":
+      return "Neuroticism"
+    default:
+      return name
+  }
+}
+
 export default function PersonalitySidebarContent() {
   const { user } = useAuth()
   const memoryCount = useMemoryCount()
@@ -553,11 +572,11 @@ export default function PersonalitySidebarContent() {
                                       <div class="space-y-1.5">
                                         <For each={scores}>
                                           {([, dim]) => (
-                                            <div class="flex items-center gap-2">
-                                              <span class="text-xs text-muted-foreground w-24 truncate capitalize">
-                                                {dim.name}
+                                            <div class="flex items-center gap-2 min-w-0">
+                                              <span class="text-xs text-muted-foreground w-24 shrink-0 truncate">
+                                                {compactDimensionName(dim.name)}
                                               </span>
-                                              <div class="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
+                                              <div class="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden min-w-8">
                                                 <div
                                                   class="h-full bg-linear-to-r from-blue-400 to-cyan-400 rounded-full"
                                                   style={{
@@ -565,7 +584,7 @@ export default function PersonalitySidebarContent() {
                                                   }}
                                                 />
                                               </div>
-                                              <span class="text-xs text-blue-400 w-8 text-right">
+                                              <span class="text-xs text-blue-400 w-8 text-right shrink-0">
                                                 {dim.score.toFixed(1)}
                                               </span>
                                             </div>

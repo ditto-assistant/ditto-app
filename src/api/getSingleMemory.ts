@@ -14,8 +14,20 @@ const SingleMemorySchema = z.object({
         parent: z.string().optional(),
         preview: z.string().optional(),
         timestamp: z.string().optional(),
+        cosineSim: z.number().optional(),
+        recencyScore: z.number().optional(),
+        frequencyScore: z.number().optional(),
+        compositeScore: z.number().optional(),
       })
     )
+    .optional(),
+  retrievalMetadata: z
+    .object({
+      w1Similarity: z.number(),
+      w2Recency: z.number(),
+      w3Frequency: z.number(),
+      predictedIntent: z.string(),
+    })
     .optional(),
 })
 

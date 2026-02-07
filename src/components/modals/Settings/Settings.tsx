@@ -165,7 +165,6 @@ export default function Settings() {
       id: "memory",
       label: "Memory",
       content: <MemoryControlsModal />,
-      minimumTier: 1,
       icon: <MemoryStick size={16} />,
     },
 
