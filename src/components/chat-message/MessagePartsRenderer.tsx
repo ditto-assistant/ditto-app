@@ -56,13 +56,13 @@ const TOOL_META: Record<
   },
   search_subjects: {
     icon: Search,
-    activeLabel: "Searching topics...",
-    doneLabel: "Searched topics",
+    activeLabel: "Searching subjects...",
+    doneLabel: "Searched subjects",
   },
   search_memories_in_subjects: {
     icon: BookOpen,
-    activeLabel: "Searching memories in topics...",
-    doneLabel: "Searched memories in topics",
+    activeLabel: "Searching memories in subjects...",
+    doneLabel: "Searched memories in subjects",
   },
   read_links: {
     icon: Link,
