@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-solid"
 import {
   BookOpen,
   Brain,
@@ -14,7 +15,6 @@ import {
   Volume2,
   Wrench,
 } from "lucide-solid"
-import type { LucideIcon } from "lucide-solid/dist/types/types"
 import {
   Component,
   createEffect,
