@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { MemorySlider } from "@/components/ui/sliders/MemorySlider"
 import { MEMORY_CONFIG } from "@/constants"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { withScrollPreservation } from "@/lib/scroll-preservation"
 import "./MemoryControlsModal.css"
 
 const MemoryControlsModal: Component = () => {
@@ -13,11 +14,13 @@ const MemoryControlsModal: Component = () => {
 
   const handleShortTermChange = (newValues: number[]) => {
     if (!modelPrefs.preferences) return
-    updatePreferences({
-      memory: {
-        ...modelPrefs.preferences!.memory,
-        shortTermMemoryCount: newValues[0],
-      },
+    withScrollPreservation(() => {
+      updatePreferences({
+        memory: {
+          ...modelPrefs.preferences!.memory,
+          shortTermMemoryCount: newValues[0],
+        },
+      })
     })
   }
 

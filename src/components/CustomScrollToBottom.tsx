@@ -1,4 +1,11 @@
-import { type Component, createEffect, createSignal, JSX, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  JSX,
+  on,
+  Show,
+} from "solid-js"
 import "./ChatFeed.css"
 import { ChevronDown } from "lucide-solid"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
@@ -43,18 +50,26 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const prefersReducedMotion = useReducedMotion()
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
 
-  // Scroll to bottom when scrollOnReady transitions to true (e.g., messages finish loading)
+  // Scroll to bottom when scrollOnReady transitions from false to true (e.g., messages finish loading)
   // Uses requestAnimationFrame to ensure DOM has updated before scrolling
-  createEffect(() => {
-    if (!props.scrollOnReady) return
-    const el = scrollContainerRef
-    if (!el) return
+  // Only triggers on false→true transitions to prevent unnecessary scrolls during reactive updates
+  createEffect(
+    on(
+      () => props.scrollOnReady,
+      (isReady, wasReady) => {
+        // Only scroll when transitioning from false to true
+        if (isReady && !wasReady) {
+          const el = scrollContainerRef
+          if (!el) return
 
-    requestAnimationFrame(() => {
-      // Instant scroll (no animation) for initial load
-      el.scrollTop = el.scrollHeight
-    })
-  })
+          requestAnimationFrame(() => {
+            // Instant scroll (no animation) for initial load
+            el.scrollTop = el.scrollHeight
+          })
+        }
+      }
+    )
+  )
 
   // Pure geometry check - show button only when overflow exists AND user scrolled away from bottom
   // With normal column flow: scrollTop = 0 is visual top, scrollHeight - clientHeight is max scroll

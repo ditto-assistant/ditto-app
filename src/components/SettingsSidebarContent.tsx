@@ -266,36 +266,34 @@ const SettingsSidebarContent: Component = () => {
           </Show>
         </div>
 
-        {/* Memory Section - Collapsible (Spark+ only) */}
-        <Show when={(userQuery.data?.planTier || 0) >= 1}>
-          <div class="border-b border-border">
-            <button
-              class="w-full p-4 hover:bg-muted/50 transition-colors text-left flex items-center justify-between"
-              onClick={() => {
-                triggerHaptic(HapticPattern.Light)
-                withScrollPreservation(() => setMemoryOpen(!memoryOpen()))
-              }}
-            >
-              <div class="flex items-center gap-3">
-                <div class="h-8 w-8 rounded-full bg-green-500/10 flex items-center justify-center">
-                  <MemoryStick class="h-4 w-4 text-green-500" />
-                </div>
-                <div class="text-sm font-medium">Memory Settings</div>
+        {/* Memory Section - Collapsible */}
+        <div class="border-b border-border">
+          <button
+            class="w-full p-4 hover:bg-muted/50 transition-colors text-left flex items-center justify-between"
+            onClick={() => {
+              triggerHaptic(HapticPattern.Light)
+              withScrollPreservation(() => setMemoryOpen(!memoryOpen()))
+            }}
+          >
+            <div class="flex items-center gap-3">
+              <div class="h-8 w-8 rounded-full bg-green-500/10 flex items-center justify-center">
+                <MemoryStick class="h-4 w-4 text-green-500" />
               </div>
-              <ChevronDown
-                class={cn(
-                  "h-4 w-4 text-muted-foreground transition-transform",
-                  memoryOpen() && "rotate-180"
-                )}
-              />
-            </button>
-            <Show when={memoryOpen()}>
-              <div class="px-4 pb-4">
-                <MemoryControlsModal />
-              </div>
-            </Show>
-          </div>
-        </Show>
+              <div class="text-sm font-medium">Memory Settings</div>
+            </div>
+            <ChevronDown
+              class={cn(
+                "h-4 w-4 text-muted-foreground transition-transform",
+                memoryOpen() && "rotate-180"
+              )}
+            />
+          </button>
+          <Show when={memoryOpen()}>
+            <div class="px-4 pb-4">
+              <MemoryControlsModal />
+            </div>
+          </Show>
+        </div>
 
         {/* Spacer */}
         <div class="flex-1 min-h-8" />
