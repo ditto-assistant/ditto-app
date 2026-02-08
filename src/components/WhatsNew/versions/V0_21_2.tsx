@@ -29,6 +29,12 @@ const sections: Section[] = [
         description:
           "Use Cmd+Enter (Mac) or Ctrl+Enter (Windows) to quickly submit feedback comments.",
       },
+      {
+        type: "fixed",
+        title: "Stable Chat Scrolling",
+        description:
+          "Expanding sidebar sections or adjusting the memory slider no longer causes your chat to jump or flicker.",
+      },
     ],
   },
   {
