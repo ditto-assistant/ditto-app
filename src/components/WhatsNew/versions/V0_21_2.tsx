@@ -17,6 +17,18 @@ const sections: Section[] = [
         description:
           "All sidebar tabs — Subjects, Graph, Chats, and Personality — now use the same loading spinner for a more polished experience.",
       },
+      {
+        type: "fixed",
+        title: "Feedback Persists Across Reloads",
+        description:
+          "Your thumbs up/down feedback now loads when you revisit a conversation. Feedback is fetched lazily as messages scroll into view to keep things fast.",
+      },
+      {
+        type: "improved",
+        title: "Keyboard Shortcut for Feedback Comments",
+        description:
+          "Use Cmd+Enter (Mac) or Ctrl+Enter (Windows) to quickly submit feedback comments.",
+      },
     ],
   },
   {

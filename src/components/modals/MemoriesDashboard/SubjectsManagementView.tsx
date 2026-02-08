@@ -1,4 +1,4 @@
-import { Brain, Check, Edit2, Eye, Hash, Search, X } from "lucide-solid"
+import { Brain, Check, Eye, Hash, Loader2, Pen, Search, X } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -10,11 +10,7 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import {
-  renameSubject,
-  searchSubjects,
-  updateSubjectDescription,
-} from "@/api/kg"
+import { patchSubject, searchSubjects } from "@/api/kg"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
@@ -172,9 +168,11 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
     setSaving(true)
     try {
-      const result = await renameSubject({
+      const result = await patchSubject({
         subjectId: currentEditingId,
-        newSubjectText: currentEditingText.trim(),
+        updates: {
+          subjectText: currentEditingText.trim(),
+        },
       })
 
       if (result.err) {
@@ -225,9 +223,11 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
 
     setSavingDescription(true)
     try {
-      const result = await updateSubjectDescription({
+      const result = await patchSubject({
         subjectId: currentDescId,
-        newDescription: currentDescText.trim(),
+        updates: {
+          description: currentDescText.trim(),
+        },
       })
 
       if (result.err) {
@@ -510,7 +510,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                           title="Edit name"
                           aria-label="Edit subject name"
                         >
-                          <Edit2 class="h-3.5 w-3.5 text-muted-foreground" />
+                          <Pen class="h-3.5 w-3.5 text-muted-foreground" />
                         </button>
                         <button
                           onClick={(e: MouseEvent) => {
@@ -522,7 +522,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                           title="Edit description"
                           aria-label="Edit subject description"
                         >
-                          <Edit2 class="h-3 w-3 text-muted-foreground" />
+                          <Pen class="h-3 w-3 text-muted-foreground" />
                         </button>
                         <button
                           onClick={(e: MouseEvent) => {

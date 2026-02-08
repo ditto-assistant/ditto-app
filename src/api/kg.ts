@@ -107,7 +107,7 @@ interface PatchSubjectRequest {
  * At least one field must be provided.
  * Empty strings are not allowed for either field.
  */
-function patchSubject({
+export function patchSubject({
   subjectId,
   updates,
 }: {
@@ -154,40 +154,6 @@ function patchSubject({
     RenameSubjectResponseSchema,
     { method: "PATCH", body }
   )
-}
-
-/**
- * Rename a subject (convenience wrapper around patchSubject)
- * @deprecated Use patchSubject instead
- */
-export function renameSubject({
-  subjectId,
-  newSubjectText,
-}: {
-  subjectId: string
-  newSubjectText: string
-}): Promise<Result<RenameSubjectResponse>> {
-  return patchSubject({
-    subjectId,
-    updates: { subjectText: newSubjectText },
-  })
-}
-
-/**
- * Update a subject's description (convenience wrapper around patchSubject)
- * @deprecated Use patchSubject instead
- */
-export function updateSubjectDescription({
-  subjectId,
-  newDescription,
-}: {
-  subjectId: string
-  newDescription: string
-}): Promise<Result<RenameSubjectResponse>> {
-  return patchSubject({
-    subjectId,
-    updates: { description: newDescription },
-  })
 }
 
 const PairSubjectSchema = z.object({

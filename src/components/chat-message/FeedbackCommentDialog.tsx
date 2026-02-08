@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
 interface FeedbackCommentDialogProps {
@@ -26,8 +27,17 @@ interface FeedbackCommentDialogProps {
 const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
   props
 ) => {
+  const { isMobile, isMac } = getPlatformInfo()
   const [comment, setComment] = createSignal("")
   const [isSubmitting, setIsSubmitting] = createSignal(false)
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (!isMobile && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault()
+      e.stopPropagation()
+      handleSubmit()
+    }
+  }
 
   const handleSubmit = async () => {
     if (!comment().trim()) return
@@ -83,6 +93,7 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
             }
             value={comment()}
             onInput={(e) => setComment(e.currentTarget.value)}
+            onKeyDown={handleKeyDown}
             disabled={isSubmitting()}
             autofocus
           />
@@ -107,7 +118,9 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
                 : "bg-red-600 hover:bg-red-700"
             )}
           >
-            {isSubmitting() ? "Saving..." : "Save comment"}
+            {isSubmitting()
+              ? "Saving..."
+              : `Save comment${!isMobile ? ` (${isMac ? "⌘" : "Ctrl"}+↵)` : ""}`}
           </Button>
         </DialogFooter>
       </DialogContent>
