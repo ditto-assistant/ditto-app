@@ -16,11 +16,8 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
  * Fetch existing feedback for a pair, enabled only when the message is visible.
  * Uses IntersectionObserver-driven `isVisible` to avoid fetching for off-screen messages.
  */
-export function usePairFeedbackQuery(
-  pairId: string,
-  isVisible: Accessor<boolean>
-) {
-  return useDittoQuery({
+function usePairFeedbackQuery(pairId: string, isVisible: Accessor<boolean>) {
+  return useDittoQuery<typeof FeedbackResponseSchema, FeedbackResponse | null>({
     queryKey: ["pairFeedback", pairId],
     url: (userId) => `/api/v4/users/${userId}/pairs/${pairId}/feedback`,
     schema: FeedbackResponseSchema,

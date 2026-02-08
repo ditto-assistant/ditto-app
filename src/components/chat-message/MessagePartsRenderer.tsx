@@ -87,13 +87,6 @@ const DEFAULT_TOOL_META = {
   doneLabel: "Used tool",
 }
 
-/** Icon for tool_result query blocks based on the tool that produced them */
-const TOOL_RESULT_ICON: Record<string, LucideIcon> = {
-  search_web: Globe,
-  search_memories: BookOpen,
-  search_subjects: Search,
-}
-
 interface MessagePartsRendererProps {
   parts: ContentV2[]
   keyPrefix: string
