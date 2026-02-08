@@ -98,9 +98,13 @@ export function useTopSubjects(): TopSubjectsResult {
 
   return {
     // All subjects from all loaded pages
-    subjects: () => query.data?.pages.flatMap((page) => page.results) ?? [],
+    subjects: () =>
+      query.isPending
+        ? []
+        : (query.data?.pages.flatMap((page) => page.results) ?? []),
     // Just the first page (top 15) for AI context
-    topSubjects: () => query.data?.pages[0]?.results ?? [],
+    topSubjects: () =>
+      query.isPending ? [] : (query.data?.pages[0]?.results ?? []),
     isLoading: () => query.isLoading,
     isPending: () => query.isPending,
     isFetchingNextPage: () => query.isFetchingNextPage,

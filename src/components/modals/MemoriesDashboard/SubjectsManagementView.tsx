@@ -1,13 +1,4 @@
-import {
-  Brain,
-  Check,
-  Edit2,
-  Eye,
-  Hash,
-  Loader2,
-  Search,
-  X,
-} from "lucide-solid"
+import { Brain, Check, Edit2, Eye, Hash, Search, X } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -26,6 +17,7 @@ import {
 } from "@/api/kg"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
@@ -313,9 +305,9 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
         <Switch>
           {/* Loading state */}
           <Match when={loading()}>
-            <div class="flex flex-col items-center justify-center h-full p-8">
-              <Loader2 class="h-8 w-8 animate-spin text-primary mb-4" />
-              <p class="text-muted-foreground">Loading subjects...</p>
+            <div class="widescreen-sidebar-loading">
+              <LoadingSpinner size={50} inline={true} />
+              <div class="text-muted-foreground mt-4">Loading subjects...</div>
             </div>
           </Match>
 

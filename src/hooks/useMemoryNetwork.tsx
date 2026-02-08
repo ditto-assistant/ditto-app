@@ -131,8 +131,10 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
   })
 
   // Derived state from queries
-  const memories = () => memoriesQuery.data?.memories ?? []
-  const pairDetails = () => pairDetailsQuery.data ?? {}
+  const memories = () =>
+    memoriesQuery.isPending ? [] : (memoriesQuery.data?.memories ?? [])
+  const pairDetails = () =>
+    pairDetailsQuery.isPending ? {} : (pairDetailsQuery.data ?? {})
 
   // Loading state derived from queries
   const loading = () => {
