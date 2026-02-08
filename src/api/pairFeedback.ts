@@ -46,20 +46,6 @@ export function submitPairFeedback({
 }
 
 /**
- * Get existing feedback for a message pair
- */
-export function getPairFeedback({
-  pairId,
-}: {
-  pairId: string
-}): Promise<Result<FeedbackResponse | null>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/pairs/${pairId}/feedback`,
-    FeedbackResponseSchema
-  )
-}
-
-/**
  * Delete feedback for a message pair
  */
 export function deletePairFeedback({

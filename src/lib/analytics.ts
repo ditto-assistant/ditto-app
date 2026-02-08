@@ -42,7 +42,7 @@ const getAnalyticsDomain = (): string | null => {
   }
 }
 
-export const ANALYTICS_DOMAIN = getAnalyticsDomain()
+const ANALYTICS_DOMAIN = getAnalyticsDomain()
 
 /**
  * Initialize Plausible queue and inject script.

@@ -1,4 +1,4 @@
-import { mergeProps, Show } from "solid-js"
+import { createSignal, mergeProps, onCleanup, onMount, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -64,6 +64,26 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     })
   }
 
+  // IntersectionObserver: track when assistant messages scroll into view
+  // so we can lazy-load existing feedback from the server
+  const [isVisible, setIsVisible] = createSignal(false)
+  let messageRef: HTMLDivElement | undefined
+
+  onMount(() => {
+    if (props.isUser || props.isOptimistic || !messageRef) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setIsVisible(true)
+          observer.disconnect()
+        }
+      },
+      { threshold: 0.1 }
+    )
+    observer.observe(messageRef)
+    onCleanup(() => observer.disconnect())
+  })
+
   // Check if we have content to render - make it reactive with getter
   const hasContent = () =>
     props.content ||
@@ -73,6 +93,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
+      ref={messageRef}
       class={cn(
         "flex flex-col w-full", // stack each message
         props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
@@ -192,6 +213,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 pairID={props.menuProps.id}
                 hideActions={props.hideActions}
                 isOptimistic={props.isOptimistic}
+                isVisible={isVisible}
                 onCopy={async () => {
                   triggerHaptic(HapticPattern.Light)
 

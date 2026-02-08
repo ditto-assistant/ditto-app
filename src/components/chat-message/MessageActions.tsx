@@ -7,7 +7,7 @@ import {
   ThumbsUp,
   Trash,
 } from "lucide-solid"
-import { Component, createSignal, Show } from "solid-js"
+import { Accessor, Component, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
@@ -27,6 +27,7 @@ interface MessageActionsProps {
     feedback?: boolean
   }
   isOptimistic?: boolean
+  isVisible?: Accessor<boolean>
   onCopy: () => Promise<boolean>
   onDelete: () => void
   onShowMemories: () => void
@@ -74,6 +75,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   // Use feedback hook with callback for toast
   const feedback = usePairFeedback({
     pairId: props.pairID,
+    isVisible: props.isVisible,
     onFeedbackSubmitted: showFeedbackToast,
   })
 

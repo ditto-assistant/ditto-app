@@ -30,11 +30,6 @@ const [subjectViewerStore, setSubjectViewerStore] =
     activeSubject: null,
   })
 
-// Export store accessors for SubjectLinkHandler and consumers
-export const getPendingSubject = () => subjectViewerStore.pendingSubject
-export const clearPendingSubject = () =>
-  setSubjectViewerStore("pendingSubject", null)
-
 /** Read the active subject (set by SubjectLinkHandler after clearing pending) */
 export const getActiveSubject = () => subjectViewerStore.activeSubject
 /** Clear the active subject after consuming it */
@@ -45,7 +40,7 @@ export const clearActiveSubject = () =>
  * Set a pending subject to be viewed. This triggers the SubjectLinkHandler
  * to open the memories dashboard modal.
  */
-export const setPendingSubject = (subject: { id: string; name: string }) =>
+const setPendingSubject = (subject: { id: string; name: string }) =>
   setSubjectViewerStore("pendingSubject", subject)
 
 /**

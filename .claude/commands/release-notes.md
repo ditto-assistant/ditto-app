@@ -27,14 +27,16 @@ You are tasked with creating release notes for a new version of HeyDitto.
      - **Major Improvements**: Significant enhancements to existing features
      - **Bug Fixes & Polish**: Bug fixes and UI refinements
      - **Developer Experience**: Technical improvements (optional)
+   - For **patch releases** (0.0.X): include a "Highlights from 0.X" section that calls out the major features from the current minor version, so users who missed the minor release still see what's new
    - Avoid technical implementation details in release notes
    - Use the previous version files as reference for tone and style
 
 6. **Format code**
    - Run: `bun run format`
 
-7. **Check for unused dependencies**
-   - Run: `bun run depcheck`
+7. **Check for unused dependencies and lint**
+   - Run: `bun run knip` to check for unused dependencies, exports, and types
+   - Run: `bun run lint` to check for linting issues (uses Biome)
 
 8. **Stage all changes**
    - Run: `git add .`

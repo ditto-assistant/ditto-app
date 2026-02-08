@@ -42,6 +42,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
+import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import Spinner from "@/components/ui/Spinner"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
@@ -473,10 +474,10 @@ export default function PersonalitySidebarContent() {
             >
               {/* Loading state */}
               <Match when={isLoading()}>
-                <div class="flex items-center justify-center h-48">
-                  <div class="flex flex-col items-center gap-3">
-                    <Spinner size="lg" />
-                    <p class="text-muted-foreground text-sm">Loading...</p>
+                <div class="widescreen-sidebar-loading">
+                  <LoadingSpinner size={50} inline={true} />
+                  <div class="text-muted-foreground mt-4">
+                    Loading personality...
                   </div>
                 </div>
               </Match>
