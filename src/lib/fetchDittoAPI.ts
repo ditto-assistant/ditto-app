@@ -77,7 +77,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
       console.error(
-        "[fetchDittoAPI] Zod validation failed:",
+        `"[fetchDittoAPI] Zod validation failed: for path ${resolvedUrl}`,
         z.treeifyError(parseResult.error)
       )
       return { err: `Invalid response: ${parseResult.error.message}` }
