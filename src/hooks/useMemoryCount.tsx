@@ -28,7 +28,7 @@ export function useMemoryCount(): MemoryCountData {
     schema: ConversationCountResponseSchema,
     staleTime: 5 * 1000, // 5 seconds (persisted to IndexedDB)
     refetchOnWindowFocus: false, // Don't refetch if data is cached
-    refetchOnMount: false,
+    refetchOnMount: true, // Always refetch on mount to avoid stale IndexedDB data
   })
 
   // Handle real-time updates by invalidating the query

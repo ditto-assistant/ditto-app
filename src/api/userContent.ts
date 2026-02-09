@@ -39,6 +39,8 @@ const DeleteConversationResponseSchema = z.object({
       kgPairDeleted: z.boolean(),
       subjectsOrphaned: z.number(),
       attachmentsClean: z.boolean(),
+      orphanPairsCleaned: z.number().optional().default(0),
+      orphanSubjectsCleaned: z.number().optional().default(0),
     })
     .optional(),
 })

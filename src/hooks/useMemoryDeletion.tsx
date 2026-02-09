@@ -42,37 +42,54 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       // Single v4 API call handles Firestore, attachments, and KG cleanup
       const result = await deleteConversation(docId)
 
-      if (!(result instanceof Error) && result.success) {
-        // Build success message with cleanup details
-        let successMessage = "Memory deleted"
-        const stats = result.cleanupStats
-        if (stats) {
-          const details: string[] = []
-          if (stats.firestoreDeleted) details.push("conversation")
-          if (stats.kgPairDeleted) details.push("knowledge graph")
-          if (stats.subjectsOrphaned > 0)
-            details.push(`${stats.subjectsOrphaned} orphaned subjects`)
-
-          if (details.length > 0) {
-            successMessage += ` (${details.join(", ")})`
-          }
+      if (result instanceof Error) {
+        toast.error(result.message, { id: toastId })
+        if (options.onError) {
+          options.onError(result)
         }
+        return
+      }
 
-        toast.success(successMessage, { id: toastId })
-
-        // Fire event to notify other parts of the app
-        dispatchMemoryUpdated({ memoryId: docId, action: "deleted" })
-
-        if (options.onSuccess) {
-          options.onSuccess(docId)
-        }
-      } else {
+      // Check if deletion succeeded overall
+      if (!result.success) {
         const errorMessage =
-          result instanceof Error ? result.message : "Failed to delete memory"
+          result.message ||
+          "Failed to delete memory. The conversation may still be visible."
         toast.error(errorMessage, { id: toastId })
         if (options.onError) {
           options.onError(result)
         }
+        return
+      }
+
+      // Build success message with cleanup details
+      // Note: success=true means the deletion completed (even if firestoreDeleted=false,
+      // which just means the Firestore doc was already gone). The backend returns
+      // success=false only for real Firestore failures.
+      const stats = result.cleanupStats
+      let successMessage = "Memory deleted"
+      if (stats) {
+        const details: string[] = []
+        if (stats.firestoreDeleted) details.push("conversation")
+        if (stats.kgPairDeleted) details.push("knowledge graph")
+        if (stats.subjectsOrphaned > 0)
+          details.push(`${stats.subjectsOrphaned} orphaned subjects`)
+        if (stats.orphanPairsCleaned && stats.orphanPairsCleaned > 0)
+          details.push(`${stats.orphanPairsCleaned} stale pairs cleaned`)
+        if (stats.orphanSubjectsCleaned && stats.orphanSubjectsCleaned > 0)
+          details.push(`${stats.orphanSubjectsCleaned} stale subjects cleaned`)
+
+        if (details.length > 0) {
+          successMessage += ` (${details.join(", ")})`
+        }
+      }
+      toast.success(successMessage, { id: toastId })
+
+      // Fire event to notify other parts of the app
+      dispatchMemoryUpdated({ memoryId: docId, action: "deleted" })
+
+      if (options.onSuccess) {
+        options.onSuccess(docId)
       }
     } catch (error) {
       console.error("Error deleting memory:", error)

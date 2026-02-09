@@ -1,9 +1,11 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/solid-query"
+import { createEffect } from "solid-js"
 import { getTopSubjects } from "@/api/kg"
+import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { Subject } from "@/types/common"
 import { useAuth } from "./useAuth"
 
-const ONE_HOUR_MS = 1000 * 60 * 60
+const FIVE_MINUTES_MS = 1000 * 60 * 5
 const PAGE_SIZE = 15
 
 export interface TopSubjectsResult {
@@ -61,12 +63,26 @@ export function useTopSubjects(): TopSubjectsResult {
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset,
     enabled: !!user()?.uid,
-    staleTime: ONE_HOUR_MS,
-    gcTime: ONE_HOUR_MS,
-    refetchOnMount: false,
+    staleTime: FIVE_MINUTES_MS,
+    gcTime: FIVE_MINUTES_MS,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   }))
+
+  // Listen for memory updates (deletions) and invalidate subjects query
+  // When memories are deleted, orphaned subjects are cleaned up, so we need to refresh
+  createEffect(() => {
+    const handleMemoryUpdate = () => {
+      queryClient.invalidateQueries({
+        queryKey: ["top-subjects", user()?.uid],
+      })
+    }
+
+    if (user()?.uid) {
+      return onMemoryUpdated(handleMemoryUpdate)
+    }
+  })
 
   const updateSubjectInCache = (
     subjectId: string,
