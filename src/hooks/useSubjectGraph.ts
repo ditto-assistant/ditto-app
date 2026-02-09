@@ -46,11 +46,6 @@ export function useSubjectGraph(limit = 7): UseSubjectGraphResult {
   // Clear and refetch graph data when memories are created or deleted
   createEffect(() => {
     const handleMemoryUpdate = () => {
-      // Remove cached data immediately so stale graph doesn't persist,
-      // then invalidate to trigger a fresh refetch
-      queryClient.removeQueries({
-        queryKey: subjectGraphKeys.all,
-      })
       queryClient.invalidateQueries({
         queryKey: subjectGraphKeys.all,
       })
