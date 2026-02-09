@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import tailwindcss from "@tailwindcss/vite"
 import { resolve } from "path"
+import solidGrab from "solid-grab/vite"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "vite-plugin-solid"
 import { defineConfig } from "vitest/config"
@@ -22,6 +23,7 @@ export default defineConfig({
   },
   plugins: [
     tailwindcss(),
+    solidGrab(),
     solidPlugin(),
     VitePWA({
       registerType: "prompt",
