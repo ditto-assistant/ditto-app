@@ -8,8 +8,23 @@ on:
   workflow_dispatch:
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      runner: ${{ steps.runner.outputs.use-runner }}
+    steps:
+      - name: Select runner
+        id: runner
+        uses: mikehardy/runner-fallback-action@v1
+        with:
+          primary-runner: mac-runner
+          fallback-runner: blacksmith-4vcpu-ubuntu-2404
+          fallback-on-error: true
+          github-token: ${{ secrets.RUNNER_TOKEN }}
+
   biome:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    needs: preflight
+    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
 
     steps:
       - name: Checkout
@@ -26,7 +41,8 @@ jobs:
         run: ./scripts/run-tool.ts biome check
 
   knip:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    needs: preflight
+    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
 
     steps:
       - name: Checkout
@@ -46,7 +62,8 @@ jobs:
         run: bun run knip
 
   typecheck:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    needs: preflight
+    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
 
     steps:
       - name: Checkout
@@ -66,7 +83,8 @@ jobs:
         run: bun typecheck
 
   test:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    needs: preflight
+    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
 
     steps:
       - name: Checkout
