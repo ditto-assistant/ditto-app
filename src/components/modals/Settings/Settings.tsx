@@ -2,6 +2,7 @@
 import { deleteUser, getAuth } from "firebase/auth"
 import {
   Crown,
+  KeyRound,
   MemoryStick,
   Settings as SettingsIcon,
   Skull,
@@ -12,6 +13,7 @@ import { toast } from "sonner-solid"
 import { deleteUserAccount } from "@/api/userContent"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
+import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
 // Settings Components
@@ -167,7 +169,12 @@ export default function Settings() {
       content: <MemoryControlsModal />,
       icon: <MemoryStick size={16} />,
     },
-
+    {
+      id: "mcp",
+      label: "MCP",
+      content: <MCPKeysTabContent />,
+      icon: <KeyRound size={16} />,
+    },
     {
       id: "danger",
       label: "Danger Zone",
