@@ -8,8 +8,23 @@ on:
     branches:
       - main
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      runner: ${{ steps.runner.outputs.use-runner }}
+    steps:
+      - name: Select runner
+        id: runner
+        uses: mikehardy/runner-fallback-action@v1
+        with:
+          primary-runner: mac-runner
+          fallback-runner: blacksmith-8vcpu-ubuntu-2404
+          fallback-on-error: true
+          github-token: ${{ secrets.RUNNER_TOKEN }}
+
   build_and_deploy:
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    needs: preflight
+    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
@@ -35,4 +50,3 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           channelId: live
           projectId: ditto-app-dev
-
