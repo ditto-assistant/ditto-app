@@ -61,12 +61,17 @@ export default function ComposeModal() {
     onCleanup(() => window.removeEventListener("keydown", handleKeyDown))
   })
 
-  // Focus the textarea when the modal opens
+  // Focus the textarea when the modal opens and place cursor at the end
   createEffect(() => {
     if (isOpen() && textAreaRef) {
       // Small delay to ensure modal is fully rendered
       setTimeout(() => {
-        textAreaRef?.focus()
+        if (textAreaRef) {
+          textAreaRef.focus()
+          // Move cursor to end of existing text
+          const length = textAreaRef.value.length
+          textAreaRef.setSelectionRange(length, length)
+        }
       }, 50)
     }
   })
