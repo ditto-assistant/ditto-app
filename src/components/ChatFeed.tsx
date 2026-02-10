@@ -18,6 +18,7 @@ import {
   type StreamingAssistant,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
+import { useFirstLoginWelcome } from "@/hooks/useFirstLoginWelcome"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
@@ -38,6 +39,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
+
+  // First-login welcome message (temp solution for issue #681)
+  const hasMessages = createMemo(() => messages().length > 0)
+  const { welcomeMessage } = useFirstLoginWelcome(hasMessages)
 
   // Scroll preservation for "Load more messages" pagination
   // Captures scroll state before fetch, restores after content loads
@@ -138,12 +143,23 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   // With normal column flow, we need to reverse messages for display
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
-  const displayMessages = createMemo(() => messages().slice().reverse())
+  // If no real messages exist, show welcome message instead
+  const displayMessages = createMemo(() => {
+    const realMessages = messages()
+    if (realMessages.length > 0) {
+      return realMessages.slice().reverse()
+    }
+    // Show welcome message for first-time users
+    const welcome = welcomeMessage()
+    return welcome ? [welcome] : []
+  })
 
   const isLoading = createMemo(
     () => isAuthLoading() || conversationHistory.isLoading
   )
-  const hasContent = createMemo(() => messages().length > 0)
+  const hasContent = createMemo(
+    () => messages().length > 0 || welcomeMessage() !== null
+  )
 
   const handleShowMemories = (message: Memory) => {
     try {
