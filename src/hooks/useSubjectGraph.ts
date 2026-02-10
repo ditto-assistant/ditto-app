@@ -1,5 +1,7 @@
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { createEffect } from "solid-js"
 import { getTopMemorySubjects, TopMemorySubjectsResponse } from "@/api/memories"
+import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { useAuth } from "./useAuth"
 
 // Query keys for consistent caching
@@ -9,7 +11,7 @@ export const subjectGraphKeys = {
     [...subjectGraphKeys.all, "data", userID, limit] as const,
 }
 
-const TEN_MINUTES_MS = 1000 * 60 * 10
+const FIVE_MINUTES_MS = 1000 * 60 * 5
 
 interface UseSubjectGraphResult {
   data: TopMemorySubjectsResponse | null
@@ -28,6 +30,7 @@ interface UseSubjectGraphResult {
  */
 export function useSubjectGraph(limit = 7): UseSubjectGraphResult {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
 
   const query = useQuery(() => ({
     queryKey: subjectGraphKeys.graph(user()?.uid ?? "", limit),
@@ -35,9 +38,23 @@ export function useSubjectGraph(limit = 7): UseSubjectGraphResult {
       return await getTopMemorySubjects({ limit })
     },
     enabled: !!user()?.uid,
-    staleTime: TEN_MINUTES_MS,
-    gcTime: TEN_MINUTES_MS,
+    staleTime: FIVE_MINUTES_MS,
+    gcTime: FIVE_MINUTES_MS,
+    refetchOnMount: true,
   }))
+
+  // Clear and refetch graph data when memories are created or deleted
+  createEffect(() => {
+    const handleMemoryUpdate = () => {
+      queryClient.invalidateQueries({
+        queryKey: subjectGraphKeys.all,
+      })
+    }
+
+    if (user()?.uid) {
+      return onMemoryUpdated(handleMemoryUpdate)
+    }
+  })
 
   return {
     get data() {

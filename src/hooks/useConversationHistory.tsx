@@ -27,9 +27,10 @@ import {
 import { useAuth } from "./useAuth"
 
 // Zod schema for conversation list response
+// Note: nextCursor uses omitempty in Go, so it's omitted when empty (no more pages)
 export const ConversationResponseSchema = z.object({
   items: z.array(MemorySchema),
-  nextCursor: z.string(),
+  nextCursor: z.string().optional().default(""),
 })
 type ConversationResponse = z.infer<typeof ConversationResponseSchema>
 
