@@ -145,9 +145,9 @@ const SetupInstructions: Component = () => {
   return (
     <Card>
       <CardHeader
-      class="cursor-pointer"
-      onClick={() => setExpanded(!expanded())}
-    >
+        class="cursor-pointer"
+        onClick={() => setExpanded(!expanded())}
+      >
         <CardTitle class="text-sm flex items-center justify-between">
           <span>Setup Instructions</span>
           <span
@@ -165,11 +165,11 @@ const SetupInstructions: Component = () => {
           <div>
             <h4 class="text-sm font-medium mb-2">Cursor IDE</h4>
             <p class="text-xs text-muted-foreground mb-2">
-                Add the following to your{" "}
-                <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code>:
+              Add the following to your{" "}
+              <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code>:
             </p>
-              <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
-                {`{
+            <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
+              {`{
   "mcpServers": {
     "ditto": {
       "url": "https://api.heyditto.ai/mcp",
@@ -187,7 +187,7 @@ const SetupInstructions: Component = () => {
               Or set the key as an environment variable:
             </p>
             <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
-                {`export DITTO_API_KEY="your_api_key_here"`}
+              {`export DITTO_API_KEY="your_api_key_here"`}
             </pre>
           </div>
         </CardContent>
