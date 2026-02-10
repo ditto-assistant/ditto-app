@@ -107,7 +107,8 @@ export default function DeviceAuth() {
                 <div>
                   <h3 class="text-lg font-semibold">Verification Failed</h3>
                   <p class="text-sm text-muted-foreground mt-1">
-                    {errorMessage() || "The code may have expired. Please try again."}
+                    {errorMessage() ||
+                      "The code may have expired. Please try again."}
                   </p>
                 </div>
                 <Button
@@ -124,13 +125,12 @@ export default function DeviceAuth() {
             </Match>
 
             {/* Input State (idle or verifying) */}
-            <Match when={verifyState() === "idle" || verifyState() === "verifying"}>
+            <Match
+              when={verifyState() === "idle" || verifyState() === "verifying"}
+            >
               <form onSubmit={handleSubmit} class="space-y-6">
                 <div class="space-y-2">
-                  <label
-                    for="device-code"
-                    class="text-sm font-medium"
-                  >
+                    <label for="device-code" class="text-sm font-medium">
                     Device Code
                   </label>
                   <Input

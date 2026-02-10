@@ -1,12 +1,5 @@
 import { Check, ClipboardCopy, Key, Plus, Trash2, X } from "lucide-solid"
-import {
-  Component,
-  createSignal,
-  For,
-  Match,
-  Show,
-  Switch,
-} from "solid-js"
+import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
 import { toast } from "sonner-solid"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import { Button } from "@/components/ui/button"
@@ -14,12 +7,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useCreateMCPKey,
   useMCPKeysList,
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { cn } from "@/lib/utils"
 
 function formatDate(date: Date): string {
@@ -151,7 +144,10 @@ const SetupInstructions: Component = () => {
 
   return (
     <Card>
-      <CardHeader class="cursor-pointer" onClick={() => setExpanded(!expanded())}>
+      <CardHeader
+      class="cursor-pointer"
+      onClick={() => setExpanded(!expanded())}
+    >
         <CardTitle class="text-sm flex items-center justify-between">
           <span>Setup Instructions</span>
           <span
@@ -169,10 +165,11 @@ const SetupInstructions: Component = () => {
           <div>
             <h4 class="text-sm font-medium mb-2">Cursor IDE</h4>
             <p class="text-xs text-muted-foreground mb-2">
-              Add the following to your <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code>:
+                Add the following to your{" "}
+                <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code>:
             </p>
-            <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
-{`{
+              <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
+                {`{
   "mcpServers": {
     "ditto": {
       "url": "https://api.heyditto.ai/mcp",
@@ -190,7 +187,7 @@ const SetupInstructions: Component = () => {
               Or set the key as an environment variable:
             </p>
             <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
-{`export DITTO_API_KEY="your_api_key_here"`}
+                {`export DITTO_API_KEY="your_api_key_here"`}
             </pre>
           </div>
         </CardContent>
@@ -208,7 +205,9 @@ const MCPKeysTabContent: Component = () => {
 
   const [newKeyName, setNewKeyName] = createSignal("")
   const [showCreateForm, setShowCreateForm] = createSignal(false)
-  const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(null)
+  const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
+    null
+  )
 
   const activeKeys = () => {
     if (keysQuery.isLoading) return []
@@ -268,9 +267,9 @@ const MCPKeysTabContent: Component = () => {
             </CardHeader>
             <CardContent>
               <p class="text-sm text-muted-foreground">
-                API keys allow MCP clients like Cursor, Claude Desktop, and other
-                tools to access your Ditto memories. Each key provides full
-                read access to your memory network.
+                API keys allow MCP clients like Cursor, Claude Desktop, and
+                other tools to access your Ditto memories. Each key provides
+                full read access to your memory network.
               </p>
             </CardContent>
           </Card>
@@ -335,10 +334,7 @@ const MCPKeysTabContent: Component = () => {
                     size="sm"
                     disabled={createKeyMutation.isPending}
                   >
-                    <Show
-                      when={createKeyMutation.isPending}
-                      fallback="Create"
-                    >
+                    <Show when={createKeyMutation.isPending} fallback="Create">
                       Creating...
                     </Show>
                   </Button>
@@ -363,10 +359,7 @@ const MCPKeysTabContent: Component = () => {
                 <div class="space-y-2">
                   <For each={activeKeys()}>
                     {(keyItem) => (
-                      <KeyRow
-                        keyItem={keyItem}
-                        onRevoke={handleRevokeKey}
-                      />
+                      <KeyRow keyItem={keyItem} onRevoke={handleRevokeKey} />
                     )}
                   </For>
                 </div>

@@ -41,9 +41,7 @@ export type MCPAPIKeyListResponse = z.infer<typeof MCPAPIKeyListResponseSchema>
 
 // --- API Functions ---
 
-export function createMCPKey(
-  name?: string
-): Promise<Result<MCPAPIKey>> {
+export function createMCPKey(name?: string): Promise<Result<MCPAPIKey>> {
   return fetchDittoAPI("/api/v2/mcp/keys", MCPAPIKeySchema, {
     method: "POST",
     body: name ? { name } : undefined,
