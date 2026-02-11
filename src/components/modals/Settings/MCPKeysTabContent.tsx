@@ -139,8 +139,66 @@ const KeyRow: Component<{
   )
 }
 
+const CodeBlock: Component<{ code: string; label?: string }> = (props) => {
+  const [copied, setCopied] = createSignal(false)
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(props.code)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // Silent fail - the icon animation provides feedback
+    }
+  }
+
+  return (
+    <div class="relative group">
+      <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
+        {props.code}
+      </pre>
+      <Button
+        variant="ghost"
+        size="sm"
+        class="absolute top-2 right-2 h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
+        onClick={handleCopy}
+        aria-label={props.label || "Copy code"}
+      >
+        <Show when={copied()} fallback={<ClipboardCopy class="h-3.5 w-3.5" />}>
+          <Check class="h-3.5 w-3.5 text-green-500" />
+        </Show>
+      </Button>
+    </div>
+  )
+}
+
 const SetupInstructions: Component = () => {
   const [expanded, setExpanded] = createSignal(false)
+
+  const cursorConfig = `{
+  "mcpServers": {
+    "ditto": {
+      "url": "https://api.heyditto.ai/mcp/sse",
+      "headers": {
+        "Authorization": "Bearer YOUR_API_KEY"
+      }
+    }
+  }
+}`
+
+  const antigravityConfig = `{
+  "mcpServers": {
+    "ditto": {
+      "serverUrl": "https://api.heyditto.ai/mcp/sse",
+      "headers": {
+        "Authorization": "Bearer YOUR_API_KEY"
+      }
+    }
+  }
+}`
+
+  const claudeCodeCommand = `claude mcp add --transport http ditto https://api.heyditto.ai/mcp/sse \\
+  --header "Authorization: Bearer YOUR_API_KEY"`
 
   return (
     <Card>
@@ -161,34 +219,65 @@ const SetupInstructions: Component = () => {
         </CardTitle>
       </CardHeader>
       <Show when={expanded()}>
-        <CardContent class="space-y-4">
-          <div>
-            <h4 class="text-sm font-medium mb-2">Cursor IDE</h4>
-            <p class="text-xs text-muted-foreground mb-2">
-              Add the following to your{" "}
-              <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code>:
+        <CardContent class="space-y-6">
+          {/* Claude Code */}
+          <div class="space-y-2">
+            <h4 class="text-sm font-medium">Claude Code</h4>
+            <p class="text-xs text-muted-foreground">
+              Run this command in your terminal:{" "}
+              <a
+                href="https://code.claude.com/docs/en/mcp"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="underline hover:text-primary"
+              >
+                (full guide)
+              </a>
             </p>
-            <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
-              {`{
-  "mcpServers": {
-    "ditto": {
-      "url": "https://api.heyditto.ai/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_API_KEY"
-      }
-    }
-  }
-}`}
-            </pre>
+            <CodeBlock
+              code={claudeCodeCommand}
+              label="Copy Claude Code command"
+            />
           </div>
-          <div>
-            <h4 class="text-sm font-medium mb-2">Environment Variable</h4>
-            <p class="text-xs text-muted-foreground mb-2">
-              Or set the key as an environment variable:
+
+          {/* Cursor / Claude Desktop */}
+          <div class="space-y-2">
+            <h4 class="text-sm font-medium">Cursor / Claude Desktop</h4>
+            <p class="text-xs text-muted-foreground">
+              Add to{" "}
+              <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code> or
+              Claude Desktop config:
             </p>
-            <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
-              {`export DITTO_API_KEY="your_api_key_here"`}
-            </pre>
+            <CodeBlock code={cursorConfig} label="Copy Cursor configuration" />
+          </div>
+
+          {/* Antigravity */}
+          <div class="space-y-2">
+            <h4 class="text-sm font-medium">Antigravity IDE</h4>
+            <p class="text-xs text-muted-foreground">
+              Add to{" "}
+              <code class="bg-muted px-1 rounded">
+                ~/.gemini/antigravity/mcp_config.json
+              </code>{" "}
+              (uses <code class="bg-muted px-1 rounded">serverUrl</code>):
+            </p>
+            <CodeBlock
+              code={antigravityConfig}
+              label="Copy Antigravity configuration"
+            />
+          </div>
+
+          {/* Setup Steps */}
+          <div class="space-y-2">
+            <h4 class="text-sm font-medium">Next Steps</h4>
+            <ol class="text-xs text-muted-foreground space-y-1 list-decimal list-inside">
+              <li>Copy the appropriate configuration for your IDE</li>
+              <li>
+                Replace <code class="bg-muted px-1 rounded">YOUR_API_KEY</code>{" "}
+                with your actual key
+              </li>
+              <li>Restart your IDE to connect</li>
+            </ol>
           </div>
         </CardContent>
       </Show>

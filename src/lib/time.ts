@@ -10,29 +10,40 @@ export function getUserTimezoneOffset(): number {
 
 /**
  * Format timestamp for display in chat messages
- * Shows different formats based on how recent the timestamp is:
- * - Less than 24 hours: time only (HH:MM)
- * - Less than 7 days: weekday + time
+ * Shows different formats based on when the message was sent:
+ * - Sent today (same calendar day): time only (HH:MM)
+ * - Sent within last 7 days: weekday + time
  * - Older: month/day + time
  */
 export function formatChatTimestamp(timestamp: number | Date): string {
   const date = timestamp instanceof Date ? timestamp : new Date(timestamp)
   const now = new Date()
-  const diffInHours = Math.abs(now.getTime() - date.getTime()) / 36e5
 
-  if (diffInHours < 24) {
+  // Check if message was sent today (same calendar day)
+  const isToday =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear()
+
+  if (isToday) {
+    // Today: show time only
     return date.toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
     })
-  } else if (diffInHours < 168) {
-    // 7 days
+  }
+
+  // Check if within last 7 days
+  const diffInHours = Math.abs(now.getTime() - date.getTime()) / 36e5
+  if (diffInHours < 168) {
+    // Within 7 days: show weekday + time
     return (
       date.toLocaleDateString([], { weekday: "short" }) +
       " " +
       date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     )
   } else {
+    // Older: show month/day + time
     return (
       date.toLocaleDateString([], { month: "short", day: "numeric" }) +
       " " +
