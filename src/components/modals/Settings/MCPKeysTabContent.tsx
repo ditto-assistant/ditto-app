@@ -146,10 +146,9 @@ const CodeBlock: Component<{ code: string; label?: string }> = (props) => {
     try {
       await navigator.clipboard.writeText(props.code)
       setCopied(true)
-      toast.success("Copied to clipboard")
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      toast.error("Failed to copy")
+      // Silent fail - the icon animation provides feedback
     }
   }
 
