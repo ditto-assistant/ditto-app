@@ -200,7 +200,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
 }`
 
   const claudeCodeCommand =
-    () => `claude mcp add --transport http ditto https://api.heyditto.ai/mcp/sse \\
+    () => `claude mcp add --transport sse ditto https://api.heyditto.ai/mcp/sse \\
   --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
 
   return (
