@@ -176,25 +176,12 @@ const CodeBlock: Component<{ code: string; label?: string }> = (props) => {
 const SetupInstructions: Component = () => {
   const [expanded, setExpanded] = createSignal(false)
 
-  const sseConfig = `{
+  const mcpConfig = `{
   "mcpServers": {
     "ditto": {
       "url": "https://api.heyditto.ai/mcp/sse",
       "headers": {
         "Authorization": "Bearer YOUR_API_KEY"
-      }
-    }
-  }
-}`
-
-  const stdioConfig = `{
-  "mcpServers": {
-    "ditto": {
-      "type": "stdio",
-      "command": "bun",
-      "args": ["run", "/path/to/ditto-app/mcp-server.ts"],
-      "env": {
-        "DITTO_API_KEY": "YOUR_API_KEY"
       }
     }
   }
@@ -219,32 +206,22 @@ const SetupInstructions: Component = () => {
         </CardTitle>
       </CardHeader>
       <Show when={expanded()}>
-        <CardContent class="space-y-6">
-          {/* SSE Mode */}
+        <CardContent class="space-y-4">
           <div class="space-y-2">
-            <h4 class="text-sm font-medium">SSE Mode (Recommended)</h4>
+            <h4 class="text-sm font-medium">MCP Configuration</h4>
             <p class="text-xs text-muted-foreground">
-              Best for production use. Add to your MCP client config (e.g.{" "}
+              Add to your MCP client config (e.g.{" "}
               <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code> or
               Claude Desktop):
             </p>
-            <CodeBlock code={sseConfig} label="Copy SSE configuration" />
-          </div>
-
-          {/* stdio Mode */}
-          <div class="space-y-2">
-            <h4 class="text-sm font-medium">stdio Mode (Local Development)</h4>
-            <p class="text-xs text-muted-foreground">
-              For local development. Requires cloning the repository:
-            </p>
-            <CodeBlock code={stdioConfig} label="Copy stdio configuration" />
+            <CodeBlock code={mcpConfig} label="Copy MCP configuration" />
           </div>
 
           {/* Setup Steps */}
           <div class="space-y-2">
             <h4 class="text-sm font-medium">Next Steps</h4>
             <ol class="text-xs text-muted-foreground space-y-1 list-decimal list-inside">
-              <li>Copy one of the configurations above</li>
+              <li>Copy the configuration above</li>
               <li>Replace <code class="bg-muted px-1 rounded">YOUR_API_KEY</code> with your actual key</li>
               <li>Restart your MCP client to connect</li>
             </ol>
