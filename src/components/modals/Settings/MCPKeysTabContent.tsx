@@ -176,10 +176,21 @@ const CodeBlock: Component<{ code: string; label?: string }> = (props) => {
 const SetupInstructions: Component = () => {
   const [expanded, setExpanded] = createSignal(false)
 
-  const mcpConfig = `{
+  const cursorConfig = `{
   "mcpServers": {
     "ditto": {
       "url": "https://api.heyditto.ai/mcp/sse",
+      "headers": {
+        "Authorization": "Bearer YOUR_API_KEY"
+      }
+    }
+  }
+}`
+
+  const antigravityConfig = `{
+  "mcpServers": {
+    "ditto": {
+      "serverUrl": "https://api.heyditto.ai/mcp/sse",
       "headers": {
         "Authorization": "Bearer YOUR_API_KEY"
       }
@@ -206,24 +217,36 @@ const SetupInstructions: Component = () => {
         </CardTitle>
       </CardHeader>
       <Show when={expanded()}>
-        <CardContent class="space-y-4">
+        <CardContent class="space-y-6">
+          {/* Cursor / Claude Desktop */}
           <div class="space-y-2">
-            <h4 class="text-sm font-medium">MCP Configuration</h4>
+            <h4 class="text-sm font-medium">Cursor / Claude Desktop</h4>
             <p class="text-xs text-muted-foreground">
-              Add to your MCP client config (e.g.{" "}
+              Add to{" "}
               <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code> or
-              Claude Desktop):
+              Claude Desktop config:
             </p>
-            <CodeBlock code={mcpConfig} label="Copy MCP configuration" />
+            <CodeBlock code={cursorConfig} label="Copy Cursor configuration" />
+          </div>
+
+          {/* Antigravity */}
+          <div class="space-y-2">
+            <h4 class="text-sm font-medium">Antigravity IDE</h4>
+            <p class="text-xs text-muted-foreground">
+              Add to{" "}
+              <code class="bg-muted px-1 rounded">~/.gemini/antigravity/mcp_config.json</code>{" "}
+              (note: uses <code class="bg-muted px-1 rounded">serverUrl</code> instead of <code class="bg-muted px-1 rounded">url</code>):
+            </p>
+            <CodeBlock code={antigravityConfig} label="Copy Antigravity configuration" />
           </div>
 
           {/* Setup Steps */}
           <div class="space-y-2">
             <h4 class="text-sm font-medium">Next Steps</h4>
             <ol class="text-xs text-muted-foreground space-y-1 list-decimal list-inside">
-              <li>Copy the configuration above</li>
+              <li>Copy the appropriate configuration for your IDE</li>
               <li>Replace <code class="bg-muted px-1 rounded">YOUR_API_KEY</code> with your actual key</li>
-              <li>Restart your MCP client to connect</li>
+              <li>Restart your IDE to connect</li>
             </ol>
           </div>
         </CardContent>
