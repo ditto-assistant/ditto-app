@@ -172,20 +172,32 @@ function highlightCode(code: string, lang: "json" | "bash"): string {
       ) // Booleans/null
       .replace(/([{}[\],])/g, '<span class="text-gray-500">$1</span>') // Punctuation
   } else if (lang === "bash") {
-    return code
+    // For bash, highlight URLs first to prevent fragmenting them
+    // Use placeholder to protect URLs from subsequent replacements
+    const urlPlaceholders: string[] = []
+    let processed = code.replace(/(https?:\/\/[^\s\\]+)/g, (match) => {
+      const placeholder = `__URL_${urlPlaceholders.length}__`
+      urlPlaceholders.push(`<span class="text-green-400">${match}</span>`)
+      return placeholder
+    })
+
+    // Apply other syntax highlighting
+    processed = processed
       .replace(
         /(claude|mcp|add|--transport|--header)/g,
         '<span class="text-blue-400">$1</span>'
       ) // Commands and flags
-      .replace(/(sse|ditto|http)/g, '<span class="text-purple-400">$1</span>') // Keywords
-      .replace(
-        /(https?:\/\/[^\s\\]+)/g,
-        '<span class="text-green-400">$1</span>'
-      ) // URLs
       .replace(
         /(Bearer|Authorization)/g,
         '<span class="text-yellow-400">$1</span>'
       ) // Auth keywords
+
+    // Restore URL placeholders with their highlighted versions
+    urlPlaceholders.forEach((highlighted, index) => {
+      processed = processed.replace(`__URL_${index}__`, highlighted)
+    })
+
+    return processed
   }
   return code
 }
