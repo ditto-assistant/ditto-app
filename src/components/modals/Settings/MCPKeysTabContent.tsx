@@ -166,14 +166,26 @@ function highlightCode(code: string, lang: "json" | "bash"): string {
     return code
       .replace(/"([^"]+)":/g, '<span class="text-blue-400">"$1"</span>:') // Keys
       .replace(/:\s*"([^"]*)"/g, ': <span class="text-green-400">"$1"</span>') // String values
-      .replace(/:\s*(true|false|null)/g, ': <span class="text-purple-400">$1</span>') // Booleans/null
+      .replace(
+        /:\s*(true|false|null)/g,
+        ': <span class="text-purple-400">$1</span>'
+      ) // Booleans/null
       .replace(/([{}[\],])/g, '<span class="text-gray-500">$1</span>') // Punctuation
   } else if (lang === "bash") {
     return code
-      .replace(/(claude|mcp|add|--transport|--header)/g, '<span class="text-blue-400">$1</span>') // Commands and flags
+      .replace(
+        /(claude|mcp|add|--transport|--header)/g,
+        '<span class="text-blue-400">$1</span>'
+      ) // Commands and flags
       .replace(/(sse|ditto|http)/g, '<span class="text-purple-400">$1</span>') // Keywords
-      .replace(/(https?:\/\/[^\s\\]+)/g, '<span class="text-green-400">$1</span>') // URLs
-      .replace(/(Bearer|Authorization)/g, '<span class="text-yellow-400">$1</span>') // Auth keywords
+      .replace(
+        /(https?:\/\/[^\s\\]+)/g,
+        '<span class="text-green-400">$1</span>'
+      ) // URLs
+      .replace(
+        /(Bearer|Authorization)/g,
+        '<span class="text-yellow-400">$1</span>'
+      ) // Auth keywords
   }
   return code
 }
@@ -205,10 +217,7 @@ const CodeBlock: Component<{
   return (
     <div class="relative group">
       <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
-        <Show
-          when={props.lang}
-          fallback={<span>{props.code}</span>}
-        >
+        <Show when={props.lang} fallback={<span>{props.code}</span>}>
           <code innerHTML={highlightedCode()} />
         </Show>
       </pre>
