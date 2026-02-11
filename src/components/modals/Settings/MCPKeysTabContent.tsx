@@ -172,33 +172,36 @@ const CodeBlock: Component<{ code: string; label?: string }> = (props) => {
   )
 }
 
-const SetupInstructions: Component = () => {
+const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
   const [expanded, setExpanded] = createSignal(false)
 
-  const cursorConfig = `{
+  const apiKeyPlaceholder = () => props.apiKey || "YOUR_API_KEY"
+
+  const cursorConfig = () => `{
   "mcpServers": {
     "ditto": {
       "url": "https://api.heyditto.ai/mcp/sse",
       "headers": {
-        "Authorization": "Bearer YOUR_API_KEY"
+        "Authorization": "Bearer ${apiKeyPlaceholder()}"
       }
     }
   }
 }`
 
-  const antigravityConfig = `{
+  const antigravityConfig = () => `{
   "mcpServers": {
     "ditto": {
       "serverUrl": "https://api.heyditto.ai/mcp/sse",
       "headers": {
-        "Authorization": "Bearer YOUR_API_KEY"
+        "Authorization": "Bearer ${apiKeyPlaceholder()}"
       }
     }
   }
 }`
 
-  const claudeCodeCommand = `claude mcp add --transport http ditto https://api.heyditto.ai/mcp/sse \\
-  --header "Authorization: Bearer YOUR_API_KEY"`
+  const claudeCodeCommand =
+    () => `claude mcp add --transport http ditto https://api.heyditto.ai/mcp/sse \\
+  --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
 
   return (
     <Card>
@@ -235,7 +238,7 @@ const SetupInstructions: Component = () => {
               </a>
             </p>
             <CodeBlock
-              code={claudeCodeCommand}
+              code={claudeCodeCommand()}
               label="Copy Claude Code command"
             />
           </div>
@@ -248,7 +251,10 @@ const SetupInstructions: Component = () => {
               <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code> or
               Claude Desktop config:
             </p>
-            <CodeBlock code={cursorConfig} label="Copy Cursor configuration" />
+            <CodeBlock
+              code={cursorConfig()}
+              label="Copy Cursor configuration"
+            />
           </div>
 
           {/* Antigravity */}
@@ -262,7 +268,7 @@ const SetupInstructions: Component = () => {
               (uses <code class="bg-muted px-1 rounded">serverUrl</code>):
             </p>
             <CodeBlock
-              code={antigravityConfig}
+              code={antigravityConfig()}
               label="Copy Antigravity configuration"
             />
           </div>
@@ -272,10 +278,13 @@ const SetupInstructions: Component = () => {
             <h4 class="text-sm font-medium">Next Steps</h4>
             <ol class="text-xs text-muted-foreground space-y-1 list-decimal list-inside">
               <li>Copy the appropriate configuration for your IDE</li>
-              <li>
-                Replace <code class="bg-muted px-1 rounded">YOUR_API_KEY</code>{" "}
-                with your actual key
-              </li>
+              <Show when={!props.apiKey}>
+                <li>
+                  Replace{" "}
+                  <code class="bg-muted px-1 rounded">YOUR_API_KEY</code> with
+                  your actual key
+                </li>
+              </Show>
               <li>Restart your IDE to connect</li>
             </ol>
           </div>
@@ -457,7 +466,7 @@ const MCPKeysTabContent: Component = () => {
           </Card>
 
           {/* Setup Instructions */}
-          <SetupInstructions />
+          <SetupInstructions apiKey={newlyCreatedKey() || undefined} />
         </div>
       </Match>
     </Switch>
