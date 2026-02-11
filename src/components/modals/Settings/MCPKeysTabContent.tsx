@@ -139,11 +139,26 @@ const KeyRow: Component<{
   )
 }
 
+const MODE = import.meta.env.MODE
+
 const MCP_URLS = {
   prod: "https://api.heyditto.ai/mcp",
   staging: "https://staging-api.heyditto.ai/mcp",
   local: "http://localhost:3400/mcp",
 } as const
+
+// Get the current environment's MCP URL
+function getCurrentMCPURL(): string {
+  switch (MODE) {
+    case "development":
+      return MCP_URLS.local
+    case "staging":
+      return MCP_URLS.staging
+    case "production":
+    default:
+      return MCP_URLS.prod
+  }
+}
 
 const CodeBlock: Component<{ code: string; label?: string }> = (props) => {
   const [copied, setCopied] = createSignal(false)
@@ -186,7 +201,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
   const cursorConfig = () => `{
   "mcpServers": {
     "ditto": {
-      "url": "https://api.heyditto.ai/mcp/sse",
+      "url": "${getCurrentMCPURL()}/sse",
       "headers": {
         "Authorization": "Bearer ${apiKeyPlaceholder()}"
       }
@@ -197,7 +212,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
   const antigravityConfig = () => `{
   "mcpServers": {
     "ditto": {
-      "serverUrl": "https://api.heyditto.ai/mcp/sse",
+      "serverUrl": "${getCurrentMCPURL()}/sse",
       "headers": {
         "Authorization": "Bearer ${apiKeyPlaceholder()}"
       }
@@ -206,7 +221,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
 }`
 
   const claudeCodeCommand =
-    () => `claude mcp add --transport http ditto https://api.heyditto.ai/mcp/sse \\
+    () => `claude mcp add --transport http ditto ${getCurrentMCPURL()}/sse \\
   --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
 
   return (
@@ -236,30 +251,10 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
               Use the full MCP URL including{" "}
               <code class="bg-muted px-1 rounded">/mcp</code> or{" "}
               <code class="bg-muted px-1 rounded">/mcp/sse</code>.
-              Environment-specific URLs:
             </p>
-            <table class="w-full text-xs border-collapse">
-              <thead>
-                <tr class="border-b">
-                  <th class="text-left py-2 font-medium">Environment</th>
-                  <th class="text-left py-2 font-medium">MCP URL</th>
-                </tr>
-              </thead>
-              <tbody class="text-muted-foreground">
-                <tr class="border-b">
-                  <td class="py-2">Prod</td>
-                  <td class="py-2 font-mono text-[11px]">{MCP_URLS.prod}</td>
-                </tr>
-                <tr class="border-b">
-                  <td class="py-2">Staging</td>
-                  <td class="py-2 font-mono text-[11px]">{MCP_URLS.staging}</td>
-                </tr>
-                <tr class="border-b">
-                  <td class="py-2">Local</td>
-                  <td class="py-2 font-mono text-[11px]">{MCP_URLS.local}</td>
-                </tr>
-              </tbody>
-            </table>
+            <div class="bg-muted px-3 py-2 rounded text-xs font-mono">
+              {getCurrentMCPURL()}
+            </div>
           </div>
 
           {/* Claude.ai OAuth */}
@@ -273,8 +268,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
               <li>Add custom connector</li>
               <li>
                 MCP URL:{" "}
-                <code class="bg-muted px-1 rounded">{MCP_URLS.prod}</code> (or
-                staging/local above)
+                <code class="bg-muted px-1 rounded">{getCurrentMCPURL()}</code>
               </li>
               <li>
                 Optional: Advanced settings for OAuth Client ID/Secret (only if
