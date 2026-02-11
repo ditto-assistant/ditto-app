@@ -190,6 +190,11 @@ function highlightCode(code: string, lang: "json" | "bash"): string {
   return code
 }
 
+// Highlight URL for display
+function highlightURL(url: string): string {
+  return `<span class="text-green-400">${url}</span>`
+}
+
 const CodeBlock: Component<{
   code: string
   label?: string
@@ -295,9 +300,10 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
               <code class="bg-muted px-1 rounded">/mcp</code> or{" "}
               <code class="bg-muted px-1 rounded">/mcp/sse</code>.
             </p>
-            <div class="bg-muted px-3 py-2 rounded text-xs font-mono">
-              {getCurrentMCPURL()}
-            </div>
+            <div
+              class="bg-muted px-3 py-2 rounded text-xs font-mono"
+              innerHTML={highlightURL(getCurrentMCPURL())}
+            />
           </div>
 
           {/* Claude.ai OAuth */}
