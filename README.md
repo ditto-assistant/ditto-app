@@ -120,6 +120,79 @@ bun lint            # Lint code
 bun test            # Run tests
 ```
 
+## 🔌 MCP Integration
+
+Ditto supports **Model Context Protocol (MCP)** integration, allowing you to use Ditto's memory and knowledge graph from Claude Desktop and other MCP-compatible clients.
+
+### Two Integration Modes
+
+Ditto supports two MCP connection modes:
+
+#### 1. SSE (Server-Sent Events) - Recommended
+
+Best for production use. Connects to Ditto's hosted API via HTTP/SSE.
+
+**Configuration:**
+
+```json
+{
+  "mcpServers": {
+    "ditto": {
+      "url": "https://api.heyditto.ai/mcp/sse",
+      "headers": {
+        "Authorization": "Bearer YOUR_API_KEY"
+      }
+    }
+  }
+}
+```
+
+**Setup Steps:**
+
+1. Get your MCP API key from [heyditto.ai/settings](https://heyditto.ai/settings)
+2. Add the configuration above to your MCP client settings
+3. Replace `YOUR_API_KEY` with your actual key
+
+#### 2. stdio (Standard I/O)
+
+Best for local development or when you want to run the MCP server locally.
+
+**Configuration:**
+
+```json
+{
+  "mcpServers": {
+    "ditto": {
+      "type": "stdio",
+      "command": "bun",
+      "args": ["run", "/path/to/ditto-app/mcp-server.ts"],
+      "env": {
+        "DITTO_API_KEY": "YOUR_API_KEY"
+      }
+    }
+  }
+}
+```
+
+**Setup Steps:**
+
+1. Clone this repository and run `bun install`
+2. Get your API key from [heyditto.ai/settings](https://heyditto.ai/settings)
+3. Add the configuration above to your MCP client settings
+4. Update `/path/to/ditto-app/mcp-server.ts` with the actual path
+5. Replace `YOUR_API_KEY` with your actual key
+
+### Available MCP Tools
+
+Once connected, you'll have access to:
+
+- **Memory Search** - Search your Ditto memories and knowledge graph
+- **Subject Lookup** - Query specific topics and their relationships
+- **Memory Creation** - Add new memories directly from your MCP client
+- **Knowledge Graph Navigation** - Explore connections between concepts
+
+For more details on MCP integration, visit our [documentation](https://heyditto.ai/docs/mcp).
+
 ## 📜 Licensing
 
 This project uses dual licensing:
