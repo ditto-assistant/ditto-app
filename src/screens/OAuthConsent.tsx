@@ -18,6 +18,7 @@ export default function OAuthConsent() {
     code_challenge?: string
     code_challenge_method?: string
     scope?: string
+    _api_base?: string
   }>()
   const { user, isLoading } = useAuth()
   const [consentState, setConsentState] = createSignal<ConsentState>("idle")
@@ -65,15 +66,18 @@ export default function OAuthConsent() {
     setConsentState("authorizing")
     setErrorMessage("")
 
-    const result = await createOAuthAuthorize({
-      client_id: clientId(),
-      redirect_uri: redirectUri(),
-      code_challenge: codeChallenge(),
-      code_challenge_method: codeChallengeMethod(),
-      response_type: responseType(),
-      scope: scope() || undefined,
-      state: state(),
-    })
+    const result = await createOAuthAuthorize(
+      {
+        client_id: clientId(),
+        redirect_uri: redirectUri(),
+        code_challenge: codeChallenge(),
+        code_challenge_method: codeChallengeMethod(),
+        response_type: responseType(),
+        scope: scope() || undefined,
+        state: state(),
+      },
+      searchParams._api_base
+    )
 
     if (result.err) {
       setConsentState("error")

@@ -21,14 +21,15 @@ export type OAuthAuthorizeRequest = {
 }
 
 export function createOAuthAuthorize(
-  req: OAuthAuthorizeRequest
+  req: OAuthAuthorizeRequest,
+  /** Override API base URL (e.g. https://staging-api.heyditto.ai for staging consent) */
+  apiBaseOverride?: string
 ): Promise<Result<OAuthAuthorizeResponse>> {
-  return fetchDittoAPI(
-    "/api/v2/oauth/authorize",
-    OAuthAuthorizeResponseSchema,
-    {
-      method: "POST",
-      body: req,
-    }
-  )
+  const url = apiBaseOverride
+    ? `${apiBaseOverride}/api/v2/oauth/authorize`
+    : "/api/v2/oauth/authorize"
+  return fetchDittoAPI(url, OAuthAuthorizeResponseSchema, {
+    method: "POST",
+    body: req,
+  })
 }
