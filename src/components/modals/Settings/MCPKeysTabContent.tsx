@@ -221,7 +221,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
 }`
 
   const claudeCodeCommand =
-    () => `claude mcp add --transport http ditto ${getCurrentMCPURL()}/sse \\
+    () => `claude mcp add --transport sse ditto ${getCurrentMCPURL()}/sse \\
   --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
 
   return (
