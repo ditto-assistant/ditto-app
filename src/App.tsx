@@ -66,6 +66,7 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
 const Login = lazy(() => import("@/components/Login"))
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
+const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 
 // Full skeleton modal for Settings which renders its own Modal internally
 const SettingsSkeletonModal = () => (
@@ -309,6 +310,18 @@ function App() {
                                               <DeviceAuth />
                                             </Layout>
                                           </AuthenticatedRoute>
+                                        </Suspense>
+                                      )}
+                                    />
+                                    <Route
+                                      path="/oauth/consent"
+                                      component={() => (
+                                        <Suspense
+                                          fallback={<FullScreenSpinner />}
+                                        >
+                                          <Layout class="oauth-consent-layout">
+                                            <OAuthConsent />
+                                          </Layout>
                                         </Suspense>
                                       )}
                                     />
