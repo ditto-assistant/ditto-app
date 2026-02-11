@@ -198,6 +198,9 @@ const SetupInstructions: Component = () => {
   }
 }`
 
+  const claudeCodeCommand = `claude mcp add --transport http ditto https://api.heyditto.ai/mcp/sse \\
+  --header "Authorization: Bearer YOUR_API_KEY"`
+
   return (
     <Card>
       <CardHeader
@@ -218,6 +221,26 @@ const SetupInstructions: Component = () => {
       </CardHeader>
       <Show when={expanded()}>
         <CardContent class="space-y-6">
+          {/* Claude Code */}
+          <div class="space-y-2">
+            <h4 class="text-sm font-medium">Claude Code</h4>
+            <p class="text-xs text-muted-foreground">
+              Run this command in your terminal:{" "}
+              <a
+                href="https://code.claude.com/docs/en/mcp"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="underline hover:text-primary"
+              >
+                (full guide)
+              </a>
+            </p>
+            <CodeBlock
+              code={claudeCodeCommand}
+              label="Copy Claude Code command"
+            />
+          </div>
+
           {/* Cursor / Claude Desktop */}
           <div class="space-y-2">
             <h4 class="text-sm font-medium">Cursor / Claude Desktop</h4>
@@ -234,10 +257,15 @@ const SetupInstructions: Component = () => {
             <h4 class="text-sm font-medium">Antigravity IDE</h4>
             <p class="text-xs text-muted-foreground">
               Add to{" "}
-              <code class="bg-muted px-1 rounded">~/.gemini/antigravity/mcp_config.json</code>{" "}
-              (note: uses <code class="bg-muted px-1 rounded">serverUrl</code> instead of <code class="bg-muted px-1 rounded">url</code>):
+              <code class="bg-muted px-1 rounded">
+                ~/.gemini/antigravity/mcp_config.json
+              </code>{" "}
+              (uses <code class="bg-muted px-1 rounded">serverUrl</code>):
             </p>
-            <CodeBlock code={antigravityConfig} label="Copy Antigravity configuration" />
+            <CodeBlock
+              code={antigravityConfig}
+              label="Copy Antigravity configuration"
+            />
           </div>
 
           {/* Setup Steps */}
@@ -245,7 +273,10 @@ const SetupInstructions: Component = () => {
             <h4 class="text-sm font-medium">Next Steps</h4>
             <ol class="text-xs text-muted-foreground space-y-1 list-decimal list-inside">
               <li>Copy the appropriate configuration for your IDE</li>
-              <li>Replace <code class="bg-muted px-1 rounded">YOUR_API_KEY</code> with your actual key</li>
+              <li>
+                Replace <code class="bg-muted px-1 rounded">YOUR_API_KEY</code>{" "}
+                with your actual key
+              </li>
               <li>Restart your IDE to connect</li>
             </ol>
           </div>
