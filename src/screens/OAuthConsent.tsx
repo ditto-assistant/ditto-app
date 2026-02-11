@@ -52,6 +52,14 @@ export default function OAuthConsent() {
     codeChallengeMethod() === "S256" &&
     responseType() === "code"
 
+  /** Returns a friendly display name for known client metadata URLs (e.g. Claude). */
+  const clientDisplayName = (id: string): string => {
+    if (id.endsWith("mcp-oauth-client-metadata") || id.includes("claude.ai")) {
+      return "Claude"
+    }
+    return id
+  }
+
   const handleAllow = async () => {
     if (!hasValidParams()) return
     setConsentState("authorizing")
@@ -99,7 +107,8 @@ export default function OAuthConsent() {
               when={hasValidParams()}
               fallback="Invalid or missing OAuth parameters."
             >
-              Allow <strong>{clientId()}</strong> to access your Ditto memories?
+              Allow <strong>{clientDisplayName(clientId())}</strong> to access
+              your Ditto memories?
             </Show>
           </p>
         </CardHeader>

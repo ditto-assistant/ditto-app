@@ -139,6 +139,12 @@ const KeyRow: Component<{
   )
 }
 
+const MCP_URLS = {
+  prod: "https://api.heyditto.ai/mcp",
+  staging: "https://staging-api.heyditto.ai/mcp",
+  local: "http://localhost:3400/mcp",
+} as const
+
 const CodeBlock: Component<{ code: string; label?: string }> = (props) => {
   const [copied, setCopied] = createSignal(false)
 
@@ -223,6 +229,61 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
       </CardHeader>
       <Show when={expanded()}>
         <CardContent class="space-y-6">
+          {/* MCP URL */}
+          <div class="space-y-2">
+            <h4 class="text-sm font-medium">MCP URL</h4>
+            <p class="text-xs text-muted-foreground">
+              Use the full MCP URL including{" "}
+              <code class="bg-muted px-1 rounded">/mcp</code> or{" "}
+              <code class="bg-muted px-1 rounded">/mcp/sse</code>.
+              Environment-specific URLs:
+            </p>
+            <table class="w-full text-xs border-collapse">
+              <thead>
+                <tr class="border-b">
+                  <th class="text-left py-2 font-medium">Environment</th>
+                  <th class="text-left py-2 font-medium">MCP URL</th>
+                </tr>
+              </thead>
+              <tbody class="text-muted-foreground">
+                <tr class="border-b">
+                  <td class="py-2">Prod</td>
+                  <td class="py-2 font-mono text-[11px]">{MCP_URLS.prod}</td>
+                </tr>
+                <tr class="border-b">
+                  <td class="py-2">Staging</td>
+                  <td class="py-2 font-mono text-[11px]">{MCP_URLS.staging}</td>
+                </tr>
+                <tr class="border-b">
+                  <td class="py-2">Local</td>
+                  <td class="py-2 font-mono text-[11px]">{MCP_URLS.local}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          {/* Claude.ai OAuth */}
+          <div class="space-y-2">
+            <h4 class="text-sm font-medium">Claude.ai (OAuth)</h4>
+            <p class="text-xs text-muted-foreground">
+              Connect via OAuth — no API key needed:
+            </p>
+            <ol class="text-xs text-muted-foreground list-decimal list-inside space-y-1">
+              <li>Go to Claude.ai → Settings → Connectors</li>
+              <li>Add custom connector</li>
+              <li>
+                MCP URL:{" "}
+                <code class="bg-muted px-1 rounded">{MCP_URLS.prod}</code> (or
+                staging/local above)
+              </li>
+              <li>
+                Optional: Advanced settings for OAuth Client ID/Secret (only if
+                pre-registered)
+              </li>
+              <li>Click Connect and complete sign-in</li>
+            </ol>
+          </div>
+
           {/* Claude Code */}
           <div class="space-y-2">
             <h4 class="text-sm font-medium">Claude Code</h4>
