@@ -160,7 +160,58 @@ function getCurrentMCPURL(): string {
   }
 }
 
-const CodeBlock: Component<{ code: string; label?: string }> = (props) => {
+// Simple syntax highlighter for JSON and bash
+function highlightCode(code: string, lang: "json" | "bash"): string {
+  if (lang === "json") {
+    return code
+      .replace(/"([^"]+)":/g, '<span class="text-blue-400">"$1"</span>:') // Keys
+      .replace(/:\s*"([^"]*)"/g, ': <span class="text-green-400">"$1"</span>') // String values
+      .replace(
+        /:\s*(true|false|null)/g,
+        ': <span class="text-purple-400">$1</span>'
+      ) // Booleans/null
+      .replace(/([{}[\],])/g, '<span class="text-gray-500">$1</span>') // Punctuation
+  } else if (lang === "bash") {
+    // For bash, highlight URLs first to prevent fragmenting them
+    // Use placeholder to protect URLs from subsequent replacements
+    const urlPlaceholders: string[] = []
+    let processed = code.replace(/(https?:\/\/[^\s\\]+)/g, (match) => {
+      const placeholder = `__URL_${urlPlaceholders.length}__`
+      urlPlaceholders.push(`<span class="text-green-400">${match}</span>`)
+      return placeholder
+    })
+
+    // Apply other syntax highlighting
+    processed = processed
+      .replace(
+        /(claude|mcp|add|--transport|--header)/g,
+        '<span class="text-blue-400">$1</span>'
+      ) // Commands and flags
+      .replace(
+        /(Bearer|Authorization)/g,
+        '<span class="text-yellow-400">$1</span>'
+      ) // Auth keywords
+
+    // Restore URL placeholders with their highlighted versions
+    urlPlaceholders.forEach((highlighted, index) => {
+      processed = processed.replace(`__URL_${index}__`, highlighted)
+    })
+
+    return processed
+  }
+  return code
+}
+
+// Highlight URL for display
+function highlightURL(url: string): string {
+  return `<span class="text-green-400">${url}</span>`
+}
+
+const CodeBlock: Component<{
+  code: string
+  label?: string
+  lang?: "json" | "bash"
+}> = (props) => {
   const [copied, setCopied] = createSignal(false)
 
   const handleCopy = async () => {
@@ -173,10 +224,19 @@ const CodeBlock: Component<{ code: string; label?: string }> = (props) => {
     }
   }
 
+  const highlightedCode = () => {
+    if (props.lang) {
+      return highlightCode(props.code, props.lang)
+    }
+    return props.code
+  }
+
   return (
     <div class="relative group">
       <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
-        {props.code}
+        <Show when={props.lang} fallback={<span>{props.code}</span>}>
+          <code innerHTML={highlightedCode()} />
+        </Show>
       </pre>
       <Button
         variant="ghost"
@@ -252,9 +312,10 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
               <code class="bg-muted px-1 rounded">/mcp</code> or{" "}
               <code class="bg-muted px-1 rounded">/mcp/sse</code>.
             </p>
-            <div class="bg-muted px-3 py-2 rounded text-xs font-mono">
-              {getCurrentMCPURL()}
-            </div>
+            <div
+              class="bg-muted px-3 py-2 rounded text-xs font-mono"
+              innerHTML={highlightURL(getCurrentMCPURL())}
+            />
           </div>
 
           {/* Claude.ai OAuth */}
@@ -295,6 +356,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
             <CodeBlock
               code={claudeCodeCommand()}
               label="Copy Claude Code command"
+              lang="bash"
             />
           </div>
 
@@ -309,6 +371,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
             <CodeBlock
               code={cursorConfig()}
               label="Copy Cursor configuration"
+              lang="json"
             />
           </div>
 
@@ -325,6 +388,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
             <CodeBlock
               code={antigravityConfig()}
               label="Copy Antigravity configuration"
+              lang="json"
             />
           </div>
 
