@@ -65,6 +65,7 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
 // Lazy load route components
 const Login = lazy(() => import("@/components/Login"))
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
+const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 
 // Full skeleton modal for Settings which renders its own Modal internally
 const SettingsSkeletonModal = () => (
@@ -295,6 +296,20 @@ function App() {
                                             <Login />
                                           </Suspense>
                                         </Layout>
+                                      )}
+                                    />
+                                    <Route
+                                      path="/device"
+                                      component={() => (
+                                        <Suspense
+                                          fallback={<FullScreenSpinner />}
+                                        >
+                                          <AuthenticatedRoute>
+                                            <Layout class="device-auth-layout">
+                                              <DeviceAuth />
+                                            </Layout>
+                                          </AuthenticatedRoute>
+                                        </Suspense>
                                       )}
                                     />
                                     <Route
