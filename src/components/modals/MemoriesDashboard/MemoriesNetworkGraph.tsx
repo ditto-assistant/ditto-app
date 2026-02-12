@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Search,
   Target,
+  Trash,
   X,
 } from "lucide-solid"
 import { debounce } from "perfect-debounce"
@@ -43,6 +44,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getMemoryText } from "@/lib/memory-utils"
@@ -146,7 +148,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
   let initializationRef: boolean = false
 
   // Removed createMemoryNodeViewer - now using inline chat message view
-  const { pairDetails: contextPairDetails } = createMemoryNetwork()
+  const { pairDetails: contextPairDetails, deleteMemory: deleteMemoryFromNetwork } = createMemoryNetwork()
+  const { confirmMemoryDeletion } = createMemoryDeletion()
   const [isReady, setIsReady] = createSignal(false)
   // Removed isOpeningNode - no longer needed with inline chat view
   // Auto-collapse legend and neural activity in widescreen context
@@ -1853,6 +1856,24 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                           )
                         })()}
                       </div>
+                    </div>
+                    {/* Delete button footer */}
+                    <div class="flex justify-end p-3 border-t border-white/10 bg-background/5">
+                      <Button
+                        variant="destructive"
+                        onClick={() => {
+                          confirmMemoryDeletion(memory.id, {
+                            onSuccess: () => {
+                              // Close the modal and update the network
+                              setModalState({ type: "none" })
+                              deleteMemoryFromNetwork(memory.id)
+                            },
+                          })
+                        }}
+                        class="flex items-center gap-2"
+                      >
+                        <Trash size={16} /> Delete Memory
+                      </Button>
                     </div>
                   </>
                 )
