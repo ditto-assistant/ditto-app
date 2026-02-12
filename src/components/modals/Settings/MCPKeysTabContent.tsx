@@ -663,7 +663,8 @@ const MCPKeysTabContent: Component = () => {
                       >
                         <Show when={selectedProvider()}>
                           {(provider) => {
-                            if (provider() === MCPProvider.ALL) {
+                            const providerValue = provider()
+                            if (providerValue === MCPProvider.ALL) {
                               return (
                                 <>
                                   All Providers
@@ -673,7 +674,7 @@ const MCPKeysTabContent: Component = () => {
                             }
                             const config =
                               PROVIDERS[
-                                provider() as Exclude<
+                                providerValue as Exclude<
                                   MCPProvider,
                                   MCPProvider.ALL
                                 >
