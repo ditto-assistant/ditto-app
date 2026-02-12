@@ -148,7 +148,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
   let initializationRef: boolean = false
 
   // Removed createMemoryNodeViewer - now using inline chat message view
-  const { pairDetails: contextPairDetails, deleteMemory: deleteMemoryFromNetwork } = createMemoryNetwork()
+  const {
+    pairDetails: contextPairDetails,
+    deleteMemory: deleteMemoryFromNetwork,
+  } = createMemoryNetwork()
   const { confirmMemoryDeletion } = createMemoryDeletion()
   const [isReady, setIsReady] = createSignal(false)
   // Removed isOpeningNode - no longer needed with inline chat view
