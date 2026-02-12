@@ -663,7 +663,16 @@ const MCPKeysTabContent: Component = () => {
                       >
                         <Show when={selectedProvider()}>
                           {(provider) => {
-                            const config = PROVIDERS[provider()]
+                            const providerValue = provider()
+                            if (providerValue === MCPProvider.ALL) {
+                              return (
+                                <>
+                                  All Providers
+                                  <ChevronDown class="h-4 w-4 ml-2" />
+                                </>
+                              )
+                            }
+                            const config = PROVIDERS[providerValue]
                             const Icon = config?.icon
                             return (
                               <>
