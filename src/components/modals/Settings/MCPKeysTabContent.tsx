@@ -662,8 +662,14 @@ const MCPKeysTabContent: Component = () => {
                         size="sm"
                       >
                         <Show when={selectedProvider() !== MCPProvider.ALL}>
-                          {(provider) => {
-                            const config = PROVIDERS[provider() as Exclude<MCPProvider, MCPProvider.ALL>]
+                          {() => {
+                            const config =
+                              PROVIDERS[
+                                selectedProvider() as Exclude<
+                                  MCPProvider,
+                                  MCPProvider.ALL
+                                >
+                              ]
                             const Icon = config.icon
                             return (
                               <>
