@@ -661,11 +661,19 @@ const MCPKeysTabContent: Component = () => {
                         variant="outline"
                         size="sm"
                       >
-                        <Show when={selectedProvider() !== MCPProvider.ALL}>
-                          {() => {
+                        <Show when={selectedProvider()}>
+                          {(provider) => {
+                            if (provider() === MCPProvider.ALL) {
+                              return (
+                                <>
+                                  All Providers
+                                  <ChevronDown class="h-4 w-4 ml-2" />
+                                </>
+                              )
+                            }
                             const config =
                               PROVIDERS[
-                                selectedProvider() as Exclude<
+                                provider() as Exclude<
                                   MCPProvider,
                                   MCPProvider.ALL
                                 >
@@ -679,10 +687,6 @@ const MCPKeysTabContent: Component = () => {
                               </>
                             )
                           }}
-                        </Show>
-                        <Show when={selectedProvider() === MCPProvider.ALL}>
-                          All Providers
-                          <ChevronDown class="h-4 w-4 ml-2" />
                         </Show>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
