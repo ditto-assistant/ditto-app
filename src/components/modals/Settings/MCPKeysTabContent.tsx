@@ -661,34 +661,32 @@ const MCPKeysTabContent: Component = () => {
                         variant="outline"
                         size="sm"
                       >
-                        <Show when={selectedProvider()}>
-                          {(provider) => {
-                            const providerValue = provider()
-                            if (providerValue === MCPProvider.ALL) {
-                              return (
-                                <>
-                                  All Providers
-                                  <ChevronDown class="h-4 w-4 ml-2" />
-                                </>
-                              )
-                            }
-                            const config =
-                              PROVIDERS[
-                                providerValue as Exclude<
-                                  MCPProvider,
-                                  MCPProvider.ALL
-                                >
-                              ]
-                            const Icon = config.icon
+                        {(() => {
+                          const currentProvider = selectedProvider()
+                          if (currentProvider === MCPProvider.ALL) {
                             return (
                               <>
-                                {Icon && <Icon class="h-4 w-4 mr-2" />}
-                                {config.name}
+                                All Providers
                                 <ChevronDown class="h-4 w-4 ml-2" />
                               </>
                             )
-                          }}
-                        </Show>
+                          }
+                          const config =
+                            PROVIDERS[
+                              currentProvider as Exclude<
+                                MCPProvider,
+                                MCPProvider.ALL
+                              >
+                            ]
+                          const Icon = config.icon
+                          return (
+                            <>
+                              {Icon && <Icon class="h-4 w-4 mr-2" />}
+                              {config.name}
+                              <ChevronDown class="h-4 w-4 ml-2" />
+                            </>
+                          )
+                        })()}
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
                         <DropdownMenuLabel>API Key Providers</DropdownMenuLabel>
