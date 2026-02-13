@@ -1,44 +1,58 @@
-// AI provider brand icons from @lobehub/icons-static-svg
-// This provides official, high-quality SVG logos for all major AI providers
+// AI provider brand icons from @lobehub/icons-static-svg (installed locally)
 // See: https://github.com/lobehub/lobe-icons
+// Inlined as raw SVG so `fill="currentColor"` inherits the text color,
+// automatically adapting to light/dark mode without CSS filter hacks.
 
-import { JSX, splitProps } from "solid-js"
+import anthropicSvg from "@lobehub/icons-static-svg/icons/anthropic.svg?raw"
+import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
+import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
+import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
+import kimiSvg from "@lobehub/icons-static-svg/icons/kimi.svg?raw"
+import mistralSvg from "@lobehub/icons-static-svg/icons/mistral.svg?raw"
+import moonshotSvg from "@lobehub/icons-static-svg/icons/moonshot.svg?raw"
+import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
+import xaiSvg from "@lobehub/icons-static-svg/icons/xai.svg?raw"
+import { type JSX, splitProps } from "solid-js"
 
-interface IconProps extends JSX.ImgHTMLAttributes<HTMLImageElement> {
+interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
   size?: number | string
 }
 
-// Helper to create icon components from lobe-icons SVG URLs
-// These are monochrome logos that use currentColor, but since we load them as <img>,
-// we need to use CSS filters to invert them in dark mode
-function createLobeIcon(iconSlug: string) {
+// Inlines SVG markup so `fill="currentColor"` works natively.
+// The icon color follows the parent's CSS `color` property,
+// so light/dark mode transitions happen automatically.
+function createLobeIcon(svgContent: string, name: string) {
   return (props: IconProps) => {
     const [local, rest] = splitProps(props, ["size", "class"])
     const size = local.size ?? "1em"
 
     return (
-      <img
-        src={`https://unpkg.com/@lobehub/icons-static-svg@1.79.0/icons/${iconSlug}.svg`}
-        width={size}
-        height={size}
-        class={`${local.class || ""} dark:invert`}
-        style={{ display: "inline-block", "vertical-align": "middle" }}
-        alt={`${iconSlug} logo`}
+      <span
+        innerHTML={svgContent}
+        class={`${local.class || ""} [&>svg]:h-full [&>svg]:w-full`}
+        style={{
+          display: "inline-block",
+          "vertical-align": "middle",
+          width: typeof size === "number" ? `${size}px` : size,
+          height: typeof size === "number" ? `${size}px` : size,
+        }}
+        role="img"
+        aria-label={`${name} logo`}
         {...rest}
       />
     )
   }
 }
 
-// Export AI provider icons (companies)
-export const SiOpenai = createLobeIcon("openai")
-export const SiAnthropic = createLobeIcon("anthropic")
-export const SiGoogle = createLobeIcon("google")
-export const SiX = createLobeIcon("xai")
-export const SiMistral = createLobeIcon("mistral")
-export const SiMoonshot = createLobeIcon("moonshot")
+// AI provider icons (companies)
+export const SiOpenai = createLobeIcon(openaiSvg, "OpenAI")
+export const SiAnthropic = createLobeIcon(anthropicSvg, "Anthropic")
+export const SiGoogle = createLobeIcon(googleSvg, "Google")
+export const SiX = createLobeIcon(xaiSvg, "xAI")
+export const SiMistral = createLobeIcon(mistralSvg, "Mistral")
+export const SiMoonshot = createLobeIcon(moonshotSvg, "Moonshot")
 
-// Export AI model icons (products)
-export const SiGemini = createLobeIcon("gemini")
-export const SiKimi = createLobeIcon("kimi")
-export const SiGrok = createLobeIcon("grok") // xAI's Grok model
+// AI model icons (products)
+export const SiGemini = createLobeIcon(geminiSvg, "Gemini")
+export const SiKimi = createLobeIcon(kimiSvg, "Kimi")
+export const SiGrok = createLobeIcon(grokSvg, "Grok")
