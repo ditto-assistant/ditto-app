@@ -3,6 +3,7 @@ import {
   CreditCard,
   Crown,
   ExternalLink,
+  KeyRound,
   LogOut,
   MemoryStick,
   Moon,
@@ -52,6 +53,7 @@ const SettingsSidebarContent: Component = () => {
   // Collapsible section states
   const [displayOpen, setDisplayOpen] = createSignal(false)
   const [memoryOpen, setMemoryOpen] = createSignal(false)
+  const [mcpOpen, setMcpOpen] = createSignal(false)
 
   const handleLogout = () => {
     const hasSeenTOS = localStorage.getItem("hasSeenTOS")
@@ -291,6 +293,45 @@ const SettingsSidebarContent: Component = () => {
           <Show when={memoryOpen()}>
             <div class="px-4 pb-4">
               <MemoryControlsModal />
+            </div>
+          </Show>
+        </div>
+
+        {/* MCP Section - Collapsible */}
+        <div class="border-b border-border">
+          <button
+            class="w-full p-4 hover:bg-muted/50 transition-colors text-left flex items-center justify-between"
+            onClick={() => {
+              triggerHaptic(HapticPattern.Light)
+              withScrollPreservation(() => setMcpOpen(!mcpOpen()))
+            }}
+          >
+            <div class="flex items-center gap-3">
+              <div class="h-8 w-8 rounded-full bg-blue-500/10 flex items-center justify-center">
+                <KeyRound class="h-4 w-4 text-blue-500" />
+              </div>
+              <div class="text-sm font-medium">MCP</div>
+            </div>
+            <ChevronDown
+              class={cn(
+                "h-4 w-4 text-muted-foreground transition-transform",
+                mcpOpen() && "rotate-180"
+              )}
+            />
+          </button>
+          <Show when={mcpOpen()}>
+            <div class="px-4 pb-4 space-y-3">
+              <p class="text-xs text-muted-foreground">
+                Connect AI tools like Cursor, Claude Code, and Claude Desktop to
+                your Ditto memories.
+              </p>
+              <Button
+                onClick={() => openSettingsModal("mcp")}
+                size="sm"
+                class="w-full"
+              >
+                Manage API Keys
+              </Button>
             </div>
           </Show>
         </div>

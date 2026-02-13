@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bun run:*)",
+      "Bash(bun:*)",
+      "Bash(gh pr view:*)",
+      "Bash(grep:*)",
+      "Bash(ls:*)",
+      "Bash(mkdir:*)",
+      "WebFetchTool(domain:visjs.github.io)",
+      "Bash(gh pr diff:*)",
+      "Bash(gh issue view:*)",
+      "Bash(npx tsc:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh secret set:*)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:github.com)",
+      "Bash(gcloud auth application-default print-access-token:*)",
+      "Bash(gcloud services api-keys describe:*)",
+      "WebSearch",
+      "WebFetch(domain:docs.cloud.google.com)",
+      "Bash(cat:*)",
+      "Bash(xargs -I {} sh -c 'echo \"\"File: {}\"\"; echo \"\"Size: $\\(ls -la {} | awk \"\"{print \\\\$5}\"\"\\)\"\"')",
+      "Skill(solidjs-patterns)",
+      "WebFetch(domain:docs.solidjs.com)"
+    ]
+  }
+}
