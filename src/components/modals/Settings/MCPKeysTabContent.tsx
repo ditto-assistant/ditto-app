@@ -202,11 +202,6 @@ function highlightCode(code: string, lang: "json" | "bash"): string {
   return code
 }
 
-// Highlight URL for display
-function highlightURL(url: string): string {
-  return `<span class="text-green-400">${url}</span>`
-}
-
 const CodeBlock: Component<{
   code: string
   label?: string
@@ -304,20 +299,6 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
       </CardHeader>
       <Show when={expanded()}>
         <CardContent class="space-y-6">
-          {/* MCP URL */}
-          <div class="space-y-2">
-            <h4 class="text-sm font-medium">MCP URL</h4>
-            <p class="text-xs text-muted-foreground">
-              Use the full MCP URL including{" "}
-              <code class="bg-muted px-1 rounded">/mcp</code> or{" "}
-              <code class="bg-muted px-1 rounded">/mcp/sse</code>.
-            </p>
-            <div
-              class="bg-muted px-3 py-2 rounded text-xs font-mono"
-              innerHTML={highlightURL(getCurrentMCPURL())}
-            />
-          </div>
-
           {/* Claude.ai OAuth */}
           <div class="space-y-2">
             <h4 class="text-sm font-medium">Claude.ai (OAuth)</h4>
@@ -327,10 +308,16 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
             <ol class="text-xs text-muted-foreground list-decimal list-inside space-y-1">
               <li>Go to Claude.ai → Settings → Connectors</li>
               <li>Add custom connector</li>
-              <li>
-                MCP URL:{" "}
-                <code class="bg-muted px-1 rounded">{getCurrentMCPURL()}/sse</code>
-              </li>
+              <li>Use this MCP URL:</li>
+            </ol>
+            <CodeBlock
+              code={`${getCurrentMCPURL()}/sse`}
+              label="Copy MCP URL for Claude.ai"
+            />
+            <ol
+              class="text-xs text-muted-foreground list-decimal list-inside space-y-1"
+              start="4"
+            >
               <li>
                 Optional: Advanced settings for OAuth Client ID/Secret (only if
                 pre-registered)
