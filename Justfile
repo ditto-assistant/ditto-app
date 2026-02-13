@@ -1,12 +1,16 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
+# Run dev server connected to staging infrastructure (default for contributors)
 start:
-	bun run start
-
-# Run dev server connected to staging infrastructure
-start-staging:
 	bun run vite --mode staging
-alias ss := start-staging
+
+# Run dev server connected to local backend
+start-local:
+	bun run start
+alias sl := start-local
+
+# Alias for staging (default behavior)
+alias ss := start
 
 build:
 	bun run build
