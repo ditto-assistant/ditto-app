@@ -6,7 +6,7 @@ import { ModelQuickPeek } from "@/components/model-preferences/ModelQuickPeek"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
-import { getVendorIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
+import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
 import "./ModelCard.css"
 
@@ -98,7 +98,7 @@ export const ModelCard: Component<ModelCardProps> = (props) => {
       >
         {/* Provider Icon */}
         <div class="absolute inset-0 flex items-center justify-center p-8">
-          {getVendorIcon(provider())}
+          {getModelIcon(props.model.displayName, provider())}
         </div>
 
         {/* Play Overlay */}

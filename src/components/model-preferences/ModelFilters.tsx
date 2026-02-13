@@ -1,7 +1,12 @@
-import { Moon } from "lucide-solid"
 import { Component, For, JSX, Show } from "solid-js"
 import { FilterValues } from "@/hooks/useAllServices"
-import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
+import {
+  SiAnthropic,
+  SiGoogle,
+  SiMoonshot,
+  SiOpenai,
+  SiX,
+} from "@/lib/brand-icons"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { Badge } from "../ui/badge"
@@ -61,7 +66,11 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     },
     { id: "google", label: "Google", icon: <SiGoogle class="w-4 h-4" /> },
     { id: "xai", label: "xAI", icon: <SiX class="w-4 h-4" /> },
-    { id: "moonshotai", label: "Moonshot", icon: <Moon class="w-4 h-4" /> },
+    {
+      id: "moonshotai",
+      label: "Moonshot",
+      icon: <SiMoonshot class="w-4 h-4" />,
+    },
   ]
 
   const orientation = () => props.orientation ?? "vertical"

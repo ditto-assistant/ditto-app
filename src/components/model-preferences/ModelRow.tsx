@@ -4,7 +4,7 @@ import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
-import { getVendorIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
+import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
 import { getCostMeter, getIntelligenceMeter, getSpeedMeter } from "./meters"
 import "./ModelRow.css"
@@ -62,7 +62,10 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
               when={!props.isPending}
               fallback={<Loader2 class="w-4 h-4 animate-spin text-white" />}
             >
-              {getVendorIcon(props.model.provider.toLowerCase() as Vendor)}
+              {getModelIcon(
+                props.model.displayName,
+                props.model.provider.toLowerCase() as Vendor
+              )}
             </Show>
           </div>
           <div class="model-text">

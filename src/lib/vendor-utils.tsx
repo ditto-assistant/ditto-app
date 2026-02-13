@@ -1,6 +1,16 @@
-import { Bolt, Microchip, Moon } from "lucide-solid"
+import { Bolt, Microchip } from "lucide-solid"
 import { JSXElement } from "solid-js"
-import { SiAnthropic, SiGoogle, SiOpenai, SiX } from "@/lib/brand-icons"
+import {
+  SiAnthropic,
+  SiGemini,
+  SiGoogle,
+  SiGrok,
+  SiKimi,
+  SiMistral,
+  SiMoonshot,
+  SiOpenai,
+  SiX,
+} from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
 
@@ -13,6 +23,28 @@ export const VENDOR_COLORS: Record<Vendor, string> = {
   cerebras: "#FF4B4B",
   xai: "#000000",
   moonshotai: "#1E3A5F",
+}
+
+// Model-specific icons keyed by model name prefix (lowercased).
+// Checked before falling back to the vendor icon.
+const MODEL_ICONS: Record<string, (props: { class?: string }) => JSXElement> = {
+  gemini: (p) => <SiGemini {...p} />,
+  grok: (p) => <SiGrok {...p} />,
+  kimi: (p) => <SiKimi {...p} />,
+}
+
+/** Return the best icon for a model, falling back to its vendor icon. */
+export const getModelIcon = (
+  modelName: string,
+  vendor: Vendor,
+  className?: string
+): JSXElement | null => {
+  const props = { class: cn("w-full h-full", className) }
+  const name = modelName.toLowerCase()
+  for (const [prefix, icon] of Object.entries(MODEL_ICONS)) {
+    if (name.startsWith(prefix)) return icon(props)
+  }
+  return getVendorIcon(vendor, className)
 }
 
 export const getVendorIcon = (
@@ -30,13 +62,13 @@ export const getVendorIcon = (
     case "xai":
       return <SiX {...props} />
     case "mistral":
-      return <Bolt {...props} />
+      return <SiMistral {...props} />
     case "meta":
       return <Bolt {...props} />
     case "cerebras":
       return <Microchip {...props} />
     case "moonshotai":
-      return <Moon {...props} />
+      return <SiMoonshot {...props} />
     default:
       return null
   }

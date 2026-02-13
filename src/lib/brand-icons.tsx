@@ -24,7 +24,6 @@ interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
 function createLobeIcon(svgContent: string, name: string) {
   return (props: IconProps) => {
     const [local, rest] = splitProps(props, ["size", "class"])
-    const size = local.size ?? "1em"
 
     return (
       <span
@@ -33,8 +32,20 @@ function createLobeIcon(svgContent: string, name: string) {
         style={{
           display: "inline-block",
           "vertical-align": "middle",
-          width: typeof size === "number" ? `${size}px` : size,
-          height: typeof size === "number" ? `${size}px` : size,
+          // Only set inline dimensions when `size` is explicitly passed.
+          // Otherwise, let CSS classes (w-4 h-4, w-full h-full, etc.) control sizing.
+          ...(local.size != null
+            ? {
+                width:
+                  typeof local.size === "number"
+                    ? `${local.size}px`
+                    : local.size,
+                height:
+                  typeof local.size === "number"
+                    ? `${local.size}px`
+                    : local.size,
+              }
+            : {}),
         }}
         role="img"
         aria-label={`${name} logo`}
