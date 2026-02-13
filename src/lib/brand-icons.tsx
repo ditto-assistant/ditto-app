@@ -41,3 +41,4 @@ export const SiMoonshot = createLobeIcon("moonshot")
 // Export AI model icons (products)
 export const SiGemini = createLobeIcon("gemini")
 export const SiKimi = createLobeIcon("kimi")
+export const SiGrok = createLobeIcon("grok") // xAI's Grok model
