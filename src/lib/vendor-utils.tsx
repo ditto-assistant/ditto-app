@@ -47,7 +47,7 @@ export const getModelIcon = (
   return getVendorIcon(vendor, className)
 }
 
-export const getVendorIcon = (
+const getVendorIcon = (
   vendor: Vendor,
   className?: string
 ): JSXElement | null => {

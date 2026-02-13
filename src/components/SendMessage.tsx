@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   AudioLines,
-  Bot,
   Camera,
   Crown,
   Expand,
@@ -66,6 +65,7 @@ import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -74,8 +74,10 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn, devLog, validateFileSizeCallback } from "@/lib/utils"
+import { getModelIcon } from "@/lib/vendor-utils"
 import type { AudioMimeType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
+import type { Model, Vendor } from "@/types/llm"
 
 interface SendMessageProps {
   onCameraOpen: () => void
@@ -96,6 +98,10 @@ export default function SendMessage(props: SendMessageProps) {
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
   const preferences = useModelPreferences()
+  const selectedModelId = createMemo(
+    () => preferences.preferences?.mainModel as Model | undefined
+  )
+  const modelQuery = useLLMModelDetails(selectedModelId)
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
   const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
@@ -1077,7 +1083,19 @@ export default function SendMessage(props: SendMessageProps) {
                         class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                         onPointerDown={vibrateLight}
                       >
-                        <Bot class="h-5 w-5" />
+                        <Show
+                          when={modelQuery.data}
+                          fallback={<Loader2 class="h-5 w-5 animate-spin" />}
+                        >
+                          {(model) => (
+                            <span class="h-5 w-5">
+                              {getModelIcon(
+                                model().displayName,
+                                model().provider.toLowerCase() as Vendor
+                              )}
+                            </span>
+                          )}
+                        </Show>
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>

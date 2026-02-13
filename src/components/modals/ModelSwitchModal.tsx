@@ -14,6 +14,8 @@ import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
+import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
+import { Vendor } from "@/types/llm"
 
 const LONG_PRESS_DURATION = 400 // ms
 
@@ -197,6 +199,20 @@ function ModelItem(props: ModelItemProps) {
           : "hover:bg-accent/30" // Not selected: subtle hover only
       )}
     >
+      <div
+        class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 p-1.5"
+        style={{
+          "background-color":
+            VENDOR_COLORS[props.model.provider.toLowerCase() as Vendor] ||
+            "#999",
+        }}
+      >
+        {getModelIcon(
+          props.model.displayName,
+          props.model.provider.toLowerCase() as Vendor,
+          "text-white"
+        )}
+      </div>
       <div class="flex-1 min-w-0">
         <div class="font-medium truncate">{props.model.displayName}</div>
 
