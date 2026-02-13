@@ -202,11 +202,6 @@ function highlightCode(code: string, lang: "json" | "bash"): string {
   return code
 }
 
-// Highlight URL for display
-function highlightURL(url: string): string {
-  return `<span class="text-green-400">${url}</span>`
-}
-
 const CodeBlock: Component<{
   code: string
   label?: string
