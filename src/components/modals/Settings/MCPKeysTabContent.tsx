@@ -329,7 +329,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
               <li>Add custom connector</li>
               <li>
                 MCP URL:{" "}
-                <code class="bg-muted px-1 rounded">{getCurrentMCPURL()}</code>
+                <code class="bg-muted px-1 rounded">{getCurrentMCPURL()}/sse</code>
               </li>
               <li>
                 Optional: Advanced settings for OAuth Client ID/Secret (only if
