@@ -33,6 +33,22 @@ const MODEL_ICONS: Record<string, (props: { class?: string }) => JSXElement> = {
   kimi: (p) => <SiKimi {...p} />,
 }
 
+// Map model name prefixes to vendors for getIconByModelName fallback
+const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
+  ["gpt", "openai"],
+  ["o1", "openai"],
+  ["o3", "openai"],
+  ["o4", "openai"],
+  ["chatgpt", "openai"],
+  ["claude", "anthropic"],
+  ["gemini", "google"],
+  ["grok", "xai"],
+  ["kimi", "moonshotai"],
+  ["mistral", "mistral"],
+  ["codestral", "mistral"],
+  ["llama", "meta"],
+]
+
 /** Return the best icon for a model, falling back to its vendor icon. */
 export const getModelIcon = (
   modelName: string,
@@ -45,6 +61,31 @@ export const getModelIcon = (
     if (name.startsWith(prefix)) return icon(props)
   }
   return getVendorIcon(vendor, className)
+}
+
+/**
+ * Get an icon using only the model name string (no vendor/query required).
+ * Infers the vendor from the model name prefix. Ideal for contexts where
+ * the model name is available but provider info requires an async lookup.
+ */
+export const getIconByModelName = (
+  modelName: string,
+  className?: string
+): JSXElement | null => {
+  const props = { class: cn("w-full h-full", className) }
+  const name = modelName.toLowerCase()
+
+  // Check model-specific icons first (gemini, grok, kimi)
+  for (const [prefix, icon] of Object.entries(MODEL_ICONS)) {
+    if (name.startsWith(prefix)) return icon(props)
+  }
+
+  // Infer vendor from model name prefix
+  for (const [prefix, vendor] of MODEL_NAME_TO_VENDOR) {
+    if (name.startsWith(prefix)) return getVendorIcon(vendor, className)
+  }
+
+  return null
 }
 
 const getVendorIcon = (

@@ -66,7 +66,6 @@ import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -75,10 +74,9 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn, devLog, validateFileSizeCallback } from "@/lib/utils"
-import { getModelIcon } from "@/lib/vendor-utils"
+import { getIconByModelName } from "@/lib/vendor-utils"
 import type { AudioMimeType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
-import type { Model, Vendor } from "@/types/llm"
 
 interface SendMessageProps {
   onCameraOpen: () => void
@@ -99,21 +97,11 @@ export default function SendMessage(props: SendMessageProps) {
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
   const preferences = useModelPreferences()
-  const selectedModelId = createMemo(
-    () => preferences.preferences?.mainModel as Model | undefined
-  )
-  const modelQuery = useLLMModelDetails(selectedModelId)
-  // Guard .data access with .isLoading to prevent Suspense (see CLAUDE.md)
+  // Derive icon directly from model name — no query, instant reactivity
   const modelIcon = createMemo(() => {
-    if (modelQuery.isLoading) return null
-    const model = modelQuery.data
-    if (!model) return null
-    // Pass "h-5 w-5" to override the default "w-full h-full" via tailwind-merge
-    return getModelIcon(
-      model.displayName,
-      model.provider.toLowerCase() as Vendor,
-      "h-5 w-5"
-    )
+    const modelName = preferences.preferences?.mainModel
+    if (!modelName) return null
+    return getIconByModelName(modelName, "h-5 w-5")
   })
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
