@@ -321,6 +321,22 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
           {/* Claude.ai OAuth */}
           <div class="space-y-2">
             <h4 class="text-sm font-medium">Claude.ai (OAuth)</h4>
+            <div class="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded p-3 mb-2">
+              <p class="text-xs text-yellow-800 dark:text-yellow-200">
+                <strong>⚠️ Known Issue:</strong> OAuth may not work on claude.ai
+                due to an{" "}
+                <a
+                  href="https://github.com/anthropics/claude-ai-mcp/issues/49"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="underline hover:text-yellow-900 dark:hover:text-yellow-100"
+                >
+                  upstream bug
+                </a>
+                . Use Claude Code (desktop app) or API key authentication
+                instead.
+              </p>
+            </div>
             <p class="text-xs text-muted-foreground">
               Connect via OAuth — no API key needed:
             </p>
