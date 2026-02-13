@@ -18,7 +18,7 @@ function createLobeIcon(iconSlug: string) {
 
     return (
       <img
-        src={`https://unpkg.com/@lobehub/icons-static-svg@latest/icons/${iconSlug}.svg`}
+        src={`https://unpkg.com/@lobehub/icons-static-svg@1.79.0/icons/${iconSlug}.svg`}
         width={size}
         height={size}
         class={`${local.class || ""} dark:invert`}
