@@ -1,6 +1,6 @@
-// Re-export available icons from solid-icons
-// Twitter renamed to X
-export { SiGoogle, SiOpenai, SiTwitter as SiX } from "solid-icons/si"
+// AI provider brand icons from @lobehub/icons-static-svg
+// This provides official, high-quality SVG logos for all major AI providers
+// See: https://github.com/lobehub/lobe-icons
 
 import { JSX, splitProps } from "solid-js"
 
@@ -8,21 +8,30 @@ interface IconProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
   size?: number | string
 }
 
-// Anthropic icon (not in solid-icons yet)
-export function SiAnthropic(props: IconProps) {
-  const [local, rest] = splitProps(props, ["size", "class"])
-  const size = local.size ?? "1em"
-  return (
-    <svg
-      role="img"
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="currentColor"
-      class={local.class}
-      {...rest}
-    >
-      <path d="M13.827 3.52h3.603L24 20.48h-3.603l-6.57-16.96zm-7.258 0h3.767L16.906 20.48h-3.674l-1.343-3.461H5.017l-1.344 3.46H0L6.57 3.522zm2.327 10.239l-2.018-5.2-2.02 5.2h4.038z" />
-    </svg>
-  )
+// Helper to create icon components from lobe-icons SVG URLs
+function createLobeIcon(iconSlug: string) {
+  return (props: IconProps) => {
+    const [local, rest] = splitProps(props, ["size", "class"])
+    const size = local.size ?? "1em"
+
+    return (
+      <img
+        src={`https://unpkg.com/@lobehub/icons-static-svg@latest/icons/${iconSlug}.svg`}
+        width={size}
+        height={size}
+        class={local.class}
+        style={{ display: "inline-block", "vertical-align": "middle" }}
+        alt={`${iconSlug} logo`}
+        {...rest}
+      />
+    )
+  }
 }
+
+// Export AI provider icons
+export const SiOpenai = createLobeIcon("openai")
+export const SiAnthropic = createLobeIcon("anthropic")
+export const SiGoogle = createLobeIcon("google")
+export const SiX = createLobeIcon("xai")
+export const SiMistral = createLobeIcon("mistral")
+export const SiMoonshot = createLobeIcon("moonshot")
