@@ -36,13 +36,37 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   // Track which model's detail sheet is open (for long press)
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
 
-  // Models sorted by intelligence then speed - stable order, not affected by selection
+  // Models grouped by provider, sorted by intelligence within each group
+  const PROVIDER_ORDER: string[] = [
+    "openai",
+    "anthropic",
+    "google",
+    "xai",
+    "mistral",
+    "meta",
+    "cerebras",
+    "moonshotai",
+  ]
+
   const sortedModels = () => {
     const models = promptModels()
     if (!models.length) return []
 
     return [...models].sort((a, b) => {
-      // Sort by intelligence (desc), then speed (desc)
+      const aProvider = a.provider.toLowerCase()
+      const bProvider = b.provider.toLowerCase()
+
+      // Group by provider first
+      if (aProvider !== bProvider) {
+        const aIdx = PROVIDER_ORDER.indexOf(aProvider)
+        const bIdx = PROVIDER_ORDER.indexOf(bProvider)
+        return (
+          (aIdx === -1 ? PROVIDER_ORDER.length : aIdx) -
+          (bIdx === -1 ? PROVIDER_ORDER.length : bIdx)
+        )
+      }
+
+      // Within same provider: intelligence (desc), then speed (desc)
       if (b.intelligenceLevel !== a.intelligenceLevel) {
         return b.intelligenceLevel - a.intelligenceLevel
       }

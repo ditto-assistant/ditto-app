@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   AudioLines,
+  Bot,
   Camera,
   Crown,
   Expand,
@@ -102,6 +103,16 @@ export default function SendMessage(props: SendMessageProps) {
     () => preferences.preferences?.mainModel as Model | undefined
   )
   const modelQuery = useLLMModelDetails(selectedModelId)
+  // Guard .data access with .isLoading to prevent Suspense (see CLAUDE.md)
+  const modelIcon = createMemo(() => {
+    if (modelQuery.isLoading) return null
+    const model = modelQuery.data
+    if (!model) return null
+    return getModelIcon(
+      model.displayName,
+      model.provider.toLowerCase() as Vendor
+    )
+  })
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
   const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
@@ -1084,15 +1095,12 @@ export default function SendMessage(props: SendMessageProps) {
                         onPointerDown={vibrateLight}
                       >
                         <Show
-                          when={modelQuery.data}
-                          fallback={<Loader2 class="h-5 w-5 animate-spin" />}
+                          when={modelIcon()}
+                          fallback={<Bot class="h-5 w-5" />}
                         >
-                          {(model) => (
-                            <span class="h-5 w-5">
-                              {getModelIcon(
-                                model().displayName,
-                                model().provider.toLowerCase() as Vendor
-                              )}
+                          {(icon) => (
+                            <span class="flex items-center justify-center h-5 w-5">
+                              {icon()}
                             </span>
                           )}
                         </Show>
