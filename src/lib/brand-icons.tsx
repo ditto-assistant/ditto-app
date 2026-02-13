@@ -30,7 +30,9 @@ function createLobeIcon(svgContent: string, name: string) {
         innerHTML={svgContent}
         class={`${local.class || ""} [&>svg]:h-full [&>svg]:w-full`}
         style={{
-          display: "inline-block",
+          display: "inline-flex",
+          "align-items": "center",
+          "justify-content": "center",
           "vertical-align": "middle",
           // Only set inline dimensions when `size` is explicitly passed.
           // Otherwise, let CSS classes (w-4 h-4, w-full h-full, etc.) control sizing.
