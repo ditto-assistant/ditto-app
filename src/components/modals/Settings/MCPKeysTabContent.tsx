@@ -1,9 +1,31 @@
-import { Check, ClipboardCopy, Key, Plus, Trash2, X } from "lucide-solid"
+import {
+  Check,
+  ChevronDown,
+  ClipboardCopy,
+  Code,
+  Key,
+  MessageSquare,
+  Monitor,
+  Plus,
+  Rocket,
+  Terminal,
+  Trash2,
+  X,
+} from "lucide-solid"
 import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
 import { toast } from "sonner-solid"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
@@ -35,6 +57,59 @@ function formatRelativeDate(date: Date): string {
   if (diffHours < 24) return `${diffHours}h ago`
   if (diffDays < 7) return `${diffDays}d ago`
   return formatDate(date)
+}
+
+// MCP Provider configuration
+enum MCPProvider {
+  CLAUDE_CODE = "claude-code",
+  CURSOR = "cursor",
+  CLAUDE_DESKTOP = "claude-desktop",
+  ANTIGRAVITY = "antigravity",
+  CHATGPT = "chatgpt",
+  ALL = "all", // Special value for showing all providers
+}
+
+interface ProviderConfig {
+  id: MCPProvider
+  name: string
+  description: string
+  icon: typeof Terminal
+}
+
+const PROVIDERS: Record<
+  Exclude<MCPProvider, MCPProvider.ALL>,
+  ProviderConfig
+> = {
+  [MCPProvider.CLAUDE_CODE]: {
+    id: MCPProvider.CLAUDE_CODE,
+    name: "Claude Code",
+    description: "Command-line MCP setup",
+    icon: Terminal,
+  },
+  [MCPProvider.CURSOR]: {
+    id: MCPProvider.CURSOR,
+    name: "Cursor IDE",
+    description: "JSON config for Cursor",
+    icon: Code,
+  },
+  [MCPProvider.CLAUDE_DESKTOP]: {
+    id: MCPProvider.CLAUDE_DESKTOP,
+    name: "Claude Desktop",
+    description: "JSON config for Claude Desktop",
+    icon: Monitor,
+  },
+  [MCPProvider.ANTIGRAVITY]: {
+    id: MCPProvider.ANTIGRAVITY,
+    name: "Antigravity IDE",
+    description: "JSON config for Antigravity",
+    icon: Rocket,
+  },
+  [MCPProvider.CHATGPT]: {
+    id: MCPProvider.CHATGPT,
+    name: "ChatGPT Custom GPT",
+    description: "OpenAPI schema setup",
+    icon: MessageSquare,
+  },
 }
 
 const NewKeyDisplay: Component<{
@@ -253,10 +328,21 @@ const CodeBlock: Component<{
   )
 }
 
-const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
+const SetupInstructions: Component<{
+  apiKey?: string
+  selectedProvider?: MCPProvider
+}> = (props) => {
   const [expanded, setExpanded] = createSignal(false)
 
   const apiKeyPlaceholder = () => props.apiKey || "YOUR_API_KEY"
+
+  // Helper to determine if a section should be shown
+  const showSection = (provider: MCPProvider) => {
+    if (!props.selectedProvider || props.selectedProvider === MCPProvider.ALL) {
+      return true
+    }
+    return props.selectedProvider === provider
+  }
 
   const cursorConfig = () => `{
   "mcpServers": {
@@ -340,57 +426,88 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
           </div>
 
           {/* Claude Code */}
-          <div class="space-y-2">
-            <h4 class="text-sm font-medium">Claude Code</h4>
-            <p class="text-xs text-muted-foreground">
-              Run this command in your terminal:{" "}
-              <a
-                href="https://code.claude.com/docs/en/mcp"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="underline hover:text-primary"
-              >
-                (full guide)
-              </a>
-            </p>
-            <CodeBlock
-              code={claudeCodeCommand()}
-              label="Copy Claude Code command"
-              lang="bash"
-            />
-          </div>
+          <Show when={showSection(MCPProvider.CLAUDE_CODE)}>
+            <div class="space-y-2">
+              <h4 class="text-sm font-medium">Claude Code</h4>
+              <p class="text-xs text-muted-foreground">
+                Run this command in your terminal:{" "}
+                <a
+                  href="https://code.claude.com/docs/en/mcp"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="underline hover:text-primary"
+                >
+                  (full guide)
+                </a>
+              </p>
+              <CodeBlock
+                code={claudeCodeCommand()}
+                label="Copy Claude Code command"
+                lang="bash"
+              />
+            </div>
+          </Show>
 
-          {/* Cursor / Claude Desktop */}
-          <div class="space-y-2">
-            <h4 class="text-sm font-medium">Cursor / Claude Desktop</h4>
-            <p class="text-xs text-muted-foreground">
-              Add to{" "}
-              <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code> or
-              Claude Desktop config:
-            </p>
-            <CodeBlock
-              code={cursorConfig()}
-              label="Copy Cursor configuration"
-              lang="json"
-            />
-          </div>
+          {/* Cursor */}
+          <Show when={showSection(MCPProvider.CURSOR)}>
+            <div class="space-y-2">
+              <h4 class="text-sm font-medium">Cursor IDE</h4>
+              <p class="text-xs text-muted-foreground">
+                Add to{" "}
+                <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code>:
+              </p>
+              <CodeBlock
+                code={cursorConfig()}
+                label="Copy Cursor configuration"
+                lang="json"
+              />
+            </div>
+          </Show>
+
+          {/* Claude Desktop */}
+          <Show when={showSection(MCPProvider.CLAUDE_DESKTOP)}>
+            <div class="space-y-2">
+              <h4 class="text-sm font-medium">Claude Desktop</h4>
+              <p class="text-xs text-muted-foreground">
+                Add to Claude Desktop config:
+              </p>
+              <CodeBlock
+                code={cursorConfig()}
+                label="Copy Claude Desktop configuration"
+                lang="json"
+              />
+            </div>
+          </Show>
 
           {/* Antigravity */}
-          <div class="space-y-2">
-            <h4 class="text-sm font-medium">Antigravity IDE</h4>
-            <p class="text-xs text-muted-foreground">
-              Add to{" "}
-              <code class="bg-muted px-1 rounded">
-                ~/.gemini/antigravity/mcp_config.json
-              </code>{" "}
-              (uses <code class="bg-muted px-1 rounded">serverUrl</code>):
-            </p>
-            <CodeBlock
-              code={antigravityConfig()}
-              label="Copy Antigravity configuration"
-              lang="json"
-            />
-          </div>
+          <Show when={showSection(MCPProvider.ANTIGRAVITY)}>
+            <div class="space-y-2">
+              <h4 class="text-sm font-medium">Antigravity IDE</h4>
+              <p class="text-xs text-muted-foreground">
+                Add to{" "}
+                <code class="bg-muted px-1 rounded">
+                  ~/.gemini/antigravity/mcp_config.json
+                </code>{" "}
+                (uses <code class="bg-muted px-1 rounded">serverUrl</code>):
+              </p>
+              <CodeBlock
+                code={antigravityConfig()}
+                label="Copy Antigravity configuration"
+                lang="json"
+              />
+            </div>
+          </Show>
+
+          {/* ChatGPT */}
+          <Show when={showSection(MCPProvider.CHATGPT)}>
+            <div class="space-y-2">
+              <h4 class="text-sm font-medium">ChatGPT Custom GPT</h4>
+              <p class="text-xs text-muted-foreground">
+                Create a Custom GPT and add your API key in the Authentication
+                section.
+              </p>
+            </div>
+          </Show>
 
           {/* Setup Steps */}
           <div class="space-y-2">
@@ -424,6 +541,9 @@ const MCPKeysTabContent: Component = () => {
   const [showCreateForm, setShowCreateForm] = createSignal(false)
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
+  )
+  const [selectedProvider, setSelectedProvider] = createSignal<MCPProvider>(
+    MCPProvider.CURSOR // Default to Cursor as it's most popular
   )
 
   const activeKeys = () => {
@@ -530,32 +650,103 @@ const MCPKeysTabContent: Component = () => {
               </div>
             </CardHeader>
             <CardContent class="space-y-4">
-              {/* Create Form */}
+              {/* Provider Selection */}
               <Show when={showCreateForm()}>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    handleCreateKey()
-                  }}
-                  class="flex items-center gap-2"
-                >
-                  <Input
-                    placeholder="Key name (optional)"
-                    aria-label="API key name"
-                    value={newKeyName()}
-                    onInput={(e) => setNewKeyName(e.currentTarget.value)}
-                    class="h-9"
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={createKeyMutation.isPending}
+                <div class="space-y-3">
+                  <div class="flex items-center justify-between">
+                    <label class="text-sm font-medium">Select Provider</label>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        as={Button}
+                        variant="outline"
+                        size="sm"
+                      >
+                        {(() => {
+                          const currentProvider = selectedProvider()
+                          if (currentProvider === MCPProvider.ALL) {
+                            return (
+                              <>
+                                All Providers
+                                <ChevronDown class="h-4 w-4 ml-2" />
+                              </>
+                            )
+                          }
+                          const config =
+                            PROVIDERS[
+                              currentProvider as Exclude<
+                                MCPProvider,
+                                MCPProvider.ALL
+                              >
+                            ]
+                          const Icon = config.icon
+                          return (
+                            <>
+                              {Icon && <Icon class="h-4 w-4 mr-2" />}
+                              {config.name}
+                              <ChevronDown class="h-4 w-4 ml-2" />
+                            </>
+                          )
+                        })()}
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent>
+                        <DropdownMenuLabel>API Key Providers</DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuRadioGroup
+                          value={selectedProvider()}
+                          onChange={setSelectedProvider}
+                        >
+                          <For each={Object.values(PROVIDERS)}>
+                            {(provider) => {
+                              const Icon = provider.icon
+                              return (
+                                <DropdownMenuRadioItem value={provider.id}>
+                                  <Icon class="h-4 w-4 mr-2" />
+                                  <div class="flex flex-col">
+                                    <span class="font-medium">
+                                      {provider.name}
+                                    </span>
+                                    <span class="text-xs text-muted-foreground">
+                                      {provider.description}
+                                    </span>
+                                  </div>
+                                </DropdownMenuRadioItem>
+                              )
+                            }}
+                          </For>
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+
+                  {/* Create Form */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      handleCreateKey()
+                    }}
+                    class="flex items-center gap-2"
                   >
-                    <Show when={createKeyMutation.isPending} fallback="Create">
-                      Creating...
-                    </Show>
-                  </Button>
-                </form>
+                    <Input
+                      placeholder="Key name (optional)"
+                      aria-label="API key name"
+                      value={newKeyName()}
+                      onInput={(e) => setNewKeyName(e.currentTarget.value)}
+                      class="h-9"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={createKeyMutation.isPending}
+                    >
+                      <Show
+                        when={createKeyMutation.isPending}
+                        fallback="Create"
+                      >
+                        Creating...
+                      </Show>
+                    </Button>
+                  </form>
+                </div>
               </Show>
 
               {/* Keys List */}
@@ -585,7 +776,10 @@ const MCPKeysTabContent: Component = () => {
           </Card>
 
           {/* Setup Instructions */}
-          <SetupInstructions apiKey={newlyCreatedKey() || undefined} />
+          <SetupInstructions
+            apiKey={newlyCreatedKey() || undefined}
+            selectedProvider={selectedProvider()}
+          />
         </div>
       </Match>
     </Switch>
