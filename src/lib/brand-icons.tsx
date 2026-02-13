@@ -35,3 +35,5 @@ export const SiOpenai = createLobeIcon("openai")
 export const SiAnthropic = createLobeIcon("anthropic")
 export const SiGoogle = createLobeIcon("google")
 export const SiX = createLobeIcon("xai")
+export const SiMistral = createLobeIcon("mistral")
+export const SiMoonshot = createLobeIcon("kimi") // Kimi is Moonshot AI's product name
