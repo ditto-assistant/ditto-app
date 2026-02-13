@@ -108,9 +108,11 @@ export default function SendMessage(props: SendMessageProps) {
     if (modelQuery.isLoading) return null
     const model = modelQuery.data
     if (!model) return null
+    // Pass "h-5 w-5" to override the default "w-full h-full" via tailwind-merge
     return getModelIcon(
       model.displayName,
-      model.provider.toLowerCase() as Vendor
+      model.provider.toLowerCase() as Vendor,
+      "h-5 w-5"
     )
   })
   const { setMediaUrl } = useMediaViewer()
@@ -1098,11 +1100,7 @@ export default function SendMessage(props: SendMessageProps) {
                           when={modelIcon()}
                           fallback={<Bot class="h-5 w-5" />}
                         >
-                          {(icon) => (
-                            <span class="flex items-center justify-center h-5 w-5">
-                              {icon()}
-                            </span>
-                          )}
+                          {(icon) => icon()}
                         </Show>
                       </Button>
                     </TooltipTrigger>
