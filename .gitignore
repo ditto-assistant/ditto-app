@@ -36,6 +36,9 @@ yarn-error.log*
 # ignore code workspace settings
 ditto-app.code-workspace
 
+# Claude Code local settings
+.claude/settings.local.json
+
 functions/modules/models/
 functions/modules/tfjs_models/
 functions/modules/plots/
