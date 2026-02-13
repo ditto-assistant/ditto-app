@@ -4,7 +4,7 @@
 
 import { JSX, splitProps } from "solid-js"
 
-interface IconProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
+interface IconProps extends JSX.ImgHTMLAttributes<HTMLImageElement> {
   size?: number | string
 }
 
@@ -33,5 +33,3 @@ export const SiOpenai = createLobeIcon("openai")
 export const SiAnthropic = createLobeIcon("anthropic")
 export const SiGoogle = createLobeIcon("google")
 export const SiX = createLobeIcon("xai")
-export const SiMistral = createLobeIcon("mistral")
-export const SiMoonshot = createLobeIcon("moonshot")
