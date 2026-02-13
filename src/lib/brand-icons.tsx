@@ -30,10 +30,14 @@ function createLobeIcon(iconSlug: string) {
   }
 }
 
-// Export AI provider icons
+// Export AI provider icons (companies)
 export const SiOpenai = createLobeIcon("openai")
 export const SiAnthropic = createLobeIcon("anthropic")
 export const SiGoogle = createLobeIcon("google")
 export const SiX = createLobeIcon("xai")
 export const SiMistral = createLobeIcon("mistral")
 export const SiMoonshot = createLobeIcon("moonshot")
+
+// Export AI model icons (products)
+export const SiGemini = createLobeIcon("gemini")
+export const SiKimi = createLobeIcon("kimi")
