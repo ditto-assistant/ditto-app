@@ -9,6 +9,8 @@ interface IconProps extends JSX.ImgHTMLAttributes<HTMLImageElement> {
 }
 
 // Helper to create icon components from lobe-icons SVG URLs
+// These are monochrome logos that use currentColor, but since we load them as <img>,
+// we need to use CSS filters to invert them in dark mode
 function createLobeIcon(iconSlug: string) {
   return (props: IconProps) => {
     const [local, rest] = splitProps(props, ["size", "class"])
@@ -19,7 +21,7 @@ function createLobeIcon(iconSlug: string) {
         src={`https://unpkg.com/@lobehub/icons-static-svg@latest/icons/${iconSlug}.svg`}
         width={size}
         height={size}
-        class={local.class}
+        class={`${local.class || ""} dark:invert`}
         style={{ display: "inline-block", "vertical-align": "middle" }}
         alt={`${iconSlug} logo`}
         {...rest}
