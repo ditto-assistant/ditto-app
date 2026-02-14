@@ -21,8 +21,8 @@ export const VENDOR_COLORS: Record<Vendor, string> = {
   mistral: "#7A88FF",
   meta: "#0668E1",
   cerebras: "#FF4B4B",
-  xai: "#000000",
-  moonshotai: "#1E3A5F",
+  xai: "#7A7A7A",
+  moonshotai: "#2E5A8F",
 }
 
 // Icons for specific model families (checked before vendor fallback)
