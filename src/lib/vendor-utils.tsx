@@ -33,6 +33,12 @@ const MODEL_ICONS: Record<string, (props: { class?: string }) => JSXElement> = {
   kimi: (p) => <SiKimi {...p} />,
 }
 
+// Strip "provider/" prefix from model names like "google/gemini-3-flash-preview"
+function stripProviderPrefix(name: string): string {
+  const slashIdx = name.indexOf("/")
+  return slashIdx >= 0 ? name.substring(slashIdx + 1) : name
+}
+
 // Map model name prefixes to vendors for getIconByModelName fallback
 const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["gpt", "openai"],
@@ -56,7 +62,7 @@ export const getModelIcon = (
   className?: string
 ): JSXElement | null => {
   const props = { class: cn("w-full h-full", className) }
-  const name = modelName.toLowerCase()
+  const name = stripProviderPrefix(modelName.toLowerCase())
   for (const [prefix, icon] of Object.entries(MODEL_ICONS)) {
     if (name.startsWith(prefix)) return icon(props)
   }
@@ -73,7 +79,7 @@ export const getIconByModelName = (
   className?: string
 ): JSXElement | null => {
   const props = { class: cn("w-full h-full", className) }
-  const name = modelName.toLowerCase()
+  const name = stripProviderPrefix(modelName.toLowerCase())
 
   // Check model-specific icons first (gemini, grok, kimi)
   for (const [prefix, icon] of Object.entries(MODEL_ICONS)) {
