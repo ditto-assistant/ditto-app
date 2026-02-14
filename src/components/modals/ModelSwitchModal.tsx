@@ -14,6 +14,8 @@ import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
+import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
+import { Vendor } from "@/types/llm"
 
 const LONG_PRESS_DURATION = 400 // ms
 
@@ -34,13 +36,37 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   // Track which model's detail sheet is open (for long press)
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
 
-  // Models sorted by intelligence then speed - stable order, not affected by selection
+  // Models grouped by provider, sorted by intelligence within each group
+  const PROVIDER_ORDER: string[] = [
+    "openai",
+    "anthropic",
+    "google",
+    "xai",
+    "mistral",
+    "meta",
+    "cerebras",
+    "moonshotai",
+  ]
+
   const sortedModels = () => {
     const models = promptModels()
     if (!models.length) return []
 
     return [...models].sort((a, b) => {
-      // Sort by intelligence (desc), then speed (desc)
+      const aProvider = a.provider.toLowerCase()
+      const bProvider = b.provider.toLowerCase()
+
+      // Group by provider first
+      if (aProvider !== bProvider) {
+        const aIdx = PROVIDER_ORDER.indexOf(aProvider)
+        const bIdx = PROVIDER_ORDER.indexOf(bProvider)
+        return (
+          (aIdx === -1 ? PROVIDER_ORDER.length : aIdx) -
+          (bIdx === -1 ? PROVIDER_ORDER.length : bIdx)
+        )
+      }
+
+      // Within same provider: intelligence (desc), then speed (desc)
       if (b.intelligenceLevel !== a.intelligenceLevel) {
         return b.intelligenceLevel - a.intelligenceLevel
       }
@@ -197,6 +223,20 @@ function ModelItem(props: ModelItemProps) {
           : "hover:bg-accent/30" // Not selected: subtle hover only
       )}
     >
+      <div
+        class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 p-1.5"
+        style={{
+          "background-color":
+            VENDOR_COLORS[props.model.provider.toLowerCase() as Vendor] ||
+            "#999",
+        }}
+      >
+        {getModelIcon(
+          props.model.displayName,
+          props.model.provider.toLowerCase() as Vendor,
+          "text-white"
+        )}
+      </div>
       <div class="flex-1 min-w-0">
         <div class="font-medium truncate">{props.model.displayName}</div>
 

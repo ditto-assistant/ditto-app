@@ -2,7 +2,7 @@ import { Brain, Coins, ImageIcon, Loader2, Zap } from "lucide-solid"
 import { Component, createMemo, Show } from "solid-js"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { getVendorIcon } from "@/lib/vendor-utils"
+import { getModelIcon } from "@/lib/vendor-utils"
 import { Model, Vendor } from "@/types/llm"
 
 export const SelectedModel: Component = () => {
@@ -70,7 +70,9 @@ export const SelectedModel: Component = () => {
             <div class="w-12 h-12 rounded bg-muted flex items-center justify-center shrink-0 overflow-hidden relative group">
               {/* Mini Album Art */}
               <div class="absolute inset-0 bg-linear-to-br from-muted-foreground/20 to-muted opacity-50" />
-              <div class="w-6 h-6 z-10">{getVendorIcon(provider())}</div>
+              <div class="w-6 h-6 z-10">
+                {getModelIcon(model().displayName, provider())}
+              </div>
             </div>
             <div class="flex flex-col overflow-hidden">
               <h4 class="text-sm font-semibold truncate">

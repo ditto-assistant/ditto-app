@@ -1,28 +1,71 @@
-// Re-export available icons from solid-icons
-// Twitter renamed to X
-export { SiGoogle, SiOpenai, SiTwitter as SiX } from "solid-icons/si"
+// AI provider brand icons from @lobehub/icons-static-svg (installed locally)
+// See: https://github.com/lobehub/lobe-icons
+// Inlined as raw SVG so `fill="currentColor"` inherits the text color,
+// automatically adapting to light/dark mode without CSS filter hacks.
 
-import { JSX, splitProps } from "solid-js"
+import anthropicSvg from "@lobehub/icons-static-svg/icons/anthropic.svg?raw"
+import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
+import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
+import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
+import kimiSvg from "@lobehub/icons-static-svg/icons/kimi.svg?raw"
+import mistralSvg from "@lobehub/icons-static-svg/icons/mistral.svg?raw"
+import moonshotSvg from "@lobehub/icons-static-svg/icons/moonshot.svg?raw"
+import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
+import xaiSvg from "@lobehub/icons-static-svg/icons/xai.svg?raw"
+import { type JSX, splitProps } from "solid-js"
 
-interface IconProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
+interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
   size?: number | string
 }
 
-// Anthropic icon (not in solid-icons yet)
-export function SiAnthropic(props: IconProps) {
-  const [local, rest] = splitProps(props, ["size", "class"])
-  const size = local.size ?? "1em"
-  return (
-    <svg
-      role="img"
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="currentColor"
-      class={local.class}
-      {...rest}
-    >
-      <path d="M13.827 3.52h3.603L24 20.48h-3.603l-6.57-16.96zm-7.258 0h3.767L16.906 20.48h-3.674l-1.343-3.461H5.017l-1.344 3.46H0L6.57 3.522zm2.327 10.239l-2.018-5.2-2.02 5.2h4.038z" />
-    </svg>
-  )
+// Inlines SVG markup so `fill="currentColor"` works natively.
+// The icon color follows the parent's CSS `color` property,
+// so light/dark mode transitions happen automatically.
+function createLobeIcon(svgContent: string, name: string) {
+  return (props: IconProps) => {
+    const [local, rest] = splitProps(props, ["size", "class"])
+
+    return (
+      <span
+        innerHTML={svgContent}
+        class={`${local.class || ""} [&>svg]:h-full [&>svg]:w-full`}
+        style={{
+          display: "inline-flex",
+          "align-items": "center",
+          "justify-content": "center",
+          "vertical-align": "middle",
+          // Only set inline dimensions when `size` is explicitly passed.
+          // Otherwise, let CSS classes (w-4 h-4, w-full h-full, etc.) control sizing.
+          ...(local.size != null
+            ? {
+                width:
+                  typeof local.size === "number"
+                    ? `${local.size}px`
+                    : local.size,
+                height:
+                  typeof local.size === "number"
+                    ? `${local.size}px`
+                    : local.size,
+              }
+            : {}),
+        }}
+        role="img"
+        aria-label={`${name} logo`}
+        {...rest}
+      />
+    )
+  }
 }
+
+// AI provider icons (companies)
+export const SiOpenai = createLobeIcon(openaiSvg, "OpenAI")
+export const SiAnthropic = createLobeIcon(anthropicSvg, "Anthropic")
+export const SiGoogle = createLobeIcon(googleSvg, "Google")
+export const SiX = createLobeIcon(xaiSvg, "xAI")
+export const SiMistral = createLobeIcon(mistralSvg, "Mistral")
+export const SiMoonshot = createLobeIcon(moonshotSvg, "Moonshot")
+
+// AI model icons (products)
+export const SiGemini = createLobeIcon(geminiSvg, "Gemini")
+export const SiKimi = createLobeIcon(kimiSvg, "Kimi")
+export const SiGrok = createLobeIcon(grokSvg, "Grok")
