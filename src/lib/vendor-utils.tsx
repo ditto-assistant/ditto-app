@@ -25,21 +25,27 @@ export const VENDOR_COLORS: Record<Vendor, string> = {
   moonshotai: "#1E3A5F",
 }
 
-// Model-specific icons keyed by model name prefix (lowercased).
-// Checked before falling back to the vendor icon.
+// Icons for specific model families (checked before vendor fallback)
 const MODEL_ICONS: Record<string, (props: { class?: string }) => JSXElement> = {
   gemini: (p) => <SiGemini {...p} />,
   grok: (p) => <SiGrok {...p} />,
   kimi: (p) => <SiKimi {...p} />,
 }
 
-// Strip "provider/" prefix from model names like "google/gemini-3-flash-preview"
-function stripProviderPrefix(name: string): string {
-  const slashIdx = name.indexOf("/")
-  return slashIdx >= 0 ? name.substring(slashIdx + 1) : name
-}
+// Vendor icons by vendor ID
+const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
+  {
+    google: (p) => <SiGoogle {...p} />,
+    openai: (p) => <SiOpenai {...p} />,
+    anthropic: (p) => <SiAnthropic {...p} />,
+    xai: (p) => <SiX {...p} />,
+    mistral: (p) => <SiMistral {...p} />,
+    meta: (p) => <Bolt {...p} />,
+    cerebras: (p) => <Microchip {...p} />,
+    moonshotai: (p) => <SiMoonshot {...p} />,
+  }
 
-// Map model name prefixes to vendors for getIconByModelName fallback
+// Infer vendor from model name when vendor is not provided
 const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["gpt", "openai"],
   ["o1", "openai"],
@@ -55,68 +61,43 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["llama", "meta"],
 ]
 
-/** Return the best icon for a model, falling back to its vendor icon. */
+/**
+ * Get the best icon for a model.
+ *
+ * Resolution order:
+ * 1. Model-specific icon (gemini, grok, kimi) based on model name
+ * 2. Vendor icon from `vendor` param (if provided)
+ * 3. Vendor icon inferred from model name prefix (if vendor not provided)
+ *
+ * Handles both display names ("Gemini 3 Flash Preview") and
+ * model IDs ("google/gemini-3-flash-preview").
+ */
 export const getModelIcon = (
   modelName: string,
-  vendor: Vendor,
+  vendor?: Vendor,
   className?: string
 ): JSXElement | null => {
   const props = { class: cn("w-full h-full", className) }
-  const name = stripProviderPrefix(modelName.toLowerCase())
-  for (const [prefix, icon] of Object.entries(MODEL_ICONS)) {
-    if (name.startsWith(prefix)) return icon(props)
-  }
-  return getVendorIcon(vendor, className)
-}
 
-/**
- * Get an icon using only the model name string (no vendor/query required).
- * Infers the vendor from the model name prefix. Ideal for contexts where
- * the model name is available but provider info requires an async lookup.
- */
-export const getIconByModelName = (
-  modelName: string,
-  className?: string
-): JSXElement | null => {
-  const props = { class: cn("w-full h-full", className) }
-  const name = stripProviderPrefix(modelName.toLowerCase())
+  // Strip "provider/" prefix (e.g. "google/gemini-3-flash" → "gemini-3-flash")
+  const raw = modelName.toLowerCase()
+  const slashIdx = raw.indexOf("/")
+  const name = slashIdx >= 0 ? raw.substring(slashIdx + 1) : raw
 
-  // Check model-specific icons first (gemini, grok, kimi)
+  // 1. Check model-specific icons
   for (const [prefix, icon] of Object.entries(MODEL_ICONS)) {
     if (name.startsWith(prefix)) return icon(props)
   }
 
-  // Infer vendor from model name prefix
-  for (const [prefix, vendor] of MODEL_NAME_TO_VENDOR) {
-    if (name.startsWith(prefix)) return getVendorIcon(vendor, className)
+  // 2. Use vendor if provided
+  if (vendor) {
+    return VENDOR_ICONS[vendor]?.(props) ?? null
+  }
+
+  // 3. Infer vendor from model name
+  for (const [prefix, v] of MODEL_NAME_TO_VENDOR) {
+    if (name.startsWith(prefix)) return VENDOR_ICONS[v]?.(props) ?? null
   }
 
   return null
-}
-
-const getVendorIcon = (
-  vendor: Vendor,
-  className?: string
-): JSXElement | null => {
-  const props = { class: cn("w-full h-full", className) }
-  switch (vendor) {
-    case "google":
-      return <SiGoogle {...props} />
-    case "openai":
-      return <SiOpenai {...props} />
-    case "anthropic":
-      return <SiAnthropic {...props} />
-    case "xai":
-      return <SiX {...props} />
-    case "mistral":
-      return <SiMistral {...props} />
-    case "meta":
-      return <Bolt {...props} />
-    case "cerebras":
-      return <Microchip {...props} />
-    case "moonshotai":
-      return <SiMoonshot {...props} />
-    default:
-      return null
-  }
 }

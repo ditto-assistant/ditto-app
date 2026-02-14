@@ -74,7 +74,7 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn, devLog, validateFileSizeCallback } from "@/lib/utils"
-import { getIconByModelName } from "@/lib/vendor-utils"
+import { getModelIcon } from "@/lib/vendor-utils"
 import type { AudioMimeType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
 
@@ -101,7 +101,7 @@ export default function SendMessage(props: SendMessageProps) {
   const modelIcon = createMemo(() => {
     const modelName = preferences.preferences?.mainModel
     if (!modelName) return null
-    return getIconByModelName(modelName, "h-5 w-5")
+    return getModelIcon(modelName, undefined, "h-5 w-5")
   })
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
