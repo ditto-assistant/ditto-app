@@ -97,12 +97,8 @@ export default function SendMessage(props: SendMessageProps) {
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
   const preferences = useModelPreferences()
-  // Derive icon directly from model name — no query, instant reactivity
-  const modelIcon = createMemo(() => {
-    const modelName = preferences.preferences?.mainModel
-    if (!modelName) return null
-    return getModelIcon(modelName, undefined, "h-5 w-5")
-  })
+  // Reactive model name — keep as primitive for proper SolidJS reactivity
+  const currentModelName = () => preferences.preferences?.mainModel
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
   const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
@@ -1084,12 +1080,11 @@ export default function SendMessage(props: SendMessageProps) {
                         class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                         onPointerDown={vibrateLight}
                       >
-                        <Show
-                          when={modelIcon()}
-                          fallback={<Bot class="h-5 w-5" />}
-                        >
-                          {(icon) => icon()}
-                        </Show>
+                        {getModelIcon(
+                          currentModelName() ?? "",
+                          undefined,
+                          "h-5 w-5"
+                        ) ?? <Bot class="h-5 w-5" />}
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
