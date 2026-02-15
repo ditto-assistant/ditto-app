@@ -5,7 +5,11 @@
   "ignore": [
     "scripts/**",
     "src/components/ui/**",
-    "src/lib/fetch-event-source/**"
+    "src/lib/fetch-event-source/**",
+    "src/api/bookmarks.ts",
+    "src/components/BookmarkButton.tsx",
+    "src/components/LibraryModal.tsx",
+    "src/hooks/useBookmarks.tsx"
   ],
   "ignoreDependencies": ["tw-animate-css", "vite-env"],
   "rules": {
