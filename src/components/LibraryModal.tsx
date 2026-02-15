@@ -40,7 +40,7 @@ const LibraryModal: Component = () => {
   const collectionsQuery = useCollections()
   const createCollection = useCreateCollection()
   const deleteCollection = useDeleteCollection()
-  const bookmarksQuery = useBookmarks(selectedCollectionId() || undefined)
+  const bookmarksQuery = useBookmarks(selectedCollectionId)
 
   const handleCreateCollection = async () => {
     const title = newCollectionTitle().trim()

@@ -51,7 +51,7 @@ export async function createCollection(data: {
   const url = (userId: string) => `/api/v4/users/${userId}/collections`
   return await fetchDittoAPIOrThrow(url, PairCollectionSchema, {
     method: "POST",
-    body: JSON.stringify(data),
+    body: data,
   })
 }
 
@@ -78,7 +78,7 @@ export async function updateCollection(
     `/api/v4/users/${userId}/collections/${collectionId}`
   return await fetchDittoAPIOrThrow(url, PairCollectionSchema, {
     method: "PATCH",
-    body: JSON.stringify(data),
+    body: data,
   })
 }
 
@@ -116,7 +116,7 @@ export async function createBookmark(data: {
   const url = (userId: string) => `/api/v4/users/${userId}/bookmarks`
   return await fetchDittoAPIOrThrow(url, BookmarkedPairSchema, {
     method: "POST",
-    body: JSON.stringify(data),
+    body: data,
   })
 }
 

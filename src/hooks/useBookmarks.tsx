@@ -1,9 +1,7 @@
-import {
-  createMutation,
-  createQuery,
-  useQueryClient,
-} from "@tanstack/solid-query"
+import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { type Accessor } from "solid-js"
 import { toast } from "sonner-solid"
+import { z } from "zod"
 import {
   createBookmark as apiCreateBookmark,
   createCollection as apiCreateCollection,
@@ -13,24 +11,34 @@ import {
   getCollections as apiGetCollections,
   updateCollection as apiUpdateCollection,
   type BookmarkedPair,
+  BookmarkedPairSchema,
   type PairCollection,
+  PairCollectionSchema,
 } from "@/api/bookmarks"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 
 // ============================================================================
 // Collections Hooks
 // ============================================================================
 
+const GetCollectionsResponseSchema = z.object({
+  collections: z.array(PairCollectionSchema),
+})
+
+const GetBookmarksResponseSchema = z.object({
+  bookmarks: z.array(BookmarkedPairSchema),
+})
+
 /**
  * Fetch all collections for the current user
  */
 export function useCollections() {
-  return createQuery(() => ({
+  return useDittoQuery({
     queryKey: ["collections"],
-    queryFn: async () => {
-      const result = await apiGetCollections()
-      return result.collections
-    },
-  }))
+    url: (userId) => `/api/v4/users/${userId}/collections`,
+    schema: GetCollectionsResponseSchema,
+    transform: (data) => data.collections,
+  })
 }
 
 /**
@@ -93,7 +101,7 @@ export function useDeleteCollection() {
     },
     onError: (error) => {
       console.error("Failed to delete collection:", error)
-      toast.error("Failed to delete collection")
+      toast.error("Failed to remove collection")
     },
   }))
 }
@@ -104,15 +112,21 @@ export function useDeleteCollection() {
 
 /**
  * Fetch bookmarks, optionally filtered by collection
+ * @param collectionId - Reactive accessor for collection ID to enable reactive query keys
  */
-export function useBookmarks(collectionId?: string) {
-  return createQuery(() => ({
-    queryKey: ["bookmarks", collectionId],
-    queryFn: async () => {
-      const result = await apiGetBookmarks(collectionId)
-      return result.bookmarks
+export function useBookmarks(collectionId?: Accessor<string | null>) {
+  const id = collectionId?.()
+  return useDittoQuery({
+    queryKey: ["bookmarks", id],
+    url: (userId) => {
+      const params = id ? `?collection_id=${encodeURIComponent(id)}` : ""
+      return `/api/v4/users/${userId}/bookmarks${params}`
     },
-  }))
+    schema: GetBookmarksResponseSchema,
+    transform: (data) => data.bookmarks,
+    // Only fetch if collectionId is provided
+    enabled: () => collectionId !== undefined && collectionId() !== null,
+  })
 }
 
 /**
