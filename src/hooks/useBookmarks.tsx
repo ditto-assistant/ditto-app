@@ -148,7 +148,7 @@ export function useCreateBookmark() {
       queryClient.invalidateQueries({
         queryKey: ["bookmarks", variables.collection_id],
       })
-      toast.success("Pair bookmarked")
+      // Toast with action is handled by BookmarkButton
     },
     onError: (error) => {
       console.error("Failed to create bookmark:", error)

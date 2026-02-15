@@ -8,6 +8,7 @@ import {
   useDefaultCollection,
   useDeleteBookmark,
 } from "@/hooks/useBookmarks"
+import { ModalId, useModal } from "@/hooks/useModal"
 
 interface BookmarkButtonProps {
   conversationId: string
@@ -28,6 +29,7 @@ const BookmarkButton: Component<BookmarkButtonProps> = (props) => {
   const createBookmark = useCreateBookmark()
   const deleteBookmark = useDeleteBookmark()
   const { getDefaultCollectionId } = useDefaultCollection()
+  const { openModal } = useModal()
 
   // Check if this conversation is bookmarked
   const isBookmarked = () => {
@@ -57,12 +59,25 @@ const BookmarkButton: Component<BookmarkButtonProps> = (props) => {
       // Get or create default "Bookmarked" collection
       try {
         const collectionId = await getDefaultCollectionId()
-        createBookmark.mutate({
-          collection_id: collectionId,
-          conversation_id: props.conversationId,
-          user_message: props.userMessage,
-          assistant_message: props.assistantMessage,
-        })
+        createBookmark.mutate(
+          {
+            collection_id: collectionId,
+            conversation_id: props.conversationId,
+            user_message: props.userMessage,
+            assistant_message: props.assistantMessage,
+          },
+          {
+            onSuccess: () => {
+              // Show toast with action button to open Library modal (YouTube-style)
+              toast.success("Saved to Bookmarked", {
+                action: {
+                  label: "View Library",
+                  onClick: () => openModal(ModalId.library),
+                },
+              })
+            },
+          }
+        )
       } catch (error) {
         console.error("Failed to bookmark:", error)
         toast.error("Failed to bookmark conversation")
