@@ -4,6 +4,7 @@ import {
   Crown,
   KeyRound,
   MemoryStick,
+  Server,
   Settings as SettingsIcon,
   Skull,
   SlidersHorizontal,
@@ -14,6 +15,7 @@ import { deleteUserAccount } from "@/api/userContent"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
+import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
 // Settings Components
@@ -171,9 +173,15 @@ export default function Settings() {
     },
     {
       id: "mcp",
-      label: "MCP",
+      label: "MCP Keys",
       content: <MCPKeysTabContent />,
       icon: <KeyRound size={16} />,
+    },
+    {
+      id: "mcp-servers",
+      label: "MCP Servers",
+      content: <MCPServersTabContent />,
+      icon: <Server size={16} />,
     },
     {
       id: "danger",
