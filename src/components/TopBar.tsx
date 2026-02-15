@@ -1,4 +1,5 @@
 import {
+  BookmarkCheck,
   Brain,
   ChevronLeft,
   ChevronRight,
@@ -63,6 +64,12 @@ const TopBar: Component = () => {
     modal.createOpenHandler(ModalIdEnum.personalityAssessments)()
   }
 
+  // Library button handler: always opens modal
+  const handleLibraryClick = () => {
+    track("library", { action: "view", entry: "nav" })
+    modal.createOpenHandler(ModalIdEnum.library)()
+  }
+
   return (
     <header
       role="banner"
@@ -82,7 +89,7 @@ const TopBar: Component = () => {
         aria-label="Main navigation"
         class="flex items-center justify-between w-full"
       >
-        {/* Left side - Menu/Settings button */}
+        {/* Left side - Menu/Settings and Library buttons */}
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={isWidescreen() ? Menu : Settings}
@@ -109,6 +116,13 @@ const TopBar: Component = () => {
                   : "right"
                 : undefined
             }
+          />
+          <TopBarIconButton
+            icon={BookmarkCheck}
+            tooltip="Library"
+            onClick={handleLibraryClick}
+            ariaLabel="Open bookmark library"
+            iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
           />
         </TopBarButtonGroup>
 
