@@ -155,12 +155,17 @@ export default function VoiceInputModal(props: VoiceInputModalProps) {
     props.onClose()
   }
 
-  // Auto-start recording when modal opens
-  createEffect(() => {
-    if (props.isOpen && !isRecording() && !error()) {
-      startRecording()
-    }
-  })
+  // Auto-start recording when modal opens (only track props.isOpen to avoid re-triggering)
+  createEffect(
+    on(
+      () => props.isOpen,
+      (isOpen) => {
+        if (isOpen && !isRecording() && !error()) {
+          startRecording()
+        }
+      }
+    )
+  )
 
   // Cleanup on unmount or close
   onCleanup(() => {
