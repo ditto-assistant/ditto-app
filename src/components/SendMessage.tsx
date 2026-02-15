@@ -1162,20 +1162,6 @@ export default function SendMessage(props: SendMessageProps) {
                         <AudioLines class="mr-2 h-4 w-4" />
                         <span>Audio</span>
                       </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => {
-                          track("media", {
-                            action: "view",
-                            context: "voice",
-                          })
-                          setIsVoiceInputOpen(true)
-                        }}
-                        onPointerDown={vibrateLight}
-                        class="h-12"
-                      >
-                        <Mic class="mr-2 h-4 w-4" />
-                        <span>Voice</span>
-                      </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
 
@@ -1212,6 +1198,32 @@ export default function SendMessage(props: SendMessageProps) {
                 </div>
 
                 <div class="flex items-center gap-1.5">
+                  {/* Voice input button */}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => {
+                          track("media", {
+                            action: "view",
+                            context: "voice",
+                          })
+                          setIsVoiceInputOpen(true)
+                        }}
+                        disabled={isUploading()}
+                        aria-label="Voice input"
+                        class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        onPointerDown={vibrateLight}
+                      >
+                        <Mic class="h-5 w-5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {isUploading() ? "Uploading files..." : "Voice input"}
+                    </TooltipContent>
+                  </Tooltip>
+
                   {/* Send/Stop button */}
                   <Tooltip>
                     <TooltipTrigger asChild>
