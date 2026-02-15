@@ -8,6 +8,7 @@ import {
   FileText,
   Image,
   Loader2,
+  Mic,
   Paperclip,
   SendHorizonal,
   Square,
@@ -37,6 +38,7 @@ import {
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
+import VoiceInputModal from "@/components/modals/VoiceInputModal"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -95,6 +97,7 @@ export default function SendMessage(props: SendMessageProps) {
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   const [isDragOver, setIsDragOver] = createSignal(false)
+  const [isVoiceInputOpen, setIsVoiceInputOpen] = createSignal(false)
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
   const preferences = useModelPreferences()
@@ -865,6 +868,18 @@ export default function SendMessage(props: SendMessageProps) {
     document.getElementById("audio-upload")?.click()
   }
 
+  const handleVoiceRecordingComplete = (audioFile: File) => {
+    // Validate file size
+    if (!validateFileSizeCallback(audioFile)) {
+      return
+    }
+
+    // Add to audios array for upload
+    track("compose", { action: "attach", context: "voice_recording" })
+    setAudios((prev) => [...prev, audioFile])
+    toast.success("Voice recording added")
+  }
+
   const handleExpandClick = (e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -1183,6 +1198,32 @@ export default function SendMessage(props: SendMessageProps) {
                 </div>
 
                 <div class="flex items-center gap-1.5">
+                  {/* Voice input button */}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => {
+                          track("media", {
+                            action: "view",
+                            context: "voice",
+                          })
+                          setIsVoiceInputOpen(true)
+                        }}
+                        disabled={isUploading()}
+                        aria-label="Voice input"
+                        class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        onPointerDown={vibrateLight}
+                      >
+                        <Mic class="h-5 w-5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {isUploading() ? "Uploading files..." : "Voice input"}
+                    </TooltipContent>
+                  </Tooltip>
+
                   {/* Send/Stop button */}
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -1371,6 +1412,13 @@ export default function SendMessage(props: SendMessageProps) {
           onClose={() => setIsModelSwitchOpen(false)}
         />
       </Suspense>
+
+      {/* Voice input modal */}
+      <VoiceInputModal
+        isOpen={isVoiceInputOpen()}
+        onClose={() => setIsVoiceInputOpen(false)}
+        onRecordingComplete={handleVoiceRecordingComplete}
+      />
     </div>
   )
 }
