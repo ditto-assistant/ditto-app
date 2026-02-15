@@ -51,10 +51,16 @@ export const UPDATE_ERROR = "update-error"
 
 // Logger utility with context
 const logger = {
-  info: (msg: string, data?: unknown) =>
-    console.log(`[UpdateService] ${msg}`, data || ""),
-  warn: (msg: string, data?: unknown) =>
-    console.warn(`[UpdateService] ${msg}`, data || ""),
+  info: (msg: string, data?: unknown) => {
+    if (import.meta.env.DEV) {
+      console.log(`[UpdateService] ${msg}`, data || "")
+    }
+  },
+  warn: (msg: string, data?: unknown) => {
+    if (import.meta.env.DEV) {
+      console.warn(`[UpdateService] ${msg}`, data || "")
+    }
+  },
   error: (msg: string, data?: unknown) =>
     console.error(`[UpdateService] ${msg}`, data || ""),
 }
