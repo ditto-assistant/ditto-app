@@ -215,7 +215,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               max="100"
               value={duration() ? (currentTime() / duration()) * 100 : 0}
               onInput={handleSeek}
-              class="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer slider"
+              class="flex-1 h-2 rounded-full appearance-none cursor-pointer"
+              style={{
+                background: `linear-gradient(to right, hsl(var(--primary)) 0%, hsl(var(--primary)) ${duration() ? (currentTime() / duration()) * 100 : 0}%, hsl(var(--muted)) ${duration() ? (currentTime() / duration()) * 100 : 0}%, hsl(var(--muted)) 100%)`,
+              }}
               aria-label="Audio progress"
             />
             <span class="text-xs text-muted-foreground w-10">

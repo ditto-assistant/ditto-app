@@ -223,4 +223,52 @@ code {
   [data-kb-skeleton][data-animate] {
     @apply animate-pulse;
   }
+
+  /* Audio player range slider styles */
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: hsl(var(--primary));
+    cursor: pointer;
+    border: 2px solid hsl(var(--background));
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: hsl(var(--primary));
+    cursor: pointer;
+    border: 2px solid hsl(var(--background));
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+
+  input[type="range"]::-webkit-slider-thumb:hover {
+    background: hsl(var(--primary) / 0.9);
+    transform: scale(1.1);
+  }
+
+  input[type="range"]::-moz-range-thumb:hover {
+    background: hsl(var(--primary) / 0.9);
+    transform: scale(1.1);
+  }
+
+  input[type="range"]:active::-webkit-slider-thumb {
+    background: hsl(var(--primary) / 0.8);
+    transform: scale(1.15);
+  }
+
+  input[type="range"]:active::-moz-range-thumb {
+    background: hsl(var(--primary) / 0.8);
+    transform: scale(1.15);
+  }
 }
