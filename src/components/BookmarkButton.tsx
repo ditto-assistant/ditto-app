@@ -29,7 +29,8 @@ const BookmarkButton: Component<BookmarkButtonProps> = (props) => {
   const createBookmark = useCreateBookmark()
   const deleteBookmark = useDeleteBookmark()
   const { getDefaultCollectionId } = useDefaultCollection()
-  const { openModal } = useModal()
+  const { createOpenHandler } = useModal()
+  const openLibraryModal = createOpenHandler(ModalId.library)
 
   // Check if this conversation is bookmarked
   const isBookmarked = () => {
@@ -72,7 +73,7 @@ const BookmarkButton: Component<BookmarkButtonProps> = (props) => {
               toast.success("Saved to Bookmarked", {
                 action: {
                   label: "View Library",
-                  onClick: () => openModal(ModalId.library),
+                  onClick: openLibraryModal,
                 },
               })
             },
