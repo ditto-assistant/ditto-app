@@ -13,12 +13,12 @@ import { Accessor, Component, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
+import { useBookmarks, useDeleteBookmark } from "@/hooks/useBookmarks"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
-import { ModalId, useModal } from "@/hooks/useModal"
-import { useBookmarks, useDeleteBookmark } from "@/hooks/useBookmarks"
 import ReadAloudButton from "../ReadAloudButton"
 import FeedbackCommentDialog from "./FeedbackCommentDialog"
 
@@ -204,15 +204,10 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           onClick={handleToggleBookmark}
           disabled={props.isOptimistic}
           aria-label={
-            isBookmarked()
-              ? "Remove bookmark"
-              : "Bookmark this conversation"
+            isBookmarked() ? "Remove bookmark" : "Bookmark this conversation"
           }
         >
-          <Show
-            when={isBookmarked()}
-            fallback={<Bookmark class="h-5 w-5" />}
-          >
+          <Show when={isBookmarked()} fallback={<Bookmark class="h-5 w-5" />}>
             <BookmarkCheck class="h-5 w-5 fill-current" />
           </Show>
         </Button>

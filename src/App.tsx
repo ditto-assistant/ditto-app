@@ -1,7 +1,13 @@
 import { Route, Router } from "@solidjs/router"
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
-import { Brain, BookmarkCheck, Image, Settings as SettingsIcon, UserCheck } from "lucide-solid"
+import {
+  BookmarkCheck,
+  Brain,
+  Image,
+  Settings as SettingsIcon,
+  UserCheck,
+} from "lucide-solid"
 import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
@@ -114,7 +120,6 @@ const ImageViewerSkeletonModal = () => (
   </Modal>
 )
 
-
 // Skeleton for Library - shows placeholder while lazy loading
 const LibrarySkeletonModal = () => (
   <Modal
@@ -219,7 +224,7 @@ const modalRegistry: ModalRegistry = {
         load={() => import("@/components/LibraryModal")}
         fallback={<LibrarySkeletonModal />}
       >
-        {(LibraryModalComponent) => <LibraryModalComponent.default />}
+        {(LibraryModalComponent) => <LibraryModalComponent />}
       </LazyShow>
     ),
   },

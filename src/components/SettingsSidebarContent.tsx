@@ -306,7 +306,6 @@ const SettingsSidebarContent: Component = () => {
               withScrollPreservation(() => setMcpOpen(!mcpOpen()))
             }}
           >
-
             <div class="flex items-center gap-3">
               <div class="h-8 w-8 rounded-full bg-blue-500/10 flex items-center justify-center">
                 <KeyRound class="h-4 w-4 text-blue-500" />

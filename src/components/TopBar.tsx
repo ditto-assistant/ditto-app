@@ -57,12 +57,6 @@ const TopBar: Component = () => {
     }
   }
 
-  // Library button handler: always opens modal (no sidebar behavior)
-  const handleLibraryClick = () => {
-    track("library", { action: "view", entry: "nav" })
-    modal.createOpenHandler(ModalIdEnum.library)()
-  }
-
   // Personality button handler (mobile only)
   const handlePersonalityClick = () => {
     track("personality_dashboard", { action: "view", entry: "nav" })
