@@ -1,5 +1,5 @@
 import { Mic, Square, X } from "lucide-solid"
-import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
@@ -159,7 +159,7 @@ export default function VoiceInputModal(props: VoiceInputModalProps) {
   createEffect(
     on(
       () => props.isOpen,
-      (isOpen) => {
+      (isOpen: boolean) => {
         if (isOpen && !isRecording() && !error()) {
           startRecording()
         }
