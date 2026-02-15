@@ -1,16 +1,20 @@
-import { createQuery, createMutation, useQueryClient } from "@tanstack/solid-query"
 import {
+  createMutation,
+  createQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
+import { toast } from "sonner-solid"
+import {
+  createBookmark as apiCreateBookmark,
   createCollection as apiCreateCollection,
+  deleteBookmark as apiDeleteBookmark,
+  deleteCollection as apiDeleteCollection,
+  getBookmarks as apiGetBookmarks,
   getCollections as apiGetCollections,
   updateCollection as apiUpdateCollection,
-  deleteCollection as apiDeleteCollection,
-  createBookmark as apiCreateBookmark,
-  getBookmarks as apiGetBookmarks,
-  deleteBookmark as apiDeleteBookmark,
-  type PairCollection,
   type BookmarkedPair,
+  type PairCollection,
 } from "@/api/bookmarks"
-import { toast } from "sonner-solid"
 
 // ============================================================================
 // Collections Hooks
@@ -126,7 +130,9 @@ export function useCreateBookmark() {
     }) => apiCreateBookmark(data),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["bookmarks"] })
-      queryClient.invalidateQueries({ queryKey: ["bookmarks", variables.collection_id] })
+      queryClient.invalidateQueries({
+        queryKey: ["bookmarks", variables.collection_id],
+      })
       toast.success("Pair bookmarked")
     },
     onError: (error) => {

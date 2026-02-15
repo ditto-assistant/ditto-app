@@ -1,8 +1,8 @@
-import { type Component, createSignal, Show } from "solid-js"
 import { Bookmark, BookmarkCheck } from "lucide-solid"
-import { Button } from "@/components/ui/button"
-import { useCreateBookmark, useDeleteBookmark, useBookmarks } from "@/hooks/useBookmarks"
+import { type Component, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { Button } from "@/components/ui/button"
+import { useBookmarks, useDeleteBookmark } from "@/hooks/useBookmarks"
 
 interface BookmarkButtonProps {
   conversationId: string
@@ -13,30 +13,29 @@ interface BookmarkButtonProps {
 
 /**
  * BookmarkButton - Toggle bookmark state for a conversation pair
- * 
+ *
  * Displays a bookmark icon that can be clicked to save/unsave a conversation pair.
  * Shows filled icon when bookmarked, outlined when not bookmarked.
  */
 const BookmarkButton: Component<BookmarkButtonProps> = (props) => {
-  const [showCollectionPicker, setShowCollectionPicker] = createSignal(false)
-  
   // Fetch all bookmarks to check if this pair is already bookmarked
   const bookmarksQuery = useBookmarks()
-  const createBookmark = useCreateBookmark()
   const deleteBookmark = useDeleteBookmark()
 
   // Check if this conversation is bookmarked
   const isBookmarked = () => {
     if (bookmarksQuery.isLoading) return false
     const bookmarks = bookmarksQuery.data || []
-    return bookmarks.some(b => b.conversation_id === props.conversationId)
+    return bookmarks.some((b) => b.conversation_id === props.conversationId)
   }
 
   // Get the bookmark ID if bookmarked
   const bookmarkId = () => {
     if (bookmarksQuery.isLoading) return null
     const bookmarks = bookmarksQuery.data || []
-    const bookmark = bookmarks.find(b => b.conversation_id === props.conversationId)
+    const bookmark = bookmarks.find(
+      (b) => b.conversation_id === props.conversationId
+    )
     return bookmark?.id || null
   }
 
@@ -63,10 +62,7 @@ const BookmarkButton: Component<BookmarkButtonProps> = (props) => {
       class={props.className}
       aria-label={isBookmarked() ? "Remove bookmark" : "Bookmark this pair"}
     >
-      <Show
-        when={isBookmarked()}
-        fallback={<Bookmark class="h-4 w-4" />}
-      >
+      <Show when={isBookmarked()} fallback={<Bookmark class="h-4 w-4" />}>
         <BookmarkCheck class="h-4 w-4 fill-current" />
       </Show>
     </Button>

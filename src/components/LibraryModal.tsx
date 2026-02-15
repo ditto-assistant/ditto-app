@@ -1,11 +1,28 @@
+import { BookmarkCheck, Folder, Plus, Trash2 } from "lucide-solid"
 import { type Component, createSignal, For, Show } from "solid-js"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Folder, Plus, Trash2, BookmarkCheck } from "lucide-solid"
-import { useCollections, useCreateCollection, useDeleteCollection, useBookmarks } from "@/hooks/useBookmarks"
+import {
+  useBookmarks,
+  useCollections,
+  useCreateCollection,
+  useDeleteCollection,
+} from "@/hooks/useBookmarks"
 
 interface LibraryModalProps {
   open: boolean
@@ -14,7 +31,7 @@ interface LibraryModalProps {
 
 /**
  * LibraryModal - Browse and manage bookmarked conversation pairs
- * 
+ *
  * Features:
  * - View all collections (folders)
  * - Create new collections
@@ -22,9 +39,12 @@ interface LibraryModalProps {
  * - Delete collections
  */
 const LibraryModal: Component<LibraryModalProps> = (props) => {
-  const [selectedCollectionId, setSelectedCollectionId] = createSignal<string | null>(null)
+  const [selectedCollectionId, setSelectedCollectionId] = createSignal<
+    string | null
+  >(null)
   const [newCollectionTitle, setNewCollectionTitle] = createSignal("")
-  const [newCollectionDescription, setNewCollectionDescription] = createSignal("")
+  const [newCollectionDescription, setNewCollectionDescription] =
+    createSignal("")
   const [showCreateForm, setShowCreateForm] = createSignal(false)
 
   const collectionsQuery = useCollections()
@@ -92,16 +112,22 @@ const LibraryModal: Component<LibraryModalProps> = (props) => {
                     <Input
                       id="collection-title"
                       value={newCollectionTitle()}
-                      onInput={(e) => setNewCollectionTitle(e.currentTarget.value)}
+                      onInput={(e) =>
+                        setNewCollectionTitle(e.currentTarget.value)
+                      }
                       placeholder="e.g., Coding Tips"
                     />
                   </div>
                   <div>
-                    <Label for="collection-description">Description (optional)</Label>
+                    <Label for="collection-description">
+                      Description (optional)
+                    </Label>
                     <Input
                       id="collection-description"
                       value={newCollectionDescription()}
-                      onInput={(e) => setNewCollectionDescription(e.currentTarget.value)}
+                      onInput={(e) =>
+                        setNewCollectionDescription(e.currentTarget.value)
+                      }
                       placeholder="Helpful programming discussions"
                     />
                   </div>
@@ -109,7 +135,10 @@ const LibraryModal: Component<LibraryModalProps> = (props) => {
                     <Button
                       size="sm"
                       onClick={handleCreateCollection}
-                      disabled={!newCollectionTitle().trim() || createCollection.isPending}
+                      disabled={
+                        !newCollectionTitle().trim() ||
+                        createCollection.isPending
+                      }
                     >
                       Create
                     </Button>
@@ -128,7 +157,9 @@ const LibraryModal: Component<LibraryModalProps> = (props) => {
             {/* Collections List */}
             <div class="space-y-2">
               <Show when={collectionsQuery.isLoading}>
-                <p class="text-sm text-muted-foreground">Loading collections...</p>
+                <p class="text-sm text-muted-foreground">
+                  Loading collections...
+                </p>
               </Show>
 
               <Show when={!collectionsQuery.isLoading && collectionsQuery.data}>
@@ -154,7 +185,9 @@ const LibraryModal: Component<LibraryModalProps> = (props) => {
                           <div class="flex items-center gap-2">
                             <Folder class="h-4 w-4" />
                             <div>
-                              <CardTitle class="text-sm">{collection.title}</CardTitle>
+                              <CardTitle class="text-sm">
+                                {collection.title}
+                              </CardTitle>
                               <Show when={collection.description}>
                                 <CardDescription class="text-xs">
                                   {collection.description}
@@ -197,7 +230,9 @@ const LibraryModal: Component<LibraryModalProps> = (props) => {
               </h3>
 
               <Show when={bookmarksQuery.isLoading}>
-                <p class="text-sm text-muted-foreground">Loading bookmarks...</p>
+                <p class="text-sm text-muted-foreground">
+                  Loading bookmarks...
+                </p>
               </Show>
 
               <Show when={!bookmarksQuery.isLoading && bookmarksQuery.data}>
@@ -214,20 +249,28 @@ const LibraryModal: Component<LibraryModalProps> = (props) => {
                       <Card>
                         <CardHeader>
                           <CardDescription class="text-xs">
-                            {new Date(bookmark.bookmarked_at).toLocaleDateString()}
+                            {new Date(
+                              bookmark.bookmarked_at
+                            ).toLocaleDateString()}
                           </CardDescription>
                         </CardHeader>
                         <CardContent class="space-y-2">
                           <Show when={bookmark.user_message}>
                             <div>
-                              <p class="text-xs font-semibold text-muted-foreground">You</p>
+                              <p class="text-xs font-semibold text-muted-foreground">
+                                You
+                              </p>
                               <p class="text-sm">{bookmark.user_message}</p>
                             </div>
                           </Show>
                           <Show when={bookmark.assistant_message}>
                             <div>
-                              <p class="text-xs font-semibold text-muted-foreground">Assistant</p>
-                              <p class="text-sm">{bookmark.assistant_message}</p>
+                              <p class="text-xs font-semibold text-muted-foreground">
+                                Assistant
+                              </p>
+                              <p class="text-sm">
+                                {bookmark.assistant_message}
+                              </p>
                             </div>
                           </Show>
                         </CardContent>
