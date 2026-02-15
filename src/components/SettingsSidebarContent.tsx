@@ -4,6 +4,7 @@ import {
   Crown,
   ExternalLink,
   KeyRound,
+  Library,
   LogOut,
   MemoryStick,
   Moon,
@@ -306,6 +307,26 @@ const SettingsSidebarContent: Component = () => {
               withScrollPreservation(() => setMcpOpen(!mcpOpen()))
             }}
           >
+        {/* Library - Bookmarked Conversations */}
+        <button
+          class="w-full flex items-center gap-3 p-3 hover:bg-accent rounded-lg transition-colors group"
+          onClick={() => {
+            triggerHaptic(HapticPattern.Light)
+            modal.createOpenHandler(ModalId.library)()
+            setLeftSidebarOpen(false)
+          }}
+        >
+          <div class="h-8 w-8 rounded-full bg-amber-500/10 flex items-center justify-center group-hover:bg-amber-500/15 transition-colors">
+            <Library class="h-4 w-4 text-amber-500" />
+          </div>
+          <div class="flex-1 text-left">
+            <div class="text-sm font-medium">Library</div>
+            <div class="text-xs text-muted-foreground">
+              Saved conversations
+            </div>
+          </div>
+        </button>
+
             <div class="flex items-center gap-3">
               <div class="h-8 w-8 rounded-full bg-blue-500/10 flex items-center justify-center">
                 <KeyRound class="h-4 w-4 text-blue-500" />
