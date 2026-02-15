@@ -94,6 +94,7 @@ export default function SendMessage(props: SendMessageProps) {
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [isDragOver, setIsDragOver] = createSignal(false)
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
   const preferences = useModelPreferences()
@@ -781,6 +782,77 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const handleDragOver = (event: DragEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (!isUploading() && !isWaitingForResponse()) {
+      setIsDragOver(true)
+    }
+  }
+
+  const handleDragLeave = (event: DragEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setIsDragOver(false)
+  }
+
+  const handleDrop = (event: DragEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setIsDragOver(false)
+
+    if (isUploading() || isWaitingForResponse()) {
+      toast.error("Please wait for the current operation to complete")
+      return
+    }
+
+    const files = event.dataTransfer?.files
+    if (!files || files.length === 0) return
+
+    // Categorize files by type
+    const imageFiles: File[] = []
+    const pdfFiles: File[] = []
+    const audioFiles: File[] = []
+    const unsupportedFiles: File[] = []
+
+    Array.from(files).forEach((file) => {
+      if (!validateFileSizeCallback(file)) {
+        return // Skip files that are too large
+      }
+
+      if (file.type.startsWith("image/")) {
+        imageFiles.push(file)
+      } else if (file.type === "application/pdf") {
+        pdfFiles.push(file)
+      } else if (file.type.startsWith("audio/")) {
+        audioFiles.push(file)
+      } else {
+        unsupportedFiles.push(file)
+      }
+    })
+
+    // Add valid files to their respective lists
+    if (imageFiles.length > 0) {
+      track("compose", { action: "attach", context: "image_drop" })
+      setImages((prev) => [...prev, ...imageFiles])
+    }
+    if (pdfFiles.length > 0) {
+      track("compose", { action: "attach", context: "pdf_drop" })
+      setDocuments((prev) => [...prev, ...pdfFiles])
+    }
+    if (audioFiles.length > 0) {
+      track("compose", { action: "attach", context: "audio_drop" })
+      setAudios((prev) => [...prev, ...audioFiles])
+    }
+
+    // Show toast for unsupported files
+    if (unsupportedFiles.length > 0) {
+      toast.error(
+        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, and audio files.`
+      )
+    }
+  }
+
   const handleGalleryClick = () => {
     document.getElementById("image-upload")?.click()
   }
@@ -863,7 +935,13 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <div class="px-3 py-2 relative w-full" onPaste={handlePaste}>
+        <div
+          class="px-3 py-2 relative w-full"
+          onPaste={handlePaste}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
           <Show
             when={!showSalesPitch()}
             fallback={
@@ -967,6 +1045,17 @@ export default function SendMessage(props: SendMessageProps) {
                     cursor: isUploading() ? "not-allowed" : "text",
                   }}
                 />
+                {/* Drag and drop overlay */}
+                <Show when={isDragOver()}>
+                  <div class="absolute inset-0 rounded-lg border-2 border-dashed border-primary bg-primary/10 flex items-center justify-center pointer-events-none z-10">
+                    <div class="flex flex-col items-center gap-2 text-primary">
+                      <Paperclip class="h-8 w-8" />
+                      <span class="text-sm font-medium">
+                        Drop files to upload
+                      </span>
+                    </div>
+                  </div>
+                </Show>
               </div>
 
               <div class="flex items-center justify-between w-full relative">
