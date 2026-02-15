@@ -33,7 +33,6 @@ interface ChatFeedProps {
 }
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
-  console.log("ChatFeed mounted")
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()

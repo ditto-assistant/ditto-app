@@ -328,7 +328,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
     if (isWaitingForResponse()) return
-    if (process.env.NODE_ENV === "development") {
+    if (import.meta.env.DEV) {
       console.log(
         "🚀 [SendMessage] Submit triggered, message length:",
         message().length
@@ -414,14 +414,14 @@ export default function SendMessage(props: SendMessageProps) {
         }))
       )
 
-      if (process.env.NODE_ENV === "development") {
+      if (import.meta.env.DEV) {
         console.log("🚀 [SendMessage] Creating optimistic message")
       }
       addOptimisticMessage(optimisticInput)
 
       // Build input array per backend types.Content
       const input: PromptV2Content[] = []
-      if (process.env.NODE_ENV === "development") {
+      if (import.meta.env.DEV) {
         console.log(
           "📝 [SendMessage] Building input, message length:",
           messageText.trim().length
@@ -519,7 +519,7 @@ export default function SendMessage(props: SendMessageProps) {
         },
       })
 
-      if (process.env.NODE_ENV === "development") {
+      if (import.meta.env.DEV) {
         console.log("✅ [SendMessage] Prompt completed successfully")
       }
 
@@ -544,7 +544,7 @@ export default function SendMessage(props: SendMessageProps) {
         (error.message === "Request cancelled" ||
           error.message.includes("context canceled"))
       ) {
-        if (process.env.NODE_ENV === "development") {
+        if (import.meta.env.DEV) {
           console.log("⏹️ [SendMessage] Prompt was cancelled by user")
         }
         // Cancellation is handled by handleStopGeneration, don't reset state here
