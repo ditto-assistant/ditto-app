@@ -112,7 +112,7 @@ export function useDeleteCollection() {
 
 /**
  * Fetch bookmarks, optionally filtered by collection
- * @param collectionId - Reactive accessor for collection ID to enable reactive query keys
+ * @param collectionId - Reactive accessor for collection ID to enable reactive query keys. If undefined, fetches ALL bookmarks.
  */
 export function useBookmarks(collectionId?: Accessor<string | null>) {
   const id = collectionId?.()
@@ -124,8 +124,9 @@ export function useBookmarks(collectionId?: Accessor<string | null>) {
     },
     schema: GetBookmarksResponseSchema,
     transform: (data) => data.bookmarks,
-    // Only fetch if collectionId is provided
-    enabled: () => collectionId !== undefined && collectionId() !== null,
+    // If no collectionId accessor provided, fetch all bookmarks
+    // If collectionId accessor provided, only fetch when it's not null
+    enabled: () => collectionId === undefined || collectionId() !== null,
   })
 }
 
@@ -173,4 +174,46 @@ export function useDeleteBookmark() {
       toast.error("Failed to remove bookmark")
     },
   }))
+}
+
+/**
+ * Get or create the default "Bookmarked" collection
+ * Returns the collection ID of the default collection
+ */
+export function useDefaultCollection() {
+  const collectionsQuery = useCollections()
+  const createCollection = useCreateCollection()
+
+  const getDefaultCollectionId = async (): Promise<string> => {
+    // Wait for collections to load
+    if (collectionsQuery.isLoading) {
+      await new Promise((resolve) => {
+        const interval = setInterval(() => {
+          if (!collectionsQuery.isLoading) {
+            clearInterval(interval)
+            resolve(undefined)
+          }
+        }, 100)
+      })
+    }
+
+    const collections = collectionsQuery.data || []
+
+    // Look for existing "Bookmarked" collection
+    const defaultCollection = collections.find((c) => c.title === "Bookmarked")
+
+    if (defaultCollection) {
+      return defaultCollection.id
+    }
+
+    // Create default collection
+    const newCollection = await createCollection.mutateAsync({
+      title: "Bookmarked",
+      description: "Quick saves from conversations",
+    })
+
+    return newCollection.id
+  }
+
+  return { getDefaultCollectionId }
 }

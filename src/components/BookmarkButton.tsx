@@ -2,7 +2,12 @@ import { Bookmark, BookmarkCheck } from "lucide-solid"
 import { type Component, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
-import { useBookmarks, useDeleteBookmark } from "@/hooks/useBookmarks"
+import {
+  useBookmarks,
+  useCreateBookmark,
+  useDefaultCollection,
+  useDeleteBookmark,
+} from "@/hooks/useBookmarks"
 
 interface BookmarkButtonProps {
   conversationId: string
@@ -20,7 +25,9 @@ interface BookmarkButtonProps {
 const BookmarkButton: Component<BookmarkButtonProps> = (props) => {
   // Fetch all bookmarks to check if this pair is already bookmarked
   const bookmarksQuery = useBookmarks()
+  const createBookmark = useCreateBookmark()
   const deleteBookmark = useDeleteBookmark()
+  const { getDefaultCollectionId } = useDefaultCollection()
 
   // Check if this conversation is bookmarked
   const isBookmarked = () => {
@@ -47,10 +54,19 @@ const BookmarkButton: Component<BookmarkButtonProps> = (props) => {
         deleteBookmark.mutate(id)
       }
     } else {
-      // TODO: For now, use a default "Quick Saves" collection
-      // In the future, show collection picker modal
-      // For MVP, we need to create a default collection or use an existing one
-      toast.info("Bookmark feature coming soon - select collection in Library")
+      // Get or create default "Bookmarked" collection
+      try {
+        const collectionId = await getDefaultCollectionId()
+        createBookmark.mutate({
+          collection_id: collectionId,
+          conversation_id: props.conversationId,
+          user_message: props.userMessage,
+          assistant_message: props.assistantMessage,
+        })
+      } catch (error) {
+        console.error("Failed to bookmark:", error)
+        toast.error("Failed to bookmark conversation")
+      }
     }
   }
 
