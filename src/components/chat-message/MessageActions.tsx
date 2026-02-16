@@ -1,4 +1,6 @@
 import {
+  Bookmark,
+  BookmarkCheck,
   Check,
   Copy,
   MessageSquarePlus,
@@ -9,8 +11,16 @@ import {
 } from "lucide-solid"
 import { Accessor, Component, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { fetchSingleMemory } from "@/api/getSingleMemory"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
+import {
+  useBookmarks,
+  useCreateBookmark,
+  useDefaultCollection,
+  useDeleteBookmark,
+} from "@/hooks/useBookmarks"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -79,6 +89,83 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     onFeedbackSubmitted: showFeedbackToast,
   })
 
+  // Bookmark functionality - inline save/unsave with elegant state feedback
+  const modal = useModal()
+  const bookmarksQuery = useBookmarks()
+  const createBookmark = useCreateBookmark()
+  const deleteBookmark = useDeleteBookmark()
+  const { getDefaultCollectionId } = useDefaultCollection()
+
+  const isBookmarked = () => {
+    if (bookmarksQuery.isLoading) return false
+    const bookmarks = bookmarksQuery.data || []
+    return bookmarks.some((b) => b.conversation_id === props.pairID)
+  }
+
+  const bookmarkId = () => {
+    if (bookmarksQuery.isLoading) return null
+    const bookmarks = bookmarksQuery.data || []
+    const bookmark = bookmarks.find((b) => b.conversation_id === props.pairID)
+    return bookmark?.id || null
+  }
+
+  const handleToggleBookmark = async () => {
+    triggerLightHaptic()
+    track("conversation", {
+      action: isBookmarked() ? "unbookmark" : "bookmark",
+    })
+
+    if (isBookmarked()) {
+      // Quick unbookmark
+      const id = bookmarkId()
+      if (id) {
+        deleteBookmark.mutate(id)
+      }
+    } else {
+      // Get or create default "Bookmarked" collection and save immediately
+      try {
+        const collectionId = await getDefaultCollectionId()
+
+        // Fetch the full conversation pair to get both user and assistant messages
+        const pair = await fetchSingleMemory(props.pairID)
+
+        // Extract text content from input and output
+        const extractText = (parts: any[] | undefined): string | undefined => {
+          if (!parts || parts.length === 0) return undefined
+          return parts
+            .filter((p) => p.type === "text")
+            .map((p) => p.content)
+            .join("")
+        }
+
+        const userMessage = extractText(pair.input)
+        const assistantMessage = extractText(pair.output)
+
+        createBookmark.mutate(
+          {
+            collection_id: collectionId,
+            conversation_id: props.pairID,
+            user_message: userMessage,
+            assistant_message: assistantMessage,
+          },
+          {
+            onSuccess: () => {
+              toast.success("Saved to Bookmarked", {
+                action: {
+                  label: "View Library",
+                  onClick: () => modal.createOpenHandler(ModalId.library)(),
+                },
+              })
+            },
+          }
+        )
+      } catch (error) {
+        console.error("Failed to bookmark:", error)
+        toast.error("Failed to bookmark conversation")
+      }
+    }
+  }
+
   const handleCopy = async () => {
     triggerLightHaptic()
     track("conversation", { action: "copy" })
@@ -131,6 +218,28 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         >
           <Show when={copied()} fallback={<Copy class="h-5 w-5" />}>
             <Check class="h-5 w-5 text-green-500" />
+          </Show>
+        </Button>
+
+        {/* Bookmark button - saves conversation pairs for later reference */}
+        <Button
+          variant="ghost"
+          size="icon"
+          class={cn(
+            "h-8 w-8 transition-all duration-200",
+            isBookmarked()
+              ? "text-amber-500 hover:text-amber-600 hover:bg-amber-500/10"
+              : "text-foreground/70 hover:text-amber-500 hover:bg-background/20",
+            props.isOptimistic && "opacity-40 pointer-events-none"
+          )}
+          onClick={handleToggleBookmark}
+          disabled={props.isOptimistic}
+          aria-label={
+            isBookmarked() ? "Remove bookmark" : "Bookmark this conversation"
+          }
+        >
+          <Show when={isBookmarked()} fallback={<Bookmark class="h-5 w-5" />}>
+            <BookmarkCheck class="h-5 w-5 fill-current" />
           </Show>
         </Button>
 
