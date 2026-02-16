@@ -38,7 +38,7 @@
     "@types/node": "^25.0.10",
     "@typescript/native-preview": "^7.0.0-dev.20260109.1",
     "@vitest/coverage-v8": "^4.0.16",
-    "autoprefixer": "^10.4.23",
+    "autoprefixer": "^10.4.24",
     "husky": "^9.1.7",
     "jsdom": "^28.0.0",
     "knip": "^5.80.2",
