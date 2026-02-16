@@ -14,7 +14,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "firebase": "12.7.0",
-    "lucide-solid": "^0.563.0",
+    "lucide-solid": "^0.564.0",
     "marked": "^17.0.1",
     "perfect-debounce": "^2.1.0",
     "solid-grab": "^1.1.0",
