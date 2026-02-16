@@ -63,6 +63,7 @@ export default function MemoriesDashboardContent(
 
   // Use full Memory objects directly from the response
   const graphMemories = createMemo((): Memory[] => {
+    if (subjectGraphResult.isLoading) return []
     const data = subjectGraphResult.data
     if (!data) return []
     return data.memories
@@ -71,6 +72,7 @@ export default function MemoriesDashboardContent(
   // Use pair details directly from the response (already has timestampFormatted)
   const graphPairDetails = createMemo(
     (): Record<string, ComprehensivePairDetails> => {
+      if (subjectGraphResult.isLoading) return {}
       const data = subjectGraphResult.data
       if (!data) return {}
       return data.details
@@ -79,6 +81,7 @@ export default function MemoriesDashboardContent(
 
   // Get top subjects from graph data for the modal
   const topSubjects = createMemo((): Subject[] => {
+    if (subjectGraphResult.isLoading) return []
     const data = subjectGraphResult.data
     if (!data) return []
 
