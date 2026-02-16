@@ -1,12 +1,24 @@
 import {
+  ArrowDownAZ,
+  ArrowUpAZ,
   BookmarkCheck,
   ChevronDown,
   Folder,
+  MessageCircle,
   Plus,
+  Search,
   Trash2,
   X,
 } from "lucide-solid"
-import { type Component, createEffect, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
+import ChatMessage from "@/components/chat-message/ChatMessage"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -30,6 +42,17 @@ import { ModalId } from "@/hooks/useModal"
  * - Auto-selects "Bookmarked" collection on open
  * - Mobile-friendly responsive layout
  */
+type SortOrder = "newest" | "oldest"
+
+interface BookmarkWithMessages {
+  id: string
+  conversation_id: string
+  collection_id: string
+  user_message?: string
+  assistant_message?: string
+  bookmarked_at: string
+}
+
 const LibraryModal: Component = () => {
   const [selectedCollectionId, setSelectedCollectionId] = createSignal<
     string | null
@@ -38,6 +61,10 @@ const LibraryModal: Component = () => {
   const [showCreateForm, setShowCreateForm] = createSignal(false)
   const [showCollectionsDropdown, setShowCollectionsDropdown] =
     createSignal(false)
+  const [searchQuery, setSearchQuery] = createSignal("")
+  const [sortOrder, setSortOrder] = createSignal<SortOrder>("newest")
+  const [selectedBookmark, setSelectedBookmark] =
+    createSignal<BookmarkWithMessages | null>(null)
 
   const collectionsQuery = useCollections()
   const createCollection = useCreateCollection()
@@ -95,6 +122,32 @@ const LibraryModal: Component = () => {
     if (!collectionsQuery.data || !selectedCollectionId()) return null
     return collectionsQuery.data.find((c) => c.id === selectedCollectionId())
   }
+
+  // Filter and sort bookmarks
+  const filteredAndSortedBookmarks = createMemo(() => {
+    if (bookmarksQuery.isLoading || !bookmarksQuery.data) return []
+
+    let filtered = bookmarksQuery.data
+
+    // Apply search filter
+    const query = searchQuery().toLowerCase().trim()
+    if (query) {
+      filtered = filtered.filter((bookmark) => {
+        const userMsg = (bookmark.user_message || "").toLowerCase()
+        const assistantMsg = (bookmark.assistant_message || "").toLowerCase()
+        return userMsg.includes(query) || assistantMsg.includes(query)
+      })
+    }
+
+    // Apply sort
+    const sorted = [...filtered].sort((a, b) => {
+      const dateA = new Date(a.bookmarked_at).getTime()
+      const dateB = new Date(b.bookmarked_at).getTime()
+      return sortOrder() === "newest" ? dateB - dateA : dateA - dateB
+    })
+
+    return sorted
+  })
 
   return (
     <Modal
@@ -289,7 +342,7 @@ const LibraryModal: Component = () => {
         </Show>
 
         {/* Main Content - Bookmarked Pairs */}
-        <div class="flex-1 min-w-0 overflow-y-auto px-2 md:px-4">
+        <div class="flex-1 min-w-0 flex flex-col">
           <Show
             when={selectedCollectionId()}
             fallback={
@@ -303,114 +356,336 @@ const LibraryModal: Component = () => {
               </div>
             }
           >
-            <Show when={bookmarksQuery.isLoading}>
-              <div class="flex items-center justify-center h-full">
-                <div class="text-center space-y-3">
-                  <div class="h-8 w-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin mx-auto" />
-                  <p class="text-sm text-muted-foreground">
-                    Loading bookmarks...
-                  </p>
+            {/* Search and Sort Controls */}
+            <div class="flex-shrink-0 px-2 md:px-4 pb-4 space-y-3">
+              {/* Search Bar */}
+              <div class="relative">
+                <Search class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  type="text"
+                  placeholder="Search bookmarks..."
+                  value={searchQuery()}
+                  onInput={(e) => setSearchQuery(e.currentTarget.value)}
+                  class="pl-10 h-10 bg-background/80 border-border/60 focus:border-primary/50 focus:ring-primary/20"
+                />
+                <Show when={searchQuery()}>
+                  <button
+                    onClick={() => setSearchQuery("")}
+                    class="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 flex items-center justify-center rounded-full hover:bg-muted transition-colors"
+                    title="Clear search"
+                  >
+                    <X class="h-3 w-3 text-muted-foreground" />
+                  </button>
+                </Show>
+              </div>
+
+              {/* Sort Controls */}
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-muted-foreground font-medium">
+                  Sort:
+                </span>
+                <div class="flex gap-1">
+                  <Button
+                    size="sm"
+                    variant={sortOrder() === "newest" ? "default" : "ghost"}
+                    onClick={() => setSortOrder("newest")}
+                    class="h-7 px-2.5 text-xs"
+                  >
+                    <ArrowDownAZ class="h-3 w-3 mr-1" />
+                    Newest
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={sortOrder() === "oldest" ? "default" : "ghost"}
+                    onClick={() => setSortOrder("oldest")}
+                    class="h-7 px-2.5 text-xs"
+                  >
+                    <ArrowUpAZ class="h-3 w-3 mr-1" />
+                    Oldest
+                  </Button>
                 </div>
+                <Show when={filteredAndSortedBookmarks().length > 0}>
+                  <span class="text-xs text-muted-foreground ml-auto">
+                    {filteredAndSortedBookmarks().length} bookmark
+                    {filteredAndSortedBookmarks().length !== 1 ? "s" : ""}
+                  </span>
+                </Show>
               </div>
-            </Show>
+            </div>
 
-            <Show when={!bookmarksQuery.isLoading && bookmarksQuery.data}>
-              <div class="space-y-4 pb-4">
-                <For
-                  each={bookmarksQuery.data}
-                  fallback={
-                    <div class="flex items-center justify-center h-full py-12">
-                      <div class="text-center space-y-4 max-w-xs">
-                        <div class="relative">
-                          <BookmarkCheck class="h-16 w-16 text-muted-foreground/30 mx-auto" />
-                          <div class="absolute inset-0 bg-primary/5 rounded-full blur-xl" />
-                        </div>
-                        <div class="space-y-2">
-                          <h3 class="font-semibold text-foreground">
-                            No bookmarks yet
-                          </h3>
-                          <p class="text-muted-foreground text-sm leading-relaxed">
-                            Start bookmarking your favorite conversations to
-                            save them here!
-                          </p>
+            {/* Scrollable Content */}
+            <div class="flex-1 overflow-y-auto px-2 md:px-4">
+              <Show when={bookmarksQuery.isLoading}>
+                <div class="flex items-center justify-center h-full">
+                  <div class="text-center space-y-3">
+                    <div class="h-8 w-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin mx-auto" />
+                    <p class="text-sm text-muted-foreground">
+                      Loading bookmarks...
+                    </p>
+                  </div>
+                </div>
+              </Show>
+
+              <Show when={!bookmarksQuery.isLoading && bookmarksQuery.data}>
+                <div class="space-y-4 pb-4">
+                  <For
+                    each={filteredAndSortedBookmarks()}
+                    fallback={
+                      <div class="flex items-center justify-center h-full py-12">
+                        <div class="text-center space-y-4 max-w-xs">
+                          <div class="relative">
+                            <BookmarkCheck class="h-16 w-16 text-muted-foreground/30 mx-auto" />
+                            <div class="absolute inset-0 bg-primary/5 rounded-full blur-xl" />
+                          </div>
+                          <div class="space-y-2">
+                            <h3 class="font-semibold text-foreground">
+                              No bookmarks yet
+                            </h3>
+                            <p class="text-muted-foreground text-sm leading-relaxed">
+                              Start bookmarking your favorite conversations to
+                              save them here!
+                            </p>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  }
-                >
-                  {(bookmark) => {
-                    // Truncate text like CardView - show first 200 chars with ellipsis
-                    const truncateText = (text: string, maxLength = 200) => {
-                      if (!text) return ""
-                      if (text.length <= maxLength) return text
-                      return text.substring(0, maxLength).trim() + "..."
                     }
+                  >
+                    {(bookmark) => {
+                      // Truncate text like CardView - show first 200 chars with ellipsis
+                      const truncateText = (text: string, maxLength = 200) => {
+                        if (!text) return ""
+                        if (text.length <= maxLength) return text
+                        return text.substring(0, maxLength).trim() + "..."
+                      }
 
-                    return (
-                      <div class="group relative p-5 border border-border rounded-xl hover:border-primary/50 transition-all bg-gradient-to-br from-card to-card/50 hover:shadow-md backdrop-blur-sm">
-                        {/* Delete button */}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity h-7 w-7 p-0 hover:bg-destructive/10 hover:text-destructive"
-                          onClick={() => handleDeleteBookmark(bookmark.id)}
-                          title="Remove bookmark"
+                      return (
+                        <div
+                          class="group relative p-5 border border-border rounded-xl hover:border-primary/50 transition-all bg-gradient-to-br from-card to-card/50 hover:shadow-md backdrop-blur-sm cursor-pointer"
+                          onClick={() => setSelectedBookmark(bookmark)}
                         >
-                          <X class="h-3.5 w-3.5" />
-                        </Button>
+                          {/* Action Buttons */}
+                          <div class="absolute top-3 right-3 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              class="h-7 w-7 p-0 hover:bg-primary/10 hover:text-primary"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setSelectedBookmark(bookmark)
+                              }}
+                              title="View details"
+                            >
+                              <MessageCircle class="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              class="h-7 w-7 p-0 hover:bg-destructive/10 hover:text-destructive"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleDeleteBookmark(bookmark.id)
+                              }}
+                              title="Remove bookmark"
+                            >
+                              <X class="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
 
-                        {/* Timestamp */}
-                        <div class="flex items-center gap-2 mb-4">
-                          <div class="h-1 w-1 rounded-full bg-primary/60" />
-                          <p class="text-xs text-muted-foreground/70 font-medium">
-                            {new Date(
-                              bookmark.bookmarked_at
-                            ).toLocaleDateString("en-US", {
-                              month: "short",
-                              day: "numeric",
-                              year: "numeric",
-                            })}
-                          </p>
-                        </div>
+                          {/* Timestamp */}
+                          <div class="flex items-center gap-2 mb-4">
+                            <div class="h-1 w-1 rounded-full bg-primary/60" />
+                            <p class="text-xs text-muted-foreground/70 font-medium">
+                              {new Date(
+                                bookmark.bookmarked_at
+                              ).toLocaleDateString("en-US", {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              })}
+                            </p>
+                          </div>
 
-                        {/* Messages */}
-                        <div class="space-y-4">
-                          <Show when={bookmark.user_message}>
-                            <div class="space-y-1.5">
-                              <div class="flex items-center gap-2">
-                                <div class="h-0.5 w-8 bg-gradient-to-r from-primary/60 to-transparent rounded-full" />
-                                <p class="text-[10px] font-bold text-primary/80 uppercase tracking-wider">
-                                  You
+                          {/* Messages */}
+                          <div class="space-y-4">
+                            <Show when={bookmark.user_message}>
+                              <div class="space-y-1.5">
+                                <div class="flex items-center gap-2">
+                                  <div class="h-0.5 w-8 bg-gradient-to-r from-primary/60 to-transparent rounded-full" />
+                                  <p class="text-[10px] font-bold text-primary/80 uppercase tracking-wider">
+                                    You
+                                  </p>
+                                </div>
+                                <p class="text-sm leading-relaxed text-foreground/90 pl-1">
+                                  {truncateText(bookmark.user_message, 200)}
                                 </p>
                               </div>
-                              <p class="text-sm leading-relaxed text-foreground/90 pl-1">
-                                {truncateText(bookmark.user_message, 200)}
-                              </p>
-                            </div>
-                          </Show>
-                          <Show when={bookmark.assistant_message}>
-                            <div class="space-y-1.5">
-                              <div class="flex items-center gap-2">
-                                <div class="h-0.5 w-8 bg-gradient-to-r from-primary/40 to-transparent rounded-full" />
-                                <p class="text-[10px] font-bold text-primary/60 uppercase tracking-wider">
-                                  Assistant
+                            </Show>
+                            <Show when={bookmark.assistant_message}>
+                              <div class="space-y-1.5">
+                                <div class="flex items-center gap-2">
+                                  <div class="h-0.5 w-8 bg-gradient-to-r from-primary/40 to-transparent rounded-full" />
+                                  <p class="text-[10px] font-bold text-primary/60 uppercase tracking-wider">
+                                    Assistant
+                                  </p>
+                                </div>
+                                <p class="text-sm leading-relaxed text-muted-foreground/90 pl-1">
+                                  {truncateText(
+                                    bookmark.assistant_message,
+                                    200
+                                  )}
                                 </p>
                               </div>
-                              <p class="text-sm leading-relaxed text-muted-foreground/90 pl-1">
-                                {truncateText(bookmark.assistant_message, 200)}
-                              </p>
-                            </div>
-                          </Show>
+                            </Show>
+                          </div>
                         </div>
-                      </div>
-                    )
-                  }}
-                </For>
-              </div>
-            </Show>
+                      )
+                    }}
+                  </For>
+                </div>
+              </Show>
+            </div>
           </Show>
         </div>
       </div>
+
+      {/* Bookmark Detail Modal */}
+      <Show when={selectedBookmark()}>
+        {/* Backdrop */}
+        <div
+          class="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-sm"
+          onClick={() => setSelectedBookmark(null)}
+        />
+        {/* Modal Card */}
+        <div
+          class="fixed z-[100000] bg-background border border-border rounded-xl shadow-2xl max-w-2xl w-[90vw] max-h-[80vh] overflow-hidden"
+          style={{
+            top: "50%",
+            left: "50%",
+            transform: "translate(-50%, -50%)",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div class="flex items-center justify-between p-4 border-b border-border bg-gradient-to-r from-primary/5 to-primary/10">
+            <div class="flex items-center gap-3">
+              <MessageCircle class="h-5 w-5 text-primary" />
+              <h3 class="font-semibold text-foreground">Bookmark Details</h3>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setSelectedBookmark(null)}
+              class="h-8 w-8 p-0 hover:bg-destructive/10 hover:text-destructive"
+            >
+              <X class="h-4 w-4" />
+            </Button>
+          </div>
+
+          {/* Content */}
+          <div class="overflow-y-auto max-h-[calc(80vh-4rem)] p-6">
+            <Show when={selectedBookmark()}>
+              {(bookmark) => (
+                <div class="space-y-6">
+                  {/* Timestamp */}
+                  <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                    <div class="h-1 w-1 rounded-full bg-primary/60" />
+                    <span>
+                      Saved on{" "}
+                      {new Date(bookmark().bookmarked_at).toLocaleDateString(
+                        "en-US",
+                        {
+                          month: "long",
+                          day: "numeric",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }
+                      )}
+                    </span>
+                  </div>
+
+                  {/* Messages using ChatMessage component */}
+                  <div class="space-y-4">
+                    <Show when={bookmark().user_message}>
+                      <div class="space-y-2">
+                        <div class="flex items-center gap-2">
+                          <div class="h-0.5 w-10 bg-gradient-to-r from-primary/60 to-transparent rounded-full" />
+                          <span class="text-xs font-bold text-primary/80 uppercase tracking-wider">
+                            You
+                          </span>
+                        </div>
+                        <div class="bg-muted/30 rounded-xl p-4 border border-border/50">
+                          <ChatMessage
+                            message={{
+                              id: `${bookmark().id}-user`,
+                              role: "user",
+                              content: bookmark().user_message || "",
+                              type: "text",
+                              timestamp: bookmark().bookmarked_at,
+                            }}
+                            previousMessage={undefined}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={bookmark().assistant_message}>
+                      <div class="space-y-2">
+                        <div class="flex items-center gap-2">
+                          <div class="h-0.5 w-10 bg-gradient-to-r from-primary/40 to-transparent rounded-full" />
+                          <span class="text-xs font-bold text-primary/60 uppercase tracking-wider">
+                            Assistant
+                          </span>
+                        </div>
+                        <div class="bg-muted/30 rounded-xl p-4 border border-border/50">
+                          <ChatMessage
+                            message={{
+                              id: `${bookmark().id}-assistant`,
+                              role: "assistant",
+                              content: bookmark().assistant_message || "",
+                              type: "text",
+                              timestamp: bookmark().bookmarked_at,
+                            }}
+                            previousMessage={{
+                              id: `${bookmark().id}-user`,
+                              role: "user",
+                              content: bookmark().user_message || "",
+                              type: "text",
+                              timestamp: bookmark().bookmarked_at,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+
+                  {/* Actions */}
+                  <div class="flex gap-2 pt-4 border-t border-border">
+                    <Button
+                      variant="outline"
+                      onClick={() => setSelectedBookmark(null)}
+                      class="flex-1"
+                    >
+                      Close
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      onClick={() => {
+                        handleDeleteBookmark(bookmark().id)
+                        setSelectedBookmark(null)
+                      }}
+                      class="flex-1"
+                    >
+                      <Trash2 class="h-4 w-4 mr-2" />
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Show>
+          </div>
+        </div>
+      </Show>
     </Modal>
   )
 }
