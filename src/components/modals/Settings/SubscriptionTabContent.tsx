@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { Check, CreditCard, Edit3, LogOut, X } from "lucide-solid"
+import { AlertCircle, Check, CreditCard, Edit3, LogOut, X } from "lucide-solid"
 import {
   Component,
   createMemo,
@@ -19,6 +19,7 @@ import SubscriptionToggle from "@/components/subscription/SubscriptionToggle"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { routes } from "@/firebaseConfig"
@@ -173,8 +174,33 @@ const SubscriptionTabContent: Component = () => {
     )
   }
 
+  const handleRetry = () => {
+    subscriptionQuery.refetch?.()
+    userQuery.refetch?.()
+    token.refetch?.()
+  }
+
+  const errorMessage = () => {
+    const error = subscriptionQuery.error || userQuery.error || token.error
+    if (error instanceof Error) {
+      return error.message
+    }
+    return "An error occurred while loading your subscription information. Please try again."
+  }
+
   return (
     <Switch>
+      <Match when={subscriptionQuery.error || userQuery.error || token.error}>
+        <div class="p-4">
+          <ErrorState
+            icon={<AlertCircle class="h-8 w-8 text-destructive" />}
+            title="Unable to Load Subscription Details"
+            message={errorMessage()}
+            onRetry={handleRetry}
+            retryLabel="Retry"
+          />
+        </div>
+      </Match>
       <Match
         when={
           auth.isLoading() ||
