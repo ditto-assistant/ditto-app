@@ -67,16 +67,31 @@ const BookmarkButton: Component<BookmarkButtonProps> = (props) => {
       try {
         let targetCollectionId: string
 
-        // If we have a last-used collection, use it
+        // Wait for collections to load before proceeding
+        if (collectionsQuery.isLoading) {
+          toast.error("Loading collections...")
+          return
+        }
+
+        const collections = collectionsQuery.data || []
+
+        // If we have a last-used collection, verify it still exists
         if (lastUsedCollectionId()) {
-          targetCollectionId = lastUsedCollectionId()!
+          const lastUsedExists = collections.find(
+            (c) => c.id === lastUsedCollectionId()
+          )
+          if (lastUsedExists) {
+            targetCollectionId = lastUsedCollectionId()!
+          } else {
+            // Last-used collection was deleted, get default instead
+            targetCollectionId = await getDefaultCollectionId()
+          }
         } else {
           // Otherwise, get or create the default "Bookmarked" collection
           targetCollectionId = await getDefaultCollectionId()
         }
 
         // Find the collection name for the toast
-        const collections = collectionsQuery.data || []
         const targetCollection = collections.find(
           (c) => c.id === targetCollectionId
         )
