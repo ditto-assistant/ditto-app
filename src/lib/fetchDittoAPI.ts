@@ -68,6 +68,12 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     }
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unknown error")
+      console.error("[fetchDittoAPI] Request failed:", {
+        url: resolvedUrl,
+        status: response.status,
+        statusText: response.statusText,
+        errorPreview: errorText.substring(0, 200),
+      })
       return { err: `HTTP ${response.status}: ${errorText}` }
     }
     if (response.status === 204) {
@@ -84,7 +90,10 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     }
     return { ok: parseResult.data }
   } catch (error) {
-    console.error("[fetchDittoAPI] Error:", error)
+    console.error("[fetchDittoAPI] Error:", {
+      url: typeof url === "string" ? url : "dynamic",
+      error,
+    })
     return {
       err: error instanceof Error ? error.message : "Unknown error occurred",
     }
