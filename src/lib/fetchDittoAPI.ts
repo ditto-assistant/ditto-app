@@ -104,7 +104,7 @@ export async function fetchDittoAPIOrThrow<TSchema extends ZodType<unknown>>(
   if (result.err) {
     throw new Error(result.err)
   }
-  if (!result.ok) {
+  if (!("ok" in result)) {
     throw new Error("No data returned")
   }
   return result.ok
