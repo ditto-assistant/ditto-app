@@ -1,4 +1,11 @@
-import { BookmarkCheck, Folder, Plus, Trash2, X } from "lucide-solid"
+import {
+  BookmarkCheck,
+  ChevronDown,
+  Folder,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-solid"
 import { type Component, createEffect, createSignal, For, Show } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
@@ -21,6 +28,7 @@ import { ModalId } from "@/hooks/useModal"
  * - Browse bookmarked pairs by collection
  * - Delete collections and bookmarks
  * - Auto-selects "Bookmarked" collection on open
+ * - Mobile-friendly responsive layout
  */
 const LibraryModal: Component = () => {
   const [selectedCollectionId, setSelectedCollectionId] = createSignal<
@@ -28,6 +36,8 @@ const LibraryModal: Component = () => {
   >(null)
   const [newCollectionTitle, setNewCollectionTitle] = createSignal("")
   const [showCreateForm, setShowCreateForm] = createSignal(false)
+  const [showCollectionsDropdown, setShowCollectionsDropdown] =
+    createSignal(false)
 
   const collectionsQuery = useCollections()
   const createCollection = useCreateCollection()
@@ -81,6 +91,11 @@ const LibraryModal: Component = () => {
     }
   }
 
+  const selectedCollection = () => {
+    if (!collectionsQuery.data || !selectedCollectionId()) return null
+    return collectionsQuery.data.find((c) => c.id === selectedCollectionId())
+  }
+
   return (
     <Modal
       id={ModalId.library}
@@ -88,9 +103,85 @@ const LibraryModal: Component = () => {
       icon={<BookmarkCheck class="h-5 w-5 text-primary" />}
       initialSize={{ width: 1000, height: 700 }}
     >
-      <div class="flex h-full gap-6">
-        {/* Left Sidebar - Collections */}
-        <div class="w-56 flex-shrink-0 border-r border-border pr-6">
+      <div class="flex flex-col md:flex-row h-full gap-4 md:gap-6">
+        {/* Mobile Collection Dropdown */}
+        <div class="md:hidden relative">
+          <Button
+            variant="outline"
+            class="w-full justify-between"
+            onClick={() =>
+              setShowCollectionsDropdown(!showCollectionsDropdown())
+            }
+          >
+            <div class="flex items-center gap-2">
+              <Folder class="h-4 w-4" />
+              <span class="truncate">
+                {selectedCollection()?.title || "Select collection"}
+              </span>
+            </div>
+            <ChevronDown class="h-4 w-4 ml-2" />
+          </Button>
+
+          <Show when={showCollectionsDropdown()}>
+            <div class="absolute z-10 w-full mt-2 bg-background border border-border rounded-lg shadow-lg max-h-64 overflow-y-auto">
+              <div class="p-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="w-full justify-start mb-2"
+                  onClick={() => {
+                    setShowCreateForm(!showCreateForm())
+                    setShowCollectionsDropdown(false)
+                  }}
+                >
+                  <Plus class="h-4 w-4 mr-2" />
+                  New Collection
+                </Button>
+
+                <Show when={collectionsQuery.isLoading}>
+                  <p class="text-sm text-muted-foreground px-3 py-2">
+                    Loading...
+                  </p>
+                </Show>
+
+                <Show
+                  when={!collectionsQuery.isLoading && collectionsQuery.data}
+                >
+                  <For
+                    each={collectionsQuery.data}
+                    fallback={
+                      <p class="text-sm text-muted-foreground px-3 py-2">
+                        No collections yet
+                      </p>
+                    }
+                  >
+                    {(collection) => (
+                      <button
+                        class={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${
+                          selectedCollectionId() === collection.id
+                            ? "bg-primary/10 text-primary font-medium"
+                            : "hover:bg-muted/50"
+                        }`}
+                        onClick={() => {
+                          setSelectedCollectionId(collection.id)
+                          setShowCollectionsDropdown(false)
+                        }}
+                      >
+                        <div class="flex items-center gap-2">
+                          <Folder class="h-4 w-4 flex-shrink-0" />
+                          <span class="truncate">{collection.title}</span>
+                        </div>
+                      </button>
+                    )}
+                  </For>
+                </Show>
+              </div>
+            </div>
+          </Show>
+        </div>
+
+        {/* Desktop Sidebar - Collections */}
+        <div class="hidden md:block w-56 flex-shrink-0 border-r border-border pr-6">
           <div class="flex items-center justify-between mb-4">
             <h3 class="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
               Collections
@@ -104,42 +195,6 @@ const LibraryModal: Component = () => {
               <Plus class="h-4 w-4" />
             </Button>
           </div>
-
-          {/* Create Collection Form */}
-          <Show when={showCreateForm()}>
-            <div class="mb-4 p-3 border border-border rounded-lg bg-muted/30">
-              <Input
-                value={newCollectionTitle()}
-                onInput={(e) => setNewCollectionTitle(e.currentTarget.value)}
-                placeholder="Collection name"
-                class="mb-2"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleCreateCollection()
-                  if (e.key === "Escape") setShowCreateForm(false)
-                }}
-                autofocus
-              />
-              <div class="flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={handleCreateCollection}
-                  disabled={
-                    !newCollectionTitle().trim() || createCollection.isPending
-                  }
-                  class="flex-1"
-                >
-                  Create
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setShowCreateForm(false)}
-                >
-                  <X class="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          </Show>
 
           {/* Collections List */}
           <div class="space-y-1">
@@ -189,8 +244,44 @@ const LibraryModal: Component = () => {
           </div>
         </div>
 
-        {/* Right Panel - Bookmarked Pairs */}
-        <div class="flex-1 min-w-0">
+        {/* Create Collection Form (shown for both mobile and desktop) */}
+        <Show when={showCreateForm()}>
+          <div class="mb-4 p-3 border border-border rounded-lg bg-muted/30">
+            <Input
+              value={newCollectionTitle()}
+              onInput={(e) => setNewCollectionTitle(e.currentTarget.value)}
+              placeholder="Collection name"
+              class="mb-2"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleCreateCollection()
+                if (e.key === "Escape") setShowCreateForm(false)
+              }}
+              autofocus
+            />
+            <div class="flex gap-2">
+              <Button
+                size="sm"
+                onClick={handleCreateCollection}
+                disabled={
+                  !newCollectionTitle().trim() || createCollection.isPending
+                }
+                class="flex-1"
+              >
+                Create
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setShowCreateForm(false)}
+              >
+                <X class="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </Show>
+
+        {/* Main Content - Bookmarked Pairs */}
+        <div class="flex-1 min-w-0 overflow-y-auto">
           <Show
             when={selectedCollectionId()}
             fallback={
