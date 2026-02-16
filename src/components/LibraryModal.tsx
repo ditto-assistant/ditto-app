@@ -18,7 +18,8 @@ import {
   For,
   Show,
 } from "solid-js"
-import ChatMessage from "@/components/chat-message/ChatMessage"
+import { type BookmarkedPair } from "@/api/bookmarks"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -44,15 +45,6 @@ import { ModalId } from "@/hooks/useModal"
  */
 type SortOrder = "newest" | "oldest"
 
-interface BookmarkWithMessages {
-  id: string
-  conversation_id: string
-  collection_id: string
-  user_message?: string
-  assistant_message?: string
-  bookmarked_at: string
-}
-
 const LibraryModal: Component = () => {
   const [selectedCollectionId, setSelectedCollectionId] = createSignal<
     string | null
@@ -64,7 +56,7 @@ const LibraryModal: Component = () => {
   const [searchQuery, setSearchQuery] = createSignal("")
   const [sortOrder, setSortOrder] = createSignal<SortOrder>("newest")
   const [selectedBookmark, setSelectedBookmark] =
-    createSignal<BookmarkWithMessages | null>(null)
+    createSignal<BookmarkedPair | null>(null)
 
   const collectionsQuery = useCollections()
   const createCollection = useCreateCollection()
@@ -452,7 +444,10 @@ const LibraryModal: Component = () => {
                   >
                     {(bookmark) => {
                       // Truncate text like CardView - show first 200 chars with ellipsis
-                      const truncateText = (text: string, maxLength = 200) => {
+                      const truncateText = (
+                        text: string | undefined,
+                        maxLength = 200
+                      ) => {
                         if (!text) return ""
                         if (text.length <= maxLength) return text
                         return text.substring(0, maxLength).trim() + "..."
@@ -591,20 +586,17 @@ const LibraryModal: Component = () => {
                     <div class="h-1 w-1 rounded-full bg-primary/60" />
                     <span>
                       Saved on{" "}
-                      {new Date(bookmark().bookmarked_at).toLocaleDateString(
-                        "en-US",
-                        {
-                          month: "long",
-                          day: "numeric",
-                          year: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        }
-                      )}
+                      {bookmark().bookmarked_at.toLocaleDateString("en-US", {
+                        month: "long",
+                        day: "numeric",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
                     </span>
                   </div>
 
-                  {/* Messages using ChatMessage component */}
+                  {/* Messages with markdown rendering */}
                   <div class="space-y-4">
                     <Show when={bookmark().user_message}>
                       <div class="space-y-2">
@@ -615,16 +607,11 @@ const LibraryModal: Component = () => {
                           </span>
                         </div>
                         <div class="bg-muted/30 rounded-xl p-4 border border-border/50">
-                          <ChatMessage
-                            message={{
-                              id: `${bookmark().id}-user`,
-                              role: "user",
-                              content: bookmark().user_message || "",
-                              type: "text",
-                              timestamp: bookmark().bookmarked_at,
-                            }}
-                            previousMessage={undefined}
-                          />
+                          <div class="prose prose-sm dark:prose-invert max-w-none">
+                            <MarkdownRenderer>
+                              {bookmark().user_message!}
+                            </MarkdownRenderer>
+                          </div>
                         </div>
                       </div>
                     </Show>
@@ -638,22 +625,11 @@ const LibraryModal: Component = () => {
                           </span>
                         </div>
                         <div class="bg-muted/30 rounded-xl p-4 border border-border/50">
-                          <ChatMessage
-                            message={{
-                              id: `${bookmark().id}-assistant`,
-                              role: "assistant",
-                              content: bookmark().assistant_message || "",
-                              type: "text",
-                              timestamp: bookmark().bookmarked_at,
-                            }}
-                            previousMessage={{
-                              id: `${bookmark().id}-user`,
-                              role: "user",
-                              content: bookmark().user_message || "",
-                              type: "text",
-                              timestamp: bookmark().bookmarked_at,
-                            }}
-                          />
+                          <div class="prose prose-sm dark:prose-invert max-w-none">
+                            <MarkdownRenderer>
+                              {bookmark().assistant_message!}
+                            </MarkdownRenderer>
+                          </div>
                         </div>
                       </div>
                     </Show>
