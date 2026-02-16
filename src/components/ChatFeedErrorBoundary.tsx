@@ -1,0 +1,64 @@
+import { AlertCircle, RefreshCw } from "lucide-solid"
+import { type Component, ErrorBoundary, type JSX } from "solid-js"
+import { track } from "@/lib/analytics"
+import { Button } from "./ui/button"
+
+interface ChatFeedErrorBoundaryProps {
+  children: JSX.Element
+}
+
+const ChatFeedFallback: Component<{ error: Error; reset: () => void }> = (
+  props
+) => {
+  // Log error to analytics for debugging
+  track("error", {
+    component: "ChatFeed",
+    error: props.error.message,
+    stack: props.error.stack ? props.error.stack.substring(0, 500) : "", // Truncate stack trace
+  })
+
+  return (
+    <div class="flex flex-col items-center justify-center h-full p-8 text-center">
+      <AlertCircle class="h-16 w-16 text-red-500 mb-4" />
+      <h2 class="text-xl font-semibold mb-2">Something went wrong</h2>
+      <p class="text-muted-foreground mb-6 max-w-md">
+        We encountered an error while loading your conversation. Your messages
+        are safe - try reloading to continue.
+      </p>
+      <Button
+        onClick={() => {
+          track("error", { action: "reload_chat" })
+          props.reset()
+        }}
+        class="flex items-center gap-2"
+      >
+        <RefreshCw class="h-4 w-4" />
+        Reload Chat
+      </Button>
+      {import.meta.env.DEV && (
+        <details class="mt-4 text-left text-sm text-muted-foreground">
+          <summary class="cursor-pointer">Error details (dev only)</summary>
+          <pre class="mt-2 p-2 bg-muted rounded text-xs overflow-auto max-w-md">
+            {props.error.message}
+            {"\n\n"}
+            {props.error.stack}
+          </pre>
+        </details>
+      )}
+    </div>
+  )
+}
+
+export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
+  props
+) => {
+  return (
+    <ErrorBoundary
+      fallback={(error, reset) => (
+        <ChatFeedFallback error={error} reset={reset} />
+      )}
+    >
+      {props.children}
+    </ErrorBoundary>
+  )
+}
