@@ -62,31 +62,6 @@ export function useCreateCollection() {
 }
 
 /**
- * Update a collection
- */
-export function useUpdateCollection() {
-  const queryClient = useQueryClient()
-
-  return createMutation(() => ({
-    mutationFn: ({
-      collectionId,
-      data,
-    }: {
-      collectionId: string
-      data: { title?: string; description?: string }
-    }) => apiUpdateCollection(collectionId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["collections"] })
-      toast.success("Collection updated")
-    },
-    onError: (error) => {
-      console.error("Failed to update collection:", error)
-      toast.error("Failed to update collection")
-    },
-  }))
-}
-
-/**
  * Delete a collection
  */
 export function useDeleteCollection() {

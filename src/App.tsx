@@ -24,7 +24,6 @@ import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
-import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AuthProvider } from "@/hooks/useAuth"
@@ -315,82 +314,80 @@ function App() {
                   <SettingsSidebarProvider>
                     <ConversationProvider>
                       <ComposeProvider>
-                        <BookmarkProvider>
-                          <ReadAloudProvider>
-                            <MemoryNodeViewerProvider>
-                              <ModalProvider registry={modalRegistry}>
-                                <MemoryLinkHandler />
-                                <SubjectLinkHandler />
-                                <ComposeModal />
-                                <AppErrorBoundary>
-                                  <Router>
+                        <ReadAloudProvider>
+                          <MemoryNodeViewerProvider>
+                            <ModalProvider registry={modalRegistry}>
+                              <MemoryLinkHandler />
+                              <SubjectLinkHandler />
+                              <ComposeModal />
+                              <AppErrorBoundary>
+                                <Router>
+                                  <Route
+                                    path="/"
+                                    component={(props) => (
+                                      <RouterErrorBoundary>
+                                        {props.children}
+                                      </RouterErrorBoundary>
+                                    )}
+                                  >
+                                    <Route
+                                      path="/login"
+                                      component={() => (
+                                        <Layout class="login-layout">
+                                          <Suspense
+                                            fallback={<FullScreenSpinner />}
+                                          >
+                                            <Login />
+                                          </Suspense>
+                                        </Layout>
+                                      )}
+                                    />
+                                    <Route
+                                      path="/device"
+                                      component={() => (
+                                        <Suspense
+                                          fallback={<FullScreenSpinner />}
+                                        >
+                                          <AuthenticatedRoute>
+                                            <Layout class="device-auth-layout">
+                                              <DeviceAuth />
+                                            </Layout>
+                                          </AuthenticatedRoute>
+                                        </Suspense>
+                                      )}
+                                    />
+                                    <Route
+                                      path="/oauth/consent"
+                                      component={() => (
+                                        <Suspense
+                                          fallback={<FullScreenSpinner />}
+                                        >
+                                          <Layout class="oauth-consent-layout">
+                                            <OAuthConsent />
+                                          </Layout>
+                                        </Suspense>
+                                      )}
+                                    />
                                     <Route
                                       path="/"
-                                      component={(props) => (
-                                        <RouterErrorBoundary>
-                                          {props.children}
-                                        </RouterErrorBoundary>
-                                      )}
-                                    >
-                                      <Route
-                                        path="/login"
-                                        component={() => (
-                                          <Layout class="login-layout">
-                                            <Suspense
-                                              fallback={<FullScreenSpinner />}
-                                            >
-                                              <Login />
-                                            </Suspense>
-                                          </Layout>
-                                        )}
-                                      />
-                                      <Route
-                                        path="/device"
-                                        component={() => (
-                                          <Suspense
-                                            fallback={<FullScreenSpinner />}
-                                          >
-                                            <AuthenticatedRoute>
-                                              <Layout class="device-auth-layout">
-                                                <DeviceAuth />
-                                              </Layout>
-                                            </AuthenticatedRoute>
-                                          </Suspense>
-                                        )}
-                                      />
-                                      <Route
-                                        path="/oauth/consent"
-                                        component={() => (
-                                          <Suspense
-                                            fallback={<FullScreenSpinner />}
-                                          >
-                                            <Layout class="oauth-consent-layout">
-                                              <OAuthConsent />
+                                      component={() => (
+                                        <Suspense fallback={<AppSkeleton />}>
+                                          <AuthenticatedRoute>
+                                            <Layout class="main-layout">
+                                              <HomeScreen />
                                             </Layout>
-                                          </Suspense>
-                                        )}
-                                      />
-                                      <Route
-                                        path="/"
-                                        component={() => (
-                                          <Suspense fallback={<AppSkeleton />}>
-                                            <AuthenticatedRoute>
-                                              <Layout class="main-layout">
-                                                <HomeScreen />
-                                              </Layout>
-                                            </AuthenticatedRoute>
-                                          </Suspense>
-                                        )}
-                                      />
-                                    </Route>
-                                  </Router>
-                                </AppErrorBoundary>
-                                <UpdateNotification />
-                                <ToasterWrapper />
-                              </ModalProvider>
-                            </MemoryNodeViewerProvider>
-                          </ReadAloudProvider>
-                        </BookmarkProvider>
+                                          </AuthenticatedRoute>
+                                        </Suspense>
+                                      )}
+                                    />
+                                  </Route>
+                                </Router>
+                              </AppErrorBoundary>
+                              <UpdateNotification />
+                              <ToasterWrapper />
+                            </ModalProvider>
+                          </MemoryNodeViewerProvider>
+                        </ReadAloudProvider>
                       </ComposeProvider>
                     </ConversationProvider>
                   </SettingsSidebarProvider>
