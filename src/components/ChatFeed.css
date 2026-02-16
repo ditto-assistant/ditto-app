@@ -114,6 +114,11 @@
   overflow-anchor: none; /* Disabled - prevents fighting with JS scroll during boot/streaming */
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+  /* Fixes #549: Prevent runaway text selection during scroll */
+  -webkit-user-select: text;
+  user-select: text;
+  /* Contain selection and layout within this element */
+  contain: layout style;
 }
 
 /* Message list wrapper - gesture buffer activates on first stream, stays forever */

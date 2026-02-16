@@ -91,6 +91,38 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
 
+  // Prevent runaway text selection during scroll (fixes #549)
+  // When user selects text while scrolling up, prevent selection from escaping
+  // the messages container and selecting all messages
+  createEffect(() => {
+    const handleSelectionChange = () => {
+      const selection = window.getSelection()
+      if (!selection || selection.rangeCount === 0) return
+
+      const range = selection.getRangeAt(0)
+      const scrollContainer = document.querySelector(
+        ".messages-scroll-view"
+      ) as HTMLElement
+      if (!scrollContainer) return
+
+      // Check if selection is escaping the messages container
+      // This can happen when selecting + scrolling on mobile
+      const commonAncestor = range.commonAncestorContainer
+      const isWithinMessages =
+        commonAncestor === scrollContainer ||
+        scrollContainer.contains(commonAncestor)
+
+      if (!isWithinMessages) {
+        // Clear runaway selection to prevent selecting all messages
+        selection.removeAllRanges()
+      }
+    }
+
+    document.addEventListener("selectionchange", handleSelectionChange)
+    return () =>
+      document.removeEventListener("selectionchange", handleSelectionChange)
+  })
+
   // ChatGPT-style slide-up scroll when new message starts streaming
   createEffect(
     on(
