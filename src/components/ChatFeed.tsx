@@ -1,7 +1,9 @@
+import { createVirtualizer } from "@tanstack/solid-virtual"
 import {
   type Component,
   createEffect,
   createMemo,
+  createSignal,
   For,
   type JSX,
   Match,
@@ -39,6 +41,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
 
+  // Scroll element ref - shared between CustomScrollToBottom and the virtualizer
+  const [scrollElement, setScrollElement] = createSignal<HTMLElement | null>(
+    null
+  )
+
   // Scroll preservation for "Load more messages" pagination
   const { preserveScrollPosition } = useScrollPreservation({
     containerSelector: ".messages-scroll-view",
@@ -59,9 +66,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           // New streaming message started - scroll user message mostly out of view
           // to give maximum viewport space to the streaming assistant response
           requestAnimationFrame(() => {
-            const scrollContainer = document.querySelector(
-              ".messages-scroll-view"
-            ) as HTMLElement
+            const scrollContainer = scrollElement()
             if (!scrollContainer) return
 
             // Find the user message by data-message-id
@@ -116,8 +121,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         class="messages-container"
         scrollViewClassName="messages-scroll-view"
         scrollOnReady={hasContent() && !isLoading()}
+        onScrollElement={setScrollElement}
         style={{
-          // opacity: messagesVisible() ? 1 : 0,
           transition: UI_CONSTANTS.OPACITY_TRANSITION,
         }}
         role="log"
@@ -143,18 +148,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               isFetchingNextPage={conversationHistory.isFetchingNextPage}
               fetchNextPage={fetchNextPageWithScrollPreservation}
             />
-            {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
-            {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
-            {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
-            <MessagesList
+            {/* 2. Virtualized message list */}
+            <VirtualizedMessagesList
               messages={displayMessages()}
               streamingAssistant={streamingAssistant()}
               onShowMemories={handleShowMemories}
               isStreaming={!!streamingAssistant()}
+              scrollElement={scrollElement}
             />
           </Match>
         </Switch>
-        {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
+        {/* 3. SendMessage (sticky bottom) - last in DOM = visual bottom */}
         <div class="sticky bottom-0 z-20 bg-background">
           {props.sendMessage}
         </div>
@@ -216,17 +220,20 @@ const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
 }
 
 // ----------------------------------------------------------------------------
-// MessagesList - Wrapper that activates gesture buffer on first stream
+// VirtualizedMessagesList - TanStack Virtual-powered message list
 // ----------------------------------------------------------------------------
 
-interface MessagesListProps {
+interface VirtualizedMessagesListProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
   onShowMemories: (message: Memory) => void
   isStreaming: boolean
+  scrollElement: () => HTMLElement | null
 }
 
-const MessagesList: Component<MessagesListProps> = (props) => {
+const VirtualizedMessagesList: Component<VirtualizedMessagesListProps> = (
+  props
+) => {
   let containerRef!: HTMLDivElement
   let bufferActivated = false
 
@@ -241,108 +248,145 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     }
   })
 
+  // The index of the currently streaming message pair (always the last/newest)
+  const streamingIndex = createMemo(() => {
+    if (!props.streamingAssistant) return -1
+    return props.messages.findIndex(
+      (m) => m.id === props.streamingAssistant!.pendingMessageId
+    )
+  })
+
+  const virtualizer = createVirtualizer<HTMLElement, HTMLDivElement>(() => ({
+    count: props.messages.length,
+    getScrollElement: props.scrollElement,
+    // Estimate: average message pair height ~120px (variable - measured dynamically)
+    estimateSize: () => 120,
+    overscan: 3,
+    // Dynamic measurement via ResizeObserver - critical for variable-height chat messages
+    measureElement: (el) => el.getBoundingClientRect().height,
+    // Always include the streaming item in the render window so streaming works correctly
+    rangeExtractor: (range) => {
+      const start = Math.max(0, range.startIndex - range.overscan)
+      const end = Math.min(range.count - 1, range.endIndex + range.overscan)
+      const indices: number[] = []
+      for (let i = start; i <= end; i++) {
+        indices.push(i)
+      }
+      // Always include streaming index (if active and not already in range)
+      const streamIdx = streamingIndex()
+      if (streamIdx >= 0 && !indices.includes(streamIdx)) {
+        indices.push(streamIdx)
+        indices.sort((a, b) => a - b)
+      }
+      return indices
+    },
+  }))
+
   return (
-    <div ref={containerRef} class="messages-list">
-      <ServerMessages
-        messages={props.messages}
-        streamingAssistant={props.streamingAssistant}
-        onShowMemories={props.onShowMemories}
-      />
-    </div>
-  )
-}
-
-// ----------------------------------------------------------------------------
-// ServerMessages - Renders all messages (user messages always from cache,
-// assistant messages either streaming or finalized)
-// ----------------------------------------------------------------------------
-
-interface ServerMessagesProps {
-  messages: Memory[]
-  streamingAssistant: StreamingAssistant | null
-  onShowMemories: (message: Memory) => void
-}
-
-const ServerMessages: Component<ServerMessagesProps> = (props) => {
-  // With normal column flow, content grows downward (away from scroll origin)
-  // No spacer or ResizeObserver needed - scroll position is structurally stable
-
-  return (
-    <For each={props.messages}>
-      {(message) => {
-        // Check if this message is currently streaming
-        const isPending = () =>
-          props.streamingAssistant?.pendingMessageId === message.id
-
-        return (
-          <div class="message-pair" data-message-id={message.id}>
-            {/* User message - always from cache (stable DOM) */}
-            <Show when={message.input && message.input.length > 0}>
-              <ChatMessage
-                inputParts={message.input}
-                timestamp={message.timestamp}
-                isUser={true}
-                menuProps={{
-                  id: message.id,
-                  onShowMemories: () => props.onShowMemories(message),
-                }}
-              />
-            </Show>
-
-            {/* Assistant message - streaming OR finalized */}
-            <Show
-              when={isPending()}
-              fallback={
-                <Show
-                  when={
-                    (message.output && message.output.length > 0) ||
-                    (message.seedMemories && message.seedMemories.length > 0)
-                  }
-                >
-                  {/* Finalized assistant response */}
-                  <ChatMessage
-                    outputParts={
-                      message.seedMemories && message.seedMemories.length > 0
-                        ? [
-                            {
-                              type: "seed_memories",
-                              content: JSON.stringify({
-                                memories: message.seedMemories,
-                                ...(message.retrievalMetadata && {
-                                  retrieval: message.retrievalMetadata,
-                                }),
-                              }),
-                            },
-                            ...(message.output || []),
-                          ]
-                        : message.output || []
-                    }
-                    timestamp={message.timestamp}
-                    isUser={false}
-                    menuProps={{
-                      id: message.id,
-                      onShowMemories: () => props.onShowMemories(message),
-                    }}
-                  />
-                </Show>
-              }
-            >
-              {/* Streaming assistant response - no spacer needed with normal column flow */}
-              <ChatMessage
-                outputParts={props.streamingAssistant!.output}
-                timestamp={message.timestamp}
-                isUser={false}
-                isOptimistic={true}
-                imagePartial={props.streamingAssistant!.generatedImagePartial}
-                menuProps={{
-                  id: message.id,
-                  onShowMemories: () => props.onShowMemories(message),
-                }}
-              />
-            </Show>
-          </div>
-        )
+    <div
+      ref={containerRef}
+      class="messages-list"
+      style={{
+        // Total height required by virtualizer - creates correct scroll space
+        height: `${virtualizer.getTotalSize()}px`,
+        position: "relative",
       }}
-    </For>
+    >
+      <For each={virtualizer.getVirtualItems()}>
+        {(virtualItem) => {
+          const message = () => props.messages[virtualItem.index]
+          const isPending = () =>
+            props.streamingAssistant?.pendingMessageId === message()?.id
+
+          return (
+            <div
+              // data-index is required by measureElement to track item sizes
+              data-index={virtualItem.index}
+              ref={(el) => {
+                // Register element for dynamic measurement
+                queueMicrotask(() => virtualizer.measureElement(el))
+              }}
+              class="message-pair"
+              data-message-id={message()?.id}
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                width: "100%",
+                // Transform positions the item at its virtual offset
+                transform: `translateY(${virtualItem.start}px)`,
+              }}
+            >
+              {/* User message - always from cache (stable DOM) */}
+              <Show when={message()?.input && message()?.input.length > 0}>
+                <ChatMessage
+                  inputParts={message().input}
+                  timestamp={message().timestamp}
+                  isUser={true}
+                  menuProps={{
+                    id: message().id,
+                    onShowMemories: () => props.onShowMemories(message()),
+                  }}
+                />
+              </Show>
+
+              {/* Assistant message - streaming OR finalized */}
+              <Show
+                when={isPending()}
+                fallback={
+                  <Show
+                    when={
+                      (message()?.output && message()?.output.length > 0) ||
+                      (message()?.seedMemories &&
+                        message()?.seedMemories.length > 0)
+                    }
+                  >
+                    {/* Finalized assistant response */}
+                    <ChatMessage
+                      outputParts={
+                        message().seedMemories &&
+                        message().seedMemories.length > 0
+                          ? [
+                              {
+                                type: "seed_memories",
+                                content: JSON.stringify({
+                                  memories: message().seedMemories,
+                                  ...(message().retrievalMetadata && {
+                                    retrieval: message().retrievalMetadata,
+                                  }),
+                                }),
+                              },
+                              ...(message().output || []),
+                            ]
+                          : message().output || []
+                      }
+                      timestamp={message().timestamp}
+                      isUser={false}
+                      menuProps={{
+                        id: message().id,
+                        onShowMemories: () => props.onShowMemories(message()),
+                      }}
+                    />
+                  </Show>
+                }
+              >
+                {/* Streaming assistant response */}
+                <ChatMessage
+                  outputParts={props.streamingAssistant!.output}
+                  timestamp={message()?.timestamp}
+                  isUser={false}
+                  isOptimistic={true}
+                  imagePartial={props.streamingAssistant!.generatedImagePartial}
+                  menuProps={{
+                    id: message()?.id,
+                    onShowMemories: () => props.onShowMemories(message()),
+                  }}
+                />
+              </Show>
+            </div>
+          )
+        }}
+      </For>
+    </div>
   )
 }
