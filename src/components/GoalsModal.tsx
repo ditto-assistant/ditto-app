@@ -110,7 +110,10 @@ const GoalsModal: Component = () => {
       text,
       completed: false,
       createdAt: Date.now(),
-      priority: activeGoals().length, // append to end
+      priority:
+        activeGoals().length === 0
+          ? 0
+          : Math.max(...activeGoals().map((g) => g.priority)) + 1,
     }
 
     setGoals((prev) => [...prev, newGoal])
@@ -118,9 +121,20 @@ const GoalsModal: Component = () => {
   }
 
   const toggleComplete = (id: string) => {
-    setGoals((prev) =>
-      prev.map((g) => (g.id === id ? { ...g, completed: !g.completed } : g))
-    )
+    setGoals((prev) => {
+      const active = prev.filter((g) => !g.completed)
+      const maxPriority =
+        active.length > 0 ? Math.max(...active.map((g) => g.priority)) : -1
+      return prev.map((g) =>
+        g.id === id
+          ? {
+              ...g,
+              completed: !g.completed,
+              priority: g.completed ? maxPriority + 1 : g.priority,
+            }
+          : g
+      )
+    })
   }
 
   const deleteGoal = (id: string) => {
