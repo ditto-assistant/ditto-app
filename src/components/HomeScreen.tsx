@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, onMount, Suspense } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
+import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
 import SendMessage from "@/components/SendMessage"
@@ -137,18 +138,20 @@ export default function HomeScreen() {
       <LayoutSelector
         topBar={<TopBar />}
         chatFeed={
-          <ChatFeed
-            sendMessage={
-              <div style={{ display: isCameraOpen() ? "none" : "block" }}>
-                <SendMessage
-                  onCameraOpen={handleCameraOpen}
-                  onImageCapture={(handler) => {
-                    imageCaptureHandlerRef = handler
-                  }}
-                />
-              </div>
-            }
-          />
+          <ChatFeedErrorBoundary>
+            <ChatFeed
+              sendMessage={
+                <div style={{ display: isCameraOpen() ? "none" : "block" }}>
+                  <SendMessage
+                    onCameraOpen={handleCameraOpen}
+                    onImageCapture={(handler) => {
+                      imageCaptureHandlerRef = handler
+                    }}
+                  />
+                </div>
+              }
+            />
+          </ChatFeedErrorBoundary>
         }
       />
 

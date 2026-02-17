@@ -81,24 +81,22 @@ const ReadAloudButton: Component<ReadAloudButtonProps> = (props) => {
       title={isThisAudioPlaying() ? "Pause read aloud" : "Play read aloud"}
       disabled={isLoading() || props.disabled || !isSupported()}
     >
-      <div class={iconSizes[size()]}>
-        <Switch>
-          {/* Loading state */}
-          <Match when={isLoading() && isThisAudioLoaded()}>
-            <Loader2 class="animate-spin" />
-          </Match>
+      <Switch>
+        {/* Loading state */}
+        <Match when={isLoading() && isThisAudioLoaded()}>
+          <Loader2 class={cn(iconSizes[size()], "animate-spin")} />
+        </Match>
 
-          {/* Playing state */}
-          <Match when={isThisAudioPlaying()}>
-            <Volume2 />
-          </Match>
+        {/* Playing state */}
+        <Match when={isThisAudioPlaying()}>
+          <Volume2 class={iconSizes[size()]} />
+        </Match>
 
-          {/* Idle state (fallback) */}
-          <Match when={true}>
-            <Volume />
-          </Match>
-        </Switch>
-      </div>
+        {/* Idle state (fallback) */}
+        <Match when={true}>
+          <Volume class={iconSizes[size()]} />
+        </Match>
+      </Switch>
     </Button>
   )
 }

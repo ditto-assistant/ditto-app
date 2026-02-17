@@ -583,6 +583,14 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   return (
     <div class="widescreen-layout fixed inset-0 flex h-svh overflow-hidden">
+      {/* Skip to main content link for keyboard navigation */}
+      <a
+        href="#main-content"
+        class="absolute left-0 top-0 z-[9999] -translate-y-full bg-primary text-primary-foreground px-4 py-2 rounded-md focus:translate-y-0 focus:m-2 transition-transform"
+      >
+        Skip to main content
+      </a>
+
       {/* Background gradient */}
       <div class="widescreen-background absolute inset-0" />
 
@@ -643,7 +651,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             </div>
           </Show>
 
-          <main class="widescreen-chat-content">
+          <main id="main-content" class="widescreen-chat-content">
             {props.topBar}
             {props.chatFeed}
             {/* SendMessage is now inside ChatFeed as sticky element (ChatGPT architecture) */}

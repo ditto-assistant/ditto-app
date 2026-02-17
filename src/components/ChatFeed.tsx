@@ -19,6 +19,7 @@ import {
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -33,63 +34,21 @@ interface ChatFeedProps {
 }
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
-  console.log("ChatFeed mounted")
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
 
   // Scroll preservation for "Load more messages" pagination
-  // Captures scroll state before fetch, restores after content loads
-  let scrollPreservationData: {
-    scrollHeight: number
-    scrollTop: number
-  } | null = null
+  const { preserveScrollPosition } = useScrollPreservation({
+    containerSelector: ".messages-scroll-view",
+    isFetching: () => conversationHistory.isFetchingNextPage,
+  })
 
   const fetchNextPageWithScrollPreservation = () => {
-    const scrollContainer = document.querySelector(
-      ".messages-scroll-view"
-    ) as HTMLElement
-    if (scrollContainer) {
-      // Capture current scroll state before fetching
-      scrollPreservationData = {
-        scrollHeight: scrollContainer.scrollHeight,
-        scrollTop: scrollContainer.scrollTop,
-      }
-    }
+    preserveScrollPosition()
     fetchNextPage()
   }
-
-  // Restore scroll position after new content loads (when isFetchingNextPage becomes false)
-  createEffect(
-    on(
-      () => conversationHistory.isFetchingNextPage,
-      (isFetching, wasFetching) => {
-        // Detect transition from fetching to not fetching
-        if (!isFetching && wasFetching && scrollPreservationData) {
-          requestAnimationFrame(() => {
-            const scrollContainer = document.querySelector(
-              ".messages-scroll-view"
-            ) as HTMLElement
-            if (!scrollContainer) return
-
-            // Calculate how much content was added (new scrollHeight - old scrollHeight)
-            const heightDelta =
-              scrollContainer.scrollHeight -
-              scrollPreservationData!.scrollHeight
-
-            // Adjust scroll position by the height of new content
-            // This keeps the user's view in the same place
-            scrollContainer.scrollTop =
-              scrollPreservationData!.scrollTop + heightDelta
-
-            // Clear the saved data
-            scrollPreservationData = null
-          })
-        }
-      }
-    )
-  )
 
   // Prevent runaway text selection during scroll (fixes #549)
   // When user selects text while scrolling up, prevent selection from escaping

@@ -13,12 +13,22 @@ interface MobileLayoutProps {
 export default function MobileLayout(props: MobileLayoutProps) {
   return (
     <div class="app fixed inset-0 touch-pan-y flex flex-col">
+      {/* Skip to main content link for keyboard navigation */}
+      <a
+        href="#main-content"
+        class="absolute left-0 top-0 z-[9999] -translate-y-full bg-primary text-primary-foreground px-4 py-2 rounded-md focus:translate-y-0 focus:m-2 transition-transform"
+      >
+        Skip to main content
+      </a>
+
       {/* TopBar - fixed height */}
       <div class="shrink-0">{props.topBar}</div>
       {/* ChatFeed fills remaining space with its own scroll */}
       {/* SendMessage is now sticky inside ChatFeed for proper scroll anchoring */}
       {/* overflow-hidden is CRITICAL to constrain child height for scrolling */}
-      <main class="flex-1 min-h-0 overflow-hidden">{props.chatFeed}</main>
+      <main id="main-content" class="flex-1 min-h-0 overflow-hidden">
+        {props.chatFeed}
+      </main>
     </div>
   )
 }
