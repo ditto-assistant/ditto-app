@@ -778,11 +778,8 @@ export default function SendMessage(props: SendMessageProps) {
           })
           if (validateFileSizeCallback(file)) {
             setImages((prev) => [...prev, file])
-            break
-          } else {
-            // Validation failed - toast is shown by validateFileSize
-            break
           }
+          break
         }
       }
     }
