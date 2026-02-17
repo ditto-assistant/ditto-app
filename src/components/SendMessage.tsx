@@ -37,6 +37,7 @@ import {
 } from "@/api/LLM"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import { getGoalsContext } from "@/components/GoalsModal"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import VoiceInputModal from "@/components/modals/VoiceInputModal"
 import { useTheme } from "@/components/theme-provider"
@@ -453,6 +454,7 @@ export default function SendMessage(props: SendMessageProps) {
 
       await prompt({
         input,
+        goalsContext: getGoalsContext(),
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
           if (import.meta.env.DEV) {
