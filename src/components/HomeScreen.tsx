@@ -7,6 +7,7 @@ import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
+import { useFirstTimeUser } from "@/hooks/useFirstTimeUser"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
@@ -20,6 +21,9 @@ export default function HomeScreen() {
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+
+  // Show welcome experience for first-time users
+  useFirstTimeUser()
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
