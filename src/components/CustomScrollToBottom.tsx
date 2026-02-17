@@ -64,7 +64,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
           requestAnimationFrame(() => {
             // Instant scroll (no animation) for initial load
-            el.scrollTop = el.scrollHeight
+            el.scrollTop = el.scrollHeight - el.clientHeight
           })
         }
       }
