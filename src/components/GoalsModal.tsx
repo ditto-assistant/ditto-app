@@ -2,23 +2,24 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Loader2,
   Plus,
   Target,
   Trash2,
   X,
 } from "lucide-solid"
-import {
-  type Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  Show,
-} from "solid-js"
-import { type Goal, generateGoalId, loadGoals, saveGoals } from "@/api/goals"
+import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import { type Goal } from "@/api/goals"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  useCreateGoal,
+  useDeleteGoal,
+  useGoals,
+  useSwapGoalPriorities,
+  useUpdateGoal,
+} from "@/hooks/useGoals"
 import { ModalId } from "@/hooks/useModal"
 
 // Re-export Goal type so existing consumers can import from here
@@ -31,8 +32,8 @@ export type { Goal }
 /**
  * GoalsModal - Goal tracking overlay accessible from Ditto menu
  *
- * Stores up to 10 goals in localStorage and pipes the most recent active goals
- * to the conversation context (via exported helper) so Ditto can reference them.
+ * Goals are stored in the backend (SQLite via Turso) and piped to the conversation
+ * context so Ditto can reference and support user goals.
  *
  * Features:
  * - Add / edit / delete goals
@@ -41,14 +42,19 @@ export type { Goal }
  * - 10-goal cap (keeps context piping manageable)
  */
 const GoalsModal: Component = () => {
-  const [goals, setGoals] = createSignal<Goal[]>(loadGoals())
+  const goalsQuery = useGoals()
+  const createGoal = useCreateGoal()
+  const updateGoal = useUpdateGoal()
+  const deleteGoal = useDeleteGoal()
+  const swapPriorities = useSwapGoalPriorities()
+
   const [newGoalText, setNewGoalText] = createSignal("")
-  const [editingId, setEditingId] = createSignal<string | null>(null)
+  const [editingId, setEditingId] = createSignal<number | null>(null)
   const [editText, setEditText] = createSignal("")
 
-  // Persist whenever goals change
-  createEffect(() => {
-    saveGoals(goals())
+  const goals = createMemo(() => {
+    if (goalsQuery.isLoading) return []
+    return goalsQuery.data ?? []
   })
 
   const activeGoals = createMemo(() =>
@@ -60,35 +66,35 @@ const GoalsModal: Component = () => {
   const completedGoals = createMemo(() =>
     goals()
       .filter((g) => g.completed)
-      .sort((a, b) => b.createdAt - a.createdAt)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
   )
 
   const canAddMore = createMemo(() => activeGoals().length < 10)
 
+  const isPending = createMemo(
+    () =>
+      createGoal.isPending ||
+      updateGoal.isPending ||
+      deleteGoal.isPending ||
+      swapPriorities.isPending
+  )
+
   const addGoal = () => {
     const text = newGoalText().trim()
     if (!text || !canAddMore()) return
-
-    const newGoal: Goal = {
-      id: generateGoalId(),
-      text,
-      completed: false,
-      createdAt: Date.now(),
-      priority: activeGoals().length, // append to end
-    }
-
-    setGoals((prev) => [...prev, newGoal])
+    createGoal.mutate(text)
     setNewGoalText("")
   }
 
-  const toggleComplete = (id: string) => {
-    setGoals((prev) =>
-      prev.map((g) => (g.id === id ? { ...g, completed: !g.completed } : g))
-    )
+  const toggleComplete = (goal: Goal) => {
+    updateGoal.mutate({
+      goalId: goal.id,
+      updates: { completed: !goal.completed },
+    })
   }
 
-  const deleteGoal = (id: string) => {
-    setGoals((prev) => prev.filter((g) => g.id !== id))
+  const handleDeleteGoal = (goalId: number) => {
+    deleteGoal.mutate(goalId)
   }
 
   const startEdit = (goal: Goal) => {
@@ -96,10 +102,10 @@ const GoalsModal: Component = () => {
     setEditText(goal.text)
   }
 
-  const saveEdit = (id: string) => {
+  const saveEdit = (id: number) => {
     const text = editText().trim()
     if (!text) return
-    setGoals((prev) => prev.map((g) => (g.id === id ? { ...g, text } : g)))
+    updateGoal.mutate({ goalId: id, updates: { text } })
     setEditingId(null)
     setEditText("")
   }
@@ -109,31 +115,24 @@ const GoalsModal: Component = () => {
     setEditText("")
   }
 
-  const movePriority = (id: string, direction: "up" | "down") => {
-    const sorted = [...activeGoals()]
-    const idx = sorted.findIndex((g) => g.id === id)
+  const movePriority = (goal: Goal, direction: "up" | "down") => {
+    const sorted = activeGoals()
+    const idx = sorted.findIndex((g) => g.id === goal.id)
     if (direction === "up" && idx === 0) return
     if (direction === "down" && idx === sorted.length - 1) return
 
     const swapIdx = direction === "up" ? idx - 1 : idx + 1
-    // Swap priorities
-    const aPriority = sorted[idx].priority
-    const bPriority = sorted[swapIdx].priority
-
-    setGoals((prev) =>
-      prev.map((g) => {
-        if (g.id === sorted[idx].id) return { ...g, priority: bPriority }
-        if (g.id === sorted[swapIdx].id) return { ...g, priority: aPriority }
-        return g
-      })
-    )
+    swapPriorities.mutate({
+      goalId1: sorted[idx].id,
+      goalId2: sorted[swapIdx].id,
+    })
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter") addGoal()
   }
 
-  const handleEditKeyDown = (e: KeyboardEvent, id: string) => {
+  const handleEditKeyDown = (e: KeyboardEvent, id: number) => {
     if (e.key === "Enter") saveEdit(id)
     if (e.key === "Escape") cancelEdit()
   }
@@ -158,18 +157,25 @@ const GoalsModal: Component = () => {
               value={newGoalText()}
               onInput={(e) => setNewGoalText(e.currentTarget.value)}
               onKeyDown={handleKeyDown}
-              disabled={!canAddMore()}
+              disabled={!canAddMore() || isPending()}
               class="flex-1 text-sm"
               aria-label="New goal text"
             />
             <Button
               onClick={addGoal}
-              disabled={!newGoalText().trim() || !canAddMore()}
+              disabled={
+                !newGoalText().trim() || !canAddMore() || createGoal.isPending
+              }
               size="sm"
               class="shrink-0 gap-1"
               aria-label="Add goal"
             >
-              <Plus class="h-4 w-4" />
+              <Show
+                when={createGoal.isPending}
+                fallback={<Plus class="h-4 w-4" />}
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+              </Show>
               Add
             </Button>
           </div>
@@ -179,8 +185,16 @@ const GoalsModal: Component = () => {
           </p>
         </div>
 
+        {/* Loading state */}
+        <Show when={goalsQuery.isLoading}>
+          <div class="flex items-center justify-center py-8 gap-2 text-muted-foreground">
+            <Loader2 class="h-5 w-5 animate-spin" />
+            <span class="text-sm">Loading goals…</span>
+          </div>
+        </Show>
+
         {/* Active goals */}
-        <Show when={activeGoals().length > 0}>
+        <Show when={!goalsQuery.isLoading && activeGoals().length > 0}>
           <section aria-label="Active goals">
             <h3 class="text-sm font-semibold text-foreground mb-2">
               Active Goals
@@ -194,8 +208,9 @@ const GoalsModal: Component = () => {
                   >
                     {/* Complete checkbox */}
                     <button
-                      onClick={() => toggleComplete(goal.id)}
-                      class="mt-0.5 shrink-0 h-5 w-5 rounded-full border-2 border-emerald-500 flex items-center justify-center hover:bg-emerald-500/20 transition-colors"
+                      onClick={() => toggleComplete(goal)}
+                      disabled={isPending()}
+                      class="mt-0.5 shrink-0 h-5 w-5 rounded-full border-2 border-emerald-500 flex items-center justify-center hover:bg-emerald-500/20 transition-colors disabled:opacity-50"
                       aria-label={`Mark "${goal.text}" as complete`}
                     >
                       <span class="sr-only">Mark complete</span>
@@ -227,10 +242,16 @@ const GoalsModal: Component = () => {
                           <Button
                             size="sm"
                             onClick={() => saveEdit(goal.id)}
+                            disabled={updateGoal.isPending}
                             class="h-7 px-2"
                             aria-label="Save edit"
                           >
-                            <Check class="h-3 w-3" />
+                            <Show
+                              when={updateGoal.isPending}
+                              fallback={<Check class="h-3 w-3" />}
+                            >
+                              <Loader2 class="h-3 w-3 animate-spin" />
+                            </Show>
                           </Button>
                           <Button
                             size="sm"
@@ -248,16 +269,18 @@ const GoalsModal: Component = () => {
                     {/* Priority controls + delete */}
                     <div class="flex flex-col items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                       <button
-                        onClick={() => movePriority(goal.id, "up")}
-                        disabled={index() === 0}
+                        onClick={() => movePriority(goal, "up")}
+                        disabled={index() === 0 || isPending()}
                         class="h-5 w-5 flex items-center justify-center rounded hover:bg-muted disabled:opacity-30 disabled:cursor-not-allowed"
                         aria-label="Move goal up"
                       >
                         <ChevronUp class="h-3 w-3" />
                       </button>
                       <button
-                        onClick={() => movePriority(goal.id, "down")}
-                        disabled={index() === activeGoals().length - 1}
+                        onClick={() => movePriority(goal, "down")}
+                        disabled={
+                          index() === activeGoals().length - 1 || isPending()
+                        }
                         class="h-5 w-5 flex items-center justify-center rounded hover:bg-muted disabled:opacity-30 disabled:cursor-not-allowed"
                         aria-label="Move goal down"
                       >
@@ -265,8 +288,9 @@ const GoalsModal: Component = () => {
                       </button>
                     </div>
                     <button
-                      onClick={() => deleteGoal(goal.id)}
-                      class="mt-0.5 h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                      onClick={() => handleDeleteGoal(goal.id)}
+                      disabled={isPending()}
+                      class="mt-0.5 h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 disabled:opacity-30"
                       aria-label={`Delete goal: ${goal.text}`}
                     >
                       <Trash2 class="h-3 w-3" />
@@ -279,7 +303,7 @@ const GoalsModal: Component = () => {
         </Show>
 
         {/* Completed goals */}
-        <Show when={completedGoals().length > 0}>
+        <Show when={!goalsQuery.isLoading && completedGoals().length > 0}>
           <section aria-label="Completed goals">
             <h3 class="text-sm font-semibold text-muted-foreground mb-2">
               Completed
@@ -292,8 +316,9 @@ const GoalsModal: Component = () => {
                     role="listitem"
                   >
                     <button
-                      onClick={() => toggleComplete(goal.id)}
-                      class="shrink-0 h-5 w-5 rounded-full bg-emerald-500 flex items-center justify-center hover:bg-emerald-600 transition-colors"
+                      onClick={() => toggleComplete(goal)}
+                      disabled={isPending()}
+                      class="shrink-0 h-5 w-5 rounded-full bg-emerald-500 flex items-center justify-center hover:bg-emerald-600 transition-colors disabled:opacity-50"
                       aria-label={`Mark "${goal.text}" as active`}
                     >
                       <Check class="h-3 w-3 text-white" />
@@ -302,8 +327,9 @@ const GoalsModal: Component = () => {
                       {goal.text}
                     </span>
                     <button
-                      onClick={() => deleteGoal(goal.id)}
-                      class="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                      onClick={() => handleDeleteGoal(goal.id)}
+                      disabled={isPending()}
+                      class="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 disabled:opacity-30"
                       aria-label={`Delete goal: ${goal.text}`}
                     >
                       <Trash2 class="h-3 w-3" />
@@ -316,7 +342,7 @@ const GoalsModal: Component = () => {
         </Show>
 
         {/* Empty state */}
-        <Show when={goals().length === 0}>
+        <Show when={!goalsQuery.isLoading && goals().length === 0}>
           <div class="flex flex-col items-center justify-center py-12 text-center gap-3">
             <Target class="h-12 w-12 text-muted-foreground/40" />
             <p class="text-sm text-muted-foreground">
