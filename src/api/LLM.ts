@@ -83,6 +83,7 @@ export async function prompt(opts: {
   // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
   personalitySummary?: string
   memoryStats?: string
+  goalsContext?: string
 }): Promise<string> {
   const deviceID = getDeviceID()
   const timezoneOffset = getUserTimezoneOffset()
@@ -103,6 +104,7 @@ export async function prompt(opts: {
       timezoneOffset,
       deviceID,
       memoryStats: opts.memoryStats ?? "",
+      goalsContext: opts.goalsContext ?? "",
     }
 
     await fetchEventSource(routes.promptV2, {
