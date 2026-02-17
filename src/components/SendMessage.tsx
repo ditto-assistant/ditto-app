@@ -771,13 +771,16 @@ export default function SendMessage(props: SendMessageProps) {
       if (items[i].type.indexOf("image") !== -1) {
         const blob = items[i].getAsFile()
         if (blob) {
+          event.preventDefault()
           // Create a File object with a default name for validation
           const file = new File([blob], "pasted-image.png", {
             type: blob.type,
           })
           if (validateFileSizeCallback(file)) {
             setImages((prev) => [...prev, file])
-            event.preventDefault()
+            break
+          } else {
+            // Validation failed - toast is shown by validateFileSize
             break
           }
         }
