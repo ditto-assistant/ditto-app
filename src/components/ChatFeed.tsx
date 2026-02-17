@@ -24,6 +24,7 @@ import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
+import WelcomeScreen from "./WelcomeScreen"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -132,9 +133,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={!hasContent()}>
-            <div class="empty-chat-message flex-1">
-              <p>No messages yet. Start a conversation!</p>
-            </div>
+            <WelcomeScreen />
           </Match>
 
           <Match when={hasContent()}>
