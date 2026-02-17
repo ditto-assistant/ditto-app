@@ -1,0 +1,58 @@
+name: Cleanup Stale Firebase Preview Channels
+
+on:
+  schedule:
+    # Run daily at 2am UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch: # Allow manual trigger
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install Firebase CLI
+        run: bun install -g firebase-tools
+
+      - name: Delete stale preview channels
+        run: |
+          # List all non-live preview channels
+          CHANNELS=$(firebase hosting:channel:list --project ditto-app-dev --json \
+            | jq -r '.result.channels[] | select(.name | test("live") | not) | .channelId' 2>/dev/null || echo "")
+
+          if [ -z "$CHANNELS" ]; then
+            echo "No preview channels found."
+            exit 0
+          fi
+
+          DELETED=0
+          for CHANNEL_ID in $CHANNELS; do
+            # Extract PR number from channel ID (format: pr<number>-<branch>)
+            PR_NUM=$(echo "$CHANNEL_ID" | grep -oP '(?<=^pr)\d+')
+            if [ -z "$PR_NUM" ]; then
+              echo "Skipping $CHANNEL_ID (no PR number found)"
+              continue
+            fi
+
+            # Check if this PR is closed/merged
+            PR_STATE=$(gh pr view "$PR_NUM" --repo ${{ github.repository }} --json state --jq '.state' 2>/dev/null || echo "")
+            if [ "$PR_STATE" = "MERGED" ] || [ "$PR_STATE" = "CLOSED" ]; then
+              echo "Deleting channel $CHANNEL_ID (PR #$PR_NUM is $PR_STATE)"
+              firebase hosting:channel:delete "$CHANNEL_ID" --project ditto-app-dev --force
+              DELETED=$((DELETED + 1))
+            else
+              echo "Keeping $CHANNEL_ID (PR #$PR_NUM is ${PR_STATE:-open})"
+            fi
+          done
+
+          echo "Deleted $DELETED stale preview channel(s)."
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
