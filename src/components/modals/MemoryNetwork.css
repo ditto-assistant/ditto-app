@@ -639,7 +639,7 @@
   max-width: min(90vw, 520px);
   min-width: min(90vw, 400px);
   max-height: min(85vh, 700px);
-  z-index: 10000;
+  /* z-index is set dynamically via inline style relative to the memories modal */
   box-shadow:
     0 20px 40px rgba(0, 0, 0, 0.4),
     0 0 20px rgba(114, 137, 218, 0.2);
@@ -731,9 +731,8 @@
   background: rgba(0, 0, 0, 0.3);
 }
 
-/* Ensure chat message modal has highest priority */
+/* Chat message modal - z-index is set dynamically via inline style */
 .memory-preview-card.chat-message-modal {
-  z-index: 100000 !important;
   /* Prevent overflow and ensure proper sizing */
   max-height: 85vh !important;
   overflow: hidden !important;
@@ -778,8 +777,7 @@
     left: 50% !important;
     top: 50% !important;
     transform: translate(-50%, -50%) !important;
-    /* Ensure modal floats over everything */
-    z-index: 1000000 !important;
+    /* z-index is set dynamically via inline style */
     /* Prevent any positioning issues */
     position: fixed !important;
     /* Ensure proper box-sizing */
@@ -1649,8 +1647,7 @@
     margin-right: 0 !important;
     /* Ensure proper box-sizing */
     box-sizing: border-box !important;
-    /* Ensure modal appears above other elements */
-    z-index: 10000 !important;
+    /* z-index is set dynamically via inline style */
     /* Prevent positioning conflicts */
     right: auto !important;
     bottom: auto !important;
