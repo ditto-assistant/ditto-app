@@ -1,9 +1,10 @@
-import { Bot, Brain, Star, Zap } from "lucide-solid"
+import { BookMarked, Bot, Brain, Star } from "lucide-solid"
 import type { Component } from "solid-js"
 import { For } from "solid-js"
 import { useComposeContext } from "@/contexts/ComposeContext"
 
-// Suggested prompts to guide new users on their first interaction
+// Suggested prompts to guide new users on their first interaction.
+// Ordered to surface Ditto's memory differentiation up front.
 const SUGGESTED_PROMPTS = [
   {
     icon: Star,
@@ -11,20 +12,21 @@ const SUGGESTED_PROMPTS = [
     prompt: "Hey Ditto! Tell me a little about yourself and what you can do.",
   },
   {
+    icon: BookMarked,
+    label: "Remember something",
+    prompt:
+      "I want to tell you something important about myself so you can remember it.",
+  },
+  {
     icon: Brain,
     label: "Set a goal",
     prompt: "Help me set a goal I want to accomplish this week.",
   },
   {
-    icon: Zap,
-    label: "Quick task",
-    prompt: "Help me brainstorm ideas for something I'm working on.",
-  },
-  {
     icon: Bot,
     label: "Personalize Ditto",
     prompt:
-      "I'd like to tell you a bit about myself so you can get to know me.",
+      "I'd like to customize how you respond and what you remember about me.",
   },
 ] as const
 
@@ -32,6 +34,8 @@ const WelcomeScreen: Component = () => {
   const compose = useComposeContext()
 
   const handlePromptClick = (prompt: string) => {
+    // Guard against double-submission while a response is in flight
+    if (compose.isWaitingForResponse()) return
     compose.setMessage(prompt)
     compose.handleSubmit()
   }
@@ -43,7 +47,7 @@ const WelcomeScreen: Component = () => {
       </div>
       <h2 class="welcome-title">Hey, I'm Ditto</h2>
       <p class="welcome-subtitle">
-        Your AI assistant that gets to know you over time.
+        Your AI assistant that remembers what matters to you.
         <br />
         Start a conversation or try one of these:
       </p>
@@ -53,6 +57,8 @@ const WelcomeScreen: Component = () => {
             <button
               class="welcome-prompt-chip"
               onClick={() => handlePromptClick(item.prompt)}
+              disabled={compose.isWaitingForResponse()}
+              aria-disabled={compose.isWaitingForResponse()}
               type="button"
             >
               <item.icon class="h-4 w-4 shrink-0 text-primary" />

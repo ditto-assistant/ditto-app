@@ -233,3 +233,11 @@
 .welcome-prompt-chip:active {
   transform: translateY(0);
 }
+
+.welcome-prompt-chip:disabled,
+.welcome-prompt-chip[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+  pointer-events: none;
+}
