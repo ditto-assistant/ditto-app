@@ -29,6 +29,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
+import { getGoalsContext } from "@/api/goals"
 import {
   cancelPrompt,
   getStreamStatus,
@@ -37,7 +38,6 @@ import {
 } from "@/api/LLM"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
-import { getGoalsContext } from "@/components/GoalsModal"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import VoiceInputModal from "@/components/modals/VoiceInputModal"
 import { useTheme } from "@/components/theme-provider"

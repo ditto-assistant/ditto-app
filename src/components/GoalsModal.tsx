@@ -15,50 +15,14 @@ import {
   For,
   Show,
 } from "solid-js"
+import { type Goal, generateGoalId, loadGoals, saveGoals } from "@/api/goals"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ModalId } from "@/hooks/useModal"
 
-// ============================================================================
-// Types
-// ============================================================================
-
-export interface Goal {
-  id: string
-  text: string
-  completed: boolean
-  createdAt: number
-  priority: number // lower = higher priority
-}
-
-// ============================================================================
-// Storage helpers
-// ============================================================================
-
-const GOALS_STORAGE_KEY = "ditto:goals"
-
-function loadGoals(): Goal[] {
-  try {
-    const raw = localStorage.getItem(GOALS_STORAGE_KEY)
-    if (!raw) return []
-    return JSON.parse(raw) as Goal[]
-  } catch {
-    return []
-  }
-}
-
-function saveGoals(goals: Goal[]): void {
-  try {
-    localStorage.setItem(GOALS_STORAGE_KEY, JSON.stringify(goals))
-  } catch {
-    // localStorage unavailable
-  }
-}
-
-function generateId(): string {
-  return `goal_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
-}
+// Re-export Goal type so existing consumers can import from here
+export type { Goal }
 
 // ============================================================================
 // GoalsModal
@@ -106,7 +70,7 @@ const GoalsModal: Component = () => {
     if (!text || !canAddMore()) return
 
     const newGoal: Goal = {
-      id: generateId(),
+      id: generateGoalId(),
       text,
       completed: false,
       createdAt: Date.now(),
@@ -369,23 +333,6 @@ const GoalsModal: Component = () => {
 
 export default GoalsModal
 
-// ============================================================================
-// Exported helper: pipe top 10 active goals to LLM context
-// ============================================================================
-
-/**
- * Returns the top N active goals as a formatted string for LLM context injection.
- * Returns empty string if no goals exist.
- */
-export function getGoalsContext(maxGoals = 10): string {
-  const goals = loadGoals()
-  const active = goals
-    .filter((g) => !g.completed)
-    .sort((a, b) => a.priority - b.priority)
-    .slice(0, maxGoals)
-
-  if (active.length === 0) return ""
-
-  const list = active.map((g, i) => `${i + 1}. ${g.text}`).join("\n")
-  return `User's current goals (remind them when relevant):\n${list}`
-}
+// getGoalsContext has moved to @/api/goals
+// Re-export for backwards compatibility while callers migrate their imports
+export { getGoalsContext } from "@/api/goals"
