@@ -12,14 +12,8 @@ jobs:
     permissions:
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
       - name: Install Firebase CLI
-        run: bun install -g firebase-tools
+        run: npm install -g firebase-tools
 
       - name: Delete stale preview channels
         run: |
