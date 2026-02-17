@@ -15,16 +15,26 @@ jobs:
       - name: Install Firebase CLI
         run: npm install -g firebase-tools
 
+      - name: Authenticate with Firebase
+        run: |
+          echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}' > "$RUNNER_TEMP/sa_key.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa_key.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa_key.json" >> "$GITHUB_ENV"
+
       - name: Delete stale preview channels
         run: |
-          # List all non-live preview channels
-          CHANNELS=$(firebase hosting:channel:list --project ditto-app-dev --json \
-            | jq -r '.result.channels[] | select(.name | test("live") | not) | .channelId' 2>/dev/null || echo "")
+          echo "Listing preview channels..."
+          RAW=$(firebase hosting:channel:list --project ditto-app-dev --json 2>&1) || true
+          echo "Raw output: $RAW"
+
+          CHANNELS=$(echo "$RAW" | jq -r '.result.channels[] | select(.name | test("live") | not) | .channelId' 2>/dev/null || echo "")
 
           if [ -z "$CHANNELS" ]; then
             echo "No preview channels found."
             exit 0
           fi
+
+          echo "Found channels: $CHANNELS"
 
           DELETED=0
           for CHANNEL_ID in $CHANNELS; do
@@ -48,5 +58,4 @@ jobs:
 
           echo "Deleted $DELETED stale preview channel(s)."
         env:
-          FIREBASE_TOKEN: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
