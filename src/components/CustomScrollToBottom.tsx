@@ -96,6 +96,51 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     })
   }
 
+  // Mobile scroll selection fix (#549)
+  // When a user starts selecting text and then scrolls, iOS/Android extend the
+  // selection across all messages. We detect scroll intent (vertical movement > threshold)
+  // and clear any active selection to prevent the "select all messages" bug.
+  createEffect(() => {
+    const el = scrollContainerRef
+    if (!el) return
+
+    let touchStartY = 0
+    let touchStartX = 0
+    // Only clear selection once per gesture to avoid fighting with intentional taps
+    let selectionCleared = false
+    // Threshold (px) before we treat the gesture as a scroll vs a tap/select
+    const SCROLL_INTENT_THRESHOLD = 8
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        touchStartY = e.touches[0].clientY
+        touchStartX = e.touches[0].clientX
+        selectionCleared = false
+      }
+    }
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || selectionCleared) return
+      const dy = Math.abs(e.touches[0].clientY - touchStartY)
+      const dx = Math.abs(e.touches[0].clientX - touchStartX)
+      // Primarily vertical gesture = scroll intent
+      if (dy > SCROLL_INTENT_THRESHOLD && dy > dx) {
+        const sel = window.getSelection()
+        if (sel && sel.toString().length > 0) {
+          sel.removeAllRanges()
+        }
+        selectionCleared = true
+      }
+    }
+
+    el.addEventListener("touchstart", handleTouchStart, { passive: true })
+    el.addEventListener("touchmove", handleTouchMove, { passive: true })
+    return () => {
+      el.removeEventListener("touchstart", handleTouchStart)
+      el.removeEventListener("touchmove", handleTouchMove)
+    }
+  })
+
   // Mobile keyboard handling - adjust button position when keyboard appears
   createEffect(() => {
     const initialHeight = window.innerHeight
