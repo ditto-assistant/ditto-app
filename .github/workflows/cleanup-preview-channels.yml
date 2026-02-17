@@ -18,8 +18,8 @@ jobs:
       - name: Authenticate with Firebase
         run: |
           echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}' > "$RUNNER_TEMP/sa_key.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa_key.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa_key.json" >> "$GITHUB_ENV"
+          echo '{"hosting":{"public":"build"}}' > firebase.json
 
       - name: Delete stale preview channels
         run: |
