@@ -296,7 +296,7 @@ const GoalsModal: Component = () => {
                     </div>
 
                     {/* Priority controls + delete */}
-                    <div class="flex flex-col items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+                    <div class="flex flex-col items-center gap-0.5 sm:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                       <button
                         onClick={() => movePriority(goal.id, "up")}
                         disabled={index() === 0}
@@ -316,7 +316,7 @@ const GoalsModal: Component = () => {
                     </div>
                     <button
                       onClick={() => deleteGoal(goal.id)}
-                      class="mt-0.5 h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                      class="mt-0.5 h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-colors sm:opacity-0 group-hover:opacity-100 focus:opacity-100"
                       aria-label={`Delete goal: ${goal.text}`}
                     >
                       <Trash2 class="h-3 w-3" />
