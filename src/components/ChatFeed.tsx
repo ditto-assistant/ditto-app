@@ -93,9 +93,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               // Guard: only scroll if the user message is actually visible and the scroll is reasonable
               // If currentBottomFromTop is negative or scrollNeeded is unreasonably large, skip the scroll
               // This prevents scrolling to top when the message isn't fully rendered yet
+              const maxScroll =
+                scrollContainer.scrollHeight - scrollContainer.clientHeight
+              const targetScroll = scrollContainer.scrollTop + scrollNeeded
+
               if (
                 currentBottomFromTop < 0 ||
-                Math.abs(scrollNeeded) > scrollContainer.scrollHeight
+                Math.abs(scrollNeeded) > scrollContainer.scrollHeight ||
+                targetScroll < 0 ||
+                targetScroll > maxScroll + 100 // Allow small overshoot for smooth scroll
               ) {
                 console.debug(
                   "[ChatFeed] slide-up skipped - invalid geometry",
@@ -103,19 +109,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     currentBottomFromTop,
                     scrollNeeded,
                     scrollHeight: scrollContainer.scrollHeight,
+                    currentScroll: scrollContainer.scrollTop,
+                    targetScroll,
+                    maxScroll,
                   }
                 )
                 return
               }
 
               // Scroll to position the user message correctly
-              console.debug(
-                "[ChatFeed] slide-up",
+              console.debug("[ChatFeed] slide-up executing", {
                 scrollNeeded,
-                scrollContainer.scrollTop
-              )
+                currentScroll: scrollContainer.scrollTop,
+                targetScroll,
+              })
               scrollContainer.scrollTo({
-                top: scrollContainer.scrollTop + scrollNeeded,
+                top: targetScroll,
                 behavior: "smooth",
               })
             })
