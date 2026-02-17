@@ -2,6 +2,7 @@ import {
   type Component,
   createEffect,
   createMemo,
+  createSignal,
   For,
   type JSX,
   Match,
@@ -104,6 +105,18 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const hasContent = createMemo(() => messages().length > 0)
 
+  // One-way latch: scrollOnReady transitions false→true exactly once (initial content load).
+  // Using a plain reactive expression like `hasContent() && !isLoading()` would re-trigger
+  // the scroll-to-bottom effect inside CustomScrollToBottom every time messages() briefly
+  // becomes empty during optimistic updates (addOptimisticMessage), causing the feed to
+  // jump to the top. The latch ensures the initial scroll only fires once. (#752)
+  const [scrollOnReady, setScrollOnReady] = createSignal(false)
+  createEffect(() => {
+    if (!scrollOnReady() && hasContent() && !isLoading()) {
+      setScrollOnReady(true)
+    }
+  })
+
   const handleShowMemories = (message: Memory) => {
     try {
       showMemoryNetwork(message)
@@ -118,7 +131,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       <CustomScrollToBottom
         class="messages-container"
         scrollViewClassName="messages-scroll-view"
-        scrollOnReady={hasContent() && !isLoading()}
+        scrollOnReady={scrollOnReady()}
         style={{
           // opacity: messagesVisible() ? 1 : 0,
           transition: UI_CONSTANTS.OPACITY_TRANSITION,
