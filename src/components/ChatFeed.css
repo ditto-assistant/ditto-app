@@ -118,8 +118,10 @@
 
 /* Message list wrapper - gesture buffer activates on first stream, stays forever */
 /* Default 0 on load, set via --gesture-buffer when streaming starts */
+/* With virtualizer: position:relative + height set inline; padding-bottom adds gesture buffer space */
 .messages-list {
   padding-bottom: var(--gesture-buffer, 0);
+  box-sizing: content-box; /* Ensure padding-bottom adds to, not inside, virtual height */
 }
 
 .messages-scroll-view::-webkit-scrollbar,

@@ -27,6 +27,8 @@ interface CustomScrollToBottomProps {
   "aria-label"?: JSX.AriaAttributes["aria-label"]
   /** When this changes from false to true, scroll to bottom. Use for content transitions (e.g., skeleton → messages) */
   scrollOnReady?: boolean
+  /** Callback to receive the scroll container element ref (used by virtualizer) */
+  onScrollElement?: (el: HTMLElement | null) => void
 }
 
 /**
@@ -193,7 +195,11 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       aria-label={props["aria-label"]}
     >
       <div
-        ref={scrollContainerRef}
+        ref={(el) => {
+          scrollContainerRef = el
+          // Expose scroll element to parent (e.g., for virtualizer)
+          props.onScrollElement?.(el)
+        }}
         class={props.scrollViewClassName || "custom-scroll-view"}
         onScroll={handleScroll}
         style={{
