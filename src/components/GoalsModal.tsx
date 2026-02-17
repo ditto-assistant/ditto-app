@@ -20,7 +20,7 @@ import type { Goal } from "@/api/goals"
 import {
   createGoal,
   deleteGoal,
-  getGoals,
+  getAllGoals,
   swapGoalPriorities,
   updateGoal,
 } from "@/api/goals"
@@ -46,13 +46,13 @@ import { ModalId } from "@/hooks/useModal"
  * - Server-side storage with proper authentication
  */
 const GoalsModal: Component = () => {
-  const [goals, { refetch }] = createResource(getGoals)
+  const [goals, { refetch }] = createResource(getAllGoals)
   const [newGoalText, setNewGoalText] = createSignal("")
   const [editingId, setEditingId] = createSignal<number | null>(null)
   const [editText, setEditText] = createSignal("")
   const [isSubmitting, setIsSubmitting] = createSignal(false)
 
-  const allGoals = createMemo(() => goals()?.goals || [])
+  const allGoals = createMemo(() => goals() || [])
 
   const activeGoals = createMemo(() =>
     allGoals()
@@ -393,7 +393,7 @@ export default GoalsModal
  */
 export async function getGoalsContext(maxGoals = 10): Promise<string> {
   try {
-    const { goals } = await getGoals()
+    const goals = await getAllGoals()
     const active = goals
       .filter((g) => !g.completed)
       .sort((a, b) => a.priority - b.priority)

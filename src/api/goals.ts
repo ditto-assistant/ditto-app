@@ -19,7 +19,11 @@ export const GoalSchema = z.object({
 export type Goal = z.infer<typeof GoalSchema>
 
 const GetGoalsResponseSchema = z.object({
-  goals: z.array(GoalSchema),
+  items: z.array(GoalSchema),
+  page: z.number(),
+  nextPage: z.number(),
+  prevPage: z.number().optional(),
+  pageSize: z.number(),
 })
 
 // ============================================================================
@@ -41,11 +45,14 @@ export async function createGoal(data: { text: string }) {
 
 /**
  * Get all goals for the current user (active goals first, then completed, sorted by priority)
+ * Supports pagination for users with many completed goals
  * @example
- * const { goals } = await getGoals()
+ * const { items: goals } = await getGoals()
+ * const page2 = await getGoals(2, 50)
  */
-export async function getGoals() {
-  const url = (userId: string) => `/api/v4/users/${userId}/goals`
+export async function getGoals(page = 1, pageSize = 100) {
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/goals?page=${page}&pageSize=${pageSize}`
   return await fetchDittoAPIOrThrow(url, GetGoalsResponseSchema)
 }
 
@@ -102,7 +109,7 @@ export async function deleteGoal(goalId: number) {
 }
 
 /**
- * Format active goals as context string for LLM (same format as localStorage version)
+ * Format active goals as context string for LLM
  * @example
  * const context = formatGoalsContext(goals)
  */
@@ -116,4 +123,14 @@ export function formatGoalsContext(goals: Goal[], maxGoals = 10): string {
 
   const list = active.map((g, i) => `${i + 1}. ${g.text}`).join("\n")
   return `User's current goals (remind them when relevant):\n${list}`
+}
+
+/**
+ * Get all goals unpaginated (for backwards compatibility and simple use cases)
+ * @example
+ * const goals = await getAllGoals()
+ */
+export async function getAllGoals(): Promise<Goal[]> {
+  const result = await getGoals(1, 1000) // Large pageSize to get all
+  return result.items
 }
