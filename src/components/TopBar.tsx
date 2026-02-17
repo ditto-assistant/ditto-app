@@ -6,6 +6,7 @@ import {
   LucideIcon,
   Menu,
   Settings,
+  Target,
   UserCheck,
 } from "lucide-solid"
 import { Component, JSX, Show } from "solid-js"
@@ -70,6 +71,12 @@ const TopBar: Component = () => {
     modal.createOpenHandler(ModalIdEnum.library)()
   }
 
+  // Goals button handler: always opens modal
+  const handleGoalsClick = () => {
+    track("goals", { action: "view", entry: "nav" })
+    modal.createOpenHandler(ModalIdEnum.goals)()
+  }
+
   return (
     <header
       role="banner"
@@ -123,6 +130,13 @@ const TopBar: Component = () => {
             onClick={handleLibraryClick}
             ariaLabel="Open bookmark library"
             iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
+          />
+          <TopBarIconButton
+            icon={Target}
+            tooltip="Goals"
+            onClick={handleGoalsClick}
+            ariaLabel="Open goals tracker"
+            iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
           />
         </TopBarButtonGroup>
 
