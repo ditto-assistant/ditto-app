@@ -86,6 +86,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
 
             // Scroll to position the user message correctly
+            console.debug(
+              "[ChatFeed] slide-up",
+              scrollNeeded,
+              scrollContainer.scrollTop
+            )
             scrollContainer.scrollTo({
               top: scrollContainer.scrollTop + scrollNeeded,
               behavior: "smooth",
