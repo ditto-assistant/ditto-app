@@ -6,6 +6,7 @@ import {
   type JSX,
   Match,
   on,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -78,8 +79,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
 
     document.addEventListener("selectionchange", handleSelectionChange)
-    return () =>
+    onCleanup(() =>
       document.removeEventListener("selectionchange", handleSelectionChange)
+    )
   })
 
   // ChatGPT-style slide-up scroll when new message starts streaming
