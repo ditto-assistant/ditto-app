@@ -37,10 +37,16 @@ export default function Settings() {
   const closeModal = createCloseHandler(ModalId.settings)
 
   const handleLogout = () => {
-    const hasSeenTOS = localStorage.getItem("hasSeenTOS")
+    // Preserve keys that should survive logout (user prefs and local-only data)
+    const keysToPreserve = ["hasSeenTOS", "ditto:goals"]
+    const preserved: Record<string, string> = {}
+    for (const key of keysToPreserve) {
+      const value = localStorage.getItem(key)
+      if (value !== null) preserved[key] = value
+    }
     localStorage.clear()
-    if (hasSeenTOS) {
-      localStorage.setItem("hasSeenTOS", hasSeenTOS)
+    for (const [key, value] of Object.entries(preserved)) {
+      localStorage.setItem(key, value)
     }
     signOut()
     closeModal()
