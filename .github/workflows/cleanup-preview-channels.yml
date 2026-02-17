@@ -25,21 +25,22 @@ jobs:
         run: |
           echo "Listing preview channels..."
           RAW=$(firebase hosting:channel:list --project ditto-app-dev --json 2>&1) || true
-          echo "Raw output: $RAW"
 
-          CHANNELS=$(echo "$RAW" | jq -r '.result.channels[] | select(.name | test("live") | not) | .channelId' 2>/dev/null || echo "")
+          # Extract channel IDs from .name field (format: projects/.../channels/CHANNEL_ID)
+          CHANNELS=$(echo "$RAW" | jq -r '.result.channels[] | select(.name | test("/channels/live$") | not) | .name | split("/") | last' 2>/dev/null || echo "")
 
           if [ -z "$CHANNELS" ]; then
             echo "No preview channels found."
             exit 0
           fi
 
-          echo "Found channels: $CHANNELS"
+          echo "Found channels:"
+          echo "$CHANNELS"
 
           DELETED=0
           for CHANNEL_ID in $CHANNELS; do
             # Extract PR number from channel ID (format: pr<number>-<branch>)
-            PR_NUM=$(echo "$CHANNEL_ID" | grep -oP '(?<=^pr)\d+')
+            PR_NUM=$(echo "$CHANNEL_ID" | grep -oP '(?<=^pr)\d+' || true)
             if [ -z "$PR_NUM" ]; then
               echo "Skipping $CHANNEL_ID (no PR number found)"
               continue
