@@ -85,6 +85,21 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             // Calculate how much we need to scroll
             const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
 
+            // Guard: only scroll if the user message is actually visible and the scroll is reasonable
+            // If currentBottomFromTop is negative or scrollNeeded is unreasonably large, skip the scroll
+            // This prevents scrolling to top when the message isn't fully rendered yet
+            if (
+              currentBottomFromTop < 0 ||
+              Math.abs(scrollNeeded) > scrollContainer.scrollHeight
+            ) {
+              console.debug("[ChatFeed] slide-up skipped - invalid geometry", {
+                currentBottomFromTop,
+                scrollNeeded,
+                scrollHeight: scrollContainer.scrollHeight,
+              })
+              return
+            }
+
             // Scroll to position the user message correctly
             console.debug(
               "[ChatFeed] slide-up",
