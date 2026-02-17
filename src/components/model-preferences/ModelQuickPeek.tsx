@@ -10,18 +10,8 @@ import {
 } from "@/components/ui/popover"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
+import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
-
-const VENDOR_COLORS: Record<Vendor, string> = {
-  google: "#4285F4",
-  openai: "#00A67E",
-  anthropic: "#5436DA",
-  mistral: "#7A88FF",
-  meta: "#0668E1",
-  cerebras: "#FF4B4B",
-  xai: "#000000",
-  moonshotai: "#1E3A5F",
-}
 
 interface ModelQuickPeekProps {
   model: LLMModel | ImageModel
@@ -98,6 +88,14 @@ export const ModelQuickPeek: Component<ModelQuickPeekProps> = (props) => {
             )}
           >
             <span>View Full Details</span>
+            <ChevronRight class="w-4 h-4" />
+          </button>
+        </PopoverContent>
+      </PopoverPortal>
+    </Popover>
+  )
+}
+       <span>View Full Details</span>
             <ChevronRight class="w-4 h-4" />
           </button>
         </PopoverContent>

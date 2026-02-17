@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
 
 interface ModelDetailsProps {
@@ -35,18 +36,6 @@ const SPEED_COLORS: Record<number, string> = {
   8: "#FFD700",
   9: "#FFD700",
   10: "#FFD700",
-}
-
-// Vendor color mappings for visual consistency
-const VENDOR_COLORS: Record<Vendor, string> = {
-  google: "#4285F4",
-  openai: "#00A67E",
-  anthropic: "#5436DA",
-  mistral: "#7A88FF",
-  meta: "#0668E1",
-  cerebras: "#FF4B4B",
-  xai: "#000000",
-  moonshotai: "#1E3A5F",
 }
 
 // Function to get model stats
@@ -253,6 +242,21 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                       <div>{(model() as ImageModel).imageOrientation}</div>
                       <div>Cost per Image:</div>
                       <div>${(model() as ImageModel).cost.toFixed(3)}</div>
+                    </div>
+                  </div>
+                </Show>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+    </Show>
+  )
+}
+
+/** @public - Used by ModelPreferencesModal */
+export default ModelDetails
+}</div>
                     </div>
                   </div>
                 </Show>
