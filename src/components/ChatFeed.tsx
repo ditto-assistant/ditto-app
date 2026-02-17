@@ -59,56 +59,65 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (pendingId && !prevPendingId) {
           // New streaming message started - scroll user message mostly out of view
           // to give maximum viewport space to the streaming assistant response
+
+          // Wait longer to ensure DOM is fully stable after optimistic update
+          // The brief delay ensures that messages() has settled and the user message
+          // element is fully rendered and positioned correctly in the DOM
           requestAnimationFrame(() => {
-            const scrollContainer = document.querySelector(
-              ".messages-scroll-view"
-            ) as HTMLElement
-            if (!scrollContainer) return
+            requestAnimationFrame(() => {
+              const scrollContainer = document.querySelector(
+                ".messages-scroll-view"
+              ) as HTMLElement
+              if (!scrollContainer) return
 
-            // Find the user message by data-message-id
-            const userMessage = scrollContainer.querySelector(
-              `[data-message-id="${pendingId}"] .items-end`
-            ) as HTMLElement
-            if (!userMessage) return
+              // Find the user message by data-message-id
+              const userMessage = scrollContainer.querySelector(
+                `[data-message-id="${pendingId}"] .items-end`
+              ) as HTMLElement
+              if (!userMessage) return
 
-            const sliverHeight = SCROLL_CONSTANTS.USER_MESSAGE_VISIBLE_SLIVER
+              const sliverHeight = SCROLL_CONSTANTS.USER_MESSAGE_VISIBLE_SLIVER
 
-            // Use getBoundingClientRect for accurate positioning regardless of column-reverse
-            const containerRect = scrollContainer.getBoundingClientRect()
-            const userMessageRect = userMessage.getBoundingClientRect()
+              // Use getBoundingClientRect for accurate positioning regardless of column-reverse
+              const containerRect = scrollContainer.getBoundingClientRect()
+              const userMessageRect = userMessage.getBoundingClientRect()
 
-            // We want the bottom of the user message to be `sliverHeight` from the top of the container
-            const currentBottomFromTop =
-              userMessageRect.bottom - containerRect.top
-            const desiredBottomFromTop = sliverHeight
+              // We want the bottom of the user message to be `sliverHeight` from the top of the container
+              const currentBottomFromTop =
+                userMessageRect.bottom - containerRect.top
+              const desiredBottomFromTop = sliverHeight
 
-            // Calculate how much we need to scroll
-            const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
+              // Calculate how much we need to scroll
+              const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
 
-            // Guard: only scroll if the user message is actually visible and the scroll is reasonable
-            // If currentBottomFromTop is negative or scrollNeeded is unreasonably large, skip the scroll
-            // This prevents scrolling to top when the message isn't fully rendered yet
-            if (
-              currentBottomFromTop < 0 ||
-              Math.abs(scrollNeeded) > scrollContainer.scrollHeight
-            ) {
-              console.debug("[ChatFeed] slide-up skipped - invalid geometry", {
-                currentBottomFromTop,
+              // Guard: only scroll if the user message is actually visible and the scroll is reasonable
+              // If currentBottomFromTop is negative or scrollNeeded is unreasonably large, skip the scroll
+              // This prevents scrolling to top when the message isn't fully rendered yet
+              if (
+                currentBottomFromTop < 0 ||
+                Math.abs(scrollNeeded) > scrollContainer.scrollHeight
+              ) {
+                console.debug(
+                  "[ChatFeed] slide-up skipped - invalid geometry",
+                  {
+                    currentBottomFromTop,
+                    scrollNeeded,
+                    scrollHeight: scrollContainer.scrollHeight,
+                  }
+                )
+                return
+              }
+
+              // Scroll to position the user message correctly
+              console.debug(
+                "[ChatFeed] slide-up",
                 scrollNeeded,
-                scrollHeight: scrollContainer.scrollHeight,
+                scrollContainer.scrollTop
+              )
+              scrollContainer.scrollTo({
+                top: scrollContainer.scrollTop + scrollNeeded,
+                behavior: "smooth",
               })
-              return
-            }
-
-            // Scroll to position the user message correctly
-            console.debug(
-              "[ChatFeed] slide-up",
-              scrollNeeded,
-              scrollContainer.scrollTop
-            )
-            scrollContainer.scrollTo({
-              top: scrollContainer.scrollTop + scrollNeeded,
-              behavior: "smooth",
             })
           })
         }
