@@ -37,6 +37,7 @@ import {
 } from "@/api/LLM"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import { getGoalsContext } from "@/components/GoalsModal"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import VoiceInputModal from "@/components/modals/VoiceInputModal"
 import { useTheme } from "@/components/theme-provider"
@@ -453,6 +454,7 @@ export default function SendMessage(props: SendMessageProps) {
 
       await prompt({
         input,
+        goalsContext: await getGoalsContext(),
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
           if (import.meta.env.DEV) {
@@ -771,15 +773,15 @@ export default function SendMessage(props: SendMessageProps) {
       if (items[i].type.indexOf("image") !== -1) {
         const blob = items[i].getAsFile()
         if (blob) {
-          event.preventDefault()
           // Create a File object with a default name for validation
           const file = new File([blob], "pasted-image.png", {
             type: blob.type,
           })
           if (validateFileSizeCallback(file)) {
             setImages((prev) => [...prev, file])
+            event.preventDefault()
+            break
           }
-          break
         }
       }
     }
