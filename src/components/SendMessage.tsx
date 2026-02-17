@@ -29,6 +29,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
+import { getGoalsContext } from "@/api/goals"
 import {
   cancelPrompt,
   getStreamStatus,
@@ -453,6 +454,7 @@ export default function SendMessage(props: SendMessageProps) {
 
       await prompt({
         input,
+        goalsContext: getGoalsContext(),
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
           if (import.meta.env.DEV) {

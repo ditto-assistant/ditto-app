@@ -6,6 +6,7 @@ import {
   Brain,
   Image,
   Settings as SettingsIcon,
+  Target,
   UserCheck,
 } from "lucide-solid"
 import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
@@ -225,6 +226,30 @@ const modalRegistry: ModalRegistry = {
         fallback={<LibrarySkeletonModal />}
       >
         {(LibraryModalComponent) => <LibraryModalComponent />}
+      </LazyShow>
+    ),
+  },
+  [ModalId.goals]: {
+    // Goals - lightweight localStorage modal, no skeleton needed
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/GoalsModal")}
+        fallback={
+          <Modal
+            id={ModalId.goals}
+            title="Goals"
+            icon={<Target class="h-5 w-5 text-emerald-400" />}
+          >
+            <div class="flex flex-col gap-3 p-4 min-h-[300px]">
+              <div class="h-9 bg-muted/60 rounded animate-skeleton-pulse" />
+              <div class="h-12 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+              <div class="h-12 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+              <div class="h-12 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+            </div>
+          </Modal>
+        }
+      >
+        {(GoalsModalComponent) => <GoalsModalComponent />}
       </LazyShow>
     ),
   },
