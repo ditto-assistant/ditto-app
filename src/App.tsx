@@ -253,6 +253,29 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
+  [ModalId.artifacts]: {
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/ArtifactsModal")}
+        fallback={
+          <Modal
+            id={ModalId.artifacts}
+            title="Artifacts"
+            notResizable
+            fixedCentered
+            initialSize={{ width: 380, height: 300 }}
+          >
+            <div class="flex flex-col gap-3 p-4">
+              <div class="h-20 bg-muted/60 rounded-xl animate-skeleton-pulse" />
+              <div class="h-20 bg-muted/60 rounded-xl animate-skeleton-pulse" />
+            </div>
+          </Modal>
+        }
+      >
+        {(ArtifactsModalComponent) => <ArtifactsModalComponent />}
+      </LazyShow>
+    ),
+  },
 }
 
 // Component to handle dynamic toast offset based on PWA vs web and screen size
