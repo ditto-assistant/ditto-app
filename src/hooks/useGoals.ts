@@ -66,12 +66,44 @@ export function useCreateGoal() {
 
   return createMutation(() => ({
     mutationFn: (text: string) => apiCreateGoal(text),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [GOALS_QUERY_KEY] })
+    onMutate: async (text) => {
+      // Cancel outgoing refetches to avoid race conditions
+      await queryClient.cancelQueries({ queryKey: [GOALS_QUERY_KEY] })
+
+      // Snapshot previous value for rollback
+      const previous = queryClient.getQueryData([GOALS_QUERY_KEY])
+
+      // Optimistically insert new goal
+      queryClient.setQueryData([GOALS_QUERY_KEY], (old: Goal[] | undefined) => {
+        const existingGoals = old ?? []
+        const now = new Date().toISOString()
+        return [
+          ...existingGoals,
+          {
+            id: -Date.now(), // Temporary negative ID (backend will assign real ID)
+            user_id: -1, // Placeholder - backend will assign real user_id
+            text,
+            completed: false,
+            priority: existingGoals.length + 1,
+            created_at: now,
+            updated_at: now,
+          } satisfies Goal,
+        ]
+      })
+
+      return { previous }
     },
-    onError: (error) => {
+    onError: (error, _text, context) => {
+      // Rollback to previous state on error
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData([GOALS_QUERY_KEY], context.previous)
+      }
       console.error("Failed to create goal:", error)
       toast.error("Failed to add goal")
+    },
+    onSettled: () => {
+      // Refetch to sync with backend (fixes temp ID → real ID)
+      queryClient.invalidateQueries({ queryKey: [GOALS_QUERY_KEY] })
     },
   }))
 }
@@ -90,12 +122,30 @@ export function useUpdateGoal() {
       goalId: number
       updates: { text?: string; completed?: boolean; priority?: number }
     }) => apiUpdateGoal(goalId, updates),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [GOALS_QUERY_KEY] })
+    onMutate: async ({ goalId, updates }) => {
+      await queryClient.cancelQueries({ queryKey: [GOALS_QUERY_KEY] })
+      const previous = queryClient.getQueryData([GOALS_QUERY_KEY])
+
+      // Optimistically update the goal in cache
+      queryClient.setQueryData(
+        [GOALS_QUERY_KEY],
+        (old: Goal[] | undefined) =>
+          old?.map((goal) =>
+            goal.id === goalId ? { ...goal, ...updates } : goal
+          ) ?? []
+      )
+
+      return { previous }
     },
-    onError: (error) => {
+    onError: (error, _vars, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData([GOALS_QUERY_KEY], context.previous)
+      }
       console.error("Failed to update goal:", error)
       toast.error("Failed to update goal")
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: [GOALS_QUERY_KEY] })
     },
   }))
 }
@@ -109,12 +159,36 @@ export function useSwapGoalPriorities() {
   return createMutation(() => ({
     mutationFn: ({ goalId1, goalId2 }: { goalId1: number; goalId2: number }) =>
       apiSwapGoalPriorities(goalId1, goalId2),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [GOALS_QUERY_KEY] })
+    onMutate: async ({ goalId1, goalId2 }) => {
+      await queryClient.cancelQueries({ queryKey: [GOALS_QUERY_KEY] })
+      const previous = queryClient.getQueryData([GOALS_QUERY_KEY])
+
+      // Optimistically swap priorities
+      queryClient.setQueryData([GOALS_QUERY_KEY], (old: Goal[] | undefined) => {
+        if (!old) return []
+
+        const goal1 = old.find((g) => g.id === goalId1)
+        const goal2 = old.find((g) => g.id === goalId2)
+        if (!goal1 || !goal2) return old
+
+        return old.map((goal) => {
+          if (goal.id === goalId1) return { ...goal, priority: goal2.priority }
+          if (goal.id === goalId2) return { ...goal, priority: goal1.priority }
+          return goal
+        })
+      })
+
+      return { previous }
     },
-    onError: (error) => {
+    onError: (error, _vars, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData([GOALS_QUERY_KEY], context.previous)
+      }
       console.error("Failed to reorder goals:", error)
       toast.error("Failed to reorder goals")
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: [GOALS_QUERY_KEY] })
     },
   }))
 }
@@ -127,12 +201,28 @@ export function useDeleteGoal() {
 
   return createMutation(() => ({
     mutationFn: (goalId: number) => apiDeleteGoal(goalId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [GOALS_QUERY_KEY] })
+    onMutate: async (goalId) => {
+      await queryClient.cancelQueries({ queryKey: [GOALS_QUERY_KEY] })
+      const previous = queryClient.getQueryData([GOALS_QUERY_KEY])
+
+      // Optimistically remove goal from cache
+      queryClient.setQueryData(
+        [GOALS_QUERY_KEY],
+        (old: Goal[] | undefined) =>
+          old?.filter((goal) => goal.id !== goalId) ?? []
+      )
+
+      return { previous }
     },
-    onError: (error) => {
+    onError: (error, _goalId, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData([GOALS_QUERY_KEY], context.previous)
+      }
       console.error("Failed to delete goal:", error)
       toast.error("Failed to delete goal")
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: [GOALS_QUERY_KEY] })
     },
   }))
 }
