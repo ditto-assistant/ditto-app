@@ -20,7 +20,6 @@ import {
 } from "solid-js"
 import { type BookmarkedPair } from "@/api/bookmarks"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -30,7 +29,6 @@ import {
   useDeleteBookmark,
   useDeleteCollection,
 } from "@/hooks/useBookmarks"
-import { ModalId } from "@/hooks/useModal"
 
 /**
  * LibraryContent - Browse and manage bookmarked conversation pairs
@@ -660,22 +658,3 @@ export const LibraryContent: Component = () => {
     </>
   )
 }
-
-// ============================================================================
-// LibraryModal - Standalone modal wrapper (kept for backwards compat)
-// ============================================================================
-
-const LibraryModal: Component = () => {
-  return (
-    <Modal
-      id={ModalId.library}
-      title="Library"
-      icon={<BookmarkCheck class="h-5 w-5 text-primary" />}
-      initialSize={{ width: 1000, height: 700 }}
-    >
-      <LibraryContent />
-    </Modal>
-  )
-}
-
-export default LibraryModal

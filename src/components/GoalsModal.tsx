@@ -10,7 +10,6 @@ import {
 } from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import { type Goal } from "@/api/goals"
-import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -20,7 +19,6 @@ import {
   useSwapGoalPriorities,
   useUpdateGoal,
 } from "@/hooks/useGoals"
-import { ModalId } from "@/hooks/useModal"
 
 // Re-export Goal type so existing consumers can import from here
 export type { Goal }
@@ -337,26 +335,3 @@ export const GoalsContent: Component = () => {
     </div>
   )
 }
-
-// ============================================================================
-// GoalsModal - Standalone modal wrapper (kept for backwards compat)
-// ============================================================================
-
-const GoalsModal: Component = () => {
-  return (
-    <Modal
-      id={ModalId.goals}
-      title="Goals"
-      icon={<Target class="h-5 w-5 text-emerald-400" />}
-      useGradientTitle
-    >
-      <GoalsContent />
-    </Modal>
-  )
-}
-
-export default GoalsModal
-
-// getGoalsContext has moved to @/api/goals
-// Re-export for backwards compatibility while callers migrate their imports
-export { getGoalsContext } from "@/api/goals"
