@@ -200,6 +200,7 @@ const OnboardingEmptyState: Component = () => {
   const compose = useComposeContext()
 
   const handleStarterClick = (prompt: string) => {
+    if (compose.isWaitingForResponse()) return
     compose.setMessage(prompt)
     compose.handleSubmit()
   }
