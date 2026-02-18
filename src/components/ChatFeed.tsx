@@ -256,16 +256,23 @@ const VirtualizedMessagesList: Component<VirtualizedMessagesListProps> = (
     )
   })
 
-  const virtualizer = createVirtualizer<HTMLElement, HTMLDivElement>(() => ({
-    count: props.messages.length,
+  const virtualizer = createVirtualizer<HTMLElement, HTMLDivElement>({
+    get count() {
+      return props.messages.length
+    },
     getScrollElement: props.scrollElement,
     // Estimate: average message pair height ~120px (variable - measured dynamically)
     estimateSize: () => 120,
     overscan: 3,
     // Dynamic measurement via ResizeObserver - critical for variable-height chat messages
-    measureElement: (el) => el.getBoundingClientRect().height,
+    measureElement: (el: Element) => el.getBoundingClientRect().height,
     // Always include the streaming item in the render window so streaming works correctly
-    rangeExtractor: (range) => {
+    rangeExtractor: (range: {
+      startIndex: number
+      endIndex: number
+      overscan: number
+      count: number
+    }) => {
       const start = Math.max(0, range.startIndex - range.overscan)
       const end = Math.min(range.count - 1, range.endIndex + range.overscan)
       const indices: number[] = []
@@ -280,7 +287,7 @@ const VirtualizedMessagesList: Component<VirtualizedMessagesListProps> = (
       }
       return indices
     },
-  }))
+  })
 
   return (
     <div
@@ -294,9 +301,9 @@ const VirtualizedMessagesList: Component<VirtualizedMessagesListProps> = (
     >
       <For each={virtualizer.getVirtualItems()}>
         {(virtualItem) => {
-          const message = () => props.messages[virtualItem.index]
+          const msg = () => props.messages[virtualItem.index]
           const isPending = () =>
-            props.streamingAssistant?.pendingMessageId === message()?.id
+            props.streamingAssistant?.pendingMessageId === msg()?.id
 
           return (
             <div
@@ -307,7 +314,7 @@ const VirtualizedMessagesList: Component<VirtualizedMessagesListProps> = (
                 queueMicrotask(() => virtualizer.measureElement(el))
               }}
               class="message-pair"
-              data-message-id={message()?.id}
+              data-message-id={msg()?.id}
               style={{
                 position: "absolute",
                 top: 0,
@@ -318,16 +325,23 @@ const VirtualizedMessagesList: Component<VirtualizedMessagesListProps> = (
               }}
             >
               {/* User message - always from cache (stable DOM) */}
-              <Show when={message()?.input && message()?.input.length > 0}>
-                <ChatMessage
-                  inputParts={message().input}
-                  timestamp={message().timestamp}
-                  isUser={true}
-                  menuProps={{
-                    id: message().id,
-                    onShowMemories: () => props.onShowMemories(message()),
-                  }}
-                />
+              <Show
+                when={(() => {
+                  const m = msg()
+                  return m && m.input && m.input.length > 0 ? m : undefined
+                })()}
+              >
+                {(m) => (
+                  <ChatMessage
+                    inputParts={m().input}
+                    timestamp={m().timestamp}
+                    isUser={true}
+                    menuProps={{
+                      id: m().id,
+                      onShowMemories: () => props.onShowMemories(m()),
+                    }}
+                  />
+                )}
               </Show>
 
               {/* Assistant message - streaming OR finalized */}
@@ -335,51 +349,62 @@ const VirtualizedMessagesList: Component<VirtualizedMessagesListProps> = (
                 when={isPending()}
                 fallback={
                   <Show
-                    when={
-                      (message()?.output && message()?.output.length > 0) ||
-                      (message()?.seedMemories &&
-                        message()?.seedMemories.length > 0)
-                    }
+                    when={(() => {
+                      const m = msg()
+                      return m &&
+                        ((m.output && m.output.length > 0) ||
+                          (m.seedMemories && m.seedMemories.length > 0))
+                        ? m
+                        : undefined
+                    })()}
                   >
-                    {/* Finalized assistant response */}
-                    <ChatMessage
-                      outputParts={
-                        message().seedMemories &&
-                        message().seedMemories.length > 0
-                          ? [
-                              {
-                                type: "seed_memories",
-                                content: JSON.stringify({
-                                  memories: message().seedMemories,
-                                  ...(message().retrievalMetadata && {
-                                    retrieval: message().retrievalMetadata,
-                                  }),
-                                }),
-                              },
-                              ...(message().output || []),
-                            ]
-                          : message().output || []
-                      }
-                      timestamp={message().timestamp}
-                      isUser={false}
-                      menuProps={{
-                        id: message().id,
-                        onShowMemories: () => props.onShowMemories(message()),
-                      }}
-                    />
+                    {(m) => {
+                      const msgData = m()
+                      return (
+                        /* Finalized assistant response */
+                        <ChatMessage
+                          outputParts={
+                            msgData.seedMemories &&
+                            msgData.seedMemories.length > 0
+                              ? [
+                                  {
+                                    type: "seed_memories",
+                                    content: JSON.stringify({
+                                      memories: msgData.seedMemories,
+                                      ...(msgData.retrievalMetadata && {
+                                        retrieval: msgData.retrievalMetadata,
+                                      }),
+                                    }),
+                                  },
+                                  ...(msgData.output || []),
+                                ]
+                              : msgData.output || []
+                          }
+                          timestamp={msgData.timestamp}
+                          isUser={false}
+                          menuProps={{
+                            id: msgData.id,
+                            onShowMemories: () => props.onShowMemories(msgData),
+                          }}
+                        />
+                      )
+                    }}
                   </Show>
                 }
               >
                 {/* Streaming assistant response */}
                 <ChatMessage
                   outputParts={props.streamingAssistant!.output}
-                  timestamp={message()?.timestamp}
+                  timestamp={msg()?.timestamp}
                   isUser={false}
                   isOptimistic={true}
                   imagePartial={props.streamingAssistant!.generatedImagePartial}
                   menuProps={{
-                    id: message()?.id,
-                    onShowMemories: () => props.onShowMemories(message()),
+                    id: msg()?.id,
+                    onShowMemories: () => {
+                      const m = msg()
+                      if (m) props.onShowMemories(m)
+                    },
                   }}
                 />
               </Show>
