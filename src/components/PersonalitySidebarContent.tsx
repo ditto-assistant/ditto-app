@@ -144,17 +144,21 @@ export default function PersonalitySidebarContent() {
   const [showInfoModal, setShowInfoModal] = createSignal(false)
 
   // Derive sync state from API data
-  const isSyncing = createMemo(
-    () =>
+  const isSyncing = createMemo(() => {
+    if (jobStatusQuery.isLoading) return false
+    return (
       jobStatusQuery.data?.status.status === "processing" ||
       jobStatusQuery.data?.status.status === "pending"
-  )
-  const syncStatus = createMemo(
-    () => jobStatusQuery.data?.status.errorMessage || null
-  )
+    )
+  })
+  const syncStatus = createMemo(() => {
+    if (jobStatusQuery.isLoading) return null
+    return jobStatusQuery.data?.status.errorMessage || null
+  })
 
   // Combine rate limit data with job status for full sync status
   const lastSyncStatus = createMemo((): LastSyncStatus | null => {
+    if (lastSyncQuery.isLoading || jobStatusQuery.isLoading) return null
     const lastSyncData = lastSyncQuery.data?.rateLimit
     const jobStatusData = jobStatusQuery.data
     const jobStatus = jobStatusData?.status
@@ -182,6 +186,7 @@ export default function PersonalitySidebarContent() {
 
   // Handle sync completion
   createEffect(() => {
+    if (jobStatusQuery.isLoading) return
     const jobData = jobStatusQuery.data?.status
     if (jobData?.status === "completed") {
       personalityQuery.refetch()

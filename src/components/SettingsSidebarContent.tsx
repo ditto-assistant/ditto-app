@@ -71,6 +71,7 @@ const SettingsSidebarContent: Component = () => {
 
   // Get current plan name
   const currentPlanName = () => {
+    if (subscriptionQuery.isLoading || userQuery.isLoading) return "Free"
     const tier = subscriptionQuery.data?.tiers.find(
       (t) => t.planTier === (userQuery.data?.planTier || 0)
     )
@@ -78,6 +79,7 @@ const SettingsSidebarContent: Component = () => {
   }
 
   const isSubscribed = () => {
+    if (userQuery.isLoading) return false
     const u = userQuery.data
     return (
       u &&
