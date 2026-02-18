@@ -70,36 +70,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             ) as HTMLElement
             if (!userMessage) return
 
-            // Instant scroll to bottom so the animation visibly starts from the user message
-            // (otherwise smooth scroll can start from stale scrollTop, e.g. top of feed)
-            scrollContainer.scrollTop =
-              scrollContainer.scrollHeight - scrollContainer.clientHeight
+            const sliverHeight = SCROLL_CONSTANTS.USER_MESSAGE_VISIBLE_SLIVER
+            const containerRect = scrollContainer.getBoundingClientRect()
+            const userMessageRect = userMessage.getBoundingClientRect()
 
-            // Defer smooth slide-up to next frame so instant scroll is applied first
-            requestAnimationFrame(() => {
-              const el = document.querySelector(
-                ".messages-scroll-view"
-              ) as HTMLElement
-              const msg = el?.querySelector(
-                `[data-message-id="${pendingId}"] .items-end`
-              ) as HTMLElement
-              if (!el || !msg) return
+            // We want the bottom of the user message to be `sliverHeight` from the top of the container
+            const currentBottomFromTop =
+              userMessageRect.bottom - containerRect.top
+            const desiredBottomFromTop = sliverHeight
+            const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
 
-              const sliverHeight = SCROLL_CONSTANTS.USER_MESSAGE_VISIBLE_SLIVER
-              const containerRect = el.getBoundingClientRect()
-              const userMessageRect = msg.getBoundingClientRect()
-              const currentBottomFromTop =
-                userMessageRect.bottom - containerRect.top
-              const desiredBottomFromTop = sliverHeight
-              const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
-
-              if (scrollNeeded > 0) {
-                el.scrollTo({
-                  top: el.scrollTop + scrollNeeded,
-                  behavior: "smooth",
-                })
-              }
-            })
+            if (scrollNeeded > 0) {
+              scrollContainer.scrollTo({
+                top: scrollContainer.scrollTop + scrollNeeded,
+                behavior: "smooth",
+              })
+            }
           })
         }
       }
