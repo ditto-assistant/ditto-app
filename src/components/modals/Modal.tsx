@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { createHotkey, HOTKEYS } from "@/lib/hotkeys"
 import { cn } from "@/lib/utils"
 
 export interface ModalTab {
@@ -269,16 +270,11 @@ export default function Modal({
   })
 
   // Close modal on Escape key press
-  createEffect(() => {
-    if (!modalState) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        closeModal()
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  })
+  createHotkey(
+    HOTKEYS.CLOSE_MODAL,
+    () => closeModal(),
+    () => ({ enabled: !!modalState })
+  )
 
   // Focus the active tab content container to capture key events
   createEffect(() => {
