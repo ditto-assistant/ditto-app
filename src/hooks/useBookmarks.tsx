@@ -161,18 +161,33 @@ export function useDefaultCollection() {
   const createCollection = useCreateCollection()
 
   const getDefaultCollectionId = async (): Promise<string> => {
-    // Wait for collections query to settle using a reactive effect instead of polling
+    // Wait for collections query to settle using a reactive effect instead of polling.
+    // 10s timeout guards against infinite hang if query errors or gets stuck.
     if (collectionsQuery.isLoading) {
-      await new Promise<void>((resolve) => {
-        createRoot((dispose) => {
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          dispose()
+          reject(new Error("Timed out waiting for collections to load"))
+        }, 10_000)
+
+        const dispose = createRoot((disposeRoot) => {
           createEffect(() => {
             if (!collectionsQuery.isLoading) {
+              clearTimeout(timeout)
               resolve()
-              dispose()
+              disposeRoot()
             }
           })
+          return disposeRoot
         })
       })
+    }
+
+    // Surface query errors rather than silently using an empty array
+    if (collectionsQuery.error) {
+      throw new Error(
+        `Failed to load collections: ${collectionsQuery.error.message}`
+      )
     }
 
     const collections = collectionsQuery.data || []
