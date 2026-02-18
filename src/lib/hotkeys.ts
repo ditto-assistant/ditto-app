@@ -2,52 +2,31 @@
  * TanStack Hotkeys utilities for Ditto
  *
  * Provides type-safe keyboard shortcut management with cross-platform support.
- * Uses `Mod` key which automatically maps to:
- * - Cmd on macOS
- * - Ctrl on Windows/Linux
  *
  * @example
  * ```tsx
- * import { createHotkey } from '@/lib/hotkeys'
+ * import { createHotkey, HOTKEYS } from '@/lib/hotkeys'
  *
  * function MyComponent() {
- *   createHotkey('Escape', () => closeModal())
- *   createHotkey('Mod+S', (e) => { e.preventDefault(); save() })
+ *   createHotkey(HOTKEYS.CLOSE_MODAL, () => closeModal())
  *   return <div>Press Esc to close</div>
  * }
  * ```
+ *
+ * Note: This file only exports what's currently in use. Add more exports and
+ * hotkey constants as needed when implementing new keyboard shortcuts.
  */
 
+// Re-export only what's currently used
 export {
-  createHeldKeyCodes,
-  createHeldKeys,
   createHotkey,
-  createHotkeyRecorder,
-  createHotkeySequence,
-  createKeyHold,
   type HotkeyCallback,
   type HotkeyOptions,
-  HotkeysProvider,
 } from "@tanstack/solid-hotkeys"
 
 /**
  * Common hotkey patterns used throughout Ditto
  */
 export const HOTKEYS = {
-  // Modal shortcuts
   CLOSE_MODAL: "Escape",
-
-  // Editing shortcuts
-  SAVE: "Mod+S",
-  UNDO: "Mod+Z",
-  REDO: "Mod+Shift+Z",
-
-  // Navigation shortcuts
-  NEXT_TAB: "Mod+]",
-  PREV_TAB: "Mod+[",
-
-  // Common actions
-  SEND: "Mod+Enter",
-  NEW_LINE: "Shift+Enter",
-  SEARCH: "Mod+K",
 } as const
