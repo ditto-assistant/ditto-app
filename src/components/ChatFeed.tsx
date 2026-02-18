@@ -13,6 +13,7 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
+import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
   type StreamingAssistant,
@@ -129,9 +130,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={!hasContent()}>
-            <div class="empty-chat-message flex-1">
-              <p>No messages yet. Start a conversation!</p>
-            </div>
+            <OnboardingEmptyState />
           </Match>
 
           <Match when={hasContent()}>
@@ -168,6 +167,79 @@ export default ChatFeed
 // ============================================================================
 // Subcomponents
 // ============================================================================
+
+// ----------------------------------------------------------------------------
+// OnboardingEmptyState - Shown to new users with no conversation history
+// Addresses issue #681: Account creation flow - users bounce on blank screen
+// ----------------------------------------------------------------------------
+
+const STARTER_PROMPTS = [
+  {
+    label: "What makes you different?",
+    prompt:
+      "What makes you different from other AI assistants? What's special about how you remember things?",
+  },
+  {
+    label: "Help me get organized",
+    prompt:
+      "I want to get more organized. Can you help me figure out where to start — work, goals, or something else on my mind?",
+  },
+  {
+    label: "Let's brainstorm something",
+    prompt:
+      "I have an idea I want to think through. Can you help me brainstorm and poke holes in it?",
+  },
+  {
+    label: "Be my daily companion",
+    prompt:
+      "I want to use you every day. What's the best way to build that habit with you?",
+  },
+] as const
+
+const OnboardingEmptyState: Component = () => {
+  const compose = useComposeContext()
+
+  const handleStarterClick = (prompt: string) => {
+    if (compose.isWaitingForResponse()) return
+    compose.setMessage(prompt)
+    compose.handleSubmit()
+  }
+
+  return (
+    <div class="empty-chat-message flex-1">
+      <div class="onboarding-welcome">
+        <div class="onboarding-avatar" aria-hidden="true">
+          <img
+            src="/icons/round/ditto-avatar-192x192.png"
+            alt=""
+            width={64}
+            height={64}
+          />
+        </div>
+        <h2 class="onboarding-title">Hey, I'm Ditto!</h2>
+        <p class="onboarding-subtitle">
+          Your personal AI — I remember what matters to you and get smarter over
+          time.
+        </p>
+        <p class="onboarding-cta">Start the conversation or try a prompt:</p>
+        <div class="onboarding-starters" role="list">
+          <For each={STARTER_PROMPTS}>
+            {(item) => (
+              <button
+                class="onboarding-starter-btn"
+                role="listitem"
+                onClick={() => handleStarterClick(item.prompt)}
+                type="button"
+              >
+                {item.label}
+              </button>
+            )}
+          </For>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 // ----------------------------------------------------------------------------
 // LoadMoreButton - Pagination button at top of message list

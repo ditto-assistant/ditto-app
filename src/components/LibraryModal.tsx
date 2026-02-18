@@ -1,4 +1,6 @@
+import { useQueryClient } from "@tanstack/solid-query"
 import {
+  AlertCircle,
   ArrowDownAZ,
   ArrowUpAZ,
   BookmarkCheck,
@@ -6,6 +8,7 @@ import {
   Folder,
   MessageCircle,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   X,
@@ -56,11 +59,17 @@ export const LibraryContent: Component = () => {
   const [selectedBookmark, setSelectedBookmark] =
     createSignal<BookmarkedPair | null>(null)
 
+  const queryClient = useQueryClient()
   const collectionsQuery = useCollections()
   const createCollection = useCreateCollection()
   const deleteCollection = useDeleteCollection()
   const bookmarksQuery = useBookmarks(selectedCollectionId)
   const deleteBookmark = useDeleteBookmark()
+
+  const retryCollections = () =>
+    queryClient.invalidateQueries({ queryKey: ["collections"] })
+  const retryBookmarks = () =>
+    queryClient.invalidateQueries({ queryKey: ["bookmarks"] })
 
   // Auto-select "Bookmarked" collection when modal opens
   createEffect(() => {
@@ -182,8 +191,28 @@ export const LibraryContent: Component = () => {
                   </p>
                 </Show>
 
+                <Show when={collectionsQuery.error}>
+                  <div class="px-3 py-2 flex items-center gap-2 text-destructive">
+                    <AlertCircle class="h-3.5 w-3.5 flex-shrink-0" />
+                    <p class="text-xs">Failed to load collections</p>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      class="h-6 ml-auto text-xs"
+                      onClick={retryCollections}
+                    >
+                      <RefreshCw class="h-3 w-3 mr-1" />
+                      Retry
+                    </Button>
+                  </div>
+                </Show>
+
                 <Show
-                  when={!collectionsQuery.isLoading && collectionsQuery.data}
+                  when={
+                    !collectionsQuery.isLoading &&
+                    !collectionsQuery.error &&
+                    collectionsQuery.data
+                  }
                 >
                   <For
                     each={collectionsQuery.data}
@@ -240,7 +269,31 @@ export const LibraryContent: Component = () => {
               <p class="text-sm text-muted-foreground px-3 py-2">Loading...</p>
             </Show>
 
-            <Show when={!collectionsQuery.isLoading && collectionsQuery.data}>
+            <Show when={collectionsQuery.error}>
+              <div class="px-3 py-2 space-y-2">
+                <div class="flex items-center gap-1.5 text-destructive">
+                  <AlertCircle class="h-3.5 w-3.5 flex-shrink-0" />
+                  <p class="text-xs">Failed to load</p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="h-7 w-full text-xs"
+                  onClick={retryCollections}
+                >
+                  <RefreshCw class="h-3 w-3 mr-1.5" />
+                  Retry
+                </Button>
+              </div>
+            </Show>
+
+            <Show
+              when={
+                !collectionsQuery.isLoading &&
+                !collectionsQuery.error &&
+                collectionsQuery.data
+              }
+            >
               <For
                 each={collectionsQuery.data}
                 fallback={
@@ -411,7 +464,38 @@ export const LibraryContent: Component = () => {
                 </div>
               </Show>
 
-              <Show when={!bookmarksQuery.isLoading && bookmarksQuery.data}>
+              <Show when={bookmarksQuery.error}>
+                <div class="flex items-center justify-center h-full">
+                  <div class="text-center space-y-4 max-w-xs">
+                    <AlertCircle class="h-12 w-12 text-destructive/60 mx-auto" />
+                    <div class="space-y-2">
+                      <h3 class="font-semibold text-foreground">
+                        Failed to load bookmarks
+                      </h3>
+                      <p class="text-muted-foreground text-sm">
+                        Something went wrong. Please try again.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={retryBookmarks}
+                      class="mx-auto"
+                    >
+                      <RefreshCw class="h-4 w-4 mr-2" />
+                      Retry
+                    </Button>
+                  </div>
+                </div>
+              </Show>
+
+              <Show
+                when={
+                  !bookmarksQuery.isLoading &&
+                  !bookmarksQuery.error &&
+                  bookmarksQuery.data
+                }
+              >
                 <div class="space-y-4 pb-4">
                   <For
                     each={filteredAndSortedBookmarks()}
