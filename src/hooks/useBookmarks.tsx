@@ -1,5 +1,5 @@
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor } from "solid-js"
+import { type Accessor, createEffect, createRoot } from "solid-js"
 import { toast } from "sonner-solid"
 import { z } from "zod"
 import {
@@ -7,12 +7,7 @@ import {
   createCollection as apiCreateCollection,
   deleteBookmark as apiDeleteBookmark,
   deleteCollection as apiDeleteCollection,
-  getBookmarks as apiGetBookmarks,
-  getCollections as apiGetCollections,
-  updateCollection as apiUpdateCollection,
-  type BookmarkedPair,
   BookmarkedPairSchema,
-  type PairCollection,
   PairCollectionSchema,
 } from "@/api/bookmarks"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -86,28 +81,24 @@ export function useDeleteCollection() {
 // ============================================================================
 
 /**
- * Fetch bookmarks, optionally filtered by collection
- * @param collectionId - Reactive accessor for collection ID to enable reactive query keys. If undefined, fetches ALL bookmarks.
+ * Fetch bookmarks, optionally filtered by collection.
+ * @param collectionId - Reactive accessor for collection ID. If undefined, fetches ALL bookmarks.
  */
 export function useBookmarks(collectionId?: Accessor<string | null>) {
-  const id = collectionId?.()
+  // NOTE: collectionId?.() must be called inside useDittoQuery's reactive scope
+  // (the factory fn passed to solid-query's useQuery). Calling it eagerly here
+  // would freeze the value and break reactivity when collectionId changes.
   return useDittoQuery({
-    queryKey: ["bookmarks", id],
+    queryKey: collectionId ? ["bookmarks", collectionId()] : ["bookmarks"],
     url: (userId) => {
+      const id = collectionId?.()
       const params = id ? `?collection_id=${encodeURIComponent(id)}` : ""
       return `/api/v4/users/${userId}/bookmarks${params}`
     },
     schema: GetBookmarksResponseSchema,
     transform: (data) => data.bookmarks,
-    // If no collectionId accessor provided, fetch all bookmarks
-    // If collectionId accessor provided, only fetch when it's not null
     enabled: () => collectionId === undefined || collectionId() !== null,
-    // Bookmarks rarely change — aggressive caching prevents refetch storms
-    // that destabilize scroll position. MessageActions calls useBookmarks()
-    // per-message, so N messages = N subscribers. Without staleTime, every
-    // window focus or mount triggers N refetches that cascade through the
-    // For loop and reset scrollTop.
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     refetchOnMount: false,
   })
@@ -131,7 +122,7 @@ export function useCreateBookmark() {
       queryClient.invalidateQueries({
         queryKey: ["bookmarks", variables.collection_id],
       })
-      // Toast with action is handled by BookmarkButton
+      // Toast is handled by BookmarkContext.toggleBookmark
     },
     onError: (error) => {
       console.error("Failed to create bookmark:", error)
@@ -160,36 +151,35 @@ export function useDeleteBookmark() {
 }
 
 /**
- * Get or create the default "Bookmarked" collection
- * Returns the collection ID of the default collection
+ * Get or create the default "Bookmarked" collection.
+ * Returns the collection ID of the default collection.
  */
 export function useDefaultCollection() {
   const collectionsQuery = useCollections()
   const createCollection = useCreateCollection()
 
   const getDefaultCollectionId = async (): Promise<string> => {
-    // Wait for collections to load
+    // Wait for collections query to settle using a reactive effect instead of polling
     if (collectionsQuery.isLoading) {
-      await new Promise((resolve) => {
-        const interval = setInterval(() => {
-          if (!collectionsQuery.isLoading) {
-            clearInterval(interval)
-            resolve(undefined)
-          }
-        }, 100)
+      await new Promise<void>((resolve) => {
+        createRoot((dispose) => {
+          createEffect(() => {
+            if (!collectionsQuery.isLoading) {
+              resolve()
+              dispose()
+            }
+          })
+        })
       })
     }
 
     const collections = collectionsQuery.data || []
-
-    // Look for existing "Bookmarked" collection
     const defaultCollection = collections.find((c) => c.title === "Bookmarked")
 
     if (defaultCollection) {
       return defaultCollection.id
     }
 
-    // Create default collection
     const newCollection = await createCollection.mutateAsync({
       title: "Bookmarked",
       description: "Quick saves from conversations",
