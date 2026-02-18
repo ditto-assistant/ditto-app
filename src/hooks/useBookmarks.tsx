@@ -102,6 +102,14 @@ export function useBookmarks(collectionId?: Accessor<string | null>) {
     // If no collectionId accessor provided, fetch all bookmarks
     // If collectionId accessor provided, only fetch when it's not null
     enabled: () => collectionId === undefined || collectionId() !== null,
+    // Bookmarks rarely change — aggressive caching prevents refetch storms
+    // that destabilize scroll position. MessageActions calls useBookmarks()
+    // per-message, so N messages = N subscribers. Without staleTime, every
+    // window focus or mount triggers N refetches that cascade through the
+    // For loop and reset scrollTop.
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
   })
 }
 

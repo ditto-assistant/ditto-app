@@ -4,7 +4,7 @@ import { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
+
 import { useFontSize } from "@/hooks/useFontSize"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
@@ -52,16 +52,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     props.isUser ? (userAvatar ?? DEFAULT_USER_AVATAR) : DITTO_AVATAR
   const { fontSize } = useFontSize()
   const { confirmMemoryDeletion } = createMemoryDeletion()
-  const { refetch } = useConversationHistory()
 
   const onDelete = () => {
     triggerHaptic(HapticPattern.Light)
     if (props.isOptimistic) return
-    confirmMemoryDeletion(props.menuProps.id, {
-      onSuccess: () => {
-        refetch()
-      },
-    })
+    confirmMemoryDeletion(props.menuProps.id)
   }
 
   // IntersectionObserver: track when assistant messages scroll into view

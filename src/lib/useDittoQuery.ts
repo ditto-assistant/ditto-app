@@ -161,6 +161,11 @@ export function useDittoQuery<
                 : options.body,
           })
 
+          // TanStack Query disallows undefined — use fallback when API returns 204 No Content
+          if (data === undefined && options.fallback !== undefined) {
+            return options.fallback
+          }
+
           // Optional transformation
           return options.transform ? options.transform(data) : (data as TData)
         } catch (error) {

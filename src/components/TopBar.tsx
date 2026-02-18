@@ -1,12 +1,11 @@
 import {
-  BookmarkCheck,
   Brain,
+  Briefcase,
   ChevronLeft,
   ChevronRight,
   LucideIcon,
   Menu,
   Settings,
-  Target,
   UserCheck,
 } from "lucide-solid"
 import { Component, JSX, Show } from "solid-js"
@@ -65,16 +64,9 @@ const TopBar: Component = () => {
     modal.createOpenHandler(ModalIdEnum.personalityAssessments)()
   }
 
-  // Library button handler: always opens modal
-  const handleLibraryClick = () => {
-    track("library", { action: "view", entry: "nav" })
-    modal.createOpenHandler(ModalIdEnum.library)()
-  }
-
-  // Goals button handler: always opens modal
-  const handleGoalsClick = () => {
-    track("goals", { action: "view", entry: "nav" })
-    modal.createOpenHandler(ModalIdEnum.goals)()
+  const handleArtifactsClick = () => {
+    track("artifacts", { action: "view", entry: "nav" })
+    modal.createOpenHandler(ModalIdEnum.artifacts)()
   }
 
   return (
@@ -125,18 +117,11 @@ const TopBar: Component = () => {
             }
           />
           <TopBarIconButton
-            icon={BookmarkCheck}
-            tooltip="Library"
-            onClick={handleLibraryClick}
-            ariaLabel="Open bookmark library"
-            iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
-          />
-          <TopBarIconButton
-            icon={Target}
-            tooltip="Goals"
-            onClick={handleGoalsClick}
-            ariaLabel="Open goals tracker"
-            iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
+            icon={Briefcase}
+            tooltip="Artifacts"
+            onClick={handleArtifactsClick}
+            ariaLabel="Open artifacts hub"
+            iconClass="h-5 w-5 text-black dark:text-blue-400 group-hover:text-gray-800 dark:group-hover:text-blue-300 transition-colors"
           />
         </TopBarButtonGroup>
 

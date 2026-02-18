@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { useQuery } from "@tanstack/solid-query"
 import {
   AudioLines,
   Bot,
@@ -154,8 +154,6 @@ export default function SendMessage(props: SendMessageProps) {
   // Different from isWaitingForResponse which is UI state (loading indicator)
   // Query polling should continue when !isLocalStreamActive (other device may be streaming)
   const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
-  const queryClient = useQueryClient()
-
   // Check stream status using query with placeholder data (non-blocking)
   // Only disabled when THIS device is streaming (has SSE connection)
   // Other devices need to keep polling to detect stream completion
@@ -191,8 +189,10 @@ export default function SendMessage(props: SendMessageProps) {
           !isLocalStreamActive()
         ) {
           setIsWaitingForResponse(false)
-          // Refetch conversation history to get the new message
-          queryClient.invalidateQueries({ queryKey: ["conversations"] })
+          // No invalidateQueries here — the message is already in cache via
+          // finalizeOptimisticMessage. A full refetch replaces all Memory
+          // object references, causing SolidJS For to recreate the entire
+          // DOM list and reset scrollTop to 0.
         }
       },
       { defer: true } // Don't run on initial mount before query fetches

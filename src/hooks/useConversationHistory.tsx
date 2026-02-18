@@ -210,17 +210,33 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   }
 
-  // Listen for memory updates (deletions) and invalidate conversation query
+  // Listen for memory updates (deletions) — optimistically remove from cache
+  // instead of invalidateQueries to prevent full refetch which replaces all
+  // object references and causes For to recreate DOM, resetting scroll position
   createEffect(() => {
     const handleMemoryUpdate = (
       event: CustomEvent<MemoryUpdatedEventDetail>
     ) => {
-      // Only invalidate on deletions - new messages are already in cache via finalizeOptimisticMessage
-      if (event.detail?.action === "deleted") {
-        queryClient.invalidateQueries({
-          queryKey: conversationKeys.list(user()?.uid ?? ""),
-        })
-      }
+      if (event.detail?.action !== "deleted") return
+
+      const memoryId = event.detail.memoryId
+      const uid = user()?.uid
+      if (!memoryId || !uid) return
+
+      queryClient.setQueryData(
+        conversationKeys.list(uid),
+        (oldData: InfiniteData<ConversationResponse> | undefined) => {
+          if (!oldData) return oldData
+
+          return {
+            ...oldData,
+            pages: oldData.pages.map((page) => ({
+              ...page,
+              items: page.items.filter((item) => item.id !== memoryId),
+            })),
+          }
+        }
+      )
     }
 
     if (user()?.uid) {
@@ -386,6 +402,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
+    // Capture scroll position BEFORE the DOM swap.
+    // When we update the cache and clear streaming state, SolidJS For replaces
+    // the message node (pendingId → finalizedPairId) and the Show swaps from
+    // streaming ChatMessage to finalized ChatMessage. During this swap,
+    // scrollHeight temporarily drops, causing the browser to clamp scrollTop.
+    const scrollEl = document.querySelector(
+      ".messages-scroll-view"
+    ) as HTMLElement | null
+    const scrollBefore = scrollEl?.scrollTop ?? 0
+
     // Update the pending message in-place: change ID to final pairId and set output
     queryClient.setQueryData(
       conversationKeys.list(user()?.uid ?? ""),
@@ -426,6 +452,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       generatedImagePartial: undefined,
       rollbackData: null,
     })
+
+    // Restore scroll position after the DOM swap.
+    // Both queueMicrotask (before paint) and rAF (after layout) as safety net.
+    const restore = () => {
+      if (
+        scrollEl &&
+        scrollBefore > 0 &&
+        scrollEl.scrollTop < scrollBefore - 20
+      ) {
+        scrollEl.scrollTop = scrollBefore
+      }
+    }
+    queueMicrotask(restore)
+    requestAnimationFrame(restore)
   }
 
   // Image generation progressive updates (partial frames)
