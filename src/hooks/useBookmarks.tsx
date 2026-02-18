@@ -114,7 +114,44 @@ export function useBookmarks(collectionId?: Accessor<string | null>) {
 }
 
 /**
+ * Append a new bookmark into all cached bookmark query entries.
+ *
+ * useDittoQuery appends userId to the queryKey, and useBookmarks can be called
+ * with or without a collectionId — so there are multiple cache entries starting
+ * with ["bookmarks"]. We iterate all of them and surgically append so no refetch
+ * is triggered and ChatFeed scroll position is preserved.
+ */
+function appendToBookmarksCache(
+  queryClient: ReturnType<typeof useQueryClient>,
+  newBookmark: BookmarkedPair
+) {
+  queryClient
+    .getQueryCache()
+    .findAll({ queryKey: ["bookmarks"] })
+    .forEach(({ queryKey }) => {
+      // Only append to the "all bookmarks" query or the matching collection query.
+      // queryKey shape: ["bookmarks", collectionId | undefined, userId]
+      const collectionId = queryKey[1] as string | undefined
+      if (
+        collectionId === undefined ||
+        collectionId === newBookmark.collection_id
+      ) {
+        queryClient.setQueryData(
+          queryKey,
+          (old: BookmarkedPair[] | undefined) =>
+            old ? [...old, newBookmark] : [newBookmark]
+        )
+      }
+    })
+}
+
+/**
  * Create a bookmark
+ *
+ * Uses setQueryData instead of invalidateQueries to avoid triggering refetch
+ * storms that reset ChatFeed scrollTop. useBookmarks() is mounted per-message
+ * (N subscribers), so any invalidation cascades through the SolidJS For loop,
+ * replaces all object references, and causes the browser to clamp scrollTop to 0.
  */
 export function useCreateBookmark() {
   const queryClient = useQueryClient()
@@ -126,11 +163,8 @@ export function useCreateBookmark() {
       user_message?: string
       assistant_message?: string
     }) => apiCreateBookmark(data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["bookmarks"] })
-      queryClient.invalidateQueries({
-        queryKey: ["bookmarks", variables.collection_id],
-      })
+    onSuccess: (newBookmark) => {
+      appendToBookmarksCache(queryClient, newBookmark)
       // Toast with action is handled by BookmarkButton
     },
     onError: (error) => {
@@ -142,14 +176,28 @@ export function useCreateBookmark() {
 
 /**
  * Delete a bookmark
+ *
+ * Uses setQueryData instead of invalidateQueries — same reason as useCreateBookmark.
+ * Filters the deleted bookmark out of every cached bookmarks list so no refetch
+ * is triggered and ChatFeed scroll position is preserved.
  */
 export function useDeleteBookmark() {
   const queryClient = useQueryClient()
 
   return createMutation(() => ({
     mutationFn: (bookmarkId: string) => apiDeleteBookmark(bookmarkId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["bookmarks"] })
+    onSuccess: (_, bookmarkId) => {
+      // Remove from all cached bookmark queries (all-bookmarks + per-collection)
+      queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["bookmarks"] })
+        .forEach(({ queryKey }) => {
+          queryClient.setQueryData(
+            queryKey,
+            (old: BookmarkedPair[] | undefined) =>
+              old ? old.filter((b) => b.id !== bookmarkId) : old
+          )
+        })
       toast.success("Bookmark removed")
     },
     onError: (error) => {
