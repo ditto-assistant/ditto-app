@@ -157,3 +157,100 @@
   /* Smooth transition between loading states */
   transition: opacity 200ms ease-in-out;
 }
+
+/* ============================================================
+   Onboarding empty state - shown to users with no history
+   Fixes #681: Account creation flow - stop the bounce
+   ============================================================ */
+
+.onboarding-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 420px;
+  width: 100%;
+  animation: fadeInUp 350ms ease-out both;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.onboarding-avatar img {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  /* Fallback: tinted circle if image missing */
+  background: var(--primary);
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.onboarding-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--foreground);
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+.onboarding-subtitle {
+  font-size: 0.95rem;
+  color: var(--muted-foreground);
+  margin: 0;
+  line-height: 1.5;
+  max-width: 320px;
+}
+
+.onboarding-cta {
+  font-size: 0.8rem;
+  color: var(--muted-foreground);
+  margin: 8px 0 0;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 500;
+}
+
+.onboarding-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.onboarding-starter-btn {
+  width: 100%;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+  color: var(--foreground);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease,
+    transform 100ms ease;
+  line-height: 1.4;
+}
+
+.onboarding-starter-btn:hover {
+  background: color-mix(in srgb, var(--primary) 14%, var(--card));
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.onboarding-starter-btn:active {
+  transform: translateY(0);
+}
