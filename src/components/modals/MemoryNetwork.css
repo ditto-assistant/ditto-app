@@ -798,7 +798,7 @@
 
   /* Mobile backdrop optimization */
   .memory-preview-card.chat-message-modal + div[class*="fixed inset-0"] {
-    z-index: 999999 !important;
+    z-index: 1999 !important;
   }
 }
 
@@ -1005,7 +1005,7 @@
 .memory-preview-card.chat-message-modal + div[class*="fixed inset-0"] {
   background: rgba(0, 0, 0, 0.3);
   backdrop-filter: blur(2px);
-  z-index: 99999;
+  z-index: 1999;
   /* Ensure backdrop covers entire screen */
   position: fixed !important;
   inset: 0 !important;
@@ -1017,12 +1017,12 @@
 .memory-preview-card:not(.chat-message-modal) + div[class*="fixed inset-0"] {
   background: rgba(0, 0, 0, 0.3);
   backdrop-filter: blur(2px);
-  z-index: 9999;
+  z-index: 1998;
 }
 
 /* Ensure modals are properly layered */
 .memory-preview-card.fixed {
-  z-index: 10001;
+  z-index: 2002;
   pointer-events: auto;
 }
 
