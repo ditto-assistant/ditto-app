@@ -56,10 +56,17 @@ const SettingsSidebarContent: Component = () => {
   const [mcpOpen, setMcpOpen] = createSignal(false)
 
   const handleLogout = () => {
-    const hasSeenTOS = localStorage.getItem("hasSeenTOS")
+    // Preserve keys that should survive logout (user prefs and local-only data)
+    // Keep in sync with Settings.tsx handleLogout
+    const keysToPreserve = ["hasSeenTOS", "ditto:goals"]
+    const preserved: Record<string, string> = {}
+    for (const key of keysToPreserve) {
+      const value = localStorage.getItem(key)
+      if (value !== null) preserved[key] = value
+    }
     localStorage.clear()
-    if (hasSeenTOS) {
-      localStorage.setItem("hasSeenTOS", hasSeenTOS)
+    for (const [key, value] of Object.entries(preserved)) {
+      localStorage.setItem(key, value)
     }
     signOut()
     setLeftSidebarOpen(false)
