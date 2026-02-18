@@ -13,6 +13,7 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
+import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
   type StreamingAssistant,
@@ -143,9 +144,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={!hasContent()}>
-            <div class="empty-chat-message flex-1">
-              <p>No messages yet. Start a conversation!</p>
-            </div>
+            <EmptyState />
           </Match>
 
           <Match when={hasContent()}>
@@ -182,6 +181,60 @@ export default ChatFeed
 // ============================================================================
 // Subcomponents
 // ============================================================================
+
+// ----------------------------------------------------------------------------
+// EmptyState - Welcome screen shown before any messages exist
+// ----------------------------------------------------------------------------
+
+const STARTER_PROMPTS = [
+  "What can you help me with?",
+  "Tell me about yourself",
+  "Help me set a goal",
+  "What's new in Ditto?",
+]
+
+const EmptyState: Component = () => {
+  const { setMessage } = useComposeContext()
+
+  const handleChipClick = (prompt: string) => {
+    setMessage(prompt)
+    // Focus the textarea so the user can send or edit
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      "textarea, [data-compose-input]"
+    )
+    textarea?.focus()
+  }
+
+  return (
+    <div class="empty-chat-message flex-1">
+      <div class="empty-chat-content">
+        <div class="empty-chat-avatar" aria-hidden="true">
+          D
+        </div>
+        <h2 class="empty-chat-greeting">Hey! I'm Ditto.</h2>
+        <p class="empty-chat-subtitle">What's on your mind?</p>
+        <div
+          class="empty-chat-chips"
+          role="list"
+          aria-label="Conversation starters"
+        >
+          <For each={STARTER_PROMPTS}>
+            {(prompt) => (
+              <button
+                class="empty-chat-chip"
+                role="listitem"
+                onClick={() => handleChipClick(prompt)}
+                type="button"
+              >
+                {prompt}
+              </button>
+            )}
+          </For>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 // ----------------------------------------------------------------------------
 // LoadMoreButton - Pagination button at top of message list
