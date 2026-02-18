@@ -81,7 +81,8 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
               toast.success("Saved to Bookmarked", {
                 action: {
                   label: "View Library",
-                  onClick: () => modal.createOpenHandler(ModalId.library)(),
+                  onClick: () =>
+                    modal.createOpenHandler(ModalId.artifacts, "library")(),
                 },
               })
             },
