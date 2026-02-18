@@ -15,6 +15,7 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
+import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
   type StreamingAssistant,
@@ -134,9 +135,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={!hasContent()}>
-            <div class="empty-chat-message flex-1">
-              <p>No messages yet. Start a conversation!</p>
-            </div>
+            <WelcomeEmptyState />
           </Match>
 
           <Match when={hasContent()}>
@@ -168,6 +167,67 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 }
 
 export default ChatFeed
+
+// ============================================================================
+// WelcomeEmptyState - First-time / empty chat onboarding prompt
+// ============================================================================
+
+// Starter prompts to help new users kick off a conversation naturally.
+// Keep to 4 so the grid stays balanced on all screen sizes.
+const STARTER_PROMPTS = [
+  "What can you help me with?",
+  "Tell me something interesting about yourself",
+  "Help me set a goal I can actually stick to",
+  "What should I work on right now?",
+] as const
+
+const WelcomeEmptyState: Component = () => {
+  const { setMessage } = useComposeContext()
+
+  const handleStarterClick = (prompt: string) => {
+    // Pre-fill the compose box so the user can review/edit before sending
+    setMessage(prompt)
+    // Focus the main compose textarea so the user can hit Enter immediately.
+    // The textarea doesn't have a stable aria-label so we use the placeholder text.
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      "textarea[placeholder='Message Ditto']"
+    )
+    textarea?.focus()
+  }
+
+  return (
+    <div class="empty-chat-message flex-1">
+      <div class="welcome-state">
+        <div class="welcome-avatar" aria-hidden="true">
+          D
+        </div>
+        <h2 class="welcome-heading">Hey, I'm Ditto</h2>
+        <p class="welcome-subtext">
+          Your AI assistant that actually remembers you. Ask me anything to get
+          started.
+        </p>
+        <div
+          class="starter-prompts"
+          role="list"
+          aria-label="Conversation starters"
+        >
+          <For each={STARTER_PROMPTS}>
+            {(prompt) => (
+              <button
+                class="starter-prompt-btn"
+                role="listitem"
+                onClick={() => handleStarterClick(prompt)}
+                type="button"
+              >
+                {prompt}
+              </button>
+            )}
+          </For>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 // ============================================================================
 // Subcomponents
