@@ -175,22 +175,24 @@ export default ChatFeed
 
 const STARTER_PROMPTS = [
   {
-    label: "Introduce yourself",
+    label: "What makes you different?",
     prompt:
-      "Hi Ditto! Tell me a little about yourself and what you can help me with.",
+      "What makes you different from other AI assistants? What's special about how you remember things?",
   },
   {
-    label: "Help me set a goal",
+    label: "Help me get organized",
     prompt:
-      "I'd like to set a personal goal. Can you help me define it and keep me accountable?",
+      "I want to get more organized. Can you help me figure out where to start — work, goals, or something else on my mind?",
   },
   {
-    label: "What can you remember?",
-    prompt: "What kinds of things can you remember about me over time?",
+    label: "Let's brainstorm something",
+    prompt:
+      "I have an idea I want to think through. Can you help me brainstorm and poke holes in it?",
   },
   {
-    label: "Summarize my day",
-    prompt: "Let's start a habit of debriefing my day. Ask me how today went.",
+    label: "Be my daily companion",
+    prompt:
+      "I want to use you every day. What's the best way to build that habit with you?",
   },
 ] as const
 
