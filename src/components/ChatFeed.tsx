@@ -22,6 +22,7 @@ import {
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
+import { track } from "@/lib/analytics"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -211,8 +212,9 @@ const STARTER_PROMPTS = [
 const OnboardingEmptyState: Component = () => {
   const compose = useComposeContext()
 
-  const handleStarterClick = (prompt: string) => {
+  const handleStarterClick = (prompt: string, label: string) => {
     if (compose.isWaitingForResponse()) return
+    track("onboarding_starter_click", { label })
     compose.setMessage(prompt)
     compose.handleSubmit()
   }
@@ -240,7 +242,7 @@ const OnboardingEmptyState: Component = () => {
               <button
                 class="onboarding-starter-btn"
                 role="listitem"
-                onClick={() => handleStarterClick(item.prompt)}
+                onClick={() => handleStarterClick(item.prompt, item.label)}
                 type="button"
               >
                 {item.label}
