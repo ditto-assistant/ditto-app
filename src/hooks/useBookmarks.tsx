@@ -159,6 +159,9 @@ export function useDeleteBookmark() {
   }))
 }
 
+// Max time to wait for collections to load before giving up (5 seconds)
+const COLLECTIONS_LOAD_TIMEOUT_MS = 5_000
+
 /**
  * Get or create the default "Bookmarked" collection
  * Returns the collection ID of the default collection
@@ -168,16 +171,29 @@ export function useDefaultCollection() {
   const createCollection = useCreateCollection()
 
   const getDefaultCollectionId = async (): Promise<string> => {
-    // Wait for collections to load
+    // Wait for collections to settle — use polling with cleanup + timeout
+    // instead of a bare setInterval to avoid memory leaks and infinite waits.
     if (collectionsQuery.isLoading) {
-      await new Promise((resolve) => {
+      await new Promise<void>((resolve, reject) => {
+        // Timeout guard: reject after 5 s so callers don't hang forever
+        const timeout = setTimeout(
+          () => reject(new Error("Timed out waiting for collections to load")),
+          COLLECTIONS_LOAD_TIMEOUT_MS
+        )
+
         const interval = setInterval(() => {
           if (!collectionsQuery.isLoading) {
             clearInterval(interval)
-            resolve(undefined)
+            clearTimeout(timeout)
+            resolve()
           }
         }, 100)
       })
+    }
+
+    // Surface any query error rather than silently returning an empty list
+    if (collectionsQuery.error) {
+      throw collectionsQuery.error
     }
 
     const collections = collectionsQuery.data || []
