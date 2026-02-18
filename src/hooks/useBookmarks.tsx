@@ -85,11 +85,15 @@ export function useDeleteCollection() {
  * @param collectionId - Reactive accessor for collection ID. If undefined, fetches ALL bookmarks.
  */
 export function useBookmarks(collectionId?: Accessor<string | null>) {
-  // NOTE: collectionId?.() must be called inside useDittoQuery's reactive scope
-  // (the factory fn passed to solid-query's useQuery). Calling it eagerly here
-  // would freeze the value and break reactivity when collectionId changes.
   return useDittoQuery({
-    queryKey: collectionId ? ["bookmarks", collectionId()] : ["bookmarks"],
+    // queryKey uses a getter so it's re-evaluated inside useDittoQuery's
+    // reactive factory (solid-query's useQuery(() => ...)) rather than
+    // being frozen at hook creation time.
+    get queryKey() {
+      return collectionId
+        ? ["bookmarks", collectionId()]
+        : (["bookmarks"] as const)
+    },
     url: (userId) => {
       const id = collectionId?.()
       const params = id ? `?collection_id=${encodeURIComponent(id)}` : ""
@@ -99,8 +103,6 @@ export function useBookmarks(collectionId?: Accessor<string | null>) {
     transform: (data) => data.bookmarks,
     enabled: () => collectionId === undefined || collectionId() !== null,
     staleTime: 5 * 60 * 1000,
-    refetchOnWindowFocus: false,
-    refetchOnMount: false,
   })
 }
 
