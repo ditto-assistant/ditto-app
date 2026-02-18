@@ -208,9 +208,11 @@ const EmptyState: Component = () => {
   return (
     <div class="empty-chat-message flex-1">
       <div class="empty-chat-content">
-        <div class="empty-chat-avatar" aria-hidden="true">
-          D
-        </div>
+        <img
+          class="empty-chat-avatar"
+          src="/icons/round/ditto-avatar-192x192.png"
+          alt="Ditto"
+        />
         <h2 class="empty-chat-greeting">Hey! I'm Ditto.</h2>
         <p class="empty-chat-subtitle">What's on your mind?</p>
         <div
