@@ -58,6 +58,11 @@ export const LibraryContent: Component = () => {
   const [sortOrder, setSortOrder] = createSignal<SortOrder>("newest")
   const [selectedBookmark, setSelectedBookmark] =
     createSignal<BookmarkedPair | null>(null)
+  const [confirmDeleteCollectionId, setConfirmDeleteCollectionId] =
+    createSignal<string | null>(null)
+  const [confirmDeleteBookmarkId, setConfirmDeleteBookmarkId] = createSignal<
+    string | null
+  >(null)
 
   const queryClient = useQueryClient()
   const collectionsQuery = useCollections()
@@ -103,18 +108,16 @@ export const LibraryContent: Component = () => {
   }
 
   const handleDeleteCollection = async (collectionId: string) => {
-    if (confirm("Delete this collection and all its bookmarks?")) {
-      await deleteCollection.mutateAsync(collectionId)
-      if (selectedCollectionId() === collectionId) {
-        setSelectedCollectionId(null)
-      }
+    await deleteCollection.mutateAsync(collectionId)
+    if (selectedCollectionId() === collectionId) {
+      setSelectedCollectionId(null)
     }
+    setConfirmDeleteCollectionId(null)
   }
 
   const handleDeleteBookmark = async (bookmarkId: string) => {
-    if (confirm("Remove this bookmark?")) {
-      await deleteBookmark.mutateAsync(bookmarkId)
-    }
+    await deleteBookmark.mutateAsync(bookmarkId)
+    setConfirmDeleteBookmarkId(null)
   }
 
   const selectedCollection = () => {
@@ -316,17 +319,48 @@ export const LibraryContent: Component = () => {
                       <span class="text-sm truncate">{collection.title}</span>
                     </div>
                     <Show when={collection.title !== "Bookmarked"}>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        class="opacity-0 group-hover:opacity-100 transition-opacity h-6 w-6 p-0 hover:bg-destructive/10 hover:text-destructive"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleDeleteCollection(collection.id)
-                        }}
+                      <Show
+                        when={confirmDeleteCollectionId() === collection.id}
+                        fallback={
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            class="opacity-0 group-hover:opacity-100 transition-opacity h-6 w-6 p-0 hover:bg-destructive/10 hover:text-destructive"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setConfirmDeleteCollectionId(collection.id)
+                            }}
+                            title="Delete collection"
+                          >
+                            <Trash2 class="h-3 w-3" />
+                          </Button>
+                        }
                       >
-                        <Trash2 class="h-3 w-3" />
-                      </Button>
+                        <div
+                          class="flex gap-1 opacity-100"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            class="h-6 px-2 text-xs"
+                            onClick={() =>
+                              handleDeleteCollection(collection.id)
+                            }
+                            disabled={deleteCollection.isPending}
+                          >
+                            Yes
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            class="h-6 px-2 text-xs"
+                            onClick={() => setConfirmDeleteCollectionId(null)}
+                          >
+                            No
+                          </Button>
+                        </div>
+                      </Show>
                     </Show>
                   </div>
                 )}
@@ -549,18 +583,50 @@ export const LibraryContent: Component = () => {
                             >
                               <MessageCircle class="h-3.5 w-3.5" />
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              class="h-7 w-7 p-0 hover:bg-destructive/10 hover:text-destructive"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleDeleteBookmark(bookmark.id)
-                              }}
-                              title="Remove bookmark"
+                            <Show
+                              when={confirmDeleteBookmarkId() === bookmark.id}
+                              fallback={
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  class="h-7 w-7 p-0 hover:bg-destructive/10 hover:text-destructive"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setConfirmDeleteBookmarkId(bookmark.id)
+                                  }}
+                                  title="Remove bookmark"
+                                >
+                                  <X class="h-3.5 w-3.5" />
+                                </Button>
+                              }
                             >
-                              <X class="h-3.5 w-3.5" />
-                            </Button>
+                              <div
+                                class="flex gap-1 opacity-100"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <Button
+                                  size="sm"
+                                  variant="destructive"
+                                  class="h-7 px-2 text-xs"
+                                  onClick={() =>
+                                    handleDeleteBookmark(bookmark.id)
+                                  }
+                                  disabled={deleteBookmark.isPending}
+                                >
+                                  Yes
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  class="h-7 px-2 text-xs"
+                                  onClick={() =>
+                                    setConfirmDeleteBookmarkId(null)
+                                  }
+                                >
+                                  No
+                                </Button>
+                              </div>
+                            </Show>
                           </div>
 
                           {/* Timestamp */}
@@ -721,17 +787,34 @@ export const LibraryContent: Component = () => {
                     >
                       Close
                     </Button>
-                    <Button
-                      variant="destructive"
-                      onClick={() => {
-                        handleDeleteBookmark(bookmark().id)
-                        setSelectedBookmark(null)
-                      }}
-                      class="flex-1"
+                    <Show
+                      when={confirmDeleteBookmarkId() === bookmark().id}
+                      fallback={
+                        <Button
+                          variant="destructive"
+                          onClick={() =>
+                            setConfirmDeleteBookmarkId(bookmark().id)
+                          }
+                          class="flex-1"
+                        >
+                          <Trash2 class="h-4 w-4 mr-2" />
+                          Delete
+                        </Button>
+                      }
                     >
-                      <Trash2 class="h-4 w-4 mr-2" />
-                      Delete
-                    </Button>
+                      <Button
+                        variant="destructive"
+                        onClick={() => {
+                          handleDeleteBookmark(bookmark().id)
+                          setSelectedBookmark(null)
+                        }}
+                        disabled={deleteBookmark.isPending}
+                        class="flex-1"
+                      >
+                        <Trash2 class="h-4 w-4 mr-2" />
+                        Confirm Delete?
+                      </Button>
+                    </Show>
                   </div>
                 </div>
               )}
