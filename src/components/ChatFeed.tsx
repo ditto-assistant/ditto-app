@@ -23,6 +23,7 @@ import {
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
+import { getPlatformInfo } from "@/lib/platform"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -187,12 +188,16 @@ const WelcomeEmptyState: Component = () => {
   const handleStarterClick = (prompt: string) => {
     // Pre-fill the compose box so the user can review/edit before sending
     setMessage(prompt)
-    // Focus the main compose textarea so the user can hit Enter immediately.
-    // The textarea doesn't have a stable aria-label so we use the placeholder text.
-    const textarea = document.querySelector<HTMLTextAreaElement>(
-      "textarea[placeholder='Message Ditto']"
-    )
-    textarea?.focus()
+    // Only auto-focus on desktop — programmatic focus on mobile triggers the
+    // virtual keyboard immediately which is jarring UX (layout jumps up).
+    const { isMobile } = getPlatformInfo()
+    if (!isMobile) {
+      document
+        .querySelector<HTMLTextAreaElement>(
+          "textarea[placeholder='Message Ditto']"
+        )
+        ?.focus()
+    }
   }
 
   return (
