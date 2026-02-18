@@ -21,9 +21,7 @@ export const ModalId = {
   tokenCheckout: 6,
   memories: 7,
   personalityAssessments: 8,
-  library: 9, // Bookmark Library
-  goals: 10, // Goal tracking
-  artifacts: 11, // Artifacts hub (launcher for Library, Goals, etc.)
+  artifacts: 9, // Artifacts hub (Library + Goals tabs)
 } as const
 
 export type ModalId = (typeof ModalId)[keyof typeof ModalId]

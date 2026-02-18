@@ -2,11 +2,10 @@ import { Route, Router } from "@solidjs/router"
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import {
-  BookmarkCheck,
   Brain,
+  Briefcase,
   Image,
   Settings as SettingsIcon,
-  Target,
   UserCheck,
 } from "lucide-solid"
 import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
@@ -122,33 +121,6 @@ const ImageViewerSkeletonModal = () => (
   </Modal>
 )
 
-// Skeleton for Library - shows placeholder while lazy loading
-const LibrarySkeletonModal = () => (
-  <Modal
-    id={ModalId.library}
-    title="Library"
-    icon={<BookmarkCheck class="h-5 w-5 text-amber-500" />}
-  >
-    <div class="flex flex-col gap-4 p-4 min-h-[400px]">
-      <div class="flex gap-4">
-        {/* Collections sidebar */}
-        <div class="w-48 space-y-2">
-          <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-          <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-          <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-        </div>
-        {/* Bookmarks grid */}
-        <div class="flex-1 grid grid-cols-2 gap-3">
-          <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-          <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-          <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-          <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-        </div>
-      </div>
-    </div>
-  </Modal>
-)
-
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     // ImageViewer - use LazyShow so only chunk load shows skeleton
@@ -220,40 +192,6 @@ const modalRegistry: ModalRegistry = {
   [ModalId.tokenCheckout]: {
     component: () => <TokenModal />,
   },
-  [ModalId.library]: {
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/LibraryModal")}
-        fallback={<LibrarySkeletonModal />}
-      >
-        {(LibraryModalComponent) => <LibraryModalComponent />}
-      </LazyShow>
-    ),
-  },
-  [ModalId.goals]: {
-    // Goals - lightweight localStorage modal, no skeleton needed
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/GoalsModal")}
-        fallback={
-          <Modal
-            id={ModalId.goals}
-            title="Goals"
-            icon={<Target class="h-5 w-5 text-emerald-400" />}
-          >
-            <div class="flex flex-col gap-3 p-4 min-h-[300px]">
-              <div class="h-9 bg-muted/60 rounded animate-skeleton-pulse" />
-              <div class="h-12 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-              <div class="h-12 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-              <div class="h-12 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-            </div>
-          </Modal>
-        }
-      >
-        {(GoalsModalComponent) => <GoalsModalComponent />}
-      </LazyShow>
-    ),
-  },
   [ModalId.artifacts]: {
     component: () => (
       <LazyShow
@@ -262,13 +200,24 @@ const modalRegistry: ModalRegistry = {
           <Modal
             id={ModalId.artifacts}
             title="Artifacts"
-            notResizable
-            fixedCentered
-            initialSize={{ width: 380, height: 300 }}
+            icon={<Briefcase class="h-5 w-5 text-blue-400" />}
+            initialSize={{ width: 1000, height: 700 }}
           >
-            <div class="flex flex-col gap-3 p-4">
-              <div class="h-20 bg-muted/60 rounded-xl animate-skeleton-pulse" />
-              <div class="h-20 bg-muted/60 rounded-xl animate-skeleton-pulse" />
+            <div class="flex flex-col gap-4 p-4 min-h-[400px]">
+              <div class="h-10 w-48 bg-muted/60 rounded animate-skeleton-pulse" />
+              <div class="flex gap-4 flex-1">
+                <div class="w-48 space-y-2">
+                  <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
+                  <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
+                  <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
+                </div>
+                <div class="flex-1 grid grid-cols-2 gap-3">
+                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
+                </div>
+              </div>
             </div>
           </Modal>
         }

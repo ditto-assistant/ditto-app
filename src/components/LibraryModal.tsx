@@ -20,7 +20,6 @@ import {
 } from "solid-js"
 import { type BookmarkedPair } from "@/api/bookmarks"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -30,10 +29,9 @@ import {
   useDeleteBookmark,
   useDeleteCollection,
 } from "@/hooks/useBookmarks"
-import { ModalId } from "@/hooks/useModal"
 
 /**
- * LibraryModal - Browse and manage bookmarked conversation pairs
+ * LibraryContent - Browse and manage bookmarked conversation pairs
  *
  * Features:
  * - View all collections (folders)
@@ -45,7 +43,7 @@ import { ModalId } from "@/hooks/useModal"
  */
 type SortOrder = "newest" | "oldest"
 
-const LibraryModal: Component = () => {
+export const LibraryContent: Component = () => {
   const [selectedCollectionId, setSelectedCollectionId] = createSignal<
     string | null
   >(null)
@@ -142,12 +140,7 @@ const LibraryModal: Component = () => {
   })
 
   return (
-    <Modal
-      id={ModalId.library}
-      title="Library"
-      icon={<BookmarkCheck class="h-5 w-5 text-primary" />}
-      initialSize={{ width: 1000, height: 700 }}
-    >
+    <>
       <div class="flex flex-col md:flex-row h-full gap-4 md:gap-6 p-4 md:p-6">
         {/* Mobile Collection Dropdown */}
         <div class="md:hidden relative">
@@ -662,8 +655,6 @@ const LibraryModal: Component = () => {
           </div>
         </div>
       </Show>
-    </Modal>
+    </>
   )
 }
-
-export default LibraryModal
