@@ -247,7 +247,8 @@ export const GoalsContent: Component = () => {
                   </div>
 
                   {/* Priority controls + delete */}
-                  <div class="flex flex-col items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+                  {/* Fix #768: sm:opacity-0 so mobile always shows controls (no hover on touch) */}
+                  <div class="flex flex-col items-center gap-0.5 sm:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                     <button
                       onClick={() => movePriority(goal, "up")}
                       disabled={index() === 0 || isPending()}
@@ -270,7 +271,7 @@ export const GoalsContent: Component = () => {
                   <button
                     onClick={() => handleDeleteGoal(goal.id)}
                     disabled={isPending()}
-                    class="mt-0.5 h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 disabled:opacity-30"
+                    class="mt-0.5 h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-colors sm:opacity-0 group-hover:opacity-100 focus:opacity-100 disabled:opacity-30"
                     aria-label={`Delete goal: ${goal.text}`}
                   >
                     <Trash2 class="h-3 w-3" />
@@ -309,7 +310,7 @@ export const GoalsContent: Component = () => {
                   <button
                     onClick={() => handleDeleteGoal(goal.id)}
                     disabled={isPending()}
-                    class="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 disabled:opacity-30"
+                    class="h-5 w-5 shrink-0 flex items-center justify-center rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-colors sm:opacity-0 group-hover:opacity-100 focus:opacity-100 disabled:opacity-30"
                     aria-label={`Delete goal: ${goal.text}`}
                   >
                     <Trash2 class="h-3 w-3" />
