@@ -69,6 +69,7 @@ const Login = () => {
   const [firstName, setFirstName] = createSignal("")
   const [lastName, setLastName] = createSignal("")
   const [isCreatingAccount, setIsCreatingAccount] = createSignal(false)
+  const [isNewGoogleUser, setIsNewGoogleUser] = createSignal(false)
   const [showPassword, setShowPassword] = createSignal(false)
   const [verificationMessage, setVerificationMessage] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
@@ -167,6 +168,7 @@ const Login = () => {
 
       // If it's a new user, show TOS before proceeding
       if (isNewUser) {
+        setIsNewGoogleUser(true)
         setShowTOS(true)
         return
       }
@@ -594,9 +596,14 @@ const Login = () => {
         open={showTOS}
         onOpenChange={(open) => {
           setShowTOS(open)
-          if (!open) setIsViewingTOS(false)
+          if (!open) {
+            setIsViewingTOS(false)
+            setIsNewGoogleUser(false)
+          }
         }}
-        isNewAccount={!isViewingTOS() && isCreatingAccount()}
+        isNewAccount={
+          !isViewingTOS() && (isCreatingAccount() || isNewGoogleUser())
+        }
         onAccept={handleSignUp}
       />
     </div>
