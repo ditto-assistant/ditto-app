@@ -119,11 +119,20 @@ export function useCreateBookmark() {
       user_message?: string
       assistant_message?: string
     }) => apiCreateBookmark(data),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["bookmarks"] })
-      queryClient.invalidateQueries({
-        queryKey: ["bookmarks", variables.collection_id],
+    onSuccess: (newBookmark, variables) => {
+      // Use setQueryData to update cache directly instead of invalidateQueries
+      // to prevent refetch that replaces object references and breaks scroll (#796)
+      queryClient.setQueryData(["bookmarks"], (old: any) => {
+        if (!old?.bookmarks) return old
+        return { bookmarks: [...old.bookmarks, newBookmark] }
       })
+      queryClient.setQueryData(
+        ["bookmarks", variables.collection_id],
+        (old: any) => {
+          if (!old?.bookmarks) return old
+          return { bookmarks: [...old.bookmarks, newBookmark] }
+        }
+      )
       // Toast is handled by BookmarkContext.toggleBookmark
     },
     onError: (error) => {
@@ -141,8 +150,25 @@ export function useDeleteBookmark() {
 
   return createMutation(() => ({
     mutationFn: (bookmarkId: string) => apiDeleteBookmark(bookmarkId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["bookmarks"] })
+    onSuccess: (_, bookmarkId) => {
+      // Use setQueryData to remove bookmark from cache directly instead of
+      // invalidateQueries to prevent refetch that breaks scroll (#796)
+      queryClient.setQueryData(["bookmarks"], (old: any) => {
+        if (!old?.bookmarks) return old
+        return {
+          bookmarks: old.bookmarks.filter((b: any) => b.id !== bookmarkId),
+        }
+      })
+      // Also update all collection-specific queries
+      queryClient.setQueriesData(
+        { queryKey: ["bookmarks"], exact: false },
+        (old: any) => {
+          if (!old?.bookmarks) return old
+          return {
+            bookmarks: old.bookmarks.filter((b: any) => b.id !== bookmarkId),
+          }
+        }
+      )
       toast.success("Bookmark removed")
     },
     onError: (error) => {
