@@ -26,6 +26,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
+import { clearStoragePreservingKeys } from "@/lib/auth-utils"
 import { clearStorage } from "@/lib/deviceId"
 
 export default function Settings() {
@@ -37,17 +38,8 @@ export default function Settings() {
   const closeModal = createCloseHandler(ModalId.settings)
 
   const handleLogout = () => {
-    // Preserve keys that should survive logout (user prefs and local-only data)
-    const keysToPreserve = ["hasSeenTOS", "ditto:goals"]
-    const preserved: Record<string, string> = {}
-    for (const key of keysToPreserve) {
-      const value = localStorage.getItem(key)
-      if (value !== null) preserved[key] = value
-    }
-    localStorage.clear()
-    for (const [key, value] of Object.entries(preserved)) {
-      localStorage.setItem(key, value)
-    }
+    // Single source of truth: LOGOUT_PRESERVED_KEYS in src/lib/auth-utils.ts
+    clearStoragePreservingKeys()
     signOut()
     closeModal()
   }
