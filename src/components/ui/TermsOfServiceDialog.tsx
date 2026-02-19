@@ -13,6 +13,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
+import { clearStoragePreservingKeys } from "@/lib/auth-utils"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 
@@ -101,8 +102,8 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
               console.error("Error deleting user account:", result)
             }
           }
-          // Clear local storage
-          localStorage.clear()
+          // Clear local storage while preserving user prefs
+          clearStoragePreservingKeys()
           // Navigate to login page
           navigate("/login")
         },
