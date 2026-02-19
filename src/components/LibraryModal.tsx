@@ -258,6 +258,7 @@ export const LibraryContent: Component = () => {
               variant="ghost"
               onClick={() => setShowCreateForm(!showCreateForm())}
               title="New collection"
+              aria-label="Create new collection"
             >
               <Plus class="h-4 w-4" />
             </Button>
@@ -324,6 +325,7 @@ export const LibraryContent: Component = () => {
                           e.stopPropagation()
                           handleDeleteCollection(collection.id)
                         }}
+                        aria-label={`Delete collection ${collection.title}`}
                       >
                         <Trash2 class="h-3 w-3" />
                       </Button>
@@ -372,6 +374,7 @@ export const LibraryContent: Component = () => {
                 variant="ghost"
                 onClick={() => setShowCreateForm(false)}
                 class="h-9 w-9 p-0 hover:bg-destructive/10 hover:text-destructive"
+                aria-label="Cancel collection creation"
               >
                 <X class="h-4 w-4" />
               </Button>
@@ -411,6 +414,7 @@ export const LibraryContent: Component = () => {
                     onClick={() => setSearchQuery("")}
                     class="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 flex items-center justify-center rounded-full hover:bg-muted transition-colors"
                     title="Clear search"
+                    aria-label="Clear search"
                   >
                     <X class="h-3 w-3 text-muted-foreground" />
                   </button>
@@ -546,6 +550,7 @@ export const LibraryContent: Component = () => {
                                 setSelectedBookmark(bookmark)
                               }}
                               title="View details"
+                              aria-label="View bookmark details"
                             >
                               <MessageCircle class="h-3.5 w-3.5" />
                             </Button>
@@ -558,6 +563,7 @@ export const LibraryContent: Component = () => {
                                 handleDeleteBookmark(bookmark.id)
                               }}
                               title="Remove bookmark"
+                              aria-label="Remove bookmark"
                             >
                               <X class="h-3.5 w-3.5" />
                             </Button>
@@ -648,6 +654,7 @@ export const LibraryContent: Component = () => {
               variant="ghost"
               onClick={() => setSelectedBookmark(null)}
               class="h-8 w-8 p-0 hover:bg-destructive/10 hover:text-destructive"
+              aria-label="Close bookmark details"
             >
               <X class="h-4 w-4" />
             </Button>

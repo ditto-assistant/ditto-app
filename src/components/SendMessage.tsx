@@ -1013,9 +1013,12 @@ export default function SendMessage(props: SendMessageProps) {
               {/* Upload progress bar */}
               <Show when={uploadProgress()}>
                 {(progress) => (
-                  <div class="mb-2 px-1">
+                  <div class="mb-2 px-1" role="status" aria-live="polite">
                     <div class="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-                      <Loader2 class="h-3 w-3 animate-spin" />
+                      <Loader2
+                        class="h-3 w-3 animate-spin"
+                        aria-hidden="true"
+                      />
                       <span>
                         Uploading {progress().current} of {progress().total}{" "}
                         file

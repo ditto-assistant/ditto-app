@@ -225,6 +225,8 @@ const SettingsSidebarContent: Component = () => {
                         : "hover:bg-background/50"
                     )}
                     title="Light mode"
+                    aria-label="Light mode"
+                    aria-pressed={effectiveTheme() === "light"}
                   >
                     <Sun class="h-4 w-4" />
                   </button>
@@ -237,6 +239,8 @@ const SettingsSidebarContent: Component = () => {
                         : "hover:bg-background/50"
                     )}
                     title="Dark mode"
+                    aria-label="Dark mode"
+                    aria-pressed={effectiveTheme() === "dark"}
                   >
                     <Moon class="h-4 w-4" />
                   </button>
