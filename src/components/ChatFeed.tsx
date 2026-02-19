@@ -2,6 +2,7 @@ import {
   type Component,
   createEffect,
   createMemo,
+  createSignal,
   For,
   type JSX,
   Match,
@@ -102,6 +103,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const hasContent = createMemo(() => messages().length > 0)
 
+  // One-way latch: once content is ready, scrollOnReady stays true.
+  // This prevents false→true re-triggers during optimistic message updates
+  // (e.g. addOptimisticMessage calling queryClient.setQueryData) from
+  // scrolling the feed back to the top. See: #752
+  const [hasEverHadContent, setHasEverHadContent] = createSignal(false)
+  createEffect(() => {
+    if (hasContent() && !isLoading() && !hasEverHadContent()) {
+      setHasEverHadContent(true)
+    }
+  })
+
   const handleShowMemories = (message: Memory) => {
     try {
       showMemoryNetwork(message)
@@ -116,7 +128,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       <CustomScrollToBottom
         class="messages-container"
         scrollViewClassName="messages-scroll-view"
-        scrollOnReady={hasContent() && !isLoading()}
+        scrollOnReady={hasEverHadContent()}
         style={{
           // opacity: messagesVisible() ? 1 : 0,
           transition: UI_CONSTANTS.OPACITY_TRANSITION,
