@@ -49,7 +49,17 @@ export default function MemoryNodeModal() {
       title={isRootNode() ? "Your Prompt" : "Memory"}
     >
       <div class="flex flex-col h-full w-full overflow-hidden relative">
-        <Show when={nodeData()}>
+        <Show
+          when={nodeData()}
+          fallback={
+            <div class="flex flex-col items-center justify-center h-full gap-2 text-muted-foreground p-8 text-center">
+              <p class="text-sm">This memory could not be loaded.</p>
+              <p class="text-xs opacity-70">
+                It may have been deleted or is unavailable.
+              </p>
+            </div>
+          }
+        >
           {(data) => (
             <>
               <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 max-h-[calc(100%-60px)]">
