@@ -13,24 +13,29 @@ import { Memory } from "@/api/getMemories"
 import { track } from "@/lib/analytics"
 import { ModalId, useModal } from "./useModal"
 
-// Store for memory link state - shared across components
-// Using a store instead of signals for cleaner state management
+// Module-level signal for node data shown in MemoryNodeModal.
+// Using a signal (not store property) for reliable reactive tracking in createMemo —
+// the original "working memory links" approach (see git: 6d0bb43).
+const [_linkNodeData, _setLinkNodeData] = createSignal<Memory | null>(null)
+export const getLinkNodeData = _linkNodeData
+export const setLinkNodeData = (data: Memory | null) => _setLinkNodeData(data)
+
+// Store for pending memory from memory link clicks (MarkdownRenderer, SeedMemories, etc.)
 interface MemoryLinkStore {
   pendingMemory: Memory | null
-  nodeData: Memory | null
+  // nodeData is now a module-level signal (getLinkNodeData) for reliable reactivity
 }
 
 const [memoryLinkStore, setMemoryLinkStore] = createStore<MemoryLinkStore>({
   pendingMemory: null,
-  nodeData: null,
 })
 
 // Export store accessors for use in other components
 export const getMemoryLinkStore = () => memoryLinkStore
 export const setPendingMemory = (memory: Memory | null) =>
   setMemoryLinkStore("pendingMemory", memory)
-export const setNodeData = (data: Memory | null) =>
-  setMemoryLinkStore("nodeData", data)
+// setNodeData kept for backward compat (MemoryNodeModal uses it on delete)
+export const setNodeData = (data: Memory | null) => _setLinkNodeData(data)
 
 interface MemoryNodeViewerContextType {
   nodeData: Accessor<Memory | null>
@@ -85,11 +90,9 @@ export const MemoryLinkHandler: Component = () => {
   createEffect(() => {
     const pending = memoryLinkStore.pendingMemory
     if (pending?.id) {
-      // Clear pending and set as current node data atomically
-      setMemoryLinkStore({
-        pendingMemory: null,
-        nodeData: pending,
-      })
+      // Clear pending and set the signal-based node data, then open modal
+      setMemoryLinkStore("pendingMemory", null)
+      _setLinkNodeData(pending)
       openModal()
     } else if (pending && !pending.id) {
       // Bad data — clear pending without opening modal

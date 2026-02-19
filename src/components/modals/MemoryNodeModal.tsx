@@ -4,7 +4,7 @@ import { toast } from "sonner-solid"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import {
   createMemoryNodeViewer,
-  getMemoryLinkStore,
+  getLinkNodeData,
   setNodeData as setStoreNodeData,
 } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -23,11 +23,11 @@ export default function MemoryNodeModal() {
   const { showMemoryNetwork } = useMemoryNetwork({ optional: true })
   const { createCloseHandler } = useModal()
   const closeModal = createCloseHandler(ModalId.memoryNodeViewer)
-  const store = getMemoryLinkStore()
 
-  // Use context nodeData if available, otherwise fall back to store nodeData
-  // Store is used for memory links from MarkdownRenderer
-  const nodeData = createMemo(() => viewer.nodeData() || store.nodeData)
+  // Use context nodeData (from showMemoryNode) or the link signal (from memory link clicks).
+  // getLinkNodeData is a module-level signal set by MemoryLinkHandler — reliable reactive
+  // tracking in createMemo (matches original working pattern from 6d0bb43).
+  const nodeData = createMemo(() => viewer.nodeData() || getLinkNodeData())
   const isRootNode = () => nodeData()?.depth === 0
 
   const handleDelete = () => {
