@@ -230,14 +230,17 @@ export function createMemoryNetwork(options?: { optional?: boolean }) {
       // Return a no-op version for use outside the provider (e.g., portals, modals)
       return {
         memories: () => [] as Memory[],
-        pairDetails: () => ({}) as Record<string, never>,
+        pairDetails: () => ({}) as Record<string, ComprehensivePairDetails>,
         loading: () => false,
-        currentRootMemory: () => null,
+        currentRootMemory: () => null as Memory | null,
         sidebarOpen: () => false,
-        setSidebarOpen: () => {},
-        showMemoryNetwork: () => {},
+        setSidebarOpen: (() => {}) as Setter<boolean>,
+        setCurrentRootMemory: (() => {}) as Setter<Memory | null>,
+        fetchMemories: async (_memory: Memory) => {},
+        deleteMemory: (_memoryId: string) => {},
+        refetch: () => {},
+        showMemoryNetwork: (_message: Memory) => {},
         closeMemoryNetwork: () => {},
-        fetchMemories: () => {},
       }
     }
     throw new Error(
