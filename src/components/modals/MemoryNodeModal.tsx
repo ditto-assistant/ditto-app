@@ -74,7 +74,7 @@ export default function MemoryNodeModal() {
                       <>
                         {/* User prompt message - use v2 input array */}
                         <ChatMessage
-                          content={prompt}
+                          content={prompt || "No prompt available"}
                           inputParts={data().input}
                           timestamp={data().timestamp}
                           isUser={true}
@@ -86,7 +86,7 @@ export default function MemoryNodeModal() {
 
                         {/* Response message - use v2 output array */}
                         <ChatMessage
-                          content={response}
+                          content={response || "No response available"}
                           outputParts={data().output}
                           timestamp={data().timestamp}
                           isUser={false}
