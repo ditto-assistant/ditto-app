@@ -223,9 +223,23 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
   )
 }
 
-export function createMemoryNetwork() {
+export function createMemoryNetwork(options?: { optional?: boolean }) {
   const context = useContext(MemoryNetworkContext)
   if (context === undefined) {
+    if (options?.optional) {
+      // Return a no-op version for use outside the provider (e.g., portals, modals)
+      return {
+        memories: () => [] as Memory[],
+        pairDetails: () => ({}) as Record<string, never>,
+        loading: () => false,
+        currentRootMemory: () => null,
+        sidebarOpen: () => false,
+        setSidebarOpen: () => {},
+        showMemoryNetwork: () => {},
+        closeMemoryNetwork: () => {},
+        fetchMemories: () => {},
+      }
+    }
     throw new Error(
       "createMemoryNetwork must be used within a MemoryNetworkProvider"
     )
