@@ -173,6 +173,49 @@ export function useMemorySearch(searchTerm: Accessor<string>) {
 | `fallback` | `TData` | - | Value to return on validation failure |
 | `staleTime`, `gcTime`, etc. | - | - | Standard solid-query options |
 
+### Query Hook Decision Tree
+
+Use this to pick the right hook for any data-fetching need:
+
+```
+Is the data paginated / infinite scroll?
+├── Yes → createPaginatedQuery() from @/hooks/utils/queryHelpers
+│          (handles cursor-based pagination automatically)
+└── No → Is data from a Ditto API endpoint?
+         ├── Yes → useDittoQuery() — handles auth, Zod validation, userId in key
+         │         Does the data have a safe "empty" fallback?
+         │         ├── Yes → Add fallback: [] / fallback: null
+         │         │         (data is T[], never undefined — no null-check needed)
+         │         └── No  → Omit fallback
+         │                   (data is T | undefined — guard with isLoading)
+         └── No  → useQuery() directly from @tanstack/solid-query
+                   (e.g., browser APIs, third-party endpoints, custom fetchers)
+```
+
+**Mutation (write operations):** always use `createMutation()` — never use `useQuery` with POST/PUT.
+
+**Quick reference:**
+
+| Scenario | Hook |
+|----------|------|
+| Authenticated GET with Zod schema | `useDittoQuery({ requiresAuth: true })` |
+| Public GET with Zod schema | `useDittoQuery({ requiresAuth: false })` |
+| Conditional query (search, filter) | `useDittoQuery({ enabled: () => term().length >= 3 })` |
+| Paginated list (load more) | `createPaginatedQuery()` |
+| Custom fetch / browser API | `useQuery()` directly |
+| POST / PUT / DELETE | `createMutation()` |
+
+**Fallback guidance:**
+```typescript
+// ✅ Use fallback for list/collection endpoints — prevents undefined juggling
+const bookmarks = useDittoQuery({ ..., schema: BookmarkArraySchema, fallback: [] })
+bookmarks.data // Bookmark[] — always an array
+
+// ✅ Omit fallback for single-entity endpoints — undefined signals "not loaded yet"
+const profile = useDittoQuery({ ..., schema: ProfileSchema })
+profile.data // Profile | undefined — check isLoading before use
+```
+
 ## Code Style Guidelines
 
 - **Formatting**: 2 spaces, double quotes, ES5 trailing commas
