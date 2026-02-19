@@ -1,6 +1,6 @@
 import { Tooltip as TooltipPrimitive } from "@kobalte/core/tooltip"
 import { ComponentProps, JSX, splitProps } from "solid-js"
-import { getPlatformInfo } from "@/lib/platform"
+import { usePlatform } from "@/hooks/usePlatform"
 import { cn } from "@/lib/utils"
 
 function TooltipProvider(props: { children: JSX.Element }) {
@@ -8,10 +8,11 @@ function TooltipProvider(props: { children: JSX.Element }) {
 }
 
 function Tooltip(props: { children: JSX.Element }) {
-  // Disable tooltips on mobile - they linger after taps and are annoying
-  // Use open={false} instead of early return to keep component tree intact
-  // (TooltipTrigger/TooltipContent children need Tooltip context)
-  const { isMobile } = getPlatformInfo()
+  // Disable tooltips on mobile - they flash briefly on tap and then linger,
+  // which is confusing UX on touch devices.
+  // Use open={false} instead of an early return to keep the component tree
+  // intact (TooltipTrigger/TooltipContent children require Tooltip context).
+  const { isMobile } = usePlatform()
   return (
     <TooltipPrimitive openDelay={0} open={isMobile ? false : undefined}>
       {props.children}
