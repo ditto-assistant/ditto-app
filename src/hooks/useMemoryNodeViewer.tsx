@@ -79,16 +79,21 @@ export const MemoryLinkHandler: Component = () => {
   const { createOpenHandler } = useModal()
   const openModal = createOpenHandler(ModalId.memoryNodeViewer)
 
-  // Watch the store for pending memory and open modal when set
+  // Watch the store for pending memory and open modal when set.
+  // Guard: only open the modal if the memory has a valid id — avoids
+  // opening a blank modal when the fetch result is malformed or empty.
   createEffect(() => {
     const pending = memoryLinkStore.pendingMemory
-    if (pending) {
-      // Clear pending and set as current node data
+    if (pending?.id) {
+      // Clear pending and set as current node data atomically
       setMemoryLinkStore({
         pendingMemory: null,
         nodeData: pending,
       })
       openModal()
+    } else if (pending && !pending.id) {
+      // Bad data — clear pending without opening modal
+      setMemoryLinkStore("pendingMemory", null)
     }
   })
 

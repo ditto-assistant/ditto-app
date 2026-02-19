@@ -2,6 +2,7 @@ import {
   type Component,
   createEffect,
   createMemo,
+  createSignal,
   For,
   type JSX,
   Match,
@@ -102,6 +103,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const hasContent = createMemo(() => messages().length > 0)
 
+  // One-way latch: once content is ready, scrollOnReady stays true.
+  // This prevents false→true re-triggers during optimistic message updates
+  // (e.g. addOptimisticMessage calling queryClient.setQueryData) from
+  // scrolling the feed back to the top. See: #752
+  const [hasEverHadContent, setHasEverHadContent] = createSignal(false)
+  createEffect(() => {
+    if (hasContent() && !isLoading() && !hasEverHadContent()) {
+      setHasEverHadContent(true)
+    }
+  })
+
   const handleShowMemories = (message: Memory) => {
     try {
       showMemoryNetwork(message)
@@ -116,7 +128,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       <CustomScrollToBottom
         class="messages-container"
         scrollViewClassName="messages-scroll-view"
-        scrollOnReady={hasContent() && !isLoading()}
+        scrollOnReady={hasEverHadContent()}
         style={{
           // opacity: messagesVisible() ? 1 : 0,
           transition: UI_CONSTANTS.OPACITY_TRANSITION,
@@ -335,86 +347,126 @@ interface ServerMessagesProps {
   onShowMemories: (message: Memory) => void
 }
 
+// ----------------------------------------------------------------------------
+// MessageRow - Isolated row component so each message can memoize its own
+// derived values. This prevents finalized messages from re-rendering when the
+// streaming assistant store updates (e.g. on every streamed token).
+// ----------------------------------------------------------------------------
+
+interface MessageRowProps {
+  message: Memory
+  streamingAssistant: StreamingAssistant | null
+  onShowMemories: (message: Memory) => void
+}
+
+const MessageRow: Component<MessageRowProps> = (props) => {
+  // Reactive check: is this specific message currently streaming?
+  // Recalculates only when streamingAssistant changes — not when other messages update.
+  const isPending = createMemo(
+    () => props.streamingAssistant?.pendingMessageId === props.message.id
+  )
+
+  // Memoize the stable callback so it doesn't create a new function reference
+  // on every render of the parent. ChatMessage receives the same reference
+  // across renders, avoiding unnecessary child re-renders.
+  const handleShowMemories = createMemo(
+    () => () => props.onShowMemories(props.message)
+  )
+
+  // Memoize the finalized outputParts array so that:
+  // 1. When seedMemories are present, the combined array is only rebuilt when
+  //    message.seedMemories or message.output actually changes (not on every
+  //    streaming tick from an unrelated message).
+  // 2. When no seedMemories, we return the stable message.output reference
+  //    directly — no new array allocation on re-evaluation.
+  const finalizedOutputParts = createMemo(() => {
+    const msg = props.message
+    if (msg.seedMemories && msg.seedMemories.length > 0) {
+      return [
+        {
+          type: "seed_memories" as const,
+          content: JSON.stringify({
+            memories: msg.seedMemories,
+            ...(msg.retrievalMetadata && {
+              retrieval: msg.retrievalMetadata,
+            }),
+          }),
+        },
+        ...(msg.output || []),
+      ]
+    }
+    return msg.output || []
+  })
+
+  return (
+    <div class="message-pair" data-message-id={props.message.id}>
+      {/* User message - always from cache (stable DOM) */}
+      <Show when={props.message.input && props.message.input.length > 0}>
+        <ChatMessage
+          inputParts={props.message.input}
+          timestamp={props.message.timestamp}
+          isUser={true}
+          menuProps={{
+            id: props.message.id,
+            onShowMemories: handleShowMemories(),
+          }}
+        />
+      </Show>
+
+      {/* Assistant message - streaming OR finalized */}
+      <Show
+        when={isPending()}
+        fallback={
+          <Show
+            when={
+              (props.message.output && props.message.output.length > 0) ||
+              (props.message.seedMemories &&
+                props.message.seedMemories.length > 0)
+            }
+          >
+            {/* Finalized assistant response — uses memoized outputParts */}
+            <ChatMessage
+              outputParts={finalizedOutputParts()}
+              timestamp={props.message.timestamp}
+              isUser={false}
+              menuProps={{
+                id: props.message.id,
+                onShowMemories: handleShowMemories(),
+              }}
+            />
+          </Show>
+        }
+      >
+        {/* Streaming assistant response - no spacer needed with normal column flow */}
+        <ChatMessage
+          outputParts={props.streamingAssistant!.output}
+          timestamp={props.message.timestamp}
+          isUser={false}
+          isOptimistic={true}
+          imagePartial={props.streamingAssistant!.generatedImagePartial}
+          menuProps={{
+            id: props.message.id,
+            onShowMemories: handleShowMemories(),
+          }}
+        />
+      </Show>
+    </div>
+  )
+}
+
 const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // With normal column flow, content grows downward (away from scroll origin)
   // No spacer or ResizeObserver needed - scroll position is structurally stable
 
   return (
     <For each={props.messages}>
-      {(message) => {
-        // Check if this message is currently streaming
-        const isPending = () =>
-          props.streamingAssistant?.pendingMessageId === message.id
-
-        return (
-          <div class="message-pair" data-message-id={message.id}>
-            {/* User message - always from cache (stable DOM) */}
-            <Show when={message.input && message.input.length > 0}>
-              <ChatMessage
-                inputParts={message.input}
-                timestamp={message.timestamp}
-                isUser={true}
-                menuProps={{
-                  id: message.id,
-                  onShowMemories: () => props.onShowMemories(message),
-                }}
-              />
-            </Show>
-
-            {/* Assistant message - streaming OR finalized */}
-            <Show
-              when={isPending()}
-              fallback={
-                <Show
-                  when={
-                    (message.output && message.output.length > 0) ||
-                    (message.seedMemories && message.seedMemories.length > 0)
-                  }
-                >
-                  {/* Finalized assistant response */}
-                  <ChatMessage
-                    outputParts={
-                      message.seedMemories && message.seedMemories.length > 0
-                        ? [
-                            {
-                              type: "seed_memories",
-                              content: JSON.stringify({
-                                memories: message.seedMemories,
-                                ...(message.retrievalMetadata && {
-                                  retrieval: message.retrievalMetadata,
-                                }),
-                              }),
-                            },
-                            ...(message.output || []),
-                          ]
-                        : message.output || []
-                    }
-                    timestamp={message.timestamp}
-                    isUser={false}
-                    menuProps={{
-                      id: message.id,
-                      onShowMemories: () => props.onShowMemories(message),
-                    }}
-                  />
-                </Show>
-              }
-            >
-              {/* Streaming assistant response - no spacer needed with normal column flow */}
-              <ChatMessage
-                outputParts={props.streamingAssistant!.output}
-                timestamp={message.timestamp}
-                isUser={false}
-                isOptimistic={true}
-                imagePartial={props.streamingAssistant!.generatedImagePartial}
-                menuProps={{
-                  id: message.id,
-                  onShowMemories: () => props.onShowMemories(message),
-                }}
-              />
-            </Show>
-          </div>
-        )
-      }}
+      {(message) => (
+        <MessageRow
+          message={message}
+          streamingAssistant={props.streamingAssistant}
+          onShowMemories={props.onShowMemories}
+        />
+      )}
     </For>
   )
 }

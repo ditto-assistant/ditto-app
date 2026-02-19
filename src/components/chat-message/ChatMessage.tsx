@@ -1,4 +1,11 @@
-import { createSignal, mergeProps, onCleanup, onMount, Show } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  mergeProps,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -48,8 +55,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   )
 
   const userAvatar = useUserAvatar()
-  const avatar = () =>
+  // Memoize avatar: only recomputes when isUser or userAvatar change, not on
+  // every streamed token that triggers parent re-evaluation.
+  const avatar = createMemo(() =>
     props.isUser ? (userAvatar ?? DEFAULT_USER_AVATAR) : DITTO_AVATAR
+  )
   const { fontSize } = useFontSize()
   const { confirmMemoryDeletion } = createMemoryDeletion()
 
@@ -79,11 +89,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     onCleanup(() => observer.disconnect())
   })
 
-  // Check if we have content to render - make it reactive with getter
-  const hasContent = () =>
-    props.content ||
-    (props.outputParts && props.outputParts.length > 0) ||
-    (props.inputParts && props.inputParts.length > 0)
+  // Memoize hasContent: avoids re-evaluating array length checks on every
+  // reactive read. For finalized messages this never changes; for the streaming
+  // message it only flips from false→true once (when the first chunk arrives).
+  const hasContent = createMemo(
+    () =>
+      props.content ||
+      (props.outputParts && props.outputParts.length > 0) ||
+      (props.inputParts && props.inputParts.length > 0)
+  )
 
   return (
     // Outer wrapper: stack messages vertically, align left/right

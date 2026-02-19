@@ -51,7 +51,10 @@ export default function MemoriesDashboardContent(
 ) {
   const { user } = useAuth()
   const { count: totalMemoryCount } = useMemoryCount()
-  const memoryNetworkContext = useMemoryNetwork()
+  // Use optional mode since MemoriesDashboardContent renders inside ModalProvider's
+  // ErrorBoundary. Without optional: true, if context is somehow unavailable the
+  // throw is caught by ErrorBoundary and shows "Failed to Load Modal".
+  const memoryNetworkContext = useMemoryNetwork({ optional: true })
 
   let fitGraphRef: (() => void) | null = null
 
