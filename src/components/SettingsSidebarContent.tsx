@@ -27,6 +27,7 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
+import { clearStoragePreservingKeys } from "@/lib/auth-utils"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -56,11 +57,7 @@ const SettingsSidebarContent: Component = () => {
   const [mcpOpen, setMcpOpen] = createSignal(false)
 
   const handleLogout = () => {
-    const hasSeenTOS = localStorage.getItem("hasSeenTOS")
-    localStorage.clear()
-    if (hasSeenTOS) {
-      localStorage.setItem("hasSeenTOS", hasSeenTOS)
-    }
+    clearStoragePreservingKeys()
     signOut()
     setLeftSidebarOpen(false)
   }
