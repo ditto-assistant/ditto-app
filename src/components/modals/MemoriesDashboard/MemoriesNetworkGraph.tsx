@@ -148,10 +148,13 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
   let initializationRef: boolean = false
 
   // Removed createMemoryNodeViewer - now using inline chat message view
+  // Use optional mode since MemoriesNetworkGraph may render inside ModalProvider's
+  // ErrorBoundary. Without optional: true, if context is somehow unavailable the
+  // throw is caught by ErrorBoundary and shows "Failed to Load Modal".
   const {
     pairDetails: contextPairDetails,
     deleteMemory: deleteMemoryFromNetwork,
-  } = createMemoryNetwork()
+  } = createMemoryNetwork({ optional: true })
   const { confirmMemoryDeletion } = createMemoryDeletion()
   const [isReady, setIsReady] = createSignal(false)
   // Removed isOpeningNode - no longer needed with inline chat view

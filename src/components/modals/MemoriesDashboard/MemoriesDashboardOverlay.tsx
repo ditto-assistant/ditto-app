@@ -8,7 +8,12 @@ import MemoriesDashboardContent from "./MemoriesDashboardContent"
 import "@/components/modals/MemoryNetwork.css"
 
 export default function MemoriesDashboardOverlay() {
-  const { currentRootMemory, setCurrentRootMemory } = useMemoryNetwork()
+  // Use optional mode since MemoriesDashboardOverlay renders inside ModalProvider's
+  // ErrorBoundary (via LazyShow). Without optional: true, if context is somehow
+  // unavailable the throw is caught by ErrorBoundary and shows "Failed to Load Modal".
+  const { currentRootMemory, setCurrentRootMemory } = useMemoryNetwork({
+    optional: true,
+  })
 
   // Lift layout mode state to enable header button control
   const [dashboardLayoutMode, setDashboardLayoutMode] = createSignal<
