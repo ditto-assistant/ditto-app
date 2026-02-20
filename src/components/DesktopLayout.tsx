@@ -443,6 +443,16 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     })
   )
 
+  // Also switch to graph view when a root memory is set while sidebar is already open
+  createEffect(
+    on(currentRootMemory, (memory) => {
+      if (memory && sidebarOpen()) {
+        setSidebarView("graph")
+        userSelectedMemoryRef = memory
+      }
+    })
+  )
+
   // Resize handle handlers
   const handleResizeStart = (e: MouseEvent) => {
     e.preventDefault()
