@@ -1,11 +1,4 @@
-import {
-  Brain,
-  ExternalLink,
-  Loader2,
-  Maximize2,
-  RotateCcw,
-  Target,
-} from "lucide-solid"
+import { Brain, Loader2, Maximize2, RotateCcw, Target } from "lucide-solid"
 import {
   createEffect,
   createMemo,
@@ -34,7 +27,6 @@ import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { getMemoryText } from "@/lib/memory-utils"
 import { Subject } from "@/types/common"
-import ExternalMemoryCard from "./ExternalMemoryCard"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import SubjectsManagementView from "./SubjectsManagementView"
 import "@/components/modals/MemoryNetwork.css"
@@ -490,6 +482,7 @@ export default function MemoriesDashboardContent(
                   <Show when={!networkState().loading}>
                     <MemoriesNetworkGraph
                       memories={networkState().memories}
+                      externalMemories={networkState().externalMemories}
                       rootNodeConfig={rootNodeConfig()}
                       pairDetails={networkState().pairDetails}
                       onRootNodeClick={
@@ -508,24 +501,6 @@ export default function MemoriesDashboardContent(
                       defaultShowLegend={false}
                       defaultShowNeuralActivity={false}
                     />
-                  </Show>
-
-                  {/* External Memories Section */}
-                  <Show when={networkState().externalMemories.length > 0}>
-                    <div class="absolute bottom-0 left-0 right-0 z-20 bg-background/95 backdrop-blur-sm border-t border-border/50 max-h-[40%] overflow-y-auto">
-                      <div class="p-3">
-                        <h4 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                          <ExternalLink class="h-3 w-3" />
-                          External Memories (
-                          {networkState().externalMemories.length})
-                        </h4>
-                        <div class="space-y-2">
-                          <For each={networkState().externalMemories}>
-                            {(extMem) => <ExternalMemoryCard memory={extMem} />}
-                          </For>
-                        </div>
-                      </div>
-                    </div>
                   </Show>
                 </>
               </Match>

@@ -37,6 +37,7 @@ import {
 } from "vis-network"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, PairSubject } from "@/api/kg"
+import type { ExternalMemory } from "@/api/memories"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import MemoryCard from "@/components/MemoryCard"
 import { useTheme } from "@/components/theme-provider"
@@ -78,6 +79,7 @@ interface RootNodeConfig {
 
 interface MemoriesNetworkGraphProps {
   memories: Memory[]
+  externalMemories?: ExternalMemory[]
   rootNodeConfig: RootNodeConfig
   pairDetails?: Record<string, ComprehensivePairDetails>
   onRootNodeClick?: () => void
@@ -98,6 +100,7 @@ interface MemoriesNetworkGraphProps {
 
 const SUBJECT_NODE_COLOR = "#2ECC71"
 const KEY_SUBJECT_COLOR = "#FFD700"
+const EXTERNAL_MEMORY_COLOR = "#00BCD4" // Cyan for external memories
 const SUBJECT_NODE_SIZE = 14
 const MAX_SUBJECTS_PER_PAIR = 5
 
@@ -145,6 +148,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
     Memory | { isQueryNode: boolean; query?: string; originalMemory?: Memory }
   > = new Map()
   let subjectMapRef: Map<string, PairSubject> = new Map()
+  let externalMemoryMapRef: Map<string, ExternalMemory> = new Map()
   let initializationRef: boolean = false
 
   // Removed createMemoryNodeViewer - now using inline chat message view
@@ -175,6 +179,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
     | { type: "none" }
     | { type: "memory"; memory: Memory; position: Position }
     | { type: "subject"; subject: PairSubject; position: Position }
+    | { type: "external"; externalMemory: ExternalMemory; position: Position }
     | {
         type: "chat"
         memory: Memory
@@ -265,6 +270,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         .map((m) => m.id)
         .sort()
         .join(","),
+      externalMemoriesLength: props.externalMemories?.length ?? 0,
+      externalMemoriesIds: (props.externalMemories ?? [])
+        .map((m) => m.id)
+        .sort()
+        .join(","),
       rootId: props.rootNodeConfig.id,
       rootLabel: props.rootNodeConfig.label,
       pairDetailsKeys: Object.keys(pairDetails()).sort().join(","),
@@ -307,6 +317,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
   // In SolidJS, we compute these at effect time, not during render
   const getBuildData = () => ({
     memories: props.memories,
+    externalMemories: props.externalMemories ?? [],
     rootNodeConfig: props.rootNodeConfig,
     pairDetails: pairDetails(),
     networkStats: networkStats(),
@@ -477,6 +488,36 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         return
       }
 
+      // Check if this is an external memory node
+      if (nodeId.startsWith("external-memory-")) {
+        const extMem = externalMemoryMapRef.get(nodeId)
+        if (extMem) {
+          const canvas = containerRef?.querySelector("canvas")
+          if (canvas && networkRef) {
+            const canvasPosition = canvas.getBoundingClientRect()
+            const nodePosition = networkRef.getPositions([nodeId])[nodeId]
+            if (nodePosition) {
+              const scale = networkRef.getScale()
+              const viewPosition = networkRef.getViewPosition()
+              const screenX =
+                canvasPosition.left +
+                (nodePosition.x - viewPosition.x) * scale +
+                canvasPosition.width / 2
+              const screenY =
+                canvasPosition.top +
+                (nodePosition.y - viewPosition.y) * scale +
+                canvasPosition.height / 2
+              setModalState({
+                type: "external",
+                externalMemory: extMem,
+                position: { x: screenX, y: screenY },
+              })
+            }
+          }
+        }
+        return
+      }
+
       // Check if this is a memory node (not a query node which has isQueryNode property)
       const memory = memoryMapRef.get(nodeId)
       if (memory && !("isQueryNode" in memory)) {
@@ -536,6 +577,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       // Read current data from getter to avoid stale closures while keeping deps minimal
       const {
         memories,
+        externalMemories,
         rootNodeConfig,
         pairDetails,
         networkStats,
@@ -551,6 +593,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       const edges = new DataSet<Edge>()
       memoryMapRef.clear()
       subjectMapRef.clear()
+      externalMemoryMapRef.clear()
 
       setIsReady(false)
       initializationRef = true
@@ -845,6 +888,65 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             width: Math.min(0.5 + Math.log(connections) * 0.5, 4), // Dynamic width based on connections
             smooth: { enabled: true, type: "curvedCW", roundness: 0.3 },
           })
+        })
+      })
+
+      // Add external memory nodes
+      externalMemories.forEach((extMem, idx) => {
+        const nodeId = `external-memory-${extMem.id}`
+        const preview =
+          extMem.content.length > 25
+            ? extMem.content.substring(0, 25) + "..."
+            : extMem.content
+        const sourceLabel = extMem.source || "External"
+        const similarityPct = extMem.similarity
+          ? `${Math.round(extMem.similarity * 100)}%`
+          : ""
+
+        const nodeSize = 22 + (extMem.similarity ? extMem.similarity * 10 : 0)
+
+        nodes.add({
+          id: nodeId,
+          label: `🔗 ${preview}`,
+          title: `External Memory (${sourceLabel})\n${extMem.content}${extMem.sourceContext ? `\n\nSource: ${extMem.sourceContext}` : ""}${similarityPct ? `\nSimilarity: ${similarityPct}` : ""}`,
+          color: {
+            background: EXTERNAL_MEMORY_COLOR,
+            border: effectiveTheme === "light" ? "#000000" : "#00BCD4",
+            highlight: {
+              background: "#26C6DA",
+              border: effectiveTheme === "light" ? "#9D4EDD" : "#ffffff",
+            },
+          },
+          level: 1,
+          shape: "diamond",
+          size: nodeSize,
+          font: {
+            size: 10,
+            color: nodeFontColor,
+            face: "Inter, Arial",
+          },
+          x: persistedNodePositions.get(nodeId)?.x,
+          y: persistedNodePositions.get(nodeId)?.y,
+        })
+        externalMemoryMapRef.set(nodeId, extMem)
+
+        // Connect to root node
+        edges.add({
+          from: rootNodeConfig.id,
+          to: nodeId,
+          arrows: { to: { enabled: true, scaleFactor: 0.6 } },
+          length: 120,
+          width: 1.5,
+          color: {
+            color:
+              effectiveTheme === "light"
+                ? "rgba(0, 188, 212, 0.5)"
+                : "rgba(0, 188, 212, 0.7)",
+            highlight: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
+            hover: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
+          },
+          dashes: [5, 5],
+          smooth: { enabled: true, type: "dynamic", roundness: 0.3 },
         })
       })
 
@@ -1442,6 +1544,21 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 <span class="legend-swatch node key-subject"></span>
                 <span>Key Subject</span>
               </div>
+              <Show when={(props.externalMemories?.length ?? 0) > 0}>
+                <div class="legend-item">
+                  <span
+                    class="legend-swatch node"
+                    style={{
+                      background: EXTERNAL_MEMORY_COLOR,
+                      "border-radius": "2px",
+                      transform: "rotate(45deg)",
+                      width: "10px",
+                      height: "10px",
+                    }}
+                  ></span>
+                  <span>External Memory</span>
+                </div>
+              </Show>
 
               <div class="legend-note">Node size = connection count</div>
             </div>
@@ -1714,6 +1831,105 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                             </span>
                           </div>
                         </div>
+                      </div>
+                    </div>
+                  </>
+                )
+              })()}
+            </div>
+          </Show>
+
+          {/* Floating External Memory Preview */}
+          <Show when={modalState.type === "external"}>
+            {/* Backdrop for click-outside */}
+            <div
+              class="fixed inset-0 z-9999 bg-black/30"
+              onClick={() => setModalState({ type: "none" })}
+            />
+            <div
+              class="memory-preview-card fixed z-10000"
+              style={{
+                left: "50%",
+                top: "50%",
+                transform: "translate(-50%, -50%)",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {(() => {
+                const extMem = (
+                  modalState as {
+                    type: "external"
+                    externalMemory: ExternalMemory
+                    position: Position
+                  }
+                ).externalMemory
+
+                const sourceColors: Record<string, string> = {
+                  cursor: "#3B82F6",
+                  "claude-code": "#8B5CF6",
+                  mcp: "#71717A",
+                  note: "#22C55E",
+                  document: "#F59E0B",
+                }
+                const sourceColor =
+                  sourceColors[extMem.source?.toLowerCase()] ?? "#71717A"
+                const sourceLabel = extMem.source || "External"
+
+                return (
+                  <>
+                    <div class="memory-preview-header">
+                      <div class="memory-preview-icon">🔗</div>
+                      <div class="memory-preview-title">External Memory</div>
+                      <div class="flex items-center gap-2 ml-auto">
+                        <button
+                          onClick={() => setModalState({ type: "none" })}
+                          class="p-2 hover:bg-white/10 rounded-lg transition-colors"
+                          title="Close"
+                        >
+                          <X size={16} class="text-white/60" />
+                        </button>
+                      </div>
+                    </div>
+                    <div class="memory-preview-content">
+                      <div class="flex items-center gap-2 mb-3">
+                        <span
+                          class="text-[11px] font-semibold text-white px-2 py-0.5 rounded"
+                          style={{ background: sourceColor }}
+                        >
+                          {sourceLabel}
+                        </span>
+                        <Show
+                          when={
+                            extMem.similarity != null && extMem.similarity! > 0
+                          }
+                        >
+                          <span class="text-xs font-mono text-white/60 bg-white/10 px-2 py-0.5 rounded">
+                            {Math.round(extMem.similarity! * 100)}% match
+                          </span>
+                        </Show>
+                      </div>
+                      <Show when={extMem.sourceContext}>
+                        <p class="text-xs text-white/50 font-mono mb-3">
+                          {extMem.sourceContext}
+                        </p>
+                      </Show>
+                      <div class="bg-white/5 rounded-lg p-3 mb-3">
+                        <p class="text-sm text-white/90 whitespace-pre-wrap leading-relaxed">
+                          {extMem.content}
+                        </p>
+                      </div>
+                      <Show when={extMem.description}>
+                        <div class="border-t border-white/10 pt-3">
+                          <h5 class="text-xs font-semibold text-white/60 mb-1">
+                            Description
+                          </h5>
+                          <p class="text-sm text-white/80 italic">
+                            {extMem.description}
+                          </p>
+                        </div>
+                      </Show>
+                      <div class="mt-3 text-xs text-white/40">
+                        {new Date(extMem.timestamp).toLocaleString()}
                       </div>
                     </div>
                   </>
