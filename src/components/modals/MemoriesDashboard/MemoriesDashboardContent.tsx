@@ -1,4 +1,11 @@
-import { Brain, Loader2, Maximize2, RotateCcw, Target } from "lucide-solid"
+import {
+  Brain,
+  ExternalLink,
+  Loader2,
+  Maximize2,
+  RotateCcw,
+  Target,
+} from "lucide-solid"
 import {
   createEffect,
   createMemo,
@@ -12,7 +19,11 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { ComprehensivePairDetails } from "@/api/kg"
-import { Memory, searchMemoriesWithDetails } from "@/api/memories"
+import {
+  ExternalMemory,
+  Memory,
+  searchMemoriesWithDetails,
+} from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
@@ -23,12 +34,14 @@ import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { getMemoryText } from "@/lib/memory-utils"
 import { Subject } from "@/types/common"
+import ExternalMemoryCard from "./ExternalMemoryCard"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import SubjectsManagementView from "./SubjectsManagementView"
 import "@/components/modals/MemoryNetwork.css"
 
 interface NetworkState {
   memories: Memory[]
+  externalMemories: ExternalMemory[]
   loading: boolean
   loadingType: "initial" | "search" | "reset" | null
   error: string | null
@@ -82,6 +95,14 @@ export default function MemoriesDashboardContent(
     }
   )
 
+  // Get external memories from graph data
+  const graphExternalMemories = createMemo((): ExternalMemory[] => {
+    if (subjectGraphResult.isLoading) return []
+    const data = subjectGraphResult.data
+    if (!data) return []
+    return data.externalMemories ?? []
+  })
+
   // Get top subjects from graph data for the modal
   const topSubjects = createMemo((): Subject[] => {
     if (subjectGraphResult.isLoading) return []
@@ -102,6 +123,7 @@ export default function MemoriesDashboardContent(
     isSearching: boolean
     searchTerm: string | null
     memories: Memory[]
+    externalMemories: ExternalMemory[]
     pairDetails: Record<string, ComprehensivePairDetails>
     error: string | null
   }
@@ -110,6 +132,7 @@ export default function MemoriesDashboardContent(
     isSearching: false,
     searchTerm: null,
     memories: [],
+    externalMemories: [],
     pairDetails: {},
     error: null,
   })
@@ -124,6 +147,7 @@ export default function MemoriesDashboardContent(
     if (isRootMemoryMode()) {
       return {
         memories: memoryNetworkContext.memories(),
+        externalMemories: [],
         loading: memoryNetworkContext.loading(),
         loadingType: memoryNetworkContext.loading()
           ? ("initial" as const)
@@ -143,6 +167,7 @@ export default function MemoriesDashboardContent(
     if (searchState.searchTerm !== null) {
       return {
         memories: searchState.memories,
+        externalMemories: searchState.externalMemories,
         loading: searchState.isSearching,
         loadingType: searchState.isSearching ? ("search" as const) : null,
         error: searchState.error,
@@ -157,6 +182,7 @@ export default function MemoriesDashboardContent(
     // Otherwise show lightweight graph data (single API call, no waterfall!)
     return {
       memories: graphMemories(),
+      externalMemories: graphExternalMemories(),
       loading: subjectGraphResult.isLoading,
       loadingType: subjectGraphResult.isLoading ? ("initial" as const) : null,
       error: subjectGraphResult.error,
@@ -199,12 +225,13 @@ export default function MemoriesDashboardContent(
         error: null,
       })
 
-      // Single combined API call - returns full Memory objects and pair details
+      // Single combined API call - returns full Memory objects, pair details, and external memories
       const result = await searchMemoriesWithDetails([term])
       setSearchState({
         isSearching: false,
         searchTerm: term,
         memories: result.memories,
+        externalMemories: result.externalMemories ?? [],
         pairDetails: result.details,
         error: null,
       })
@@ -251,6 +278,7 @@ export default function MemoriesDashboardContent(
       isSearching: false,
       searchTerm: null,
       memories: [],
+      externalMemories: [],
       pairDetails: {},
       error: null,
     })
@@ -480,6 +508,24 @@ export default function MemoriesDashboardContent(
                       defaultShowLegend={false}
                       defaultShowNeuralActivity={false}
                     />
+                  </Show>
+
+                  {/* External Memories Section */}
+                  <Show when={networkState().externalMemories.length > 0}>
+                    <div class="absolute bottom-0 left-0 right-0 z-20 bg-background/95 backdrop-blur-sm border-t border-border/50 max-h-[40%] overflow-y-auto">
+                      <div class="p-3">
+                        <h4 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                          <ExternalLink class="h-3 w-3" />
+                          External Memories (
+                          {networkState().externalMemories.length})
+                        </h4>
+                        <div class="space-y-2">
+                          <For each={networkState().externalMemories}>
+                            {(extMem) => <ExternalMemoryCard memory={extMem} />}
+                          </For>
+                        </div>
+                      </div>
+                    </div>
                   </Show>
                 </>
               </Match>

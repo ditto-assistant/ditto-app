@@ -109,10 +109,24 @@ const SearchWithDetailsPairSchema = z
     timestampFormatted: formatTimestamp(data.timestamp),
   }))
 
+// Schema for external memories (from MCP save_memory)
+const ExternalMemorySchema = z.object({
+  id: z.string(),
+  content: z.string(),
+  source: z.string(),
+  sourceContext: z.string().optional(),
+  description: z.string().optional(),
+  timestamp: z.string(),
+  similarity: z.number().optional(),
+})
+
+export type ExternalMemory = z.infer<typeof ExternalMemorySchema>
+
 // Full response schema with memories and details
 const SearchWithDetailsResponseSchema = z.object({
   memories: z.array(MemorySchema),
   details: z.record(z.string(), SearchWithDetailsPairSchema),
+  externalMemories: z.array(ExternalMemorySchema).optional().default([]),
 })
 
 /**
@@ -132,7 +146,7 @@ export async function searchMemoriesWithDetails(
   } = {}
 ) {
   if (!queries || queries.length === 0) {
-    return { memories: [], details: {} }
+    return { memories: [], details: {}, externalMemories: [] }
   }
   const params = new URLSearchParams()
   // Sort queries alphabetically for consistent cache keys
@@ -167,6 +181,7 @@ const TopMemorySubjectsResponseSchema = z.object({
   memories: z.array(MemorySchema),
   details: z.record(z.string(), SearchWithDetailsPairSchema),
   subjects: z.array(GraphSubjectSchema),
+  externalMemories: z.array(ExternalMemorySchema).optional().default([]),
 })
 
 export type TopMemorySubjectsResponse = z.infer<
