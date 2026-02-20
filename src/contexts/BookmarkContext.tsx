@@ -102,9 +102,15 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   )
 }
 
-export function useBookmarkContext() {
+export function useBookmarkContext(options?: { optional: boolean }) {
   const ctx = useContext(BookmarkContext)
   if (!ctx) {
+    if (options?.optional) {
+      return {
+        isBookmarked: () => false,
+        toggleBookmark: async () => {},
+      } satisfies BookmarkContextType
+    }
     throw new Error("useBookmarkContext must be used within BookmarkProvider")
   }
   return ctx

@@ -83,8 +83,10 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   })
 
   // Bookmark state from shared context (single query for the entire chat feed,
-  // not N queries for N messages)
-  const bookmarks = useBookmarkContext()
+  // not N queries for N messages).
+  // Optional mode: MessageActions can render inside modals (e.g. MemoryNodeModal)
+  // which are outside BookmarkProvider in the component tree.
+  const bookmarks = useBookmarkContext({ optional: true })
   const isBookmarked = () => bookmarks.isBookmarked(props.pairID)
 
   const handleCopy = async () => {
