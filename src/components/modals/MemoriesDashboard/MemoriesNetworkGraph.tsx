@@ -1335,43 +1335,45 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         class="flex flex-col w-full h-full relative"
         data-theme={effectiveTheme()}
       >
-        {/* Unified Header Controls - hidden for minimap and widescreen (widescreen has its own Subjects|Graph|Chats tabs) */}
-        <Show when={context() !== "minimap" && context() !== "widescreen"}>
+        {/* Unified Header Controls - hidden for minimap */}
+        <Show when={context() !== "minimap"}>
           <div class="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border bg-background/95">
             {/* Top Row - Compact Controls */}
             <div class="flex items-center justify-between p-3">
-              {/* Left Side - View Toggle */}
+              {/* Left Side - View Toggle (hidden in widescreen which has its own Subjects|Graph|Chats tabs) */}
               <div class="flex items-center gap-2 flex-1">
-                <div class="flex bg-background/80 rounded-full ring-1 ring-primary/70 shadow-sm shadow-primary/50 p-1 h-10">
-                  <button
-                    onClick={() => {
-                      triggerHaptic(HapticPattern.Light)
-                      setViewMode("cards")
-                    }}
-                    class={cn(
-                      "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                      viewMode() === "cards"
-                        ? "bg-primary text-primary-foreground shadow-md"
-                        : "text-foreground hover:bg-muted"
-                    )}
-                  >
-                    Cards
-                  </button>
-                  <button
-                    onClick={() => {
-                      triggerHaptic(HapticPattern.Light)
-                      setViewMode("graph")
-                    }}
-                    class={cn(
-                      "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                      viewMode() === "graph"
-                        ? "bg-primary text-primary-foreground shadow-md"
-                        : "text-foreground hover:bg-muted"
-                    )}
-                  >
-                    Graph
-                  </button>
-                </div>
+                <Show when={context() !== "widescreen"}>
+                  <div class="flex bg-background/80 rounded-full ring-1 ring-primary/70 shadow-sm shadow-primary/50 p-1 h-10">
+                    <button
+                      onClick={() => {
+                        triggerHaptic(HapticPattern.Light)
+                        setViewMode("cards")
+                      }}
+                      class={cn(
+                        "px-3 py-1 rounded-full text-xs font-medium transition-all",
+                        viewMode() === "cards"
+                          ? "bg-primary text-primary-foreground shadow-md"
+                          : "text-foreground hover:bg-muted"
+                      )}
+                    >
+                      Cards
+                    </button>
+                    <button
+                      onClick={() => {
+                        triggerHaptic(HapticPattern.Light)
+                        setViewMode("graph")
+                      }}
+                      class={cn(
+                        "px-3 py-1 rounded-full text-xs font-medium transition-all",
+                        viewMode() === "graph"
+                          ? "bg-primary text-primary-foreground shadow-md"
+                          : "text-foreground hover:bg-muted"
+                      )}
+                    >
+                      Graph
+                    </button>
+                  </div>
+                </Show>
               </div>
 
               {/* Center - Query Title */}
