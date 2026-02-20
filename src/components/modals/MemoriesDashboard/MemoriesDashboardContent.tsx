@@ -12,7 +12,11 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { ComprehensivePairDetails } from "@/api/kg"
-import { Memory, searchMemoriesWithDetails } from "@/api/memories"
+import {
+  ExternalMemory,
+  Memory,
+  searchMemoriesWithDetails,
+} from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
@@ -29,6 +33,7 @@ import "@/components/modals/MemoryNetwork.css"
 
 interface NetworkState {
   memories: Memory[]
+  externalMemories: ExternalMemory[]
   loading: boolean
   loadingType: "initial" | "search" | "reset" | null
   error: string | null
@@ -82,6 +87,14 @@ export default function MemoriesDashboardContent(
     }
   )
 
+  // Get external memories from graph data
+  const graphExternalMemories = createMemo((): ExternalMemory[] => {
+    if (subjectGraphResult.isLoading) return []
+    const data = subjectGraphResult.data
+    if (!data) return []
+    return data.externalMemories ?? []
+  })
+
   // Get top subjects from graph data for the modal
   const topSubjects = createMemo((): Subject[] => {
     if (subjectGraphResult.isLoading) return []
@@ -102,6 +115,7 @@ export default function MemoriesDashboardContent(
     isSearching: boolean
     searchTerm: string | null
     memories: Memory[]
+    externalMemories: ExternalMemory[]
     pairDetails: Record<string, ComprehensivePairDetails>
     error: string | null
   }
@@ -110,6 +124,7 @@ export default function MemoriesDashboardContent(
     isSearching: false,
     searchTerm: null,
     memories: [],
+    externalMemories: [],
     pairDetails: {},
     error: null,
   })
@@ -124,6 +139,7 @@ export default function MemoriesDashboardContent(
     if (isRootMemoryMode()) {
       return {
         memories: memoryNetworkContext.memories(),
+        externalMemories: [],
         loading: memoryNetworkContext.loading(),
         loadingType: memoryNetworkContext.loading()
           ? ("initial" as const)
@@ -143,6 +159,7 @@ export default function MemoriesDashboardContent(
     if (searchState.searchTerm !== null) {
       return {
         memories: searchState.memories,
+        externalMemories: searchState.externalMemories,
         loading: searchState.isSearching,
         loadingType: searchState.isSearching ? ("search" as const) : null,
         error: searchState.error,
@@ -157,6 +174,7 @@ export default function MemoriesDashboardContent(
     // Otherwise show lightweight graph data (single API call, no waterfall!)
     return {
       memories: graphMemories(),
+      externalMemories: graphExternalMemories(),
       loading: subjectGraphResult.isLoading,
       loadingType: subjectGraphResult.isLoading ? ("initial" as const) : null,
       error: subjectGraphResult.error,
@@ -199,12 +217,13 @@ export default function MemoriesDashboardContent(
         error: null,
       })
 
-      // Single combined API call - returns full Memory objects and pair details
+      // Single combined API call - returns full Memory objects, pair details, and external memories
       const result = await searchMemoriesWithDetails([term])
       setSearchState({
         isSearching: false,
         searchTerm: term,
         memories: result.memories,
+        externalMemories: result.externalMemories ?? [],
         pairDetails: result.details,
         error: null,
       })
@@ -251,6 +270,7 @@ export default function MemoriesDashboardContent(
       isSearching: false,
       searchTerm: null,
       memories: [],
+      externalMemories: [],
       pairDetails: {},
       error: null,
     })
@@ -462,6 +482,7 @@ export default function MemoriesDashboardContent(
                   <Show when={!networkState().loading}>
                     <MemoriesNetworkGraph
                       memories={networkState().memories}
+                      externalMemories={networkState().externalMemories}
                       rootNodeConfig={rootNodeConfig()}
                       pairDetails={networkState().pairDetails}
                       onRootNodeClick={
