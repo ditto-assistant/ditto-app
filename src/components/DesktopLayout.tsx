@@ -767,26 +767,6 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                     <button
                       class={cn(
                         "widescreen-sidebar-toggle-button",
-                        sidebarView() === "chats" &&
-                          "widescreen-sidebar-toggle-button-active"
-                      )}
-                      onClick={() => {
-                        triggerHaptic(HapticPattern.Light)
-                        setSidebarView("chats")
-                        // Auto-load latest message when switching to chats view
-                        const latestMessage = getLatestMessage()
-                        if (latestMessage) {
-                          lastAutoLoadedMessageIdRef = null
-                        }
-                      }}
-                      aria-label="Show chat memories"
-                    >
-                      <MessageSquare class="h-3.5 w-3.5" />
-                      <span>Chats</span>
-                    </button>
-                    <button
-                      class={cn(
-                        "widescreen-sidebar-toggle-button",
                         sidebarView() === "personality" &&
                           "widescreen-sidebar-toggle-button-active"
                       )}
