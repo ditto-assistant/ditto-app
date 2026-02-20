@@ -891,64 +891,66 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         })
       })
 
-      // Add external memory nodes
-      externalMemories.forEach((extMem, idx) => {
-        const nodeId = `external-memory-${extMem.id}`
-        const preview =
-          extMem.content.length > 25
-            ? extMem.content.substring(0, 25) + "..."
-            : extMem.content
-        const sourceLabel = extMem.source || "External"
-        const similarityPct = extMem.similarity
-          ? `${Math.round(extMem.similarity * 100)}%`
-          : ""
+      // Add external memory nodes (only show if similarity > 50%)
+      externalMemories
+        .filter((m) => (m.similarity ?? 0) > 0.5)
+        .forEach((extMem, idx) => {
+          const nodeId = `external-memory-${extMem.id}`
+          const preview =
+            extMem.content.length > 25
+              ? extMem.content.substring(0, 25) + "..."
+              : extMem.content
+          const sourceLabel = extMem.source || "External"
+          const similarityPct = extMem.similarity
+            ? `${Math.round(extMem.similarity * 100)}%`
+            : ""
 
-        const nodeSize = 22 + (extMem.similarity ? extMem.similarity * 10 : 0)
+          const nodeSize = 22 + (extMem.similarity ? extMem.similarity * 10 : 0)
 
-        nodes.add({
-          id: nodeId,
-          label: `🔗 ${preview}`,
-          title: `External Memory (${sourceLabel})\n${extMem.content}${extMem.sourceContext ? `\n\nSource: ${extMem.sourceContext}` : ""}${similarityPct ? `\nSimilarity: ${similarityPct}` : ""}`,
-          color: {
-            background: EXTERNAL_MEMORY_COLOR,
-            border: effectiveTheme === "light" ? "#000000" : "#00BCD4",
-            highlight: {
-              background: "#26C6DA",
-              border: effectiveTheme === "light" ? "#9D4EDD" : "#ffffff",
+          nodes.add({
+            id: nodeId,
+            label: `🔗 ${preview}`,
+            title: `External Memory (${sourceLabel})\n${extMem.content}${extMem.sourceContext ? `\n\nSource: ${extMem.sourceContext}` : ""}${similarityPct ? `\nSimilarity: ${similarityPct}` : ""}`,
+            color: {
+              background: EXTERNAL_MEMORY_COLOR,
+              border: effectiveTheme === "light" ? "#000000" : "#00BCD4",
+              highlight: {
+                background: "#26C6DA",
+                border: effectiveTheme === "light" ? "#9D4EDD" : "#ffffff",
+              },
             },
-          },
-          level: 1,
-          shape: "diamond",
-          size: nodeSize,
-          font: {
-            size: 10,
-            color: nodeFontColor,
-            face: "Inter, Arial",
-          },
-          x: persistedNodePositions.get(nodeId)?.x,
-          y: persistedNodePositions.get(nodeId)?.y,
-        })
-        externalMemoryMapRef.set(nodeId, extMem)
+            level: 1,
+            shape: "diamond",
+            size: nodeSize,
+            font: {
+              size: 10,
+              color: nodeFontColor,
+              face: "Inter, Arial",
+            },
+            x: persistedNodePositions.get(nodeId)?.x,
+            y: persistedNodePositions.get(nodeId)?.y,
+          })
+          externalMemoryMapRef.set(nodeId, extMem)
 
-        // Connect to root node
-        edges.add({
-          from: rootNodeConfig.id,
-          to: nodeId,
-          arrows: { to: { enabled: true, scaleFactor: 0.6 } },
-          length: 120,
-          width: 1.5,
-          color: {
-            color:
-              effectiveTheme === "light"
-                ? "rgba(0, 188, 212, 0.5)"
-                : "rgba(0, 188, 212, 0.7)",
-            highlight: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
-            hover: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
-          },
-          dashes: [5, 5],
-          smooth: { enabled: true, type: "dynamic", roundness: 0.3 },
+          // Connect to root node
+          edges.add({
+            from: rootNodeConfig.id,
+            to: nodeId,
+            arrows: { to: { enabled: true, scaleFactor: 0.6 } },
+            length: 120,
+            width: 1.5,
+            color: {
+              color:
+                effectiveTheme === "light"
+                  ? "rgba(0, 188, 212, 0.5)"
+                  : "rgba(0, 188, 212, 0.7)",
+              highlight: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
+              hover: effectiveTheme === "light" ? "#9D4EDD" : "#FFFFFF",
+            },
+            dashes: [5, 5],
+            smooth: { enabled: true, type: "dynamic", roundness: 0.3 },
+          })
         })
-      })
 
       nodesDatasetRef = nodes
 

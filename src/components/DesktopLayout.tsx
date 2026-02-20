@@ -23,7 +23,11 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { ComprehensivePairDetails } from "@/api/kg"
-import { Memory, searchMemoriesWithDetails } from "@/api/memories"
+import {
+  ExternalMemory,
+  Memory,
+  searchMemoriesWithDetails,
+} from "@/api/memories"
 import MemoryCard from "@/components/MemoryCard"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import SubjectsManagementView from "@/components/modals/MemoriesDashboard/SubjectsManagementView"
@@ -168,12 +172,20 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     }
   )
 
+  const graphExternalMemories = createMemo((): ExternalMemory[] => {
+    if (subjectGraphResult.isLoading) return []
+    const data = subjectGraphResult.data
+    if (!data) return []
+    return data.externalMemories ?? []
+  })
+
   // Search state for manual searches in graph view
   type GraphSearchState = {
     isSearching: boolean
     searchTerm: string | null
     memories: Memory[]
     pairDetails: Record<string, ComprehensivePairDetails>
+    externalMemories: ExternalMemory[]
     error: string | null
   }
 
@@ -183,6 +195,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       searchTerm: null,
       memories: [],
       pairDetails: {},
+      externalMemories: [],
       error: null,
     }
   )
@@ -198,6 +211,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         searchTerm: graphSearchState.searchTerm,
         isInitialLoad: false,
         pairDetails: graphSearchState.pairDetails,
+        externalMemories: graphSearchState.externalMemories,
       }
     }
 
@@ -212,6 +226,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       isInitialLoad:
         subjectGraphResult.isLoading && graphMemories().length === 0,
       pairDetails: graphPairDetails(),
+      externalMemories: graphExternalMemories(),
     }
   })
 
@@ -237,6 +252,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         searchTerm: term,
         memories: result.memories ?? [],
         pairDetails: result.details ?? {},
+        externalMemories: result.externalMemories ?? [],
         error: null,
       })
     } catch (error) {
@@ -256,6 +272,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       searchTerm: null,
       memories: [],
       pairDetails: {},
+      externalMemories: [],
       error: null,
     })
   }
@@ -853,6 +870,9 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                             <div class="flex-1 relative overflow-hidden">
                               <MemoriesNetworkGraph
                                 memories={graphNetworkState().memories}
+                                externalMemories={
+                                  graphNetworkState().externalMemories
+                                }
                                 rootNodeConfig={graphRootNodeConfig()}
                                 pairDetails={graphNetworkState().pairDetails}
                                 context="widescreen"
