@@ -384,18 +384,20 @@ export default function MemoriesDashboardContent(
           {/* Subjects management view */}
           <Match when={props.currentView.type === "subjects"}>
             <div class="flex flex-col h-full overflow-hidden">
-              <div class="px-3 py-2 border-b border-border flex-shrink-0">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => props.setCurrentView({ type: "home" })}
-                  class="gap-1.5 p-1 h-auto text-muted-foreground hover:text-foreground"
-                  aria-label="Back to dashboard"
-                >
-                  <ArrowLeft class="h-4 w-4" />
-                  <span class="text-sm">Dashboard</span>
-                </Button>
-              </div>
+              <Show when={props.context === "sidebar"}>
+                <div class="px-3 py-2 border-b border-border flex-shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => props.setCurrentView({ type: "home" })}
+                    class="gap-1.5 p-1 h-auto text-muted-foreground hover:text-foreground"
+                    aria-label="Back to dashboard"
+                  >
+                    <ArrowLeft class="h-4 w-4" />
+                    <span class="text-sm">Dashboard</span>
+                  </Button>
+                </div>
+              </Show>
               <div class="flex-1 overflow-hidden">
                 <SubjectsManagementView
                   onSubjectClick={handleSubjectClick}
