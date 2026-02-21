@@ -89,9 +89,9 @@ const UpdateNotification = () => {
   // - Text input area (min 64px, can expand to 200px)
   // - Action buttons row (~48px)
   // - Padding/margins (~24px)
-  // Total estimated range: 136-272px, use conservative 160px baseline
+  // Total estimated range: 136-272px, using 140px baseline (typical collapsed state)
   // Add safe area bottom for iOS and Android PWA, plus spacing margin
-  const sendMessageHeight = 160 // Conservative height of SendMessage component
+  const sendMessageHeight = 140 // Baseline height at collapsed state
   const spacingMargin = 16 // Gap between notification and SendMessage (1rem)
   const bottomOffset = isPWA
     ? sendMessageHeight + safeAreaBottom + spacingMargin
@@ -101,10 +101,10 @@ const UpdateNotification = () => {
     <Show when={visible() && updateState().needsRefresh}>
       <div
         class={cn(
-          "fixed z-150 rounded-lg shadow-lg transition-all mx-4",
+          "fixed z-150 rounded-lg shadow-lg transition-all",
           updateState().status === "outdated"
-            ? "left-0 right-0 bg-background/95 backdrop-blur-md"
-            : "right-0 bg-background max-w-md"
+            ? "inset-x-4 bg-background/95 backdrop-blur-md"
+            : "right-4 bg-background max-w-md"
         )}
         style={{
           bottom: `${bottomOffset}px`,
