@@ -1,14 +1,5 @@
-import {
-  ArrowDownUp,
-  Brain,
-  Clock,
-  Hash,
-  List,
-  Network,
-  Sparkles,
-  Target,
-} from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { Brain, Hash, List, Network, Sparkles } from "lucide-solid"
+import { Component, createMemo, For, Show } from "solid-js"
 import { ComprehensivePairDetails } from "@/api/kg"
 import { ExternalMemory, Memory } from "@/api/memories"
 import { Button } from "@/components/ui/button"
@@ -17,8 +8,6 @@ import { Subject } from "@/types/common"
 import ExternalMemoryListItem from "./ExternalMemoryListItem"
 import MemoryListItem from "./MemoryListItem"
 import SubjectChip from "./SubjectChip"
-
-type SortMode = "recency" | "relevance"
 
 interface MemoryDashboardHomeProps {
   subjects: Subject[]
@@ -40,7 +29,6 @@ interface MemoryDashboardHomeProps {
  */
 const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
   const { count: totalMemoryCount } = useMemoryCount()
-  const [sortMode, setSortMode] = createSignal<SortMode>("recency")
 
   const formatCount = (count: number): string => {
     if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`
@@ -50,14 +38,10 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
 
   const sortedMemories = createMemo(() => {
     const sorted = [...props.memories]
-    if (sortMode() === "recency") {
-      sorted.sort(
-        (a, b) =>
-          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-      )
-    } else {
-      sorted.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-    }
+    sorted.sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    )
     return sorted
   })
 
@@ -131,28 +115,9 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
 
         {/* Memories */}
         <div class="px-4 pt-3 pb-4">
-          <div class="flex items-center justify-between mb-2">
-            <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              {sortMode() === "recency" ? "Recent" : "Top"} Memories
-            </h3>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                setSortMode((m) => (m === "recency" ? "relevance" : "recency"))
-              }
-              class="h-6 px-2 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
-              aria-label={`Sort by ${sortMode() === "recency" ? "relevance" : "recency"}`}
-            >
-              <Show
-                when={sortMode() === "recency"}
-                fallback={<Clock class="h-3 w-3" />}
-              >
-                <Target class="h-3 w-3" />
-              </Show>
-              {sortMode() === "recency" ? "Relevance" : "Recent"}
-            </Button>
-          </div>
+          <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+            Recent Memories
+          </h3>
           <Show
             when={
               sortedMemories().length > 0 || props.externalMemories.length > 0
