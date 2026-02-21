@@ -1,4 +1,4 @@
-import { Brain, Hash, List, Network, Sparkles } from "lucide-solid"
+import { Brain, Hash, List, Network } from "lucide-solid"
 import { Component, createMemo, For, Show } from "solid-js"
 import { ComprehensivePairDetails } from "@/api/kg"
 import { ExternalMemory, Memory } from "@/api/memories"
@@ -55,12 +55,6 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               <Hash class="h-3.5 w-3.5" />
               {formatCount(totalMemoryCount)} memories
             </span>
-            <Show when={props.subjects.length > 0}>
-              <span class="inline-flex items-center gap-1.5">
-                <Sparkles class="h-3.5 w-3.5" />
-                {props.subjects.length} top subjects
-              </span>
-            </Show>
           </div>
           <div class="flex items-center gap-1">
             <Show when={props.onViewSubjects}>
