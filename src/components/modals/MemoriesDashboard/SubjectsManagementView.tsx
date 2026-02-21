@@ -1,4 +1,4 @@
-import { Brain, Check, Eye, Hash, Loader2, Pen, Search, X } from "lucide-solid"
+import { Brain, Check, Eye, Loader2, Pen, Search, X } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -16,7 +16,6 @@ import { Input } from "@/components/ui/input"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
-import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { getPlatformInfo } from "@/lib/platform"
 import { Subject } from "@/types/common"
@@ -51,7 +50,6 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
   const [saving, setSaving] = createSignal(false)
   const [savingDescription, setSavingDescription] = createSignal(false)
   let searchTimeoutRef: ReturnType<typeof setTimeout> | null = null
-  const { count: totalMemoryCount } = useMemoryCount()
 
   // Derive subjects: use search results if searching, else use query data
   // Guard isLoading/isPending to prevent unintentional Suspense triggers
@@ -281,24 +279,6 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
           </Show>
         </div>
       </div>
-
-      {/* Stats Bar - combined info bar */}
-      <Show when={subjects().length > 0}>
-        <div class="px-4 py-2 bg-muted/30 border-b border-border">
-          <div class="flex items-center gap-4 text-sm text-muted-foreground">
-            <Show when={!searchQuery()}>
-              <span>
-                Top {subjects().length}{" "}
-                {subjects().length === 1 ? "subject" : "subjects"}
-              </span>
-            </Show>
-            <span>
-              <Hash class="h-3 w-3 inline mr-1" />
-              {totalMemoryCount.toLocaleString()} total memories
-            </span>
-          </div>
-        </div>
-      </Show>
 
       {/* Subjects List */}
       <div class="flex-1 overflow-y-auto">
