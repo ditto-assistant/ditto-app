@@ -176,8 +176,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     !subjectGraphResult.isLoading && defaultGraphMemories().length > 0
   const defaultRootNodeConfig = () => ({
     id: "top-memories-root",
-    label: "Your Memories",
-    title: "Your top memories and subjects",
+    label: "Top Subjects",
+    title: "Top Subjects",
     isQueryNode: false,
     color: "#8B5CF6",
   })

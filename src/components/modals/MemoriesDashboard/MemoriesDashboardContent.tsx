@@ -140,8 +140,8 @@ export default function MemoriesDashboardContent(
   // Default root node config for top subjects graph (narrow screen)
   const defaultRootNodeConfig = () => ({
     id: "top-memories-root",
-    label: "Your Memories",
-    title: "Your top memories and subjects",
+    label: "Top Subjects",
+    title: "Top Subjects",
     isQueryNode: false,
     color: "#8B5CF6",
   })
@@ -254,6 +254,9 @@ export default function MemoriesDashboardContent(
                     props.context !== "sidebar"
                       ? () => props.setCurrentView({ type: "top-graph" })
                       : undefined
+                  }
+                  onViewSubjects={() =>
+                    props.setCurrentView({ type: "subjects" })
                   }
                 />
               </Show>

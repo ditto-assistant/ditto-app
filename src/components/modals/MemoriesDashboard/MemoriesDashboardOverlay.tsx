@@ -36,8 +36,7 @@ export default function MemoriesDashboardOverlay() {
       setCurrentRootMemory(null)
     }
     if (view.type === "subjects") {
-      // Go back to top-graph if we came from center node click
-      setCurrentView({ type: "top-graph" })
+      setCurrentView({ type: "home" })
       return
     }
     setCurrentView({ type: "home" })

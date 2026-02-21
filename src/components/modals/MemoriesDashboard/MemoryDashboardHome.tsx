@@ -3,6 +3,7 @@ import {
   Brain,
   Clock,
   Hash,
+  List,
   Network,
   Sparkles,
   Target,
@@ -29,6 +30,8 @@ interface MemoryDashboardHomeProps {
   onSubjectTextClick?: (subjectText: string) => void
   /** Opens the top subjects graph (only shown on narrow screens) */
   onViewGraph?: () => void
+  /** Opens the subjects browser/management view */
+  onViewSubjects?: () => void
 }
 
 /**
@@ -75,18 +78,32 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               </span>
             </Show>
           </div>
-          <Show when={props.onViewGraph}>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => props.onViewGraph?.()}
-              class="h-6 px-2 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
-              aria-label="View memory network graph"
-            >
-              <Network class="h-3 w-3" />
-              Graph
-            </Button>
-          </Show>
+          <div class="flex items-center gap-1">
+            <Show when={props.onViewSubjects}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => props.onViewSubjects?.()}
+                class="h-6 px-2 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
+                aria-label="Browse all subjects"
+              >
+                <List class="h-3 w-3" />
+                Subjects
+              </Button>
+            </Show>
+            <Show when={props.onViewGraph}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => props.onViewGraph?.()}
+                class="h-6 px-2 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
+                aria-label="View memory network graph"
+              >
+                <Network class="h-3 w-3" />
+                Graph
+              </Button>
+            </Show>
+          </div>
         </div>
       </div>
 
