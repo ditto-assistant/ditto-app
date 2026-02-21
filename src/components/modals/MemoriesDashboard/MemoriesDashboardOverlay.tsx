@@ -4,52 +4,64 @@ import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId } from "@/hooks/useModal"
-import MemoriesDashboardContent from "./MemoriesDashboardContent"
+import { Subject } from "@/types/common"
+import MemoriesDashboardContent, {
+  DashboardView,
+} from "./MemoriesDashboardContent"
 import "@/components/modals/MemoryNetwork.css"
 
 export default function MemoriesDashboardOverlay() {
-  // Use optional mode since MemoriesDashboardOverlay renders inside ModalProvider's
-  // ErrorBoundary (via LazyShow). Without optional: true, if context is somehow
-  // unavailable the throw is caught by ErrorBoundary and shows "Failed to Load Modal".
   const { currentRootMemory, setCurrentRootMemory } = useMemoryNetwork({
     optional: true,
   })
 
-  // Lift layout mode state to enable header button control
-  const [dashboardLayoutMode, setDashboardLayoutMode] = createSignal<
-    "compact" | "fullscreen"
-  >("compact")
+  const [currentView, setCurrentView] = createSignal<DashboardView>({
+    type: "home",
+  })
 
-  // When a root memory is set (from showMemoryNetwork), switch to fullscreen mode
+  // When a root memory is set (from showMemoryNetwork), switch to graph view
   createEffect(
     on(currentRootMemory, (rootMemory) => {
       if (rootMemory) {
-        setDashboardLayoutMode("fullscreen")
+        setCurrentView({ type: "graph" })
       }
     })
   )
 
-  // Check if we're in root memory mode (viewing a specific memory's network)
-  const isRootMemoryMode = createMemo(() => currentRootMemory() !== null)
+  const isHome = createMemo(() => currentView().type === "home")
 
   const handleBack = () => {
-    if (isRootMemoryMode()) {
-      // Clear root memory and return to compact subject list
+    const view = currentView()
+    if (view.type === "graph" && currentRootMemory()) {
       setCurrentRootMemory(null)
-      setDashboardLayoutMode("compact")
-    } else {
-      // Normal behavior - just go back to compact mode
-      setDashboardLayoutMode("compact")
     }
+    setCurrentView({ type: "home" })
   }
+
+  const title = createMemo(() => {
+    const view = currentView()
+    switch (view.type) {
+      case "home":
+        return "Memories"
+      case "search":
+        return "Search Results"
+      case "subject-profile":
+        return (view as { type: "subject-profile"; subject: Subject }).subject
+          .subjectText
+      case "graph":
+        return "Memory Network"
+      default:
+        return "Memories"
+    }
+  })
 
   return (
     <Modal
       id={ModalId.memories}
-      title="Neural Memory Network"
+      title={title()}
       icon={<Brain class="h-5 w-5 text-cyan-500" />}
       headerLeftContent={
-        <Show when={dashboardLayoutMode() === "fullscreen"}>
+        <Show when={!isHome()}>
           <Button
             variant="ghost"
             size="sm"
@@ -63,8 +75,8 @@ export default function MemoriesDashboardOverlay() {
       }
     >
       <MemoriesDashboardContent
-        getDashboardLayoutMode={dashboardLayoutMode}
-        setDashboardLayoutMode={setDashboardLayoutMode}
+        currentView={currentView()}
+        setCurrentView={setCurrentView}
         rootMemory={currentRootMemory()}
       />
     </Modal>

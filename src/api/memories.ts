@@ -174,6 +174,7 @@ const GraphSubjectSchema = z.object({
   id: z.string(),
   title: z.string(),
   pairCount: z.number(),
+  description: z.string().nullable().optional(),
 })
 
 // Full response schema for top memory subjects
