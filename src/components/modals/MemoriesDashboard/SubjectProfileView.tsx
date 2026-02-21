@@ -19,7 +19,7 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { getSubjectById, patchSubject } from "@/api/kg"
+import { getSubjectById, patchSubject, searchSubjects } from "@/api/kg"
 import { Button } from "@/components/ui/button"
 
 type SortMode = "recency" | "relevance"
@@ -94,6 +94,14 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
           getSubjectById({ subjectId: props.subject.id }).then((result) => {
             if (result.ok) {
               setCurrentDescription(result.ok.description ?? "")
+            }
+          })
+        } else {
+          // No id available (e.g. clicked from memory card tag) — search by text
+          searchSubjects({ query: subjectText, topK: 1 }).then((result) => {
+            if (result.ok && result.ok.results.length > 0) {
+              const found = result.ok.results[0]
+              setCurrentDescription(found.description ?? "")
             }
           })
         }
