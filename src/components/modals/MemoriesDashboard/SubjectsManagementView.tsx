@@ -480,12 +480,12 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
                           </div>
                         </Show>
                         <div class="flex items-center gap-4 text-xs text-muted-foreground">
-                          <span>
-                            {subject.pairCount || 0}{" "}
-                            {(subject.pairCount || 0) === 1
-                              ? "memory"
-                              : "memories"}
-                          </span>
+                          <Show when={subject.pairCount != null}>
+                            <span>
+                              {subject.pairCount}{" "}
+                              {subject.pairCount === 1 ? "memory" : "memories"}
+                            </span>
+                          </Show>
                           <Show
                             when={
                               subject.similarity !== undefined && searchQuery()
