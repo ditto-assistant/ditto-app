@@ -85,12 +85,17 @@ const UpdateNotification = () => {
   }
 
   // Calculate bottom position to sit above SendMessage component
-  // SendMessage has variable height, estimate ~80-100px for buttons + padding
-  // Add safe area bottom for iOS and Android PWA
-  const sendMessageHeight = 100 // Approximate height of SendMessage component
+  // SendMessage sticky component includes:
+  // - Text input area (min 64px, can expand to 200px)
+  // - Action buttons row (~48px)
+  // - Padding/margins (~24px)
+  // Total estimated range: 136-272px, using 140px baseline (typical collapsed state)
+  // Add safe area bottom for iOS and Android PWA, plus spacing margin
+  const sendMessageHeight = 140 // Baseline height at collapsed state
+  const spacingMargin = 16 // Gap between notification and SendMessage (1rem)
   const bottomOffset = isPWA
-    ? sendMessageHeight + safeAreaBottom
-    : sendMessageHeight
+    ? sendMessageHeight + safeAreaBottom + spacingMargin
+    : sendMessageHeight + spacingMargin
 
   return (
     <Show when={visible() && updateState().needsRefresh}>
@@ -98,14 +103,11 @@ const UpdateNotification = () => {
         class={cn(
           "fixed z-150 rounded-lg shadow-lg transition-all",
           updateState().status === "outdated"
-            ? "inset-x-0 bg-background/95 backdrop-blur-md"
-            : "bottom-4 right-4 bg-background"
+            ? "inset-x-4 bg-background/95 backdrop-blur-md"
+            : "right-4 bg-background max-w-md"
         )}
         style={{
-          bottom:
-            updateState().status === "outdated"
-              ? `${bottomOffset}px`
-              : undefined,
+          bottom: `${bottomOffset}px`,
         }}
       >
         <div class="flex items-center justify-between px-4 py-3 space-x-4">
