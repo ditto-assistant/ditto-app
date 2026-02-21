@@ -61,7 +61,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
           new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
       )
     } else {
-      sorted.sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0))
+      sorted.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
     }
     return sorted
   })
