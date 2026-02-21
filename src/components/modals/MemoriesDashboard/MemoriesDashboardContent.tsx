@@ -1,4 +1,4 @@
-import { Brain, Loader2, Search, Target } from "lucide-solid"
+import { ArrowLeft, Brain, Loader2, Search, Target } from "lucide-solid"
 import {
   createEffect,
   createMemo,
@@ -9,6 +9,7 @@ import {
   Switch,
 } from "solid-js"
 import { Memory } from "@/api/memories"
+import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
@@ -382,15 +383,31 @@ export default function MemoriesDashboardContent(
 
           {/* Subjects management view */}
           <Match when={props.currentView.type === "subjects"}>
-            <SubjectsManagementView
-              onSubjectClick={handleSubjectClick}
-              onViewPairs={(subject) =>
-                props.setCurrentView({
-                  type: "subject-profile",
-                  subject,
-                })
-              }
-            />
+            <div class="flex flex-col h-full overflow-hidden">
+              <div class="px-3 py-2 border-b border-border flex-shrink-0">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => props.setCurrentView({ type: "home" })}
+                  class="gap-1.5 p-1 h-auto text-muted-foreground hover:text-foreground"
+                  aria-label="Back to dashboard"
+                >
+                  <ArrowLeft class="h-4 w-4" />
+                  <span class="text-sm">Dashboard</span>
+                </Button>
+              </div>
+              <div class="flex-1 overflow-hidden">
+                <SubjectsManagementView
+                  onSubjectClick={handleSubjectClick}
+                  onViewPairs={(subject) =>
+                    props.setCurrentView({
+                      type: "subject-profile",
+                      subject,
+                    })
+                  }
+                />
+              </div>
+            </div>
           </Match>
         </Switch>
       </div>
