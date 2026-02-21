@@ -548,6 +548,10 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                                 context="widescreen"
                                 defaultShowLegend={false}
                                 defaultShowNeuralActivity={false}
+                                onRootNodeClick={() => {
+                                  setSidebarView("dashboard")
+                                  setDashboardView({ type: "subjects" })
+                                }}
                               />
                             </div>
                           </div>

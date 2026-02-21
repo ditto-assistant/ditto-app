@@ -22,6 +22,7 @@ import { Subject } from "@/types/common"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import MemoryDashboardHome from "./MemoryDashboardHome"
 import SubjectProfileView from "./SubjectProfileView"
+import SubjectsManagementView from "./SubjectsManagementView"
 import UnifiedSearchResults from "./UnifiedSearchResults"
 import "@/components/modals/MemoryNetwork.css"
 
@@ -30,6 +31,8 @@ export type DashboardView =
   | { type: "search"; term: string }
   | { type: "subject-profile"; subject: Subject }
   | { type: "graph" }
+  | { type: "top-graph" }
+  | { type: "subjects" }
 
 interface MemoriesDashboardContentProps {
   currentView: DashboardView
@@ -134,6 +137,23 @@ export default function MemoriesDashboardContent(
     setPendingMemory(memory)
   }
 
+  // Default root node config for top subjects graph (narrow screen)
+  const defaultRootNodeConfig = () => ({
+    id: "top-memories-root",
+    label: "Your Memories",
+    title: "Your top memories and subjects",
+    isQueryNode: false,
+    color: "#8B5CF6",
+  })
+
+  const defaultGraphReady = createMemo(
+    () => !subjectGraphResult.isLoading && graphMemories().length > 0
+  )
+
+  const handleRootNodeClick = () => {
+    props.setCurrentView({ type: "subjects" })
+  }
+
   // Root node config for graph view (when in root memory mode)
   const rootNodeConfig = createMemo(() => {
     if (!isRootMemoryMode() || !props.rootMemory) return null
@@ -162,8 +182,14 @@ export default function MemoriesDashboardContent(
 
   return (
     <div class="flex flex-col h-full bg-background text-foreground overflow-hidden">
-      {/* Unified Search Bar - always visible (except in graph mode) */}
-      <Show when={props.currentView.type !== "graph"}>
+      {/* Unified Search Bar - hidden in graph/subjects views */}
+      <Show
+        when={
+          props.currentView.type !== "graph" &&
+          props.currentView.type !== "top-graph" &&
+          props.currentView.type !== "subjects"
+        }
+      >
         <div class="p-3 border-b border-border flex-shrink-0">
           <div class="relative">
             <Search class="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -224,6 +250,11 @@ export default function MemoriesDashboardContent(
                   onSubjectClick={handleSubjectClick}
                   onMemoryClick={handleMemoryClick}
                   onSubjectTextClick={handleSubjectTextClick}
+                  onViewGraph={
+                    props.context !== "sidebar"
+                      ? () => props.setCurrentView({ type: "top-graph" })
+                      : undefined
+                  }
                 />
               </Show>
             </Show>
@@ -314,6 +345,49 @@ export default function MemoriesDashboardContent(
                 </div>
               </div>
             </Show>
+          </Match>
+
+          {/* Top subjects graph (narrow screen only) */}
+          <Match when={props.currentView.type === "top-graph"}>
+            <Show
+              when={defaultGraphReady()}
+              fallback={
+                <div class="flex flex-col items-center justify-center h-full gap-4">
+                  <Brain class="h-12 w-12 text-primary opacity-60" />
+                  <LoadingSpinner size={24} inline={true} />
+                  <p class="text-sm text-muted-foreground">
+                    Loading memory network...
+                  </p>
+                </div>
+              }
+            >
+              <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                <div class="flex-1 relative overflow-hidden">
+                  <MemoriesNetworkGraph
+                    memories={graphMemories()}
+                    rootNodeConfig={defaultRootNodeConfig()}
+                    pairDetails={graphPairDetails()}
+                    context="chatfeed"
+                    defaultShowLegend={false}
+                    defaultShowNeuralActivity={false}
+                    onRootNodeClick={handleRootNodeClick}
+                  />
+                </div>
+              </div>
+            </Show>
+          </Match>
+
+          {/* Subjects management view */}
+          <Match when={props.currentView.type === "subjects"}>
+            <SubjectsManagementView
+              onSubjectClick={handleSubjectClick}
+              onViewPairs={(subject) =>
+                props.setCurrentView({
+                  type: "subject-profile",
+                  subject,
+                })
+              }
+            />
           </Match>
         </Switch>
       </div>

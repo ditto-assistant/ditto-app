@@ -1,4 +1,12 @@
-import { ArrowDownUp, Brain, Clock, Hash, Sparkles, Target } from "lucide-solid"
+import {
+  ArrowDownUp,
+  Brain,
+  Clock,
+  Hash,
+  Network,
+  Sparkles,
+  Target,
+} from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { ComprehensivePairDetails } from "@/api/kg"
 import { ExternalMemory, Memory } from "@/api/memories"
@@ -19,6 +27,8 @@ interface MemoryDashboardHomeProps {
   onSubjectClick: (subject: Subject) => void
   onMemoryClick: (memory: Memory) => void
   onSubjectTextClick?: (subjectText: string) => void
+  /** Opens the top subjects graph (only shown on narrow screens) */
+  onViewGraph?: () => void
 }
 
 /**
@@ -52,16 +62,30 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
     <div class="flex flex-col h-full overflow-hidden">
       {/* Stats Bar */}
       <div class="px-4 py-3 bg-muted/30 border-b border-border flex-shrink-0">
-        <div class="flex items-center gap-4 text-sm text-muted-foreground">
-          <span class="inline-flex items-center gap-1.5">
-            <Hash class="h-3.5 w-3.5" />
-            {formatCount(totalMemoryCount)} memories
-          </span>
-          <Show when={props.subjects.length > 0}>
+        <div class="flex items-center justify-between text-sm text-muted-foreground">
+          <div class="flex items-center gap-4">
             <span class="inline-flex items-center gap-1.5">
-              <Sparkles class="h-3.5 w-3.5" />
-              {props.subjects.length} top subjects
+              <Hash class="h-3.5 w-3.5" />
+              {formatCount(totalMemoryCount)} memories
             </span>
+            <Show when={props.subjects.length > 0}>
+              <span class="inline-flex items-center gap-1.5">
+                <Sparkles class="h-3.5 w-3.5" />
+                {props.subjects.length} top subjects
+              </span>
+            </Show>
+          </div>
+          <Show when={props.onViewGraph}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => props.onViewGraph?.()}
+              class="h-6 px-2 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
+              aria-label="View memory network graph"
+            >
+              <Network class="h-3 w-3" />
+              Graph
+            </Button>
           </Show>
         </div>
       </div>
