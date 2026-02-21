@@ -3,101 +3,140 @@ import type { ContentV2, Memory } from "@/api/getMemories"
 import { getMemoryText } from "./memory-utils"
 
 describe("getMemoryText", () => {
-  describe("with text content", () => {
-    it("should extract single text input and output", () => {
+  describe("basic functionality", () => {
+    it("should extract text from input and output arrays", () => {
       const memory: Memory = {
-        id: "mem-1",
+        id: "test-1",
         timestamp: new Date(),
-        input: [
-          { type: "text", content: "Hello, how are you?" },
-        ] as ContentV2[],
-        output: [
-          { type: "text", content: "I'm doing well, thank you!" },
-        ] as ContentV2[],
+        input: [{ type: "text", content: "Hello, how are you?" }],
+        output: [{ type: "text", content: "I'm doing well, thank you!" }],
       }
 
       const result = getMemoryText(memory)
 
-      expect(result.prompt).toBe("Hello, how are you?")
-      expect(result.response).toBe("I'm doing well, thank you!")
+      expect(result).toEqual({
+        prompt: "Hello, how are you?",
+        response: "I'm doing well, thank you!",
+      })
     })
 
-    it("should extract multiple text inputs and join with newlines", () => {
+    it("should join multiple text items with newlines", () => {
       const memory: Memory = {
-        id: "mem-2",
+        id: "test-2",
         timestamp: new Date(),
         input: [
-          { type: "text", content: "First message" },
-          { type: "text", content: "Second message" },
-          { type: "text", content: "Third message" },
-        ] as ContentV2[],
+          { type: "text", content: "First line" },
+          { type: "text", content: "Second line" },
+          { type: "text", content: "Third line" },
+        ],
         output: [
           { type: "text", content: "Response line 1" },
           { type: "text", content: "Response line 2" },
-        ] as ContentV2[],
+        ],
       }
 
       const result = getMemoryText(memory)
 
-      expect(result.prompt).toBe("First message\nSecond message\nThird message")
-      expect(result.response).toBe("Response line 1\nResponse line 2")
-    })
-
-    it("should filter out non-text content types from input", () => {
-      const memory: Memory = {
-        id: "mem-3",
-        timestamp: new Date(),
-        input: [
-          { type: "text", content: "Text message" },
-          { type: "image", content: "base64imagedata..." },
-          { type: "tool_use", content: "tool call data" },
-          { type: "text", content: "Another text" },
-        ] as ContentV2[],
-        output: [{ type: "text", content: "Response" }] as ContentV2[],
-      }
-
-      const result = getMemoryText(memory)
-
-      expect(result.prompt).toBe("Text message\nAnother text")
-      expect(result.response).toBe("Response")
-    })
-
-    it("should filter out non-text content types from output", () => {
-      const memory: Memory = {
-        id: "mem-4",
-        timestamp: new Date(),
-        input: [{ type: "text", content: "Input text" }] as ContentV2[],
-        output: [
-          { type: "text", content: "First response" },
-          { type: "tool_use", content: "tool data" },
-          { type: "tool_result", content: "result data" },
-          { type: "text", content: "Second response" },
-        ] as ContentV2[],
-      }
-
-      const result = getMemoryText(memory)
-
-      expect(result.prompt).toBe("Input text")
-      expect(result.response).toBe("First response\nSecond response")
+      expect(result).toEqual({
+        prompt: "First line\nSecond line\nThird line",
+        response: "Response line 1\nResponse line 2",
+      })
     })
   })
 
-  describe("with missing or empty content", () => {
-    it("should return empty strings when input and output are undefined", () => {
+  describe("filtering content types", () => {
+    it("should filter out non-text content types", () => {
       const memory: Memory = {
-        id: "mem-5",
+        id: "test-3",
+        timestamp: new Date(),
+        input: [
+          { type: "text", content: "Hello" },
+          { type: "image", content: "base64encodedimage..." },
+          { type: "text", content: "World" },
+        ],
+        output: [
+          { type: "text", content: "Response 1" },
+          { type: "tool_use", content: "tool data" },
+          { type: "text", content: "Response 2" },
+        ],
+      }
+
+      const result = getMemoryText(memory)
+
+      expect(result).toEqual({
+        prompt: "Hello\nWorld",
+        response: "Response 1\nResponse 2",
+      })
+    })
+
+    it("should return empty strings when no text content exists", () => {
+      const memory: Memory = {
+        id: "test-4",
+        timestamp: new Date(),
+        input: [
+          { type: "image", content: "image data" },
+          { type: "tool_use", content: "tool data" },
+        ],
+        output: [{ type: "image", content: "another image" }],
+      }
+
+      const result = getMemoryText(memory)
+
+      expect(result).toEqual({
+        prompt: "",
+        response: "",
+      })
+    })
+  })
+
+  describe("edge cases - missing or empty arrays", () => {
+    it("should handle undefined input array", () => {
+      const memory: Memory = {
+        id: "test-5",
+        timestamp: new Date(),
+        output: [{ type: "text", content: "Response only" }],
+      }
+
+      const result = getMemoryText(memory)
+
+      expect(result).toEqual({
+        prompt: "",
+        response: "Response only",
+      })
+    })
+
+    it("should handle undefined output array", () => {
+      const memory: Memory = {
+        id: "test-6",
+        timestamp: new Date(),
+        input: [{ type: "text", content: "Prompt only" }],
+      }
+
+      const result = getMemoryText(memory)
+
+      expect(result).toEqual({
+        prompt: "Prompt only",
+        response: "",
+      })
+    })
+
+    it("should handle both input and output undefined", () => {
+      const memory: Memory = {
+        id: "test-7",
         timestamp: new Date(),
       }
 
       const result = getMemoryText(memory)
 
-      expect(result.prompt).toBe("")
-      expect(result.response).toBe("")
+      expect(result).toEqual({
+        prompt: "",
+        response: "",
+      })
     })
 
-    it("should return empty strings when input and output are empty arrays", () => {
+    it("should handle empty input and output arrays", () => {
       const memory: Memory = {
-        id: "mem-6",
+        id: "test-8",
         timestamp: new Date(),
         input: [],
         output: [],
@@ -105,243 +144,192 @@ describe("getMemoryText", () => {
 
       const result = getMemoryText(memory)
 
-      expect(result.prompt).toBe("")
-      expect(result.response).toBe("")
-    })
-
-    it("should return empty prompt when input contains only non-text content", () => {
-      const memory: Memory = {
-        id: "mem-7",
-        timestamp: new Date(),
-        input: [
-          { type: "image", content: "image data" },
-          { type: "tool_use", content: "tool data" },
-        ] as ContentV2[],
-        output: [{ type: "text", content: "Response" }] as ContentV2[],
-      }
-
-      const result = getMemoryText(memory)
-
-      expect(result.prompt).toBe("")
-      expect(result.response).toBe("Response")
-    })
-
-    it("should return empty response when output contains only non-text content", () => {
-      const memory: Memory = {
-        id: "mem-8",
-        timestamp: new Date(),
-        input: [{ type: "text", content: "Input" }] as ContentV2[],
-        output: [
-          { type: "image", content: "image data" },
-          { type: "tool_result", content: "tool result" },
-        ] as ContentV2[],
-      }
-
-      const result = getMemoryText(memory)
-
-      expect(result.prompt).toBe("Input")
-      expect(result.response).toBe("")
+      expect(result).toEqual({
+        prompt: "",
+        response: "",
+      })
     })
   })
 
-  describe("edge cases", () => {
-    it("should handle text content with empty strings", () => {
+  describe("edge cases - empty content strings", () => {
+    it("should handle empty content strings", () => {
       const memory: Memory = {
-        id: "mem-9",
+        id: "test-9",
         timestamp: new Date(),
         input: [
           { type: "text", content: "" },
           { type: "text", content: "Non-empty" },
+        ],
+        output: [{ type: "text", content: "" }],
+      }
+
+      const result = getMemoryText(memory)
+
+      expect(result).toEqual({
+        prompt: "\nNon-empty",
+        response: "",
+      })
+    })
+
+    it("should handle all empty content strings", () => {
+      const memory: Memory = {
+        id: "test-10",
+        timestamp: new Date(),
+        input: [
           { type: "text", content: "" },
-        ] as ContentV2[],
-        output: [{ type: "text", content: "" }] as ContentV2[],
+          { type: "text", content: "" },
+        ],
+        output: [{ type: "text", content: "" }],
       }
 
       const result = getMemoryText(memory)
 
-      // Empty strings should still be joined with newlines
-      expect(result.prompt).toBe("\nNon-empty\n")
-      expect(result.response).toBe("")
+      expect(result).toEqual({
+        prompt: "\n",
+        response: "",
+      })
     })
+  })
 
-    it("should handle text content with whitespace", () => {
+  describe("complex real-world scenarios", () => {
+    it("should handle mixed content with tool calls and images", () => {
       const memory: Memory = {
-        id: "mem-10",
+        id: "test-11",
         timestamp: new Date(),
-        input: [
-          { type: "text", content: "  Leading whitespace" },
-          { type: "text", content: "Trailing whitespace  " },
-          { type: "text", content: "  Both  " },
-        ] as ContentV2[],
-        output: [{ type: "text", content: "\nNewlines\n" }] as ContentV2[],
-      }
-
-      const result = getMemoryText(memory)
-
-      // Should preserve whitespace as-is
-      expect(result.prompt).toBe(
-        "  Leading whitespace\nTrailing whitespace  \n  Both  "
-      )
-      expect(result.response).toBe("\nNewlines\n")
-    })
-
-    it("should handle text content with special characters", () => {
-      const memory: Memory = {
-        id: "mem-11",
-        timestamp: new Date(),
-        input: [
-          { type: "text", content: "Line 1\nLine 2" },
-          { type: "text", content: "Tab\tseparated" },
-          { type: "text", content: "Unicode: 你好 🎉" },
-        ] as ContentV2[],
+        input: [{ type: "text", content: "Can you create an image?" }],
         output: [
-          { type: "text", content: "Response with\nnewlines" },
-        ] as ContentV2[],
+          { type: "text", content: "Sure, I'll create that for you." },
+          {
+            type: "tool_use",
+            content: "create_image",
+            toolCall: {
+              id: "tool_1",
+              name: "create_image",
+              args: { prompt: "sunset" },
+            },
+          },
+          {
+            type: "tool_result",
+            content: '{"url": "https://..."}',
+            toolCallResponse: {
+              id: "tool_1",
+              output: '{"url": "https://..."}',
+            },
+          },
+          { type: "text", content: "Here's your image!" },
+          { type: "image", content: "base64data", alt: "sunset" },
+        ],
       }
 
       const result = getMemoryText(memory)
 
-      expect(result.prompt).toBe(
-        "Line 1\nLine 2\nTab\tseparated\nUnicode: 你好 🎉"
-      )
-      expect(result.response).toBe("Response with\nnewlines")
+      expect(result).toEqual({
+        prompt: "Can you create an image?",
+        response: "Sure, I'll create that for you.\nHere's your image!",
+      })
     })
 
-    it("should handle single item arrays", () => {
+    it("should preserve whitespace and special characters in content", () => {
       const memory: Memory = {
-        id: "mem-12",
+        id: "test-12",
         timestamp: new Date(),
-        input: [{ type: "text", content: "Single input" }] as ContentV2[],
-        output: [{ type: "text", content: "Single output" }] as ContentV2[],
+        input: [
+          { type: "text", content: "  Leading and trailing spaces  " },
+          { type: "text", content: "Special chars: !@#$%^&*()" },
+          { type: "text", content: "Unicode: 你好 🌟" },
+        ],
+        output: [{ type: "text", content: "Tabs\tand\nnewlines" }],
       }
 
       const result = getMemoryText(memory)
 
-      expect(result.prompt).toBe("Single input")
-      expect(result.response).toBe("Single output")
+      expect(result).toEqual({
+        prompt:
+          "  Leading and trailing spaces  \nSpecial chars: !@#$%^&*()\nUnicode: 你好 🌟",
+        response: "Tabs\tand\nnewlines",
+      })
     })
 
-    it("should handle large arrays efficiently", () => {
-      const largeInput: ContentV2[] = Array.from({ length: 100 }, (_, i) => ({
+    it("should handle memory with only optional fields populated", () => {
+      const memory: Memory = {
+        id: "test-13",
+        timestamp: new Date(),
+        input: [
+          {
+            type: "text",
+            content: "Test content",
+            id: "content-123",
+            annotations: { source: "user" },
+          },
+        ],
+        output: [
+          {
+            type: "text",
+            content: "Response content",
+            isStreaming: false,
+          },
+        ],
+      }
+
+      const result = getMemoryText(memory)
+
+      expect(result).toEqual({
+        prompt: "Test content",
+        response: "Response content",
+      })
+    })
+
+    it("should handle very long content arrays", () => {
+      const longInput: ContentV2[] = Array.from({ length: 100 }, (_, i) => ({
         type: "text",
-        content: `Message ${i}`,
+        content: `Line ${i + 1}`,
       }))
 
       const memory: Memory = {
-        id: "mem-13",
+        id: "test-14",
         timestamp: new Date(),
-        input: largeInput,
-        output: [{ type: "text", content: "Response" }] as ContentV2[],
+        input: longInput,
+        output: [{ type: "text", content: "Summary of 100 lines" }],
       }
 
       const result = getMemoryText(memory)
 
-      // Should join all 100 messages
       expect(result.prompt.split("\n")).toHaveLength(100)
-      expect(result.prompt).toContain("Message 0")
-      expect(result.prompt).toContain("Message 99")
-      expect(result.response).toBe("Response")
+      expect(result.prompt).toContain("Line 1")
+      expect(result.prompt).toContain("Line 100")
+      expect(result.response).toBe("Summary of 100 lines")
     })
   })
 
-  describe("content type filtering", () => {
-    it("should only extract text type and ignore all other types", () => {
+  describe("type safety and contract", () => {
+    it("should always return an object with prompt and response keys", () => {
       const memory: Memory = {
-        id: "mem-14",
+        id: "test-15",
         timestamp: new Date(),
-        input: [
-          { type: "text", content: "Text 1" },
-          { type: "image", content: "image" },
-          { type: "tool_use", content: "tool_use" },
-          { type: "tool_result", content: "tool_result" },
-          { type: "extended_thinking", content: "thinking" },
-          { type: "reasoning", content: "reasoning" },
-          { type: "text", content: "Text 2" },
-        ] as ContentV2[],
-        output: [
-          { type: "text", content: "Output text" },
-          { type: "image", content: "output image" },
-        ] as ContentV2[],
       }
 
       const result = getMemoryText(memory)
 
-      expect(result.prompt).toBe("Text 1\nText 2")
-      expect(result.response).toBe("Output text")
-    })
-  })
-
-  describe("real-world scenarios", () => {
-    it("should handle typical chat conversation", () => {
-      const memory: Memory = {
-        id: "mem-15",
-        timestamp: new Date(),
-        input: [
-          { type: "text", content: "What is the weather today?" },
-        ] as ContentV2[],
-        output: [
-          { type: "text", content: "Let me check the weather for you." },
-          { type: "tool_use", content: '{"name": "get_weather"}' },
-          {
-            type: "text",
-            content: "The weather is sunny with a high of 75°F.",
-          },
-        ] as ContentV2[],
-      }
-
-      const result = getMemoryText(memory)
-
-      expect(result.prompt).toBe("What is the weather today?")
-      expect(result.response).toBe(
-        "Let me check the weather for you.\nThe weather is sunny with a high of 75°F."
-      )
+      expect(result).toHaveProperty("prompt")
+      expect(result).toHaveProperty("response")
+      expect(typeof result.prompt).toBe("string")
+      expect(typeof result.response).toBe("string")
     })
 
-    it("should handle code conversation", () => {
+    it("should never return null or undefined for prompt/response", () => {
       const memory: Memory = {
-        id: "mem-16",
+        id: "test-16",
         timestamp: new Date(),
-        input: [
-          { type: "text", content: "Write a function to reverse a string" },
-        ] as ContentV2[],
-        output: [
-          {
-            type: "text",
-            content:
-              "Here's a function to reverse a string:\n\n```typescript\nfunction reverse(str: string): string {\n  return str.split('').reverse().join('');\n}\n```",
-          },
-        ] as ContentV2[],
+        input: undefined,
+        output: undefined,
       }
 
       const result = getMemoryText(memory)
 
-      expect(result.prompt).toBe("Write a function to reverse a string")
-      expect(result.response).toContain("function reverse")
-      expect(result.response).toContain("```typescript")
-    })
-
-    it("should handle multi-turn conversation context", () => {
-      const memory: Memory = {
-        id: "mem-17",
-        timestamp: new Date(),
-        input: [
-          { type: "text", content: "Previous context: discussing React hooks" },
-          { type: "text", content: "User question: How do I use useEffect?" },
-        ] as ContentV2[],
-        output: [
-          { type: "text", content: "useEffect is a React hook that..." },
-          { type: "text", content: "Here's an example:" },
-        ] as ContentV2[],
-      }
-
-      const result = getMemoryText(memory)
-
-      expect(result.prompt).toBe(
-        "Previous context: discussing React hooks\nUser question: How do I use useEffect?"
-      )
-      expect(result.response).toBe(
-        "useEffect is a React hook that...\nHere's an example:"
-      )
+      expect(result.prompt).not.toBeNull()
+      expect(result.prompt).not.toBeUndefined()
+      expect(result.response).not.toBeNull()
+      expect(result.response).not.toBeUndefined()
     })
   })
 })
