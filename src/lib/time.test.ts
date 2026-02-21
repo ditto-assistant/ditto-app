@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import {
   formatChatTimestamp,
   formatDateTime,
@@ -150,9 +150,9 @@ describe("time utilities", () => {
     })
 
     it("should handle negative numbers", () => {
-      // Negative numbers floor to negative minutes/seconds
-      expect(formatMediaTime(-30)).toBe("-1:-30")
-      expect(formatMediaTime(-90)).toBe("-2:-30")
+      // Negative numbers should display as -MM:SS format
+      expect(formatMediaTime(-30)).toBe("-0:30")
+      expect(formatMediaTime(-90)).toBe("-1:30")
     })
   })
 
