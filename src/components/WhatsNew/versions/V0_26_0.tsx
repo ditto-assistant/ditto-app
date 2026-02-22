@@ -64,9 +64,66 @@ const sections: Section[] = [
       },
       {
         type: "new",
-        title: "Goals & Artifacts (0.24)",
+        title: "External Memories in the Graph",
         description:
-          "Set goals that Ditto remembers across sessions, and access your Library and Goals from the new Artifacts button in the top bar.",
+          "Memories saved from Cursor, Claude Code, and other MCP clients now appear as diamond-shaped nodes in your Memory Network. Your knowledge graph spans beyond Ditto conversations.",
+      },
+    ],
+  },
+  {
+    title: "Highlights from 0.24",
+    features: [
+      {
+        type: "new",
+        title: "Goals That Stick",
+        description:
+          "Set goals that Ditto remembers across sessions. They sync to the cloud so your priorities are always available, no matter which device you're on.",
+      },
+      {
+        type: "new",
+        title: "Artifacts Hub",
+        description:
+          "Your Library and Goals now live together in a single Artifacts button in the top bar. One tap to access everything you've saved.",
+      },
+      {
+        type: "new",
+        title: "Onboarding for New Users",
+        description:
+          "New users now see a friendly welcome screen with starter prompts to get the conversation going — no more blank screen on first launch.",
+      },
+    ],
+  },
+  {
+    title: "Highlights from 0.23",
+    features: [
+      {
+        type: "new",
+        title: "Bookmark Library",
+        description:
+          "Save your favorite conversations with one click and organize them into custom collections. Access everything from the Library button in the top bar.",
+      },
+    ],
+  },
+  {
+    title: "Highlights from 0.22",
+    features: [
+      {
+        type: "new",
+        title: "MCP Integration",
+        description:
+          "Connect Ditto to Claude Desktop with OAuth 2.1 authentication. Bring Ditto's memory and personality to any MCP-compatible app.",
+      },
+      {
+        type: "new",
+        title: "Voice Recording",
+        description:
+          "Record and send voice messages directly in chat. Tap and hold to capture audio — a faster, more natural way to talk to Ditto.",
+      },
+      {
+        type: "new",
+        title: "Drag-and-Drop Files",
+        description:
+          "Drag images, documents, and PDFs straight into the chat. No file pickers needed.",
       },
     ],
   },
