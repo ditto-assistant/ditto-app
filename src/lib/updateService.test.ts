@@ -1,0 +1,787 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+// ============================================================================
+// Mock setup — must come before importing the module under test
+// ============================================================================
+
+// Mock the registerSW callback capture
+let swCallbacks: {
+  onNeedRefresh?: () => void
+  onOfflineReady?: () => void
+  onRegistered?: (reg: ServiceWorkerRegistration | undefined) => void
+  onRegisterError?: (error: Error) => void
+} = {}
+
+const mockUpdateSW = vi.fn()
+
+vi.mock("virtual:pwa-register", () => ({
+  registerSW: vi.fn((callbacks) => {
+    swCallbacks = callbacks
+    return mockUpdateSW
+  }),
+}))
+
+vi.mock("../../package.json", () => ({
+  version: "1.2.3",
+}))
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+/** Reset module state by clearing the module cache and re-importing */
+async function freshImport() {
+  vi.resetModules()
+  // Re-apply mocks after module reset
+  vi.doMock("virtual:pwa-register", () => ({
+    registerSW: vi.fn((callbacks) => {
+      swCallbacks = callbacks
+      return mockUpdateSW
+    }),
+  }))
+  vi.doMock("../../package.json", () => ({
+    version: "1.2.3",
+  }))
+
+  return await import("./updateService")
+}
+
+function createMockLocalStorage() {
+  const store: Record<string, string> = {}
+  return {
+    getItem: vi.fn((key: string) => store[key] ?? null),
+    setItem: vi.fn((key: string, value: string) => {
+      store[key] = value
+    }),
+    removeItem: vi.fn((key: string) => {
+      delete store[key]
+    }),
+    clear: vi.fn(() => {
+      for (const key in store) delete store[key]
+    }),
+    get length() {
+      return Object.keys(store).length
+    },
+    key: vi.fn((i: number) => Object.keys(store)[i] ?? null),
+    _store: store,
+  }
+}
+
+// ============================================================================
+// Tests
+// ============================================================================
+
+describe("updateService", () => {
+  let mockLocalStorage: ReturnType<typeof createMockLocalStorage>
+
+  beforeEach(() => {
+    // Set up localStorage mock
+    mockLocalStorage = createMockLocalStorage()
+    Object.defineProperty(globalThis, "localStorage", {
+      value: mockLocalStorage,
+      writable: true,
+      configurable: true,
+    })
+
+    // Reset callbacks
+    swCallbacks = {}
+
+    // Reset window.__updateSW
+    delete window.__updateSW
+
+    // Mock import.meta.env
+    vi.stubEnv("DEV", false)
+
+    // Mock window.dispatchEvent
+    vi.spyOn(window, "dispatchEvent").mockImplementation(() => true)
+
+    // Mock window.location.reload
+    Object.defineProperty(window, "location", {
+      value: { reload: vi.fn() },
+      writable: true,
+      configurable: true,
+    })
+
+    // Mock caches API
+    Object.defineProperty(window, "caches", {
+      value: {
+        keys: vi.fn(() => Promise.resolve([])),
+        delete: vi.fn(() => Promise.resolve(true)),
+      },
+      writable: true,
+      configurable: true,
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+  })
+
+  // ==========================================================================
+  // getUpdateState
+  // ==========================================================================
+
+  describe("getUpdateState", () => {
+    it("should return initial state on fresh import", async () => {
+      const { getUpdateState } = await freshImport()
+      const state = getUpdateState()
+
+      expect(state.status).toBe("idle")
+      expect(state.currentVersion).toBe("1.2.3")
+      expect(state.needsRefresh).toBe(false)
+      expect(state.justUpdated).toBe(false)
+    })
+
+    it("should return a copy of state (not a reference)", async () => {
+      const { getUpdateState } = await freshImport()
+      const state1 = getUpdateState()
+      const state2 = getUpdateState()
+
+      expect(state1).toEqual(state2)
+      expect(state1).not.toBe(state2) // Different object references
+    })
+  })
+
+  // ==========================================================================
+  // handleLazyLoadError
+  // ==========================================================================
+
+  describe("handleLazyLoadError", () => {
+    it("should detect 'Loading chunk' errors as chunk errors", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const result = handleLazyLoadError(new Error("Loading chunk xyz failed"))
+
+      expect(result).toBe(true)
+      expect(window.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "update-error",
+        })
+      )
+    })
+
+    it("should detect 'Failed to fetch dynamically imported module' errors", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const result = handleLazyLoadError(
+        new Error(
+          "Failed to fetch dynamically imported module: /path/to/module.js"
+        )
+      )
+
+      expect(result).toBe(true)
+    })
+
+    it("should detect 'Unexpected token' errors as chunk errors", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const result = handleLazyLoadError(new Error("Unexpected token '<'"))
+
+      expect(result).toBe(true)
+    })
+
+    it("should detect 'Failed to import' errors", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const result = handleLazyLoadError(new Error("Failed to import module"))
+
+      expect(result).toBe(true)
+    })
+
+    it("should detect 'Failed to fetch' errors", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const result = handleLazyLoadError(new Error("Failed to fetch"))
+
+      expect(result).toBe(true)
+    })
+
+    it("should detect ChunkLoadError by name", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const error = new Error("some message")
+      error.name = "ChunkLoadError"
+      const result = handleLazyLoadError(error)
+
+      expect(result).toBe(true)
+    })
+
+    it("should return false for non-chunk errors", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const result = handleLazyLoadError(new Error("Something else went wrong"))
+
+      expect(result).toBe(false)
+    })
+
+    it("should return false for TypeError", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const result = handleLazyLoadError(
+        new TypeError("Cannot read property 'x' of null")
+      )
+
+      expect(result).toBe(false)
+    })
+
+    it("should handle non-Error objects gracefully", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const result = handleLazyLoadError("string error")
+
+      expect(result).toBe(false)
+    })
+
+    it("should handle null/undefined gracefully", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      expect(handleLazyLoadError(null)).toBe(false)
+      expect(handleLazyLoadError(undefined)).toBe(false)
+    })
+
+    it("should handle objects with message property", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const result = handleLazyLoadError({
+        message: "Loading chunk abc failed",
+      })
+
+      expect(result).toBe(true)
+    })
+
+    it("should update state to outdated when chunk error detected", async () => {
+      const { handleLazyLoadError, getUpdateState } = await freshImport()
+
+      handleLazyLoadError(new Error("Loading chunk xyz failed"))
+
+      const state = getUpdateState()
+      expect(state.status).toBe("outdated")
+      expect(state.needsRefresh).toBe(true)
+    })
+
+    it("should dispatch update-error event with outdated flag", async () => {
+      const { handleLazyLoadError, UPDATE_ERROR } = await freshImport()
+
+      handleLazyLoadError(new Error("Failed to fetch"))
+
+      expect(window.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: UPDATE_ERROR,
+          detail: expect.objectContaining({
+            outdated: true,
+            message: "App is outdated and needs to be updated",
+          }),
+        })
+      )
+    })
+  })
+
+  // ==========================================================================
+  // applyUpdate
+  // ==========================================================================
+
+  describe("applyUpdate", () => {
+    it("should call window.__updateSW when available", async () => {
+      const { applyUpdate } = await freshImport()
+      const mockSW = vi.fn()
+      window.__updateSW = mockSW
+
+      applyUpdate()
+
+      expect(mockSW).toHaveBeenCalled()
+    })
+
+    it("should set force-reload-lazy in localStorage", async () => {
+      const { applyUpdate } = await freshImport()
+      window.__updateSW = vi.fn()
+
+      applyUpdate()
+
+      expect(mockLocalStorage.setItem).toHaveBeenCalledWith(
+        "force-reload-lazy",
+        "true"
+      )
+    })
+
+    it("should fall back to window.location.reload when __updateSW is not available", async () => {
+      const { applyUpdate } = await freshImport()
+      delete window.__updateSW
+
+      applyUpdate()
+
+      expect(window.location.reload).toHaveBeenCalled()
+    })
+
+    it("should fall back to reload on error", async () => {
+      const { applyUpdate } = await freshImport()
+      window.__updateSW = vi.fn(() => {
+        throw new Error("SW error")
+      })
+
+      applyUpdate()
+
+      expect(window.location.reload).toHaveBeenCalled()
+    })
+  })
+
+  // ==========================================================================
+  // Event constants
+  // ==========================================================================
+
+  describe("event constants", () => {
+    it("should export UPDATE_READY constant", async () => {
+      const { UPDATE_READY } = await freshImport()
+      expect(UPDATE_READY).toBe("update-ready")
+    })
+
+    it("should export UPDATE_ERROR constant", async () => {
+      const { UPDATE_ERROR } = await freshImport()
+      expect(UPDATE_ERROR).toBe("update-error")
+    })
+  })
+
+  // ==========================================================================
+  // initUpdateService
+  // ==========================================================================
+
+  describe("initUpdateService", () => {
+    it("should save the current version to localStorage", async () => {
+      const { initUpdateService } = await freshImport()
+
+      initUpdateService()
+
+      expect(mockLocalStorage.setItem).toHaveBeenCalledWith(
+        "app-version",
+        "1.2.3"
+      )
+    })
+
+    it("should detect a version upgrade from stored version", async () => {
+      // Simulate stored version being older
+      mockLocalStorage._store["app-version"] = "1.1.0"
+
+      const { initUpdateService, getUpdateState } = await freshImport()
+
+      initUpdateService()
+
+      const state = getUpdateState()
+      expect(state.justUpdated).toBe(true)
+      expect(state.lastCheckedVersion).toBe("1.1.0")
+    })
+
+    it("should not flag justUpdated when version is the same", async () => {
+      mockLocalStorage._store["app-version"] = "1.2.3"
+
+      const { initUpdateService, getUpdateState } = await freshImport()
+
+      initUpdateService()
+
+      const state = getUpdateState()
+      expect(state.justUpdated).toBe(false)
+    })
+
+    it("should not flag justUpdated when stored version is newer (downgrade)", async () => {
+      mockLocalStorage._store["app-version"] = "2.0.0"
+
+      const { initUpdateService, getUpdateState } = await freshImport()
+
+      initUpdateService()
+
+      const state = getUpdateState()
+      expect(state.justUpdated).toBe(false)
+    })
+
+    it("should not flag justUpdated when no stored version exists", async () => {
+      const { initUpdateService, getUpdateState } = await freshImport()
+
+      initUpdateService()
+
+      const state = getUpdateState()
+      expect(state.justUpdated).toBe(false)
+    })
+
+    it("should ignore invalid stored version formats", async () => {
+      mockLocalStorage._store["app-version"] = "not-a-version"
+
+      const { initUpdateService, getUpdateState } = await freshImport()
+
+      initUpdateService()
+
+      const state = getUpdateState()
+      expect(state.justUpdated).toBe(false)
+    })
+
+    it("should return the updateSW function", async () => {
+      const { initUpdateService } = await freshImport()
+
+      const result = initUpdateService()
+
+      expect(result).toBeDefined()
+    })
+
+    it("should set up __updateSW on window", async () => {
+      const { initUpdateService } = await freshImport()
+
+      initUpdateService()
+
+      expect(typeof window.__updateSW).toBe("function")
+    })
+
+    it("should attempt to clear vite/workbox caches on version upgrade", async () => {
+      mockLocalStorage._store["app-version"] = "1.0.0"
+
+      const cacheKeys = ["vite-cache-v1", "workbox-precache", "other-cache"]
+      ;(window.caches.keys as ReturnType<typeof vi.fn>).mockResolvedValue(
+        cacheKeys
+      )
+
+      const { initUpdateService } = await freshImport()
+
+      initUpdateService()
+
+      // Wait for the async cache clearing
+      await vi.waitFor(() => {
+        expect(window.caches.keys).toHaveBeenCalled()
+      })
+    })
+
+    it("should handle registerSW onNeedRefresh callback", async () => {
+      const { initUpdateService, getUpdateState, UPDATE_READY } =
+        await freshImport()
+
+      initUpdateService()
+
+      // Trigger the onNeedRefresh callback
+      swCallbacks.onNeedRefresh?.()
+
+      const state = getUpdateState()
+      expect(state.status).toBe("update-ready")
+      expect(state.needsRefresh).toBe(true)
+      expect(window.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: UPDATE_READY })
+      )
+    })
+
+    it("should handle registerSW onRegisterError callback", async () => {
+      const { initUpdateService, getUpdateState, UPDATE_ERROR } =
+        await freshImport()
+
+      initUpdateService()
+
+      // Trigger the onRegisterError callback
+      swCallbacks.onRegisterError?.(new Error("Registration failed"))
+
+      const state = getUpdateState()
+      expect(state.status).toBe("update-error")
+      expect(window.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: UPDATE_ERROR })
+      )
+    })
+
+    it("should handle registerSW onRegistered with undefined registration", async () => {
+      const { initUpdateService } = await freshImport()
+
+      initUpdateService()
+
+      // Should not throw when registration is undefined
+      expect(() => swCallbacks.onRegistered?.(undefined)).not.toThrow()
+    })
+
+    it("should set up periodic update checks on successful registration", async () => {
+      vi.useFakeTimers()
+
+      const mockRegistration = {
+        update: vi.fn(() => Promise.resolve()),
+        installing: null,
+        waiting: null,
+        active: null,
+        scope: "",
+        updateViaCache: "imports" as ServiceWorkerUpdateViaCache,
+        onupdatefound: null,
+        navigationPreload: {} as NavigationPreloadManager,
+        pushManager: {} as PushManager,
+        getNotifications: vi.fn(),
+        showNotification: vi.fn(),
+        unregister: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      } as unknown as ServiceWorkerRegistration
+
+      const { initUpdateService } = await freshImport()
+
+      initUpdateService()
+      swCallbacks.onRegistered?.(mockRegistration)
+
+      // Initial check should have been called
+      expect(mockRegistration.update).toHaveBeenCalledTimes(1)
+
+      vi.useRealTimers()
+    })
+
+    it("should handle localStorage failures gracefully during init", async () => {
+      // Make localStorage throw
+      mockLocalStorage.getItem.mockImplementation(() => {
+        throw new Error("localStorage disabled")
+      })
+      mockLocalStorage.setItem.mockImplementation(() => {
+        throw new Error("localStorage disabled")
+      })
+
+      const { initUpdateService } = await freshImport()
+
+      // Should not throw
+      expect(() => initUpdateService()).not.toThrow()
+    })
+
+    it("should return null if initialization completely fails", async () => {
+      // Force registerSW to throw inside initUpdateService
+      vi.resetModules()
+      vi.doMock("virtual:pwa-register", () => ({
+        registerSW: vi.fn(() => {
+          throw new Error("Fatal SW error")
+        }),
+      }))
+      vi.doMock("../../package.json", () => ({ version: "1.2.3" }))
+
+      const mod = await import("./updateService")
+      const result = mod.initUpdateService()
+
+      expect(result).toBeNull()
+    })
+  })
+
+  // ==========================================================================
+  // Version upgrade detection with various patterns
+  // ==========================================================================
+
+  describe("version upgrade detection", () => {
+    it("should detect major version upgrade (1.x.x → 2.x.x)", async () => {
+      mockLocalStorage._store["app-version"] = "1.0.0"
+
+      vi.doMock("../../package.json", () => ({ version: "2.0.0" }))
+      vi.doMock("virtual:pwa-register", () => ({
+        registerSW: vi.fn((callbacks) => {
+          swCallbacks = callbacks
+          return mockUpdateSW
+        }),
+      }))
+
+      vi.resetModules()
+      const { initUpdateService, getUpdateState } =
+        await import("./updateService")
+
+      initUpdateService()
+
+      expect(getUpdateState().justUpdated).toBe(true)
+    })
+
+    it("should detect minor version upgrade (1.1.x → 1.2.x)", async () => {
+      mockLocalStorage._store["app-version"] = "1.1.0"
+
+      vi.doMock("../../package.json", () => ({ version: "1.2.0" }))
+      vi.doMock("virtual:pwa-register", () => ({
+        registerSW: vi.fn((callbacks) => {
+          swCallbacks = callbacks
+          return mockUpdateSW
+        }),
+      }))
+
+      vi.resetModules()
+      const { initUpdateService, getUpdateState } =
+        await import("./updateService")
+
+      initUpdateService()
+
+      expect(getUpdateState().justUpdated).toBe(true)
+    })
+
+    it("should detect patch version upgrade (1.2.2 → 1.2.3)", async () => {
+      mockLocalStorage._store["app-version"] = "1.2.2"
+
+      const { initUpdateService, getUpdateState } = await freshImport()
+
+      initUpdateService()
+
+      expect(getUpdateState().justUpdated).toBe(true)
+      expect(getUpdateState().lastCheckedVersion).toBe("1.2.2")
+    })
+  })
+
+  // ==========================================================================
+  // window.__updateSW behavior
+  // ==========================================================================
+
+  describe("window.__updateSW", () => {
+    it("should set force-reload-lazy flag when called", async () => {
+      const { initUpdateService } = await freshImport()
+      initUpdateService()
+
+      window.__updateSW?.()
+
+      expect(mockLocalStorage.setItem).toHaveBeenCalledWith(
+        "force-reload-lazy",
+        "true"
+      )
+    })
+
+    it("should call the updateSW callback with true", async () => {
+      const { initUpdateService } = await freshImport()
+      initUpdateService()
+
+      window.__updateSW?.()
+
+      expect(mockUpdateSW).toHaveBeenCalledWith(true)
+    })
+
+    it("should schedule a page reload", async () => {
+      vi.useFakeTimers()
+
+      const { initUpdateService } = await freshImport()
+      initUpdateService()
+
+      window.__updateSW?.()
+
+      // Advance past RELOAD_DELAY_MS (500ms)
+      vi.advanceTimersByTime(600)
+
+      expect(window.location.reload).toHaveBeenCalled()
+
+      vi.useRealTimers()
+    })
+
+    it("should fall back to reload if updateSW throws", async () => {
+      mockUpdateSW.mockImplementation(() => {
+        throw new Error("SW activation failed")
+      })
+
+      const { initUpdateService } = await freshImport()
+      initUpdateService()
+
+      window.__updateSW?.()
+
+      expect(window.location.reload).toHaveBeenCalled()
+    })
+  })
+
+  // ==========================================================================
+  // handleLazyLoadError edge cases
+  // ==========================================================================
+
+  describe("handleLazyLoadError edge cases", () => {
+    it("should include error message in dispatched event detail", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      handleLazyLoadError(new Error("Loading chunk 42 failed"))
+
+      expect(window.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          detail: expect.objectContaining({
+            error: "Loading chunk 42 failed",
+            outdated: true,
+          }),
+        })
+      )
+    })
+
+    it("should handle error object with only name (ChunkLoadError)", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const error = { name: "ChunkLoadError" }
+      const result = handleLazyLoadError(error)
+
+      expect(result).toBe(true)
+    })
+
+    it("should not detect errors with partial matches in wrong position", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      // "chunk" alone shouldn't match since patterns check specific phrases
+      const result = handleLazyLoadError(new Error("Some chunk of data"))
+
+      expect(result).toBe(false)
+    })
+
+    it("should handle empty error message", async () => {
+      const { handleLazyLoadError } = await freshImport()
+
+      const result = handleLazyLoadError(new Error(""))
+
+      expect(result).toBe(false)
+    })
+
+    it("should handle error with all chunk patterns combined", async () => {
+      // Verify initial freshImport works (used for baseline)
+      const mod = await freshImport()
+      expect(mod.handleLazyLoadError).toBeDefined()
+
+      // Testing each pattern is individually detected
+      const patterns = [
+        "Loading chunk abc failed",
+        "Failed to fetch dynamically imported module",
+        "Unexpected token in module",
+        "Failed to import",
+        "Failed to fetch",
+      ]
+
+      for (const pattern of patterns) {
+        vi.resetModules()
+        vi.doMock("virtual:pwa-register", () => ({
+          registerSW: vi.fn((cb) => {
+            swCallbacks = cb
+            return mockUpdateSW
+          }),
+        }))
+        vi.doMock("../../package.json", () => ({ version: "1.2.3" }))
+
+        const mod = await import("./updateService")
+        const result = mod.handleLazyLoadError(new Error(pattern))
+        expect(result).toBe(true)
+      }
+    })
+  })
+
+  // ==========================================================================
+  // State isolation between operations
+  // ==========================================================================
+
+  describe("state management", () => {
+    it("should update state after handleLazyLoadError then reflect in getUpdateState", async () => {
+      const { handleLazyLoadError, getUpdateState } = await freshImport()
+
+      // Initially idle
+      expect(getUpdateState().status).toBe("idle")
+
+      // Trigger chunk error
+      handleLazyLoadError(new Error("Loading chunk xyz failed"))
+
+      // State should now be outdated
+      const state = getUpdateState()
+      expect(state.status).toBe("outdated")
+      expect(state.needsRefresh).toBe(true)
+    })
+
+    it("should reflect onNeedRefresh in getUpdateState", async () => {
+      const { initUpdateService, getUpdateState } = await freshImport()
+
+      initUpdateService()
+
+      expect(getUpdateState().status).toBe("idle")
+
+      swCallbacks.onNeedRefresh?.()
+
+      expect(getUpdateState().status).toBe("update-ready")
+      expect(getUpdateState().needsRefresh).toBe(true)
+    })
+
+    it("should reflect onRegisterError in getUpdateState", async () => {
+      const { initUpdateService, getUpdateState } = await freshImport()
+
+      initUpdateService()
+      swCallbacks.onRegisterError?.(new Error("SW failed"))
+
+      expect(getUpdateState().status).toBe("update-error")
+    })
+  })
+})
