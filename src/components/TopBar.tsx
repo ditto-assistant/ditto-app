@@ -95,16 +95,16 @@ const TopBar: Component = () => {
             tooltip={
               isWidescreen()
                 ? leftSidebarOpen()
-                  ? "Close Settings"
-                  : "Open Settings"
+                  ? "Close Side Panel"
+                  : "Open Side Panel"
                 : "Settings"
             }
             onClick={handleSettingsClick}
             ariaLabel={
               isWidescreen()
                 ? leftSidebarOpen()
-                  ? "Close settings sidebar"
-                  : "Open settings sidebar"
+                  ? "Close side panel"
+                  : "Open side panel"
                 : "Open settings"
             }
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
@@ -116,13 +116,16 @@ const TopBar: Component = () => {
                 : undefined
             }
           />
-          <TopBarIconButton
-            icon={Briefcase}
-            tooltip="Artifacts"
-            onClick={handleArtifactsClick}
-            ariaLabel="Open artifacts hub"
-            iconClass="h-5 w-5 text-black dark:text-blue-400 group-hover:text-gray-800 dark:group-hover:text-blue-300 transition-colors"
-          />
+          {/* Artifacts button - only shown on mobile/tablet, moved to left sidebar on widescreen */}
+          <Show when={!isWidescreen()}>
+            <TopBarIconButton
+              icon={Briefcase}
+              tooltip="Artifacts"
+              onClick={handleArtifactsClick}
+              ariaLabel="Open artifacts hub"
+              iconClass="h-5 w-5 text-black dark:text-blue-400 group-hover:text-gray-800 dark:group-hover:text-blue-300 transition-colors"
+            />
+          </Show>
         </TopBarButtonGroup>
 
         {/* Center - Logo (always visible, audio controls moved to bottom overlay) */}

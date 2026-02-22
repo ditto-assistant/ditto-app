@@ -337,7 +337,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
           {/* Left Sidebar - Settings */}
           <aside
             ref={leftSidebarRef}
-            aria-label="Settings"
+            aria-label="Side panel"
             class={cn(
               "widescreen-left-sidebar",
               !leftSidebarOpen() && "widescreen-left-sidebar-collapsed"
@@ -380,7 +380,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                   triggerHaptic(HapticPattern.Light)
                   toggleLeftCollapse()
                 }}
-                aria-label="Collapse settings sidebar"
+                aria-label="Collapse side panel"
               >
                 <ChevronLeft class="h-4 w-4" />
               </button>
