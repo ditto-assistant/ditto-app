@@ -75,7 +75,7 @@ import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo } from "@/lib/platform"
-import { cn, devLog, validateFileSizeCallback } from "@/lib/utils"
+import { cn, validateFileSizeCallback } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import type { AudioMimeType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
@@ -200,7 +200,6 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleStopGeneration = () => {
     if (isWaitingForResponse()) {
-      devLog("🛑 [SendMessage] Stopping response generation")
       cancelPrompt()
       const restoredData = rollbackOptimisticMessage()
       if (restoredData) {
@@ -328,12 +327,6 @@ export default function SendMessage(props: SendMessageProps) {
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
     if (isWaitingForResponse()) return
-    if (import.meta.env.DEV) {
-      console.log(
-        "🚀 [SendMessage] Submit triggered, message length:",
-        message().length
-      )
-    }
     if (
       message() === "" &&
       images().length === 0 &&
@@ -414,19 +407,10 @@ export default function SendMessage(props: SendMessageProps) {
         }))
       )
 
-      if (import.meta.env.DEV) {
-        console.log("🚀 [SendMessage] Creating optimistic message")
-      }
       addOptimisticMessage(optimisticInput)
 
       // Build input array per backend types.Content
       const input: PromptV2Content[] = []
-      if (import.meta.env.DEV) {
-        console.log(
-          "📝 [SendMessage] Building input, message length:",
-          messageText.trim().length
-        )
-      }
       if (messageText.trim().length > 0) {
         input.push({ type: "text", content: messageText })
       } else if (hasAttachments) {
@@ -455,20 +439,10 @@ export default function SendMessage(props: SendMessageProps) {
         input,
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
-          if (import.meta.env.DEV) {
-            console.log("🚀 [SendMessage] Pair ID received")
-          }
           finalizeOptimisticMessage(id)
         },
         onImagePartial: setImagePartial,
         onImageCompleted: (toolCallId, url, title) => {
-          if (import.meta.env.DEV) {
-            console.log("🖼️ [SendMessage] Image completed", {
-              toolCallId,
-              url,
-              title,
-            })
-          }
           setImageCompleted(toolCallId, url, title)
         },
         onToolCalls: addToolCalls,
@@ -487,41 +461,21 @@ export default function SendMessage(props: SendMessageProps) {
           }
         },
         onToolCallCompleted: (id, name) => {
-          if (import.meta.env.DEV) {
-            console.log("✅ [SendMessage] Tool call completed", { id, name })
-          }
           addToolCallCompleted(id, name)
         },
         onToolResult: (toolResult) => {
-          if (import.meta.env.DEV) {
-            console.log("📊 [SendMessage] Tool result received", {
-              id: toolResult.id,
-            })
-          }
           addToolResult(toolResult)
         },
         onReasoningContent: (content) => {
           addReasoningContent(content)
         },
         onReasoningComplete: () => {
-          if (import.meta.env.DEV) {
-            console.log("✅ [SendMessage] Reasoning complete")
-          }
           setReasoningComplete()
         },
         onSeedMemories: (seedMemories) => {
-          if (import.meta.env.DEV) {
-            console.log("🌱 [SendMessage] Seed memories received", {
-              count: seedMemories.memories?.length || 0,
-            })
-          }
           addSeedMemories(seedMemories)
         },
       })
-
-      if (import.meta.env.DEV) {
-        console.log("✅ [SendMessage] Prompt completed successfully")
-      }
 
       // Immediately reset waiting state when prompt completes
       setIsLocalStreamActive(false)
@@ -545,9 +499,6 @@ export default function SendMessage(props: SendMessageProps) {
         (error.message === "Request cancelled" ||
           error.message.includes("context canceled"))
       ) {
-        if (import.meta.env.DEV) {
-          console.log("⏹️ [SendMessage] Prompt was cancelled by user")
-        }
         // Cancellation is handled by handleStopGeneration, don't reset state here
       } else {
         console.error("❌ [SendMessage] Error in prompt:", error)
