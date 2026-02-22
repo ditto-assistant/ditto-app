@@ -4,16 +4,11 @@ import { Result } from "@/types/common"
 
 // --- Schemas ---
 
-export const MCPServerTransportSchema = z.enum(["sse", "stdio"])
+export const MCPServerTransportSchema = z.enum(["sse"])
 
 export const MCPServerConfigSchema = z.object({
-  // SSE transport fields
   url: z.string().optional(),
   headers: z.record(z.string(), z.string()).optional(),
-  // Stdio transport fields
-  command: z.string().optional(),
-  args: z.array(z.string()).optional(),
-  env: z.array(z.string()).optional(),
 })
 
 export const MCPServerSchema = z.object({
