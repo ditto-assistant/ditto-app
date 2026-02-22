@@ -13,12 +13,32 @@ import { toast } from "sonner-solid"
 import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { getMemoryById } from "@/api/memories"
-import { queryKeys } from "@/lib/queryKeys"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { useAuth } from "./useAuth"
 import { ModalId, useModal } from "./useModal"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
+
+// Query keys for memory network cache management (inlined, no centralized factory needed)
+export const MEMORY_NETWORK_KEYS = {
+  all: ["memoryNetwork"] as const,
+  memories: (memoryId: string) =>
+    ["memoryNetwork", "memories", memoryId] as const,
+  pairDetails: (pairIds: string[]) =>
+    ["memoryNetwork", "pairDetails", ...pairIds.sort()] as const,
+}
+
+/** Collect all pair IDs from root + children tree via DFS */
+export function collectPairIds(root: Memory, children: Memory[]): string[] {
+  const ids = new Set<string>()
+  ids.add(root.id)
+  const dfs = (m: Memory) => {
+    ids.add(m.id)
+    if (m.children) m.children.forEach(dfs)
+  }
+  children.forEach(dfs)
+  return Array.from(ids)
+}
 
 interface MemoryNetworkContextType {
   // Read-only accessors derived from queries
@@ -58,23 +78,12 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
   // Directly controlled by showMemoryNetwork (opens) and DesktopLayout (closes)
   const [sidebarOpen, setSidebarOpen] = createSignal(true)
 
-  function collectPairIds(root: Memory, children: Memory[]): string[] {
-    const ids = new Set<string>()
-    ids.add(root.id)
-    const dfs = (m: Memory) => {
-      ids.add(m.id)
-      if (m.children) m.children.forEach(dfs)
-    }
-    children.forEach(dfs)
-    return Array.from(ids)
-  }
-
   // Primary query: Fetch memories for a given root memory
   const memoriesQuery = useQuery<
     { memories: Memory[]; pairIds: string[] },
     Error
   >(() => ({
-    queryKey: queryKeys.memoryNetwork.memories(currentRootMemory()?.id ?? ""),
+    queryKey: MEMORY_NETWORK_KEYS.memories(currentRootMemory()?.id ?? ""),
     queryFn: async () => {
       const rootMemory = currentRootMemory()
       if (!rootMemory || !user()?.uid) {
@@ -96,7 +105,7 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
     Record<string, ComprehensivePairDetails>,
     Error
   >(() => ({
-    queryKey: queryKeys.memoryNetwork.pairDetails(
+    queryKey: MEMORY_NETWORK_KEYS.pairDetails(
       memoriesQuery.data?.pairIds ?? []
     ),
     queryFn: async () => {
@@ -192,14 +201,14 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
 
     // Invalidate the memory network cache to force refetch
     queryClient.invalidateQueries({
-      queryKey: queryKeys.memoryNetwork.all,
+      queryKey: MEMORY_NETWORK_KEYS.all,
     })
   }
 
   // Refetch function for manual cache invalidation
   const refetch = () => {
     queryClient.invalidateQueries({
-      queryKey: queryKeys.memoryNetwork.all,
+      queryKey: MEMORY_NETWORK_KEYS.all,
     })
   }
 
