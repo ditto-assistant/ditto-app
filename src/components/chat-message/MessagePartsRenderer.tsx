@@ -4,6 +4,7 @@ import {
   Brain,
   ChevronDown,
   ChevronRight,
+  Database,
   FileText,
   Globe,
   Image as ImageIcon,
@@ -63,6 +64,11 @@ const TOOL_META: Record<
     icon: BookOpen,
     activeLabel: "Searching memories in subjects...",
     doneLabel: "Searched memories in subjects",
+  },
+  fetch_memories: {
+    icon: Database,
+    activeLabel: "Fetching memories...",
+    doneLabel: "Fetched memories",
   },
   read_links: {
     icon: Link,
@@ -501,6 +507,70 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 }}
               </For>
             </div>
+          )
+        }
+
+        // Handle flat memory list for fetch_memories: {memories: [{id, timestamp, user, ditto, summary}]}
+        if (parsedOutput.memories && Array.isArray(parsedOutput.memories)) {
+          const getMemoriesOpen = () =>
+            collapsedStates()[toolResultKey] ?? false
+          const memoryCount = parsedOutput.memories.length
+
+          return (
+            <Collapsible
+              open={getMemoriesOpen()}
+              onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
+            >
+              <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
+                <CollapsibleTrigger asChild>
+                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
+                    <BookOpen
+                      size={16}
+                      class="text-green-600 dark:text-green-400"
+                    />
+                    <div class="flex-1 text-left">
+                      <div class="text-sm font-medium text-green-700 dark:text-green-300">
+                        Fetched Memories
+                      </div>
+                      <div class="text-xs text-muted-foreground">
+                        {memoryCount}{" "}
+                        {memoryCount === 1 ? "memory" : "memories"}
+                      </div>
+                    </div>
+                    <Show
+                      when={getMemoriesOpen()}
+                      fallback={
+                        <ChevronRight
+                          size={16}
+                          class="text-green-600 dark:text-green-400"
+                        />
+                      }
+                    >
+                      <ChevronDown
+                        size={16}
+                        class="text-green-600 dark:text-green-400"
+                      />
+                    </Show>
+                  </div>
+                </CollapsibleTrigger>
+                <CollapsibleContent class="px-3 pb-3">
+                  <div class="space-y-2">
+                    <For each={parsedOutput.memories}>
+                      {(mem: any) => (
+                        <MemoryResultCard
+                          result={{
+                            id: mem.id,
+                            prompt: mem.user || mem.summary || mem.preview,
+                            timestamp: mem.timestamp,
+                          }}
+                          type="memory"
+                        />
+                      )}
+                    </For>
+                  </div>
+                </CollapsibleContent>
+              </div>
+            </Collapsible>
           )
         }
 

@@ -137,38 +137,3 @@ export async function deleteGoal(goalId: number): Promise<void> {
     { method: "DELETE" }
   )
 }
-
-// ============================================================================
-// LLM context helpers
-// ============================================================================
-
-/**
- * Returns the top N active goals as a formatted string for LLM context injection.
- * Returns empty string if no active goals exist.
- *
- * NOTE: This is called synchronously in SendMessage. Goals are pre-fetched by
- * the useGoals hook and cached in the TanStack Query cache. This function reads
- * from a module-level cache populated by useGoals / refreshGoalsCache().
- *
- * Used by SendMessage to pipe user goals into each conversation turn,
- * so Ditto can reference and support them when relevant.
- */
-let _cachedActiveGoals: Goal[] = []
-
-/**
- * Update the in-memory goals cache. Called by useGoals whenever fresh data arrives.
- * This enables synchronous access to goals at prompt time.
- */
-export function refreshGoalsCache(goals: Goal[]): void {
-  _cachedActiveGoals = goals
-    .filter((g) => !g.completed)
-    .sort((a, b) => a.priority - b.priority)
-    .slice(0, MAX_GOALS)
-}
-
-export function getGoalsContext(maxGoals = MAX_GOALS): string {
-  const active = _cachedActiveGoals.slice(0, maxGoals)
-  if (active.length === 0) return ""
-  const list = active.map((g, i) => `${i + 1}. ${g.text}`).join("\n")
-  return `User's current goals (remind them when relevant):\n${list}`
-}
