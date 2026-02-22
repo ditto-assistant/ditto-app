@@ -31,7 +31,9 @@ vi.mock("./platform", () => ({
 vi.mock("@/lib/firebase", () => ({ auth }))
 
 // Replace global fetch with our mock
-globalThis.fetch = mockFetch
+// Add `preconnect` stub to satisfy `typeof fetch` (required by newer DOM types)
+mockFetch.preconnect = vi.fn()
+globalThis.fetch = mockFetch as typeof fetch
 
 import { fetchWithDittoHeaders, waitForAuthReady } from "./fetch"
 
