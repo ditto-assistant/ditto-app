@@ -6,6 +6,7 @@ import {
   ExternalLink,
   KeyRound,
   LogOut,
+  Server,
   MemoryStick,
   Moon,
   Palette,
@@ -350,7 +351,17 @@ const SettingsSidebarContent: Component = () => {
                 size="sm"
                 class="w-full"
               >
+                <KeyRound class="h-4 w-4" />
                 Manage API Keys
+              </Button>
+              <Button
+                onClick={() => openSettingsModal("mcp-servers")}
+                size="sm"
+                variant="outline"
+                class="w-full"
+              >
+                <Server class="h-4 w-4" />
+                Manage MCP Servers
               </Button>
             </div>
           </Show>
