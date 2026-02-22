@@ -54,6 +54,13 @@
   text-decoration: none;
 }
 
+/* Focus styles for keyboard navigation (memory links) */
+.markdown-content button.memory-link-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-color: var(--text-link);
+}
+
 .markdown-content a.memory-link .memory-link-icon,
 .markdown-content button.memory-link .memory-link-icon,
 .markdown-content button.memory-link-button .memory-link-icon {
@@ -123,6 +130,13 @@
   border-color: #0d9488;
   opacity: 1;
   text-decoration: none;
+}
+
+/* Focus styles for keyboard navigation (subject links) */
+.markdown-content button.subject-link-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-color: #0d9488;
 }
 
 .markdown-content button.subject-link-button .subject-link-icon {
