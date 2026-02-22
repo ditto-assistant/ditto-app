@@ -567,7 +567,10 @@ export const LibraryContent: Component = () => {
                       return (
                         <div
                           class="group relative p-5 border border-border rounded-xl hover:border-primary/50 transition-all bg-gradient-to-br from-card to-card/50 hover:shadow-md backdrop-blur-sm cursor-pointer"
-                          onClick={() => setSelectedBookmark(bookmark)}
+                          onClick={() => {
+                            setConfirmDeleteBookmarkId(null)
+                            setSelectedBookmark(bookmark)
+                          }}
                         >
                           {/* Action Buttons */}
                           <div class="absolute top-3 right-3 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -577,6 +580,7 @@ export const LibraryContent: Component = () => {
                               class="h-7 w-7 p-0 hover:bg-primary/10 hover:text-primary"
                               onClick={(e) => {
                                 e.stopPropagation()
+                                setConfirmDeleteBookmarkId(null)
                                 setSelectedBookmark(bookmark)
                               }}
                               title="View details"
@@ -804,8 +808,8 @@ export const LibraryContent: Component = () => {
                     >
                       <Button
                         variant="destructive"
-                        onClick={() => {
-                          handleDeleteBookmark(bookmark().id)
+                        onClick={async () => {
+                          await handleDeleteBookmark(bookmark().id)
                           setSelectedBookmark(null)
                         }}
                         disabled={deleteBookmark.isPending}
