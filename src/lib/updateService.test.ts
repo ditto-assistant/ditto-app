@@ -90,7 +90,7 @@ describe("updateService", () => {
     delete window.__updateSW
 
     // Mock import.meta.env
-    vi.stubEnv("DEV", "")
+    vi.stubEnv("DEV", false)
 
     // Mock window.dispatchEvent
     vi.spyOn(window, "dispatchEvent").mockImplementation(() => true)
@@ -165,7 +165,9 @@ describe("updateService", () => {
       const { handleLazyLoadError } = await freshImport()
 
       const result = handleLazyLoadError(
-        new Error("Failed to fetch dynamically imported module: /path/to/module.js")
+        new Error(
+          "Failed to fetch dynamically imported module: /path/to/module.js"
+        )
       )
 
       expect(result).toBe(true)
@@ -216,7 +218,9 @@ describe("updateService", () => {
     it("should return false for TypeError", async () => {
       const { handleLazyLoadError } = await freshImport()
 
-      const result = handleLazyLoadError(new TypeError("Cannot read property 'x' of null"))
+      const result = handleLazyLoadError(
+        new TypeError("Cannot read property 'x' of null")
+      )
 
       expect(result).toBe(false)
     })
@@ -239,7 +243,9 @@ describe("updateService", () => {
     it("should handle objects with message property", async () => {
       const { handleLazyLoadError } = await freshImport()
 
-      const result = handleLazyLoadError({ message: "Loading chunk abc failed" })
+      const result = handleLazyLoadError({
+        message: "Loading chunk abc failed",
+      })
 
       expect(result).toBe(true)
     })
@@ -563,9 +569,8 @@ describe("updateService", () => {
       }))
 
       vi.resetModules()
-      const { initUpdateService, getUpdateState } = await import(
-        "./updateService"
-      )
+      const { initUpdateService, getUpdateState } =
+        await import("./updateService")
 
       initUpdateService()
 
@@ -584,9 +589,8 @@ describe("updateService", () => {
       }))
 
       vi.resetModules()
-      const { initUpdateService, getUpdateState } = await import(
-        "./updateService"
-      )
+      const { initUpdateService, getUpdateState } =
+        await import("./updateService")
 
       initUpdateService()
 
