@@ -7,7 +7,6 @@ import {
   type JSX,
   Match,
   on,
-  onMount,
   Show,
   Switch,
 } from "solid-js"
@@ -212,11 +211,6 @@ const STARTER_PROMPTS = [
 
 const OnboardingEmptyState: Component = () => {
   const compose = useComposeContext()
-
-  // Track when onboarding screen is displayed (fires once per mount)
-  onMount(() => {
-    track("onboarding_viewed")
-  })
 
   const handleStarterClick = (label: string, prompt: string) => {
     if (compose.isWaitingForResponse()) return
