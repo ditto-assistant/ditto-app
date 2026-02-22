@@ -7,6 +7,7 @@ import {
   type JSX,
   Match,
   on,
+  onMount,
   Show,
   Switch,
 } from "solid-js"
@@ -22,6 +23,7 @@ import {
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
+import { track } from "@/lib/analytics"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -211,8 +213,14 @@ const STARTER_PROMPTS = [
 const OnboardingEmptyState: Component = () => {
   const compose = useComposeContext()
 
-  const handleStarterClick = (prompt: string) => {
+  // Track when onboarding screen is displayed (fires once per mount)
+  onMount(() => {
+    track("onboarding_viewed")
+  })
+
+  const handleStarterClick = (label: string, prompt: string) => {
     if (compose.isWaitingForResponse()) return
+    track("onboarding_starter_click", { label })
     compose.setMessage(prompt)
     compose.handleSubmit()
   }
@@ -240,7 +248,7 @@ const OnboardingEmptyState: Component = () => {
               <button
                 class="onboarding-starter-btn"
                 role="listitem"
-                onClick={() => handleStarterClick(item.prompt)}
+                onClick={() => handleStarterClick(item.label, item.prompt)}
                 type="button"
               >
                 {item.label}

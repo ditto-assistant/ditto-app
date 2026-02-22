@@ -13,6 +13,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
+import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 
@@ -63,6 +64,10 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
       const success = await acceptTOS(tosService.tos.id)
 
       if (success) {
+        track("tos_accepted", {
+          new_account: props.isNewAccount ? "true" : "false",
+        })
+
         if (props.isNewAccount) {
           // Set hasSeenTOS in localStorage when accepting during account creation
           localStorage.setItem("hasSeenTOS", "true")
@@ -84,6 +89,10 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   }
 
   const handleDecline = async () => {
+    track("tos_declined", {
+      new_account: props.isNewAccount ? "true" : "false",
+    })
+
     if (props.isNewAccount) {
       showConfirmationDialog({
         title: "Delete Account",

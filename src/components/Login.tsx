@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
+import { track } from "@/lib/analytics"
 import { SiGoogle } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
 
@@ -106,6 +107,7 @@ const Login = () => {
 
       // Store user ID for session
       localStorage.setItem("userID", user.uid)
+      track("login", { method: "email" })
       // The navigation will be handled by the createEffect hook
     } catch (error) {
       console.error("Error signing in:", error)
@@ -168,14 +170,17 @@ const Login = () => {
 
       // If it's a new user, show TOS before proceeding
       if (isNewUser) {
+        track("signup_completed", { method: "google" })
         setIsNewGoogleUser(true)
         setShowTOS(true)
         return
       }
 
+      track("login", { method: "google" })
       navigate(redirectTo())
     } catch (error) {
       console.error("Error signing in with Google:", error)
+      track("login_failed", { method: "google" })
       toast.error("Error signing in with Google. Please try again.")
     }
   }
@@ -305,11 +310,15 @@ const Login = () => {
         // Continue with the flow even if backend save fails
       }
 
+      // Track successful email signup
+      track("signup_completed", { method: "email" })
+
       // Now show TOS - user.uid will be available since account is created
       setShowTOS(true)
       setIsViewingTOS(false)
     } catch (error) {
       console.error("Error creating account:", error)
+      track("signup_failed", { method: "email" })
 
       // Handle specific Firebase auth errors
       if (!(error instanceof FirebaseError)) {
