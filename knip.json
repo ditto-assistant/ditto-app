@@ -7,7 +7,8 @@
     "src/components/ui/**",
     "src/lib/fetch-event-source/**"
   ],
-  "ignoreDependencies": ["tw-animate-css", "vite-env"],
+  "ignoreDependencies": ["tw-animate-css", "vite-env", "oxfmt", "oxlint"],
+  "ignoreBinaries": ["oxfmt", "oxlint"],
   "rules": {
     "files": "error",
     "dependencies": "error",
