@@ -52,6 +52,7 @@ None
 **Impact**: Screen reader users will not be notified of available updates. The notification appears visually but has no programmatic announcement.
 
 **Recommendations**:
+
 - Add `role="alertdialog"` or `role="alert"` to the container
 - Add `aria-live="polite"` (or `assertive` for critical updates)
 - Add `aria-label` describing the notification purpose
@@ -72,6 +73,7 @@ const handleDismiss = () => {
 ```
 
 The update state still exists (`needsRefresh: true`), but:
+
 1. There's no snooze timer to re-show the notification
 2. There's no indicator in the UI that an update is pending
 3. The next opportunity is page visibility change or periodic 5-minute check (which triggers a new SW check, not a re-show of existing notification)
@@ -79,6 +81,7 @@ The update state still exists (`needsRefresh: true`), but:
 **Impact**: Users may indefinitely defer critical updates, potentially leading to chunk loading errors later as cached assets become stale.
 
 **Recommendations**:
+
 - Add a subtle persistent indicator (badge on settings icon) when update is available but dismissed
 - Implement a snooze mechanism (re-show after 1 hour or on next session)
 - Store dismiss timestamp and re-prompt after reasonable interval
@@ -92,6 +95,7 @@ The update state still exists (`needsRefresh: true`), but:
 **Issue**: Both files have logic to show the What's New modal after an update, creating potential double-trigger scenarios.
 
 In `useWhatsNew.tsx` (lines 83-98):
+
 ```tsx
 createEffect(() => {
   const updateState = getUpdateState()
@@ -106,6 +110,7 @@ createEffect(() => {
 ```
 
 In `HomeScreen.tsx` (lines 69-103):
+
 ```tsx
 createEffect(() => {
   const forceReloadLazy = localStorage.getItem("force-reload-lazy") === "true"
@@ -122,6 +127,7 @@ createEffect(() => {
 **Impact**: Under certain timing conditions, both paths could attempt to open the modal, though the dismissed version tracking likely prevents duplicate displays.
 
 **Recommendations**:
+
 - Consolidate update-triggered What's New logic to a single location
 - Add explicit mutex/flag to prevent concurrent modal open attempts
 
@@ -134,10 +140,7 @@ createEffect(() => {
 ```tsx
 // Lines 61-66
 if (currentState.currentVersion) {
-  localStorage.setItem(
-    "show-whats-new-version",
-    currentState.currentVersion
-  )
+  localStorage.setItem("show-whats-new-version", currentState.currentVersion)
 }
 ```
 
@@ -146,6 +149,7 @@ Meanwhile, `updateService.ts` has a proper `safeLocalStorage` helper (lines 108-
 **Impact**: In Safari private browsing or when storage quota is exceeded, this could throw and prevent the update from being applied.
 
 **Recommendations**:
+
 - Use the existing `safeLocalStorage` helper from updateService
 - Or wrap in try-catch with fallback behavior
 
@@ -154,6 +158,7 @@ Meanwhile, `updateService.ts` has a proper `safeLocalStorage` helper (lines 108-
 **File**: `/Users/peyton/code/ditto/ditto-app/vite.config.ts` and `/Users/peyton/code/ditto/ditto-app/src/lib/updateService.ts`
 
 **Issue**: iOS Safari has known limitations with service worker updates:
+
 1. iOS requires the app to be fully closed and reopened (not just backgrounded) for SW updates to activate
 2. `clients.claim()` (configured in workbox at line 87) may not work as expected on iOS
 3. The `skipWaiting` behavior differs on iOS
@@ -163,6 +168,7 @@ The current configuration uses `clientsClaim: true` (line 87) but there's no iOS
 **Impact**: iOS PWA users may experience delayed updates or need to force-quit the app, but are not informed of this behavior.
 
 **Recommendations**:
+
 - Add iOS-specific messaging in the update notification explaining the need to close and reopen the app
 - Consider using platform detection to provide different update instructions
 - Document this limitation for users
@@ -179,12 +185,13 @@ const chunkErrorPatterns = [
   "Failed to fetch dynamically imported module",
   "Unexpected token",
   "Failed to import",
-  "Failed to fetch",  // Very broad
+  "Failed to fetch", // Very broad
   "ChunkLoadError",
 ]
 ```
 
 `"Failed to fetch"` and `"Unexpected token"` could be triggered by:
+
 - Network failures unrelated to version mismatch
 - CORS issues
 - Server errors
@@ -193,6 +200,7 @@ const chunkErrorPatterns = [
 **Impact**: Users might be prompted to update when the real issue is network connectivity, leading to confusion and unnecessary reloads.
 
 **Recommendations**:
+
 - Narrow the error patterns to be more specific
 - Add additional checks (e.g., verify if the request was for a hashed asset)
 - Consider distinguishing between "outdated" and "network error" states
@@ -217,6 +225,7 @@ setTimeout(() => {
 **Impact**: Users may think the button didn't work and click again, or be confused by the brief pause before reload.
 
 **Recommendations**:
+
 - Add loading spinner or "Updating..." text to the button
 - Disable the button during the update process
 - Consider showing a full-screen overlay during update
@@ -234,6 +243,7 @@ const sendMessageHeight = 100 // Approximate height of SendMessage component
 **Impact**: If SendMessage grows (e.g., with attachments, multi-line input), the update notification might overlap. This is especially problematic on smaller mobile screens.
 
 **Recommendations**:
+
 - Dynamically measure SendMessage height using a ref or ResizeObserver
 - Or position the notification above the input area using CSS (e.g., `bottom: 0` with margin-bottom matching SendMessage)
 
@@ -252,6 +262,7 @@ const sendMessageHeight = 100 // Approximate height of SendMessage component
 **Impact**: Emoji rendering varies across platforms and may not convey meaning to screen reader users. Some users may have emoji rendering issues or the emojis may appear differently than intended.
 
 **Recommendations**:
+
 - Use Lucide icons (consistent with rest of app) with proper `aria-hidden` and accompanying text
 - If keeping emojis, add `aria-label` to provide text alternative
 

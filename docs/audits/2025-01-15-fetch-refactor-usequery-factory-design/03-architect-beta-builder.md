@@ -28,13 +28,15 @@ From examining the codebase (`useUser.tsx`, `useMemoryCount.tsx`, `useWhatsNewPr
 const { user: authUser } = useAuth()
 return useQuery<User, Error>(() => ({
   queryKey: ["user", authUser()?.uid],
-  queryFn: async () => { /* ... */ },
-  enabled: !!authUser()?.uid,  // <-- Always this pattern
+  queryFn: async () => {
+    /* ... */
+  },
+  enabled: !!authUser()?.uid, // <-- Always this pattern
 }))
 
 // Pattern 2: URL template with userId
 const response = await fetchWithDittoHeaders(
-  (userID) => `${BASE_URL}/api/v2/users/${userID}`,  // <-- Template function
+  (userID) => `${BASE_URL}/api/v2/users/${userID}`, // <-- Template function
   { method: "GET" }
 )
 
@@ -45,18 +47,18 @@ if (!result.ok) throw new Error("No data returned")
 return result.ok
 
 // Pattern 4: Error handling variations
-if (result instanceof Error) throw result  // Some hooks
-if (result.err) throw new Error(result.err)  // Other hooks
+if (result instanceof Error) throw result // Some hooks
+if (result.err) throw new Error(result.err) // Other hooks
 ```
 
 ### Pain Points
 
-| Issue | Frequency | Impact |
-|-------|-----------|--------|
-| `enabled: !!authUser()?.uid` boilerplate | Every auth query | High |
-| Inconsistent error handling | Varies by hook | Medium |
-| URL template duplication | Most API calls | Medium |
-| Zod validation scattered | Many hooks | Medium |
+| Issue                                    | Frequency        | Impact |
+| ---------------------------------------- | ---------------- | ------ |
+| `enabled: !!authUser()?.uid` boilerplate | Every auth query | High   |
+| Inconsistent error handling              | Varies by hook   | Medium |
+| URL template duplication                 | Most API calls   | Medium |
+| Zod validation scattered                 | Many hooks       | Medium |
 
 ---
 
@@ -65,6 +67,7 @@ if (result.err) throw new Error(result.err)  // Other hooks
 ### Design Philosophy
 
 The builder pattern excels when:
+
 - Configuration has many optional parameters
 - Order of configuration doesn't matter
 - IDE autocomplete is a priority
@@ -114,7 +117,7 @@ type BuilderState = {
 class QueryBuilder<
   TData = unknown,
   TError = Error,
-  State extends BuilderState = { hasKey: false; hasUrl: false }
+  State extends BuilderState = { hasKey: false; hasUrl: false },
 > {
   private config: Partial<QueryConfig<TData, TError>> = {
     method: "GET",
@@ -125,9 +128,15 @@ class QueryBuilder<
    * Set the query key for caching
    * @example .forKey(["user", userId()])
    */
-  forKey(key: unknown[]): QueryBuilder<TData, TError, State & { hasKey: true }> {
+  forKey(
+    key: unknown[]
+  ): QueryBuilder<TData, TError, State & { hasKey: true }> {
     this.config.queryKey = key
-    return this as unknown as QueryBuilder<TData, TError, State & { hasKey: true }>
+    return this as unknown as QueryBuilder<
+      TData,
+      TError,
+      State & { hasKey: true }
+    >
   }
 
   /**
@@ -139,7 +148,11 @@ class QueryBuilder<
     url: string | ((userId: string) => string)
   ): QueryBuilder<TData, TError, State & { hasUrl: true }> {
     this.config.url = url
-    return this as unknown as QueryBuilder<TData, TError, State & { hasUrl: true }>
+    return this as unknown as QueryBuilder<
+      TData,
+      TError,
+      State & { hasUrl: true }
+    >
   }
 
   /**
@@ -182,7 +195,9 @@ class QueryBuilder<
   /**
    * Set HTTP method (defaults to GET)
    */
-  withMethod(method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH"): QueryBuilder<TData, TError, State> {
+  withMethod(
+    method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH"
+  ): QueryBuilder<TData, TError, State> {
     this.config.method = method
     return this
   }
@@ -200,7 +215,10 @@ class QueryBuilder<
    * @param staleTime - Time until data is considered stale (ms)
    * @param gcTime - Time until inactive data is garbage collected (ms)
    */
-  withCacheTime(staleTime: number, gcTime?: number): QueryBuilder<TData, TError, State> {
+  withCacheTime(
+    staleTime: number,
+    gcTime?: number
+  ): QueryBuilder<TData, TError, State> {
     this.config.staleTime = staleTime
     if (gcTime !== undefined) this.config.gcTime = gcTime
     return this
@@ -265,7 +283,9 @@ class QueryBuilder<
         queryFn: async () => {
           const response = await fetchWithDittoHeaders(config.url, {
             method: config.method,
-            headers: config.body ? { "Content-Type": "application/json" } : undefined,
+            headers: config.body
+              ? { "Content-Type": "application/json" }
+              : undefined,
             body: config.body ? JSON.stringify(config.body) : undefined,
           })
 
@@ -330,6 +350,7 @@ export function createQuery<TData = unknown, TError = Error>(): QueryBuilder<
 #### Example 1: useUser (Auth + Schema Validation)
 
 **Before** (17 lines):
+
 ```typescript
 export function useUser() {
   const { user: authUser } = useAuth()
@@ -353,6 +374,7 @@ export function useUser() {
 ```
 
 **After** (9 lines):
+
 ```typescript
 export function useUser() {
   return createQuery<User>()
@@ -368,6 +390,7 @@ export function useUser() {
 #### Example 2: useMemoryCount (Auth + Custom Options)
 
 **Before** (18 lines):
+
 ```typescript
 export function useMemoryCount() {
   const { user } = useAuth()
@@ -394,11 +417,14 @@ export function useMemoryCount() {
 ```
 
 **After** (10 lines):
+
 ```typescript
 export function useMemoryCount() {
   const query = createQuery<ConversationCountResponse>()
     .forKey(["memory-count"])
-    .fromUrl((userId) => `${BASE_URL}/api/v2/users/${userId}/conversation-count`)
+    .fromUrl(
+      (userId) => `${BASE_URL}/api/v2/users/${userId}/conversation-count`
+    )
     .withAuth()
     .withSchema(ConversationCountResponseSchema)
     .withCacheTime(5 * 1000)
@@ -412,6 +438,7 @@ export function useMemoryCount() {
 #### Example 3: useSubscriptionTiers (No Auth Required)
 
 **Before** (12 lines):
+
 ```typescript
 export function useSubscriptionTiers() {
   return useQuery<SubscriptionResponse, Error>(() => ({
@@ -431,6 +458,7 @@ export function useSubscriptionTiers() {
 ```
 
 **After** (7 lines):
+
 ```typescript
 export function useSubscriptionTiers() {
   return createQuery<SubscriptionResponse>()
@@ -454,7 +482,7 @@ export function useUserSettings(settingsType: Accessor<string | null>) {
     .forKey(["settings", settingsType()])
     .fromUrl((userId) => `${BASE_URL}/api/v2/users/${userId}/settings`)
     .withAuth()
-    .when(() => !!settingsType())  // Additional condition beyond auth
+    .when(() => !!settingsType()) // Additional condition beyond auth
     .build()
 }
 ```
@@ -486,9 +514,7 @@ import { BASE_URL } from "@/firebaseConfig"
  * Pre-configured builder for user-scoped API endpoints
  */
 export function userQuery<TData>() {
-  return createQuery<TData>()
-    .withAuth()
-    .noRefetchOnFocus()
+  return createQuery<TData>().withAuth().noRefetchOnFocus()
 }
 
 // Usage:
@@ -511,20 +537,13 @@ The builder uses TypeScript's type system to ensure `.build()` can only be calle
 
 ```typescript
 // This compiles:
-createQuery<User>()
-  .forKey(["user"])
-  .fromUrl("/api/user")
-  .build()
+createQuery<User>().forKey(["user"]).fromUrl("/api/user").build()
 
 // This fails at compile time - missing forKey:
-createQuery<User>()
-  .fromUrl("/api/user")
-  .build()  // Error: Property 'build' does not exist
+createQuery<User>().fromUrl("/api/user").build() // Error: Property 'build' does not exist
 
 // This fails at compile time - missing fromUrl:
-createQuery<User>()
-  .forKey(["user"])
-  .build()  // Error: Property 'build' does not exist
+createQuery<User>().forKey(["user"]).build() // Error: Property 'build' does not exist
 ```
 
 ### Schema Inference
@@ -541,7 +560,7 @@ const query = createQuery()
   .withSchema(UserSchema)
   .build()
 
-query.data?.name  // TypeScript knows this is string | undefined
+query.data?.name // TypeScript knows this is string | undefined
 ```
 
 ---
@@ -567,7 +586,7 @@ export function useUser() {
     .forKey(["user"])
     .fromUrl((userId) => `${BASE_URL}/api/v2/users/${userId}`)
     .withAuth()
-    .build()  // useAuth() called here
+    .build() // useAuth() called here
 }
 
 // Incorrect - build() called outside component tree
@@ -575,7 +594,7 @@ const query = createQuery<User>()
   .forKey(["user"])
   .fromUrl((userId) => `${BASE_URL}/api/v2/users/${userId}`)
   .withAuth()
-  .build()  // Error: useAuth outside component
+  .build() // Error: useAuth outside component
 ```
 
 ---
@@ -583,27 +602,30 @@ const query = createQuery<User>()
 ## Migration Strategy
 
 ### Phase 1: Add Builder (Week 1)
+
 - Implement `createQuery` builder
 - Add comprehensive tests
 - Document usage patterns
 
 ### Phase 2: New Hooks (Week 2)
+
 - Use builder for all new hooks
 - Identify candidates for migration
 
 ### Phase 3: Gradual Migration (Weeks 3-4)
+
 - Migrate existing hooks one at a time
 - Prioritize hooks with most boilerplate
 - Keep old implementations until verified
 
 ### Migration Priority
 
-| Hook | Lines Saved | Complexity | Priority |
-|------|-------------|------------|----------|
-| useUser | 8 | Low | High |
-| useMemoryCount | 8 | Medium | High |
-| useWhatsNewPreferences | 6 | Low | Medium |
-| useSubscriptionTiers | 5 | Low | Medium |
+| Hook                   | Lines Saved | Complexity | Priority |
+| ---------------------- | ----------- | ---------- | -------- |
+| useUser                | 8           | Low        | High     |
+| useMemoryCount         | 8           | Medium     | High     |
+| useWhatsNewPreferences | 6           | Low        | Medium   |
+| useSubscriptionTiers   | 5           | Low        | Medium   |
 
 ---
 
@@ -611,22 +633,22 @@ const query = createQuery<User>()
 
 ### Advantages
 
-| Benefit | Impact |
-|---------|--------|
+| Benefit                 | Impact                                      |
+| ----------------------- | ------------------------------------------- |
 | **IDE Discoverability** | Developers see all options via autocomplete |
-| **Fluent API** | Reads like natural language |
-| **Type Safety** | Compile-time validation of required config |
-| **Extensibility** | Easy to add new builder methods |
-| **Familiar Pattern** | Builder pattern is widely known |
+| **Fluent API**          | Reads like natural language                 |
+| **Type Safety**         | Compile-time validation of required config  |
+| **Extensibility**       | Easy to add new builder methods             |
+| **Familiar Pattern**    | Builder pattern is widely known             |
 
 ### Disadvantages
 
-| Concern | Mitigation |
-|---------|------------|
-| **Runtime Overhead** | Minimal - builder is lightweight |
-| **Learning Curve** | Good documentation and examples |
+| Concern              | Mitigation                        |
+| -------------------- | --------------------------------- |
+| **Runtime Overhead** | Minimal - builder is lightweight  |
+| **Learning Curve**   | Good documentation and examples   |
 | **Debug Complexity** | Clear error messages at each step |
-| **Bundle Size** | ~2KB gzipped - acceptable |
+| **Bundle Size**      | ~2KB gzipped - acceptable         |
 
 ---
 
@@ -646,6 +668,7 @@ const query = useConfiguredQuery({
 ```
 
 **Why Builder is Better Here:**
+
 1. Object config doesn't show available options in autocomplete
 2. No compile-time validation of required fields
 3. Less intuitive for developers unfamiliar with the API
@@ -668,4 +691,4 @@ The builder pattern provides an ergonomic, type-safe solution to useQuery boiler
 
 ---
 
-*Generated by Architect-Beta - API Design Specialist (Builder Pattern)*
+_Generated by Architect-Beta - API Design Specialist (Builder Pattern)_

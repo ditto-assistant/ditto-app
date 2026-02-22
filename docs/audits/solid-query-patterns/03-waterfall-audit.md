@@ -1,6 +1,6 @@
 # Waterfall Audit - Cascade Watanabe
 
-*"Data should flow like water through bamboo - swift, parallel, unobstructed. Sequential fetching is a dam that blocks the natural current."*
+_"Data should flow like water through bamboo - swift, parallel, unobstructed. Sequential fetching is a dam that blocks the natural current."_
 
 ## Summary
 
@@ -20,7 +20,7 @@ However, I detect several eddies and backwaters where data pools unnecessarily, 
 function useModels() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const userQuery = useUser()  // First query
+  const userQuery = useUser() // First query
 
   const preferences = useQuery(() => ({
     queryKey: ["modelPreferences", user()?.uid],
@@ -30,7 +30,7 @@ function useModels() {
         // ... builds preferences from user data
       }
     },
-    enabled: !!user(),  // Enables independently, but queryFn reads userQuery.data
+    enabled: !!user(), // Enables independently, but queryFn reads userQuery.data
   }))
 }
 ```
@@ -84,11 +84,9 @@ fetchMemories: async (memory) => {
 
 ```typescript
 // Single combined API call for batch search
-const result = await searchMemoriesWithDetails(
-  user()!.uid,
-  subjectTexts,
-  { stripImages: false }
-)
+const result = await searchMemoriesWithDetails(user()!.uid, subjectTexts, {
+  stripImages: false,
+})
 
 // Fallback search if not enough results
 if (allMemories.length < 5 && fallbackPrompt) {
@@ -115,25 +113,25 @@ I have examined the `enabled:` conditions flowing through the hooks. Most are es
 
 ### Legitimate Guards (No Action Needed)
 
-| Hook | Condition | Purpose |
-|------|-----------|---------|
-| `useUser` | `!!authUser()?.uid` | Prevents query before auth completes |
-| `useMemoryCount` | `!!user()?.uid` | Requires authenticated user |
-| `useConversationHistory` | `!!user()?.uid && !!tok()` | Requires auth + token |
-| `useTopSubjects` | `!!user()?.uid` | Requires authenticated user |
-| `useSubjectGraph` | `!!user()?.uid` | Requires authenticated user |
-| `useSubjectById` | `!!user()?.uid && !!subjectId()` | Requires user + specific subject |
-| `useMemoryById` | `!!user()?.uid && !!pairId()` | Requires user + specific pair |
-| `useSearchMemoriesWithDetails` | `!!user()?.uid && currentQuery().length > 0` | Requires user + active search |
-| `usePersonalitySyncStatus` | `!!userID` | Requires user ID |
-| `useTermsOfService (status)` | `!!userId` | Requires user to check status |
+| Hook                           | Condition                                    | Purpose                              |
+| ------------------------------ | -------------------------------------------- | ------------------------------------ |
+| `useUser`                      | `!!authUser()?.uid`                          | Prevents query before auth completes |
+| `useMemoryCount`               | `!!user()?.uid`                              | Requires authenticated user          |
+| `useConversationHistory`       | `!!user()?.uid && !!tok()`                   | Requires auth + token                |
+| `useTopSubjects`               | `!!user()?.uid`                              | Requires authenticated user          |
+| `useSubjectGraph`              | `!!user()?.uid`                              | Requires authenticated user          |
+| `useSubjectById`               | `!!user()?.uid && !!subjectId()`             | Requires user + specific subject     |
+| `useMemoryById`                | `!!user()?.uid && !!pairId()`                | Requires user + specific pair        |
+| `useSearchMemoriesWithDetails` | `!!user()?.uid && currentQuery().length > 0` | Requires user + active search        |
+| `usePersonalitySyncStatus`     | `!!userID`                                   | Requires user ID                     |
+| `useTermsOfService (status)`   | `!!userId`                                   | Requires user to check status        |
 
 ### Potentially Optimizable
 
-| Hook | Current Condition | Observation |
-|------|-------------------|-------------|
-| `useModelDetails` | `!!modelId() && !!user()` | Could these be parallel? The user check is for auth, but modelId comes from user preferences... potential circular dependency |
-| `useModelPreferences` | `!!user()` | Reads from `userQuery.data` inside queryFn - should wait for userQuery |
+| Hook                  | Current Condition         | Observation                                                                                                                   |
+| --------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `useModelDetails`     | `!!modelId() && !!user()` | Could these be parallel? The user check is for auth, but modelId comes from user preferences... potential circular dependency |
+| `useModelPreferences` | `!!user()`                | Reads from `userQuery.data` inside queryFn - should wait for userQuery                                                        |
 
 ---
 
@@ -154,13 +152,13 @@ export default function HomeScreen() {
 }
 ```
 
-**Observation**: These hooks are called in sequence but their underlying queries (useUser, useTOSCheck) are independent and can run in parallel. This is actually *good* - Solid Query handles parallel execution automatically when enabled conditions are met simultaneously. No waterfall here.
+**Observation**: These hooks are called in sequence but their underlying queries (useUser, useTOSCheck) are independent and can run in parallel. This is actually _good_ - Solid Query handles parallel execution automatically when enabled conditions are met simultaneously. No waterfall here.
 
 ### WidescreenLayout.tsx - Well-Structured
 
 ```typescript
-const subjectGraphResult = useSubjectGraph(7)  // Independent query
-const { messages } = useConversationHistory()  // Independent query
+const subjectGraphResult = useSubjectGraph(7) // Independent query
+const { messages } = useConversationHistory() // Independent query
 ```
 
 **Observation**: These are properly independent. The component derives data from both but doesn't create sequential dependencies. This is the natural flow.
@@ -168,7 +166,7 @@ const { messages } = useConversationHistory()  // Independent query
 ### SubjectsManagementView.tsx - Clean Flow
 
 ```typescript
-const topSubjectsQuery = useTopSubjects()  // Single source of truth
+const topSubjectsQuery = useTopSubjects() // Single source of truth
 // Search state is local, triggers separate API calls on user action
 ```
 
@@ -216,13 +214,14 @@ The codebase shows awareness of waterfall dangers:
 
 ## Closing Meditation
 
-*"The wise developer asks not 'can these queries run in parallel?' but rather 'must they run in sequence?' Only when data truly depends on prior data should the stream be dammed. Otherwise, let all waters flow together, reaching their destination in harmony."*
+_"The wise developer asks not 'can these queries run in parallel?' but rather 'must they run in sequence?' Only when data truly depends on prior data should the stream be dammed. Otherwise, let all waters flow together, reaching their destination in harmony."_
 
 ---
 
 **Audit completed**: January 2026
 **Auditor**: Cascade Watanabe
 **Severity Summary**:
+
 - 2 Moderate waterfalls (useModelPreferences, useMemoryNetwork)
 - 1 Minor waterfall (useTopSubjectsMemories fallback)
 - 0 Critical waterfalls (authentication guards are appropriate)

@@ -51,6 +51,7 @@ Both issues have been resolved with proper SolidJS patterns and query persistenc
 Replaced the problematic `.map().reverse()` pattern with SolidJS's `<For>` component, which properly tracks items by reference and preserves component instances across reactive updates.
 
 **Before (problematic):**
+
 ```tsx
 {messages().map(message => (
   <ChatMessage key={message.id} ... />
@@ -58,6 +59,7 @@ Replaced the problematic `.map().reverse()` pattern with SolidJS's `<For>` compo
 ```
 
 **After (correct):**
+
 ```tsx
 const reversedMessages = createMemo(() => {
   return [...messages()].reverse()
@@ -101,6 +103,7 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
 ### Debug Logging Cleanup
 
 Removed all temporary debug logging that was added during investigation:
+
 - ChatMessage mount tracking
 - ChatFeed mount counter and reactive state logging
 - MutationObserver debug logs
@@ -130,6 +133,7 @@ Removed all temporary debug logging that was added during investigation:
 **Root Cause**: The `.map().reverse()` pattern in SolidJS creates a new array on every reactive update. SolidJS tracks items by reference, so it treated every item as new and destroyed/recreated all components.
 
 **Solution**:
+
 1. Created a `reversedMessages` memo with `createMemo()` to cache the reversed array
 2. Used SolidJS's `<For>` component instead of `.map()` for proper item tracking
 3. Result: Only new messages now trigger ChatMessage mounts (verified: 5 new messages = 10 mounts for user/assistant pairs)
@@ -147,6 +151,7 @@ Removed all temporary debug logging that was added during investigation:
 **Problem**: Original P0 bug - scroll position jumped unexpectedly when loading older messages.
 
 **Solution** (implemented in prior session):
+
 1. Added `isPaginatingNow` signal set BEFORE async `fetchNextPage()` call
 2. Used MutationObserver to detect DOM changes and restore scroll position
 3. Blocked auto-scroll-to-bottom during pagination via signal checks
@@ -157,12 +162,12 @@ Removed all temporary debug logging that was added during investigation:
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Use `<For>` instead of `.map()` | SolidJS best practice - `<For>` tracks items by reference and preserves component instances |
-| Use `createMemo` for reversed array | Prevents creating new array references on every reactive tick |
-| Exclude conversations from persistence | Infinite queries with pagination don't hydrate well - better to fetch fresh initial page |
-| Remove all debug logging | Production-ready code shouldn't have verbose console output |
+| Decision                               | Rationale                                                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Use `<For>` instead of `.map()`        | SolidJS best practice - `<For>` tracks items by reference and preserves component instances |
+| Use `createMemo` for reversed array    | Prevents creating new array references on every reactive tick                               |
+| Exclude conversations from persistence | Infinite queries with pagination don't hydrate well - better to fetch fresh initial page    |
+| Remove all debug logging               | Production-ready code shouldn't have verbose console output                                 |
 
 [back to top](#table-of-contents)
 
@@ -181,12 +186,12 @@ Removed all temporary debug logging that was added during investigation:
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Investigate remount cause | Added debug logging to ChatMessage and ChatFeed | Identified `.map().reverse()` as culprit |
-| 2 | Fix remount issue | Added `<For>` component and `createMemo` | Remounts reduced from 6164 to 10 |
-| 3 | Fix persistence issue | Added `shouldDehydrateQuery` filter | App now loads only initial page |
-| 4 | Cleanup | Removed all debug logging | Production-ready |
+| Iteration | Focus                     | Changes                                         | Result                                   |
+| --------- | ------------------------- | ----------------------------------------------- | ---------------------------------------- |
+| 1         | Investigate remount cause | Added debug logging to ChatMessage and ChatFeed | Identified `.map().reverse()` as culprit |
+| 2         | Fix remount issue         | Added `<For>` component and `createMemo`        | Remounts reduced from 6164 to 10         |
+| 3         | Fix persistence issue     | Added `shouldDehydrateQuery` filter             | App now loads only initial page          |
+| 4         | Cleanup                   | Removed all debug logging                       | Production-ready                         |
 
 ### Testing Coverage
 
@@ -205,11 +210,13 @@ Research conducted via subagents revealed the current state of React-to-SolidJS 
 ### `<For>` Component Migration: 100% Complete
 
 All list-rendering components have been converted to use SolidJS `<For>`:
+
 - 26 components verified using `<For>`
 - 0 React-style `.map()` patterns remaining in JSX
 - Remaining `.map()` calls (25 total) are all data transformations, which is correct
 
 **Key files using `<For>`:**
+
 - `ChatFeed.tsx` - Message list rendering
 - `SendMessage.tsx` - Uploaded content display
 - `ModelList.tsx` - Model selection grid
@@ -220,11 +227,13 @@ All list-rendering components have been converted to use SolidJS `<For>`:
 ### `<Show>` Component Migration: ~94% Complete
 
 Almost all conditional rendering uses `<Show>`:
+
 - ~75 out of 80+ components properly use `<Show>`
 - 0 JSX `&&` patterns found
 - 1-2 ternary patterns remain (low priority)
 
 **Remaining refactor candidates:**
+
 1. `SubscriptionTabContent.tsx:850` - Ternary in JSX (medium priority)
 2. `Login.tsx` - Ternary in text interpolation (low priority - simple strings)
 
@@ -252,12 +261,12 @@ Production release
 
 ## Known Edge Cases
 
-| Scenario | Status | Notes |
-|----------|--------|-------|
-| Rapid "Load more" clicks | Handled | `isPaginatingNow` signal blocks during active fetch |
+| Scenario                    | Status      | Notes                                                           |
+| --------------------------- | ----------- | --------------------------------------------------------------- |
+| Rapid "Load more" clicks    | Handled     | `isPaginatingNow` signal blocks during active fetch             |
 | Scroll up during pagination | Minor issue | Possible upward jump if user scrolls while loading - acceptable |
-| Very long conversations | Untested | May need virtualization in future |
-| Low-memory devices | Untested | `<For>` should help with memory pressure |
+| Very long conversations     | Untested    | May need virtualization in future                               |
+| Low-memory devices          | Untested    | `<For>` should help with memory pressure                        |
 
 ---
 

@@ -8,9 +8,9 @@
 
 ## Summary
 
-| Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| 🟡 Medium | 1 | 3 | ~120 |
+| Severity  | Findings | Files | Est. LOC Changes |
+| --------- | -------- | ----- | ---------------- |
+| 🟡 Medium | 1        | 3     | ~120             |
 
 **Total Files**: 3
 **Total Est. LOC**: ~120
@@ -24,6 +24,7 @@
 
 **Assigned To**: Worker-1
 **Files**:
+
 - `src/hooks/useMemoryNetwork.tsx` (~80 LOC changes)
 - `src/lib/queryKeys.ts` (~10 LOC additions)
 - Consumer files (verification only - no changes expected):
@@ -42,6 +43,7 @@
 **Current Code**: No memory network keys exist
 
 **Fix**: Add memory network query key factory
+
 ```typescript
 // Add to queryKeys object
 memoryNetwork: {
@@ -62,6 +64,7 @@ memoryNetwork: {
 **Location**: `src/hooks/useMemoryNetwork.tsx`
 
 **Current Code** (lines 87-125):
+
 ```typescript
 fetchMemories: async (memory) => {
   try {
@@ -186,6 +189,7 @@ const fetchMemories = (memory: Memory) => {
 ```
 
 **Key Changes**:
+
 1. Remove manual `setMemories`, `setPairDetails`, `setLoading` signals - replaced by query state
 2. Use `enabled` flags to control query execution and cascade
 3. Maintain `setCurrentRootMemory` to trigger queries reactively
@@ -193,6 +197,7 @@ const fetchMemories = (memory: Memory) => {
 5. Add staleTime for caching (prevents refetch on every click)
 
 **Verification**:
+
 - Memory network graph loads correctly when clicking a memory
 - Second query (pairDetails) waits for first query to complete
 - Clicking same memory uses cached data (no network request)
@@ -206,6 +211,7 @@ const fetchMemories = (memory: Memory) => {
 **Location**: `src/hooks/useMemoryNetwork.tsx`
 
 **Current Code** (lines 30-40):
+
 ```typescript
 interface MemoryNetworkContextType {
   memories: Accessor<Memory[]>
@@ -221,6 +227,7 @@ interface MemoryNetworkContextType {
 ```
 
 **Fix**: Simplify interface - remove manual setters, keep derived accessors
+
 ```typescript
 interface MemoryNetworkContextType {
   // Read-only accessors derived from queries
@@ -231,7 +238,7 @@ interface MemoryNetworkContextType {
 
   // Actions
   setCurrentRootMemory: (memory: Memory | null) => void
-  fetchMemories: (memory: Memory) => void  // Now synchronous - just sets root
+  fetchMemories: (memory: Memory) => void // Now synchronous - just sets root
   deleteMemory: (memoryId: string) => void
 
   // Query utilities (optional - for advanced use cases)
@@ -240,11 +247,13 @@ interface MemoryNetworkContextType {
 ```
 
 **Notes**:
+
 - Removing `setMemories`, `setPairDetails`, `setLoading` as these are now managed by queries
 - `fetchMemories` changes from `Promise<void>` to `void` (just triggers query via setCurrentRootMemory)
 - Adding `refetch` for manual cache invalidation if needed
 
 **Verification**:
+
 - All consumer components compile without errors
 - Consumers using removed setters are identified and updated
 
@@ -255,11 +264,10 @@ interface MemoryNetworkContextType {
 **Location**: `src/hooks/useMemoryNetwork.tsx`
 
 **Current Code** (lines 77-86):
+
 ```typescript
 deleteMemory: (memoryId: string) => {
-  setMemories((prevMemories) =>
-    filterMemoryById(prevMemories, memoryId)
-  )
+  setMemories((prevMemories) => filterMemoryById(prevMemories, memoryId))
   if (currentRootMemory()?.id === memoryId) {
     setCurrentRootMemory(null)
     setMemories([])
@@ -269,6 +277,7 @@ deleteMemory: (memoryId: string) => {
 ```
 
 **Fix**: Update to invalidate queries and use optimistic updates
+
 ```typescript
 const queryClient = useQueryClient()
 
@@ -287,6 +296,7 @@ deleteMemory: (memoryId: string) => {
 ```
 
 **Verification**:
+
 - Deleting root memory clears the network view
 - Deleting child memory triggers refetch with updated data
 
@@ -297,6 +307,7 @@ deleteMemory: (memoryId: string) => {
 This migration has **no external dependencies** and can proceed independently.
 
 However, note these internal considerations:
+
 1. The `waitForAuthReady()` pattern is replaced by `useAuth()` hook - ensure auth context is available in the provider hierarchy (it is - AuthProvider wraps MemoryNetworkProvider in App.tsx)
 2. The provider remains in the same position in the component tree (App.tsx lines 299-359)
 3. Consumer components primarily use read-only accessors (`memories()`, `loading()`, `pairDetails()`) which will continue to work with the query-based implementation
@@ -305,13 +316,13 @@ However, note these internal considerations:
 
 ## Consumer Impact Analysis
 
-| Consumer File | Usage Pattern | Migration Impact |
-|---------------|---------------|------------------|
-| `MemoriesNetworkGraph.tsx` | Reads `pairDetails()` via `createMemoryNetwork()` | None - accessor unchanged |
-| `MemoryNetwork.tsx` | Reads `memories()`, `loading()`, `currentRootMemory()` | None - accessors unchanged |
-| `MemoryNodeModal.tsx` | Calls `showMemoryNetwork(memory)` | None - function unchanged |
-| `DesktopLayout.tsx` | Calls `fetchMemories()`, `setLoading()`, `setCurrentRootMemory()` | **May need update** if using setLoading directly |
-| `ChatFeed.tsx` | Calls `showMemoryNetwork(memory)` | None - function unchanged |
+| Consumer File              | Usage Pattern                                                     | Migration Impact                                 |
+| -------------------------- | ----------------------------------------------------------------- | ------------------------------------------------ |
+| `MemoriesNetworkGraph.tsx` | Reads `pairDetails()` via `createMemoryNetwork()`                 | None - accessor unchanged                        |
+| `MemoryNetwork.tsx`        | Reads `memories()`, `loading()`, `currentRootMemory()`            | None - accessors unchanged                       |
+| `MemoryNodeModal.tsx`      | Calls `showMemoryNetwork(memory)`                                 | None - function unchanged                        |
+| `DesktopLayout.tsx`        | Calls `fetchMemories()`, `setLoading()`, `setCurrentRootMemory()` | **May need update** if using setLoading directly |
+| `ChatFeed.tsx`             | Calls `showMemoryNetwork(memory)`                                 | None - function unchanged                        |
 
 **DesktopLayout.tsx Analysis**: Lines 52-55 show direct usage of `setLoading` and `setCurrentRootMemory`. The `showMemoryNetwork` function in `createMemoryNetwork()` handles this coordination. Review needed to ensure this still works after migration.
 
@@ -355,15 +366,15 @@ _Plan created by Planner-Sentinel_
 
 ### Finding Status
 
-| Finding | Severity | Status | Notes |
-|---------|----------|--------|-------|
-| Query keys added to queryKeys.ts | LOW | ✅ Fixed | `memoryNetwork.all`, `memoryNetwork.memories()`, `memoryNetwork.pairDetails()` added at lines 87-94 |
-| fetchMemories converted to solid-query | MEDIUM | ✅ Fixed | Uses `useQuery` with dependent queries pattern. Primary query (memoriesQuery) at lines 68-95, dependent query (pairDetailsQuery) at lines 98-120 |
-| Dependent query pattern working | MEDIUM | ✅ Fixed | pairDetailsQuery uses `enabled: !!memoriesQuery.data?.pairIds?.length` to wait for memories query |
-| Interface simplified | MEDIUM | ✅ Fixed | Interface updated (lines 20-37). Kept `setLoading` for backward compatibility with DesktopLayout. `fetchMemories` kept as `Promise<void>` for backward compatibility with existing `.catch()` calls |
-| deleteMemory uses queryClient.invalidateQueries | LOW | ✅ Fixed | Lines 194-204 - clears root memory when deleting root, then invalidates all memoryNetwork queries |
-| Error handling via effect | LOW | ✅ Fixed | Lines 122-135 - createEffect handles both memoriesQuery and pairDetailsQuery errors with toast notifications |
-| refetch utility added | LOW | ✅ Fixed | Lines 207-211 - refetch function invalidates all memoryNetwork queries |
+| Finding                                         | Severity | Status   | Notes                                                                                                                                                                                               |
+| ----------------------------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Query keys added to queryKeys.ts                | LOW      | ✅ Fixed | `memoryNetwork.all`, `memoryNetwork.memories()`, `memoryNetwork.pairDetails()` added at lines 87-94                                                                                                 |
+| fetchMemories converted to solid-query          | MEDIUM   | ✅ Fixed | Uses `useQuery` with dependent queries pattern. Primary query (memoriesQuery) at lines 68-95, dependent query (pairDetailsQuery) at lines 98-120                                                    |
+| Dependent query pattern working                 | MEDIUM   | ✅ Fixed | pairDetailsQuery uses `enabled: !!memoriesQuery.data?.pairIds?.length` to wait for memories query                                                                                                   |
+| Interface simplified                            | MEDIUM   | ✅ Fixed | Interface updated (lines 20-37). Kept `setLoading` for backward compatibility with DesktopLayout. `fetchMemories` kept as `Promise<void>` for backward compatibility with existing `.catch()` calls |
+| deleteMemory uses queryClient.invalidateQueries | LOW      | ✅ Fixed | Lines 194-204 - clears root memory when deleting root, then invalidates all memoryNetwork queries                                                                                                   |
+| Error handling via effect                       | LOW      | ✅ Fixed | Lines 122-135 - createEffect handles both memoriesQuery and pairDetailsQuery errors with toast notifications                                                                                        |
+| refetch utility added                           | LOW      | ✅ Fixed | Lines 207-211 - refetch function invalidates all memoryNetwork queries                                                                                                                              |
 
 ### Test Results
 

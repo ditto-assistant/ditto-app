@@ -93,6 +93,7 @@ const loading = createMemo(
 **Analysis**: The `topSubjectsQuery.subjects()` call accesses query data without an explicit `.isLoading` guard in the memo itself. While this component is wrapped in a Suspense boundary in DesktopLayout (line 649-663), the pattern differs from the well-documented guard pattern used in DesktopLayout's `graphMemories()`.
 
 **Recommendation**: While currently protected by outer Suspense, adding explicit guards would make the component more resilient and self-documenting:
+
 ```typescript
 const subjects = createMemo(() => {
   if (topSubjectsQuery.isLoading()) return searchResults() ?? []
@@ -195,6 +196,7 @@ const graphPairDetails = createMemo(
 **Analysis**: This inner Suspense boundary is placed around SendMessage with a comment at line 136: "Inner Suspense prevents user/model queries from triggering outer AppSkeleton".
 
 This is a **good architectural decision**. SendMessage uses:
+
 - `useUser()` - queries user profile
 - `useModelPreferences()` - queries model preferences
 
@@ -240,6 +242,7 @@ export function LazyShow<T extends Component>(props: {
 ```
 
 **Important**: The fallback shows the modal shell with a skeleton, so users see immediate feedback. The modal's internal data fetches do NOT cause additional suspension because:
+
 1. The modal component handles its own loading states
 2. `LazyShow` fallback handles the chunk load suspension
 
@@ -251,6 +254,7 @@ export function LazyShow<T extends Component>(props: {
 **File**: `/Users/peyton/code/ditto/ditto-app/src/components/TopBar.tsx`
 
 **Analysis**: TopBar is pure synchronous JSX with no queries or resource access:
+
 - Uses `useTheme()` - returns signals, no Suspense
 - Uses `useMediaQuery()` - returns signal, no Suspense
 - Uses `useMemoryNetwork()` - only accesses signals, not query data
@@ -295,7 +299,7 @@ const hasContent = createMemo(
 const value = createMemo(() => query.data?.property)
 
 // CORRECT - Safe, no suspension
-const value = createMemo(() => query.isLoading ? null : query.data?.property)
+const value = createMemo(() => (query.isLoading ? null : query.data?.property))
 ```
 
 ### Question: Are there waterfall loading issues?
@@ -324,6 +328,7 @@ ChatFeed is rendered as `{props.chatFeed}` in the main content area (line 531), 
 ### Question: Is TopBar affected by sidebar Suspense boundaries?
 
 **Answer**: NO. TopBar is rendered as `{props.topBar}` at line 530, outside of:
+
 1. Any sidebar conditional rendering
 2. Any Suspense boundaries in the sidebar
 3. Any query data access
@@ -331,6 +336,7 @@ ChatFeed is rendered as `{props.chatFeed}` in the main content area (line 531), 
 ### Question: Are lazy-loaded components properly isolated?
 
 **Answer**: YES. The `LazyShow` pattern provides proper isolation:
+
 1. `createResource` handles chunk loading with Suspense
 2. Fallback skeleton renders immediately
 3. Internal component queries don't bubble up suspension
@@ -381,6 +387,7 @@ const subjects = createMemo(() => {
 ### Priority 2: Document Query Access Patterns in CLAUDE.md
 
 The existing documentation is good, but could be enhanced with:
+
 1. List of hooks that return query objects requiring guards
 2. Code snippets showing the guard pattern for each
 3. Testing methodology to verify no suspension occurs
@@ -390,12 +397,14 @@ The existing documentation is good, but could be enhanced with:
 **File**: `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx`
 
 Currently `useSubjectGraph(7)` is called at mount, which is good. Consider:
+
 1. Prefetching in HomeScreen before DesktopLayout mounts
 2. This would eliminate any loading state when first opening sidebar
 
 ### Priority 4: Audit All createMemo That Access Query Data
 
 Search pattern to find potential issues:
+
 ```bash
 grep -rn "createMemo.*query.*data" src/
 ```
@@ -406,18 +415,18 @@ Each result should be verified to have a `.isLoading` guard or be inside a prope
 
 ## Appendix: File References
 
-| File | Purpose | Suspense Relevance |
-|------|---------|-------------------|
-| `src/App.tsx` | Root with main Suspense boundary | Lines 287-291, 298-305 |
-| `src/components/HomeScreen.tsx` | Inner Suspense for SendMessage | Lines 137-150 |
-| `src/components/DesktopLayout.tsx` | Sidebar Suspense boundaries | Lines 648-919 |
-| `src/components/LayoutSelector.tsx` | Layout switching (no Suspense) | Clean Show pattern |
-| `src/components/TopBar.tsx` | No query access | Safe from suspension |
-| `src/components/ChatFeed.tsx` | Loading via Switch/Match | No Suspense triggers |
-| `src/lib/LazyShow.tsx` | Modal chunk loading | createResource pattern |
-| `src/hooks/useSubjectGraph.ts` | Graph data query | Used with guards |
-| `src/hooks/useMemoryNetwork.tsx` | Memory network queries | Signal-based return |
-| `src/hooks/useTopSubjects.ts` | Infinite query for subjects | Returns accessor functions |
+| File                                | Purpose                          | Suspense Relevance         |
+| ----------------------------------- | -------------------------------- | -------------------------- |
+| `src/App.tsx`                       | Root with main Suspense boundary | Lines 287-291, 298-305     |
+| `src/components/HomeScreen.tsx`     | Inner Suspense for SendMessage   | Lines 137-150              |
+| `src/components/DesktopLayout.tsx`  | Sidebar Suspense boundaries      | Lines 648-919              |
+| `src/components/LayoutSelector.tsx` | Layout switching (no Suspense)   | Clean Show pattern         |
+| `src/components/TopBar.tsx`         | No query access                  | Safe from suspension       |
+| `src/components/ChatFeed.tsx`       | Loading via Switch/Match         | No Suspense triggers       |
+| `src/lib/LazyShow.tsx`              | Modal chunk loading              | createResource pattern     |
+| `src/hooks/useSubjectGraph.ts`      | Graph data query                 | Used with guards           |
+| `src/hooks/useMemoryNetwork.tsx`    | Memory network queries           | Signal-based return        |
+| `src/hooks/useTopSubjects.ts`       | Infinite query for subjects      | Returns accessor functions |
 
 ---
 

@@ -9,12 +9,12 @@
 
 ## Audit Team
 
-| Auditor | Specialty | Status | Key Finding |
-|---------|-----------|--------|-------------|
-| 🔍 Scout | Pattern Catalog | ✅ Complete | 18 queries, ~286 lines reducible |
-| 🏗️ Architect-Alpha | Composition Pattern | ✅ Complete | Small composable primitives |
-| 🔧 Architect-Beta | Builder Pattern | ✅ Complete | Fluent API with IDE autocomplete |
-| ⚡ Architect-Gamma | Wrapper Hook | ✅ Complete | Single useDittoQuery with defaults |
+| Auditor            | Specialty           | Status      | Key Finding                        |
+| ------------------ | ------------------- | ----------- | ---------------------------------- |
+| 🔍 Scout           | Pattern Catalog     | ✅ Complete | 18 queries, ~286 lines reducible   |
+| 🏗️ Architect-Alpha | Composition Pattern | ✅ Complete | Small composable primitives        |
+| 🔧 Architect-Beta  | Builder Pattern     | ✅ Complete | Fluent API with IDE autocomplete   |
+| ⚡ Architect-Gamma | Wrapper Hook        | ✅ Complete | Single useDittoQuery with defaults |
 
 ---
 
@@ -30,38 +30,39 @@ The audit identified **1 fetch call needing immediate refactoring** and **~286 l
 
 ### Immediate Action Required
 
-| File | Issue | Priority |
-|------|-------|----------|
-| `src/hooks/useConversationHistory.tsx:122` | Direct `fetch()` bypassing `fetchWithDittoHeaders` | 🔴 High |
+| File                                       | Issue                                              | Priority |
+| ------------------------------------------ | -------------------------------------------------- | -------- |
+| `src/hooks/useConversationHistory.tsx:122` | Direct `fetch()` bypassing `fetchWithDittoHeaders` | 🔴 High  |
 
 This fetch call is missing Ditto headers (`X-Device-ID`, `X-App-Version`, `X-Platform`, `X-Email`).
 
 ### Boilerplate Metrics
 
-| Pattern | Occurrences | Lines Each | Total Reducible |
-|---------|-------------|------------|-----------------|
-| Auth check + enabled guard | 14 | 3-5 | ~60 |
-| Result error handling | 14 | 4-6 | ~70 |
-| Getter-based returns | 10 | 8-12 | ~100 |
-| Zod validation in queryFn | 8 | 6-8 | ~56 |
-| **Total** | | | **~286 lines** |
+| Pattern                    | Occurrences | Lines Each | Total Reducible |
+| -------------------------- | ----------- | ---------- | --------------- |
+| Auth check + enabled guard | 14          | 3-5        | ~60             |
+| Result error handling      | 14          | 4-6        | ~70             |
+| Getter-based returns       | 10          | 8-12       | ~100            |
+| Zod validation in queryFn  | 8           | 6-8        | ~56             |
+| **Total**                  |             |            | **~286 lines**  |
 
 ---
 
 ## Architecture Proposals Comparison
 
-| Aspect | Composition (Alpha) | Builder (Beta) | Wrapper (Gamma) |
-|--------|---------------------|----------------|-----------------|
-| **Learning Curve** | Gradual | Medium | Minimal |
-| **IDE Discoverability** | Low | Excellent | Good |
-| **Explicitness** | Maximum | High | Medium |
-| **Bundle Size** | Tree-shakeable | ~2KB | ~1KB |
-| **Migration Effort** | Medium | Medium | Low |
-| **Lines Saved** | 50-70% | 50-70% | 60-80% |
+| Aspect                  | Composition (Alpha) | Builder (Beta) | Wrapper (Gamma) |
+| ----------------------- | ------------------- | -------------- | --------------- |
+| **Learning Curve**      | Gradual             | Medium         | Minimal         |
+| **IDE Discoverability** | Low                 | Excellent      | Good            |
+| **Explicitness**        | Maximum             | High           | Medium          |
+| **Bundle Size**         | Tree-shakeable      | ~2KB           | ~1KB            |
+| **Migration Effort**    | Medium              | Medium         | Low             |
+| **Lines Saved**         | 50-70%              | 50-70%         | 60-80%          |
 
 ### Recommendation
 
 **Start with Architect-Gamma's `useDittoQuery` wrapper** for immediate impact:
+
 - Lowest friction to adopt
 - Covers 95% of use cases
 - Can be extended with composition primitives later if needed
@@ -75,12 +76,14 @@ This fetch call is missing Ditto headers (`X-Device-ID`, `X-App-Version`, `X-Pla
 **Philosophy**: Small, composable functions that do one thing well.
 
 **Key Primitives**:
+
 - `createAuthenticatedFetcher` - Fetch + Zod validate
 - `toThrowingFn` / `throwOnError` - Result → throwing
 - `createAuthGatedQuery` - Query with auto-enabled
 - `createValidatedFetch` - Fetch returning Result<T>
 
 **Example**:
+
 ```typescript
 export function useUser() {
   return createAuthGatedQuery({
@@ -100,6 +103,7 @@ export function useUser() {
 **Philosophy**: Fluent API with IDE autocomplete for discoverability.
 
 **Example**:
+
 ```typescript
 export function useUser() {
   return createQuery<User>()
@@ -121,6 +125,7 @@ export function useUser() {
 **Philosophy**: Sensible defaults with escape hatches.
 
 **Example**:
+
 ```typescript
 export function useUser() {
   return useDittoQuery({

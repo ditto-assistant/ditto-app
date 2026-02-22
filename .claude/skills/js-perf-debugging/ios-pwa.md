@@ -9,7 +9,8 @@ iOS controls safe area colors from document level, not component level.
 ### Solution
 
 ```css
-html, body {
+html,
+body {
   background: var(--your-gradient);
   min-height: calc(100% + env(safe-area-inset-top));
   background-attachment: fixed;
@@ -21,7 +22,7 @@ html, body {
 Update `theme-color` to match gradient's base color:
 
 ```html
-<meta name="theme-color" content="#1a1a2e">
+<meta name="theme-color" content="#1a1a2e" />
 ```
 
 ## Camera/Media Stream Stability
@@ -35,11 +36,11 @@ Update `theme-color` to match gradient's base color:
 ```typescript
 // BAD - relies on device enumeration
 const devices = await navigator.mediaDevices.enumerateDevices()
-const camera = devices.find(d => d.label.includes('front'))
+const camera = devices.find((d) => d.label.includes("front"))
 
 // GOOD - let browser handle selection
 const stream = await navigator.mediaDevices.getUserMedia({
-  video: { facingMode: 'user' } // or 'environment' for back
+  video: { facingMode: "user" }, // or 'environment' for back
 })
 ```
 
@@ -160,8 +161,9 @@ export function getPlatformInfo() {
   const ua = navigator.userAgent
   const isIOS = /iPad|iPhone|iPod/.test(ua)
   const isAndroid = /Android/.test(ua)
-  const isPWA = window.matchMedia('(display-mode: standalone)').matches
-    || (window.navigator as any).standalone === true
+  const isPWA =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (window.navigator as any).standalone === true
 
   return { isIOS, isAndroid, isPWA }
 }
@@ -170,21 +172,21 @@ export function getPlatformInfo() {
 export function applyPlatformClasses() {
   const { isIOS, isAndroid, isPWA } = getPlatformInfo()
 
-  if (isIOS) document.body.classList.add('ios')
-  if (isAndroid) document.body.classList.add('android')
-  if (isPWA) document.body.classList.add('pwa')
+  if (isIOS) document.body.classList.add("ios")
+  if (isAndroid) document.body.classList.add("android")
+  if (isPWA) document.body.classList.add("pwa")
 }
 ```
 
 ## Common iOS PWA Issues
 
-| Issue | Cause | Fix |
-|-------|-------|-----|
-| Safe area wrong color | Background on wrong element | Set on html/body |
-| Black camera screen | Device enumeration race | Use facingMode directly |
-| Keyboard pushes content | No viewport compensation | Use visualViewport API |
-| Wrong viewport height | 100vh includes browser chrome | Use custom --vh variable |
-| Scroll bounce | iOS overscroll | `overscroll-behavior: none` |
+| Issue                   | Cause                         | Fix                         |
+| ----------------------- | ----------------------------- | --------------------------- |
+| Safe area wrong color   | Background on wrong element   | Set on html/body            |
+| Black camera screen     | Device enumeration race       | Use facingMode directly     |
+| Keyboard pushes content | No viewport compensation      | Use visualViewport API      |
+| Wrong viewport height   | 100vh includes browser chrome | Use custom --vh variable    |
+| Scroll bounce           | iOS overscroll                | `overscroll-behavior: none` |
 
 ## Testing Checklist
 

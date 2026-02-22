@@ -17,17 +17,17 @@ The codebase shows **good responsive architecture** with proper separation of mo
 
 ## Responsive Pattern Inventory
 
-| Component | Pattern | Issue |
-|-----------|---------|-------|
-| `LayoutSelector.tsx:18` | `useMediaQuery("(min-width: 1280px)")` with `<Show>` to render `DesktopLayout` or `MobileLayout` | GOOD - Desktop-only hooks inside DesktopLayout |
-| `TopBar.tsx:23` | `useMediaQuery("(min-width: 1280px)")` for chevron indicator | Minor - Query runs on mobile just to show/hide UI element |
-| `AppSkeleton.tsx:12` | `useMediaQuery("(min-width: 1280px)")` for skeleton variant | GOOD - Only controls UI |
-| `DesktopLayout.tsx:78` | `useSubjectGraph(7)` called inside DesktopLayout | GOOD - Only runs on desktop |
-| `MemoriesNetworkGraph.tsx:193` | `getPlatformInfo().isMobile` for physics tuning | GOOD - Platform info is cached |
-| `MemoriesNetworkGraph.tsx:353` | `window.matchMedia("(max-width: 768px)")` | Minor - One-time check in effect |
-| `useMemoryNetwork.tsx:148` | `window.matchMedia("(min-width: 1280px)")` | GOOD - Runtime check, not reactive hook |
-| `ChatFeed.tsx:824` | `getPlatformInfo()` | GOOD - Cached singleton |
-| `SendMessage.tsx:100` | `getPlatformInfo()` | GOOD - Cached singleton |
+| Component                      | Pattern                                                                                          | Issue                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `LayoutSelector.tsx:18`        | `useMediaQuery("(min-width: 1280px)")` with `<Show>` to render `DesktopLayout` or `MobileLayout` | GOOD - Desktop-only hooks inside DesktopLayout            |
+| `TopBar.tsx:23`                | `useMediaQuery("(min-width: 1280px)")` for chevron indicator                                     | Minor - Query runs on mobile just to show/hide UI element |
+| `AppSkeleton.tsx:12`           | `useMediaQuery("(min-width: 1280px)")` for skeleton variant                                      | GOOD - Only controls UI                                   |
+| `DesktopLayout.tsx:78`         | `useSubjectGraph(7)` called inside DesktopLayout                                                 | GOOD - Only runs on desktop                               |
+| `MemoriesNetworkGraph.tsx:193` | `getPlatformInfo().isMobile` for physics tuning                                                  | GOOD - Platform info is cached                            |
+| `MemoriesNetworkGraph.tsx:353` | `window.matchMedia("(max-width: 768px)")`                                                        | Minor - One-time check in effect                          |
+| `useMemoryNetwork.tsx:148`     | `window.matchMedia("(min-width: 1280px)")`                                                       | GOOD - Runtime check, not reactive hook                   |
+| `ChatFeed.tsx:824`             | `getPlatformInfo()`                                                                              | GOOD - Cached singleton                                   |
+| `SendMessage.tsx:100`          | `getPlatformInfo()`                                                                              | GOOD - Cached singleton                                   |
 
 ---
 
@@ -36,6 +36,7 @@ The codebase shows **good responsive architecture** with proper separation of mo
 ### Low Priority Issues
 
 #### 1. TopBar `useMediaQuery` Call on Mobile
+
 **File**: `/Users/peyton/code/ditto/ditto-app/src/components/TopBar.tsx:23`
 **Impact**: Minimal - creates one matchMedia listener on mobile for chevron display
 
@@ -55,6 +56,7 @@ const TopBar: Component = () => {
 ---
 
 #### 2. MemoriesNetworkGraph Effect-Time Media Query
+
 **File**: `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/MemoriesNetworkGraph.tsx:352-358`
 
 ```tsx
@@ -76,6 +78,7 @@ createEffect(() => {
 ### Positive Observations
 
 #### 1. LayoutSelector Pattern (EXCELLENT)
+
 **File**: `/Users/peyton/code/ditto/ditto-app/src/components/LayoutSelector.tsx`
 
 ```tsx
@@ -94,10 +97,12 @@ export default function LayoutSelector(props: LayoutSelectorProps) {
 ```
 
 This is the **correct pattern** for responsive layout switching. The `<Show>` component conditionally renders `DesktopLayout` vs `MobileLayout`, ensuring that:
+
 - Desktop-only hooks (like `useSubjectGraph`) inside `DesktopLayout` never execute on mobile
 - Mobile-only code stays in `MobileLayout`
 
 #### 2. useSubjectGraph Placement (EXCELLENT - Recent Fix)
+
 **File**: `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx:78`
 
 ```tsx
@@ -109,6 +114,7 @@ const subjectGraphResult = useSubjectGraph(7)
 The `useSubjectGraph` hook, which fetches top memory subjects for the desktop sidebar, is now correctly placed inside `DesktopLayout`. This prevents the API call from running on mobile where the sidebar is never shown.
 
 #### 3. Cached Platform Detection (EXCELLENT)
+
 **File**: `/Users/peyton/code/ditto/ditto-app/src/lib/platform.ts`
 
 ```tsx
@@ -125,6 +131,7 @@ export function getPlatformInfo(): PlatformInfo {
 Platform detection is calculated once and cached. Multiple components calling `getPlatformInfo()` share the same cached result, avoiding repeated computations.
 
 #### 4. Mobile-Specific Physics Optimization (GOOD)
+
 **File**: `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/MemoriesNetworkGraph.tsx:884-903`
 
 ```tsx
@@ -147,6 +154,7 @@ Platform detection is calculated once and cached. Multiple components calling `g
 The graph visualization appropriately reduces physics complexity on mobile for better performance.
 
 #### 5. MobileLayout is Lightweight (EXCELLENT)
+
 **File**: `/Users/peyton/code/ditto/ditto-app/src/components/MobileLayout.tsx`
 
 ```tsx
@@ -169,16 +177,17 @@ The mobile layout is a pure presentational component with no hooks or data fetch
 
 ### Data Fetching on Mobile
 
-| Hook | Called On | Mobile Needed? | Status |
-|------|-----------|----------------|--------|
-| `useSubjectGraph` | DesktopLayout only | No | CORRECT |
-| `useTopSubjects` | SendMessage (via useMemoryStats) | Yes - for AI context | CORRECT |
-| `useConversationHistory` | ChatFeed | Yes | CORRECT |
-| `useMemoryNetwork` | Provider (context) | Yes - for modal | CORRECT |
+| Hook                     | Called On                        | Mobile Needed?       | Status  |
+| ------------------------ | -------------------------------- | -------------------- | ------- |
+| `useSubjectGraph`        | DesktopLayout only               | No                   | CORRECT |
+| `useTopSubjects`         | SendMessage (via useMemoryStats) | Yes - for AI context | CORRECT |
+| `useConversationHistory` | ChatFeed                         | Yes                  | CORRECT |
+| `useMemoryNetwork`       | Provider (context)               | Yes - for modal      | CORRECT |
 
 ### Mobile Waterfall Analysis
 
 The primary mobile load path is:
+
 1. `App.tsx` renders providers
 2. `AuthenticatedRoute` ensures auth
 3. `HomeScreen` renders `LayoutSelector`
@@ -196,6 +205,7 @@ The primary mobile load path is:
 2. **Continue using the LayoutSelector pattern** - When adding new desktop-only features, ensure any associated hooks are placed inside `DesktopLayout`, not in shared components.
 
 3. **Document the pattern** - Consider adding a comment in `LayoutSelector.tsx` explaining why desktop-only hooks must be inside `DesktopLayout`:
+
    ```tsx
    /**
     * IMPORTANT: Any hooks that fetch desktop-only data (like useSubjectGraph)

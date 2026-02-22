@@ -22,6 +22,7 @@ This audit examined three providers that integrate with external systems: AuthPr
 **External Integration**: Firebase Authentication (`auth.onAuthStateChanged`)
 **Subscription Type**: Event-driven long-lived subscription
 **Current Pattern**:
+
 ```typescript
 const unsubscribe = auth.onAuthStateChanged(
   (firebaseUser) => {
@@ -47,6 +48,7 @@ onCleanup(() => unsubscribe())
 **Recommendation**: **Keep as-is**. This is a well-implemented event-driven integration using Solid.js primitives correctly. The cleanup via `onCleanup()` properly unsubscribes when the component unmounts, and the auth state is fundamental to the entire application.
 
 **Notes**:
+
 - This provider correctly seeds the application state
 - Avatar preloading is a good side effect
 - No risk of cache inconsistency or stale data issues
@@ -58,6 +60,7 @@ onCleanup(() => unsubscribe())
 **External Integration**: Browser APIs (`useMediaQuery` for OS dark mode) + Server API (`useUser`, `useUserPreferences`)
 **Subscription Type**: Hybrid (browser listener + query-based user data)
 **Current Pattern**:
+
 ```typescript
 // Browser API integration
 const prefersDark = useMediaQuery("(prefers-color-scheme: dark)")
@@ -94,6 +97,7 @@ createEffect(() => {
 **Recommendation**: **Keep as-is with documentation note**. The provider is well-designed. The three-layer composition (browser API + server query + local state) is appropriate for each layer.
 
 **Notes**:
+
 - `useMediaQuery` via Solid's `from()` is idiomatic and correct
 - User preferences sync is already query-optimized
 - localStorage fallback provides good UX resilience
@@ -107,6 +111,7 @@ createEffect(() => {
 **External Integration**: Manual fetch operations (REST API calls)
 **Subscription Type**: Request/response with imperative fetch methods
 **Current Pattern**:
+
 ```typescript
 fetchMemories: async (memory) => {
   try {
@@ -148,6 +153,7 @@ fetchMemories: async (memory) => {
 **Recommendation**: **Migrate to solid-query, proceed with caution**. This is a good refactoring opportunity but requires careful handling of the dependent query pattern (the second fetch depends on results from the first).
 
 **Migration Pattern**:
+
 ```typescript
 // Could use useQuery with combined/dependent fetching:
 const memoriesQuery = useQuery(() => ({
@@ -168,6 +174,7 @@ const pairDetailsQuery = useQuery(() => ({
 ```
 
 **Notes**:
+
 - Current implementation lacks cache awareness (every click refetches)
 - Error messages are good but solid-query provides standardized error states
 - Loading state is manual and could be automated
@@ -178,28 +185,31 @@ const pairDetailsQuery = useQuery(() => ({
 
 ## Summary Table
 
-| Provider | Integration | Query Candidate? | Risk | Verdict |
-|----------|-------------|------------------|------|---------|
-| AuthProvider | Firebase subscription | No | Low | Keep as-is (event-driven, fundamental) |
-| ThemeProvider | Browser API + queries | Partial | Low | Keep as-is (hybrid well-designed) |
-| MemoryNetworkProvider | Manual REST API | Yes | Medium | Migrate to solid-query |
+| Provider              | Integration           | Query Candidate? | Risk   | Verdict                                |
+| --------------------- | --------------------- | ---------------- | ------ | -------------------------------------- |
+| AuthProvider          | Firebase subscription | No               | Low    | Keep as-is (event-driven, fundamental) |
+| ThemeProvider         | Browser API + queries | Partial          | Low    | Keep as-is (hybrid well-designed)      |
+| MemoryNetworkProvider | Manual REST API       | Yes              | Medium | Migrate to solid-query                 |
 
 ---
 
 ## Recommendations
 
 ### Safe to Change (Low Risk, High Value)
+
 1. **MemoryNetworkProvider**: Convert manual `fetchMemories` and `getComprehensivePairDetails` to solid-query with dependent query pattern
    - Benefit: Automatic caching, prevents duplicate requests on re-renders
    - Effort: Medium (need to handle dependent queries carefully)
    - Risk: Low (isolated to memory graph feature)
 
 ### Proceed with Caution (Medium Risk)
+
 1. **MemoryNetworkProvider dependent fetching**: Ensure the second fetch properly depends on the first's completion
    - Use `enabled` flags in solid-query to gate dependent fetches
    - Test cascading failures (first fetch fails, second should not run)
 
 ### Do Not Change
+
 1. **AuthProvider** - Firebase subscription is event-driven and fundamental. Attempting to fit this into solid-query's request/response model would break the app's initialization and auth state management.
 2. **ThemeProvider** - The hybrid approach (browser API via Solid's `from()` + query-based user data) is architecturally sound. Overcomplicating this would reduce clarity without benefit.
 

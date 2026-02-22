@@ -9,7 +9,6 @@ tags:
   - modal
 
 ---
-
 - launchApp:
     appId: com.apple.mobilesafari
 

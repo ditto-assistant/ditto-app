@@ -19,16 +19,20 @@ This proposal presents a **composition-based** approach to reducing boilerplate 
 After analyzing the codebase, I identified these recurring patterns:
 
 **1. Auth-gated queries** (`useUser.tsx`, `useMemoryCount.tsx`):
+
 ```typescript
 const { user: authUser } = useAuth()
 return useQuery(() => ({
   queryKey: ["user", authUser()?.uid],
-  queryFn: async () => { /* ... */ },
+  queryFn: async () => {
+    /* ... */
+  },
   enabled: !!authUser()?.uid,
 }))
 ```
 
 **2. URL templates with userId** (`getUser.ts`, `userContent.ts`):
+
 ```typescript
 const response = await fetchWithDittoHeaders(
   (userID) => `${BASE_URL}/api/v2/users/${userID}`,
@@ -39,6 +43,7 @@ const response = await fetchWithDittoHeaders(
 **3. fetchWithDittoHeaders integration** - All API calls use this wrapper
 
 **4. Result type unwrapping** (`useUser.tsx`, `useSubscriptionTiers.tsx`):
+
 ```typescript
 const result = await getUser()
 if (result.err) throw new Error(result.err)
@@ -47,6 +52,7 @@ return result.ok
 ```
 
 **5. Zod validation** (`getUser.ts`, `userContent.ts`):
+
 ```typescript
 const result = UserSchema.safeParse(rawData)
 if (result.success) return { ok: result.data }
@@ -56,6 +62,7 @@ else return { err: `Invalid data: ${result.error.message}` }
 ### Boilerplate Cost
 
 A typical auth-gated query with validation requires ~20-30 lines of repetitive code:
+
 - Auth context access
 - Enabled check
 - URL construction
@@ -274,6 +281,7 @@ export function createValidatedFetch<T>(
 ### Example 1: Simple Auth-Gated Query (Before/After)
 
 **Before** (`useUser.tsx` - 17 lines):
+
 ```typescript
 export function useUser() {
   const { user: authUser } = useAuth()
@@ -297,6 +305,7 @@ export function useUser() {
 ```
 
 **After** (7 lines):
+
 ```typescript
 import { createAuthGatedQuery } from "@/lib/query/auth"
 import { toThrowingFn } from "@/lib/query/result"
@@ -314,6 +323,7 @@ export function useUser() {
 ### Example 2: Query with Custom Fetcher
 
 **Before** (`useMemoryCount.tsx` - 20+ lines):
+
 ```typescript
 export function useMemoryCount() {
   const { user } = useAuth()
@@ -341,6 +351,7 @@ export function useMemoryCount() {
 ```
 
 **After** (12 lines):
+
 ```typescript
 import { createAuthGatedQuery } from "@/lib/query/auth"
 import { throwOnError } from "@/lib/query/result"
@@ -437,7 +448,7 @@ export { createValidatedFetch } from "./validated"
 
 ### `src/lib/query/fetchers.ts`
 
-```typescript
+````typescript
 import { z } from "zod"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
@@ -532,11 +543,11 @@ export function createAuthenticatedMutator<T, TBody>(
     return result.data
   }
 }
-```
+````
 
 ### `src/lib/query/result.ts`
 
-```typescript
+````typescript
 import { Result } from "@/types/common"
 
 /**
@@ -598,11 +609,11 @@ export function throwOnError<T, Args extends unknown[]>(
     return result
   }
 }
-```
+````
 
 ### `src/lib/query/auth.ts`
 
-```typescript
+````typescript
 import { useQuery, CreateQueryResult } from "@tanstack/solid-query"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -659,11 +670,11 @@ export function createAuthGatedQuery<T>(
     }
   })
 }
-```
+````
 
 ### `src/lib/query/validated.ts`
 
-```typescript
+````typescript
 import { z } from "zod"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { Result } from "@/types/common"
@@ -724,41 +735,45 @@ export function createValidatedFetch<T>(
     }
   }
 }
-```
+````
 
 ---
 
 ## Comparison: Composition vs Builder/Config Patterns
 
-| Aspect | Composition | Builder/Config |
-|--------|-------------|----------------|
-| **Learning curve** | Gradual - learn primitives as needed | Steeper - must understand full API |
-| **Flexibility** | High - combine primitives freely | Limited to supported options |
-| **Type safety** | Excellent - each function typed | Can be complex with generics |
-| **Debugging** | Easy - clear function boundaries | Harder - must understand internals |
-| **Bundle size** | Tree-shakeable | Often all-or-nothing |
-| **Explicit control** | Full visibility | Hidden in abstraction |
+| Aspect               | Composition                          | Builder/Config                     |
+| -------------------- | ------------------------------------ | ---------------------------------- |
+| **Learning curve**   | Gradual - learn primitives as needed | Steeper - must understand full API |
+| **Flexibility**      | High - combine primitives freely     | Limited to supported options       |
+| **Type safety**      | Excellent - each function typed      | Can be complex with generics       |
+| **Debugging**        | Easy - clear function boundaries     | Harder - must understand internals |
+| **Bundle size**      | Tree-shakeable                       | Often all-or-nothing               |
+| **Explicit control** | Full visibility                      | Hidden in abstraction              |
 
 ---
 
 ## Migration Strategy
 
 ### Phase 1: Add Utilities (No Breaking Changes)
+
 1. Create `src/lib/query/` directory
 2. Add utility functions
 3. Export from index
 
 ### Phase 2: Migrate Simple Hooks
+
 1. Start with `useUser`, `useSubscriptionTiers`
 2. Verify behavior matches
 3. Update tests if any
 
 ### Phase 3: Migrate Complex Hooks
+
 1. Hooks with event listeners (`useMemoryCount`)
 2. Hooks with mutations (`useModelPreferences`)
 3. Paginated queries (may need additional utilities)
 
 ### Phase 4: Document Patterns
+
 1. Update API CLAUDE.md with new patterns
 2. Add JSDoc examples to utilities
 3. Create migration guide for remaining hooks
@@ -780,6 +795,7 @@ export function createValidatedFetch<T>(
 ## Potential Extensions
 
 ### `createAuthGatedMutation`
+
 ```typescript
 export function createAuthGatedMutation<T, TVariables>(options: {
   mutationFn: (variables: TVariables) => Promise<T>
@@ -790,7 +806,9 @@ export function createAuthGatedMutation<T, TVariables>(options: {
 ```
 
 ### `createPaginatedAuthQuery`
+
 Extend `createPaginatedQuery` with auth gating:
+
 ```typescript
 export function createPaginatedAuthQuery<T>(
   queryKey: string,

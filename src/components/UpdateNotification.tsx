@@ -11,9 +11,8 @@ import { cn } from "@/lib/utils"
 import { UpdateServiceState } from "@/types/common"
 
 const UpdateNotification = () => {
-  const [updateState, setUpdateState] = createSignal<UpdateServiceState>(
-    getUpdateState()
-  )
+  const [updateState, setUpdateState] =
+    createSignal<UpdateServiceState>(getUpdateState())
   const [visible, setVisible] = createSignal<boolean>(false)
   const { isPWA, safeAreaBottom } = getPlatformInfo()
 

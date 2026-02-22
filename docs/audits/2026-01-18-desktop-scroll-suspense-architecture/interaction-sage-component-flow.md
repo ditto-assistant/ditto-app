@@ -165,11 +165,13 @@ modalCheckInterval = setInterval(checkModalState, 100)
 ```
 
 **Problem**: A 100ms polling interval constantly checks modal state instead of using reactive patterns. This:
+
 - Creates unnecessary CPU overhead (10 checks/second)
 - Introduces race conditions between modal open and checkModalState execution
 - Violates SolidJS reactive principles
 
 **Evidence of Race Condition Risk**:
+
 ```typescript
 // Line 308-331
 const checkModalState = () => {
@@ -180,7 +182,7 @@ const checkModalState = () => {
 
     // If we have a root memory selected...
     if (currentRootMemory()) {
-      return  // Early return - good
+      return // Early return - good
     }
 
     withScrollPreservation(() => {
@@ -195,11 +197,13 @@ The modal opens, gets immediately closed, and sidebar toggles. If a user rapidly
 #### 2. Dual State Control for Sidebar Open State
 
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useMemoryNetwork.tsx`
 - `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx`
 - `/Users/peyton/code/ditto/ditto-app/src/components/TopBar.tsx`
 
 **Problem**: `sidebarOpen` is controlled from multiple sources:
+
 1. TopBar's `handleBrainClick`: Direct toggle
 2. DesktopLayout's modal interception: Sets to true/false
 3. DesktopLayout's resize handler: Sets to false when resized too small
@@ -263,7 +267,7 @@ onClick={() => {
 ```typescript
 // IMPORTANT: Guard .data access with .isLoading check to prevent Suspense
 const graphMemories = createMemo((): Memory[] => {
-  if (subjectGraphResult.isLoading) return []  // Safe guard
+  if (subjectGraphResult.isLoading) return [] // Safe guard
   const data = subjectGraphResult.data
   if (!data) return []
   return data.memories
@@ -305,7 +309,7 @@ These mutable refs track state outside SolidJS's reactive system. While sometime
 ```typescript
 // Line 381-382 - Mutation based on reactive accessor
 if (isManualSelection) {
-  userSelectedMemoryRef = currentMem  // Mutating outside reactive system
+  userSelectedMemoryRef = currentMem // Mutating outside reactive system
   return
 }
 ```
@@ -323,7 +327,7 @@ const fetchMemories = async (memory: Memory): Promise<void> => {
   return new Promise((resolve, reject) => {
     const checkComplete = () => {
       if (memoriesQuery.isPending || pairDetailsQuery.isPending) {
-        setTimeout(checkComplete, 50)  // <-- 50ms polling
+        setTimeout(checkComplete, 50) // <-- 50ms polling
         return
       }
       // ...
@@ -405,6 +409,7 @@ createEffect(() => {
 ### Priority 2: Consolidate Sidebar State Control
 
 Create a single source of truth for sidebar state changes with clear priority rules:
+
 1. User explicit actions (TopBar click, collapse button) take highest priority
 2. showMemoryNetwork should open but not close
 3. Resize handler should close but set a "user-closed" flag

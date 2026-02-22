@@ -190,14 +190,14 @@ Added Claude hook to run type checking automatically:
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Use `moduleResolution: "bundler"` | Recommended by TypeScript 7/tsgo for Vite projects; `"Node"` is deprecated |
-| Remove `suspense: false` entirely | Option doesn't exist - was likely copied from outdated examples or never worked |
-| Use discriminated union for Result<T> | Enables proper TypeScript narrowing, eliminates need for non-null assertions |
-| Keep `class` prop naming (not `className`) | SolidJS convention; more consistent with HTML |
-| Add type declarations file for SolidJS | Cleaner than inline type assertions; reusable across codebase |
-| Run typecheck in Claude hook | Catches type errors immediately after editing; ~10x faster with tsgo |
+| Decision                                   | Rationale                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------- |
+| Use `moduleResolution: "bundler"`          | Recommended by TypeScript 7/tsgo for Vite projects; `"Node"` is deprecated      |
+| Remove `suspense: false` entirely          | Option doesn't exist - was likely copied from outdated examples or never worked |
+| Use discriminated union for Result<T>      | Enables proper TypeScript narrowing, eliminates need for non-null assertions    |
+| Keep `class` prop naming (not `className`) | SolidJS convention; more consistent with HTML                                   |
+| Add type declarations file for SolidJS     | Cleaner than inline type assertions; reusable across codebase                   |
+| Run typecheck in Claude hook               | Catches type errors immediately after editing; ~10x faster with tsgo            |
 
 [back to top](#table-of-contents)
 
@@ -216,14 +216,14 @@ Added Claude hook to run type checking automatically:
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Install tsgo | Added package, scripts | tsconfig errors |
-| 2 | Fix tsconfig | Removed baseUrl, updated paths | 36 type errors |
-| 3 | SolidJS config | Updated moduleResolution, esModuleInterop | 25 errors |
-| 4 | Fix type errors | Multiple component fixes | 12 errors |
-| 5 | Remove suspense option | Verified doesn't exist, removed | 8 errors |
-| 6 | Fix remaining errors | Result type, test mocks | 0 errors ✅ |
+| Iteration | Focus                  | Changes                                   | Result          |
+| --------- | ---------------------- | ----------------------------------------- | --------------- |
+| 1         | Install tsgo           | Added package, scripts                    | tsconfig errors |
+| 2         | Fix tsconfig           | Removed baseUrl, updated paths            | 36 type errors  |
+| 3         | SolidJS config         | Updated moduleResolution, esModuleInterop | 25 errors       |
+| 4         | Fix type errors        | Multiple component fixes                  | 12 errors       |
+| 5         | Remove suspense option | Verified doesn't exist, removed           | 8 errors        |
+| 6         | Fix remaining errors   | Result type, test mocks                   | 0 errors ✅     |
 
 ### Testing Coverage
 
@@ -233,11 +233,11 @@ Added Claude hook to run type checking automatically:
 
 ### Performance Benchmark
 
-| Compiler | Time | CPU Usage | Notes |
-|----------|------|-----------|-------|
-| tsc --noEmit | 4.65s | 140% | Traditional JS-based compiler |
-| tsgo -p . | 0.77s | 407% | Native Go-based compiler |
-| **Speedup** | **~6x** | - | Better parallelization with tsgo |
+| Compiler     | Time    | CPU Usage | Notes                            |
+| ------------ | ------- | --------- | -------------------------------- |
+| tsc --noEmit | 4.65s   | 140%      | Traditional JS-based compiler    |
+| tsgo -p .    | 0.77s   | 407%      | Native Go-based compiler         |
+| **Speedup**  | **~6x** | -         | Better parallelization with tsgo |
 
 [back to top](#table-of-contents)
 
@@ -283,6 +283,7 @@ SolidJS 2.0 is currently in experimental preview (versions 2.0.0-experimental.0 
 - **Better Suspense types**: May include proper typing for resource options
 
 **Migration considerations:**
+
 - Breaking changes expected in component APIs
 - Some patterns may need refactoring
 - Recommend waiting for stable release before adoption

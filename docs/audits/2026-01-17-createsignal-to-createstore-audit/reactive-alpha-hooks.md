@@ -35,7 +35,10 @@ setOptimisticMessage((prev) => {
   // ... complex array manipulation with spreads
   return {
     ...prev,
-    output: [...currentOutput, { type: "text" as const, content: responseChunk }],
+    output: [
+      ...currentOutput,
+      { type: "text" as const, content: responseChunk },
+    ],
   }
 })
 
@@ -56,21 +59,24 @@ setOptimisticMessage((prev) => {
 **Evidence**: The file contains **13 separate `setOptimisticMessage` calls** that create new object copies just to update specific nested properties in the `output` array.
 
 **Recommendation**: **MIGRATE to createStore**. This is a prime candidate because:
+
 1. The `output` array has individual items updated (not replaced wholesale)
 2. Heavy use of spread operators to maintain immutability
 3. Multiple functions update different nested properties
 4. Fine-grained reactivity would reduce unnecessary re-renders
 
 **Proposed Change**:
+
 ```typescript
 const [optimisticMessage, setOptimisticMessage] = createStore<{
   value: OptimisticMemory | null
 }>({ value: null })
 
 // Then update with produce() for mutations:
-setOptimisticMessage("value", "output", (output) =>
-  [...output, { type: "text", content: responseChunk }]
-)
+setOptimisticMessage("value", "output", (output) => [
+  ...output,
+  { type: "text", content: responseChunk },
+])
 ```
 
 ---
@@ -166,26 +172,26 @@ The following signals are **correctly implemented** as `createSignal`:
 
 ### Primitive Values
 
-| File | Signal | Type | Reason |
-|------|--------|------|--------|
-| `useConversationHistory.tsx:133` | `visiblePageCount` | `number` | Primitive counter |
-| `useAuth.tsx:40-42` | `user`, `isLoading`, `error` | primitives/objects replaced wholesale | Firebase auth state |
-| `useReadAloud.tsx:45-55` | Multiple playback signals | primitives | Audio state (booleans, numbers, strings) |
-| `useFontSize.tsx:21` | `fontSize` | `FontSize` (enum) | Simple string preference |
-| `useTOSCheck.tsx:19` | `showTOS` | `boolean` | Simple toggle |
-| `useWhatsNew.tsx:27` | `currentVersion` | `string | null` | Simple string value |
-| `useLazyLoadErrorHandler.tsx:31-32,87-88` | `hasError`, `isOutdated`, `error` | booleans/object | Error flags |
-| `useConfirmationDialog.tsx:40-43` | `config`, `open` | object/boolean | Config replaced wholesale |
-| `useImageViewer.tsx:18` | `mediaUrl` | `string` | Simple URL string |
-| `useMemoryNetwork.tsx:48-53` | `loadingOverride`, `currentRootMemory` | boolean/object | Replaced wholesale |
+| File                                      | Signal                                 | Type                                  | Reason                                   |
+| ----------------------------------------- | -------------------------------------- | ------------------------------------- | ---------------------------------------- | ------------------- |
+| `useConversationHistory.tsx:133`          | `visiblePageCount`                     | `number`                              | Primitive counter                        |
+| `useAuth.tsx:40-42`                       | `user`, `isLoading`, `error`           | primitives/objects replaced wholesale | Firebase auth state                      |
+| `useReadAloud.tsx:45-55`                  | Multiple playback signals              | primitives                            | Audio state (booleans, numbers, strings) |
+| `useFontSize.tsx:21`                      | `fontSize`                             | `FontSize` (enum)                     | Simple string preference                 |
+| `useTOSCheck.tsx:19`                      | `showTOS`                              | `boolean`                             | Simple toggle                            |
+| `useWhatsNew.tsx:27`                      | `currentVersion`                       | `string                               | null`                                    | Simple string value |
+| `useLazyLoadErrorHandler.tsx:31-32,87-88` | `hasError`, `isOutdated`, `error`      | booleans/object                       | Error flags                              |
+| `useConfirmationDialog.tsx:40-43`         | `config`, `open`                       | object/boolean                        | Config replaced wholesale                |
+| `useImageViewer.tsx:18`                   | `mediaUrl`                             | `string`                              | Simple URL string                        |
+| `useMemoryNetwork.tsx:48-53`              | `loadingOverride`, `currentRootMemory` | boolean/object                        | Replaced wholesale                       |
 
 ### Objects Replaced Wholesale
 
-| File | Signal | Reason |
-|------|--------|--------|
-| `useMemoryNodeViewer.tsx:50-53` | `nodeData`, `onDelete` | Memory object replaced entirely when viewing different node |
-| `useAllServices.tsx:80-86` | `promptFilters` | FilterValues replaced via setter, not mutated |
-| `useMemoriesSearch.ts:51-54` | `currentQuery`, `searchTerm` | Arrays/strings replaced entirely |
+| File                            | Signal                       | Reason                                                      |
+| ------------------------------- | ---------------------------- | ----------------------------------------------------------- |
+| `useMemoryNodeViewer.tsx:50-53` | `nodeData`, `onDelete`       | Memory object replaced entirely when viewing different node |
+| `useAllServices.tsx:80-86`      | `promptFilters`              | FilterValues replaced via setter, not mutated               |
+| `useMemoriesSearch.ts:51-54`    | `currentQuery`, `searchTerm` | Arrays/strings replaced entirely                            |
 
 ---
 
@@ -206,12 +212,12 @@ This shows the team understands the pattern - the high-priority finding in `useC
 
 ## Summary Table
 
-| Finding | File | Priority | Action |
-|---------|------|----------|--------|
+| Finding                    | File                         | Priority | Action                 |
+| -------------------------- | ---------------------------- | -------- | ---------------------- |
 | OptimisticMemory mutations | `useConversationHistory.tsx` | **HIGH** | Migrate to createStore |
-| Modal registry | `useModal.tsx` | Medium | Consider migration |
-| CameraInfoData | `useCameraAvailability.tsx` | None | Keep as createSignal |
-| 14 other signals | Various | None | Correctly implemented |
+| Modal registry             | `useModal.tsx`               | Medium   | Consider migration     |
+| CameraInfoData             | `useCameraAvailability.tsx`  | None     | Keep as createSignal   |
+| 14 other signals           | Various                      | None     | Correctly implemented  |
 
 ---
 
@@ -242,10 +248,11 @@ setOptimisticMessage(
 ```
 
 This provides:
+
 1. **Fine-grained reactivity**: Only components depending on specific output items re-render
 2. **Cleaner mutation syntax**: No manual spread operations
 3. **Better performance**: Fewer object allocations during streaming
 
 ---
 
-*Report generated by Reactive-Alpha*
+_Report generated by Reactive-Alpha_

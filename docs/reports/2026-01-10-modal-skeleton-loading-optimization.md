@@ -71,7 +71,9 @@ function LazyShow<T extends Component>(props: {
 Updated `LazyModal` to accept a `load` prop instead of children, using the same `createResource` pattern internally:
 
 ```tsx
-export default function LazyModal<T extends Component>(props: LazyModalProps<T>) {
+export default function LazyModal<T extends Component>(
+  props: LazyModalProps<T>
+) {
   const [mod] = createResource(props.load, { suspense: false })
 
   return (
@@ -90,16 +92,17 @@ export default function LazyModal<T extends Component>(props: LazyModalProps<T>)
 ### Skeleton Component Conversion
 
 Converted skeletons from Kobalte Skeleton component to plain Tailwind divs:
+
 - Kobalte components may be lazy-loaded, defeating the purpose of instant skeletons
 - Plain Tailwind divs render synchronously
 - Subtle pulse animation: `animate-[pulse_2s_ease-in-out_infinite]` with `bg-muted/60`
 
 ### Modal Registry Pattern
 
-| Modal | Pattern | Reason |
-|-------|---------|--------|
-| Settings | `LazyShow` + `SettingsSkeletonModal` | Renders its own Modal internally |
-| Memories | `LazyModal` with `load` prop | Uses external Modal wrapper |
+| Modal       | Pattern                                 | Reason                           |
+| ----------- | --------------------------------------- | -------------------------------- |
+| Settings    | `LazyShow` + `SettingsSkeletonModal`    | Renders its own Modal internally |
+| Memories    | `LazyModal` with `load` prop            | Uses external Modal wrapper      |
 | Personality | `LazyShow` + `PersonalitySkeletonModal` | Renders its own Modal internally |
 
 [back to top](#table-of-contents)
@@ -143,6 +146,7 @@ Converted skeletons from Kobalte Skeleton component to plain Tailwind divs:
 **Problem**: Some modals (Settings, Personality) render their own Modal internally, while others (Memories) use an external wrapper. Different patterns needed for each.
 
 **Solution**:
+
 - For modals rendering their own Modal: Use `LazyShow` with a full skeleton modal as fallback
 - For modals using external wrapper: Use `LazyModal` which provides the Modal shell and accepts a `load` prop
 
@@ -170,13 +174,13 @@ Converted skeletons from Kobalte Skeleton component to plain Tailwind divs:
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Initial LazyModal + Suspense | Created LazyModal wrapper with Suspense fallback | Skeletons appeared during data refetches |
-| 2 | Kobalte to Tailwind conversion | Replaced Kobalte Skeleton with Tailwind divs | Still showed skeleton during refetches |
-| 3 | Subtle animation | Changed pulse to 2s with 60% opacity | Animation improved but refetch issue remained |
-| 4 | LazyShow with createResource | Used `suspense: false` option with Show component | Skeleton only shows during chunk load ✅ |
-| 5 | Apply to all modals | Extended pattern to Memories and Personality | All modals have instant skeleton loading ✅ |
+| Iteration | Focus                          | Changes                                           | Result                                        |
+| --------- | ------------------------------ | ------------------------------------------------- | --------------------------------------------- |
+| 1         | Initial LazyModal + Suspense   | Created LazyModal wrapper with Suspense fallback  | Skeletons appeared during data refetches      |
+| 2         | Kobalte to Tailwind conversion | Replaced Kobalte Skeleton with Tailwind divs      | Still showed skeleton during refetches        |
+| 3         | Subtle animation               | Changed pulse to 2s with 60% opacity              | Animation improved but refetch issue remained |
+| 4         | LazyShow with createResource   | Used `suspense: false` option with Show component | Skeleton only shows during chunk load ✅      |
+| 5         | Apply to all modals            | Extended pattern to Memories and Personality      | All modals have instant skeleton loading ✅   |
 
 ### Build Verification
 

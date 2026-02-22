@@ -25,6 +25,7 @@
 This session focused on removing unwanted animations from the sidebar/sheet components and fixing a scroll position reset bug. The user wanted "instant snap" open/close behavior instead of sliding animations.
 
 The investigation revealed multiple layers of animation sources:
+
 1. **tw-animate-css package** - Automatically applies animations to elements with `data-[closed]` attributes
 2. **Kobalte Dialog primitive** - Uses data attributes that trigger tw-animate-css
 3. **Custom CSS transitions** - Added in WidescreenLayout.css for smooth sidebar resize
@@ -55,6 +56,7 @@ Additionally, when toggling the widescreen sidebar, the chat scroll position wou
 Removed all `transition` properties from widescreen layout elements in `WidescreenLayout.css`:
 
 **Before:**
+
 ```css
 .widescreen-sidebar {
   transition:
@@ -70,6 +72,7 @@ Removed all `transition` properties from widescreen layout elements in `Widescre
 ```
 
 **After:**
+
 ```css
 .widescreen-sidebar {
   /* No transitions - instant snap open/close */
@@ -116,6 +119,7 @@ const toggleCollapse = () => {
 ```
 
 **Key insights**:
+
 1. Using scroll ratio (percentage) instead of absolute scrollTop ensures the user sees the same relative position even when the container width changes and text reflows.
 2. `requestAnimationFrame` wasn't enough - layout needs ~50ms to settle after instant snap.
 3. Re-query the scroll container after toggle in case DOM was replaced.
@@ -125,6 +129,7 @@ const toggleCollapse = () => {
 Added multiple layers of animation disabling for the Sheet (mobile sidebar):
 
 **1. Global CSS override in `global.css`:**
+
 ```css
 /* Force disable all sheet/sidebar animations - instant snap open/close */
 [data-slot="sheet-overlay"],
@@ -141,6 +146,7 @@ Added multiple layers of animation disabling for the Sheet (mobile sidebar):
 ```
 
 **2. Inline styles in `sheet.tsx`:**
+
 ```tsx
 <SheetPrimitive.Overlay
   style={{ animation: "none", transition: "none" }}
@@ -199,6 +205,7 @@ function Tooltip(props: { children: JSX.Element }) {
 **Problem**: After removing all animation classes from `sheet.tsx`, the Sheet component still had a closing animation. The opening was instant but closing was animated.
 
 **Investigation**:
+
 - Checked if Kobalte's Dialog primitive had built-in animations (it doesn't directly)
 - Discovered `tw-animate-css` package imported in `global.css`
 - This package provides CSS that automatically animates elements with `data-[closed]` attributes
@@ -239,6 +246,7 @@ function Tooltip(props: { children: JSX.Element }) {
 **Root Cause**: Touch events trigger both hover and click states. Tooltips designed for mouse hover don't work well with touch interaction.
 
 **Initial Solution (Broken)**: Early return to render children without tooltip wrapper on mobile:
+
 ```tsx
 if (isMobile) return <>{props.children}</>
 ```
@@ -246,6 +254,7 @@ if (isMobile) return <>{props.children}</>
 **Why it failed**: `TooltipTrigger` and `TooltipContent` use Kobalte's context system. They call `useTooltipContext()` which throws if not rendered within a `Tooltip` component. The early return removed the context provider.
 
 **Final Solution**: Use Kobalte's controlled `open` prop to keep tooltip always closed on mobile:
+
 ```tsx
 <TooltipPrimitive openDelay={0} open={isMobile ? false : undefined}>
   {props.children}
@@ -260,14 +269,14 @@ This keeps the full component tree intact (children have their context) but prev
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Remove all sidebar animations | User explicitly wanted "instant snap" - animations felt slow/janky |
-| Use scroll ratio vs absolute position | Ratio preservation works correctly even when container resizes and content reflows |
+| Decision                               | Rationale                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Remove all sidebar animations          | User explicitly wanted "instant snap" - animations felt slow/janky                         |
+| Use scroll ratio vs absolute position  | Ratio preservation works correctly even when container resizes and content reflows         |
 | Use CSS !important for sheet overrides | tw-animate-css applies styles via data attributes; only way to override is with !important |
-| Disable tooltips via `open={false}` | Early return breaks context; controlled prop keeps tree intact but prevents showing |
-| Wrap button in span for TooltipTrigger | Cleanest solution to prevent prop merging issues with asChild |
-| Use setTimeout(50) for scroll restore | RAF wasn't enough - layout needs more time to settle after instant snap |
+| Disable tooltips via `open={false}`    | Early return breaks context; controlled prop keeps tree intact but prevents showing        |
+| Wrap button in span for TooltipTrigger | Cleanest solution to prevent prop merging issues with asChild                              |
+| Use setTimeout(50) for scroll restore  | RAF wasn't enough - layout needs more time to settle after instant snap                    |
 
 [back to top](#table-of-contents)
 
@@ -284,19 +293,19 @@ This keeps the full component tree intact (children have their context) but prev
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Sheet animation - CSS animations | Added `animate-in`/`animate-out` classes | Only close animated, open instant |
-| 2 | Sheet animation - CSS transitions | Added `transition-transform` with translate | Still only close animated |
-| 3 | Sheet animation - forceMount | Added `forceMount={true}` to keep content mounted | No change |
-| 4 | Sheet animation - remove all | Removed all animation classes | Still animated on close! |
-| 5 | Investigation | Found tw-animate-css as culprit | Root cause identified |
-| 6 | Sheet animation - CSS override | Added !important rules + inline styles | Animation disabled |
-| 7 | Widescreen sidebar | Removed CSS transitions from WidescreenLayout.css | Instant snap achieved |
-| 8 | Scroll preservation | Added ratio-based scroll save/restore with RAF | Still teleported to top! |
-| 9 | Scroll preservation fix | Changed RAF to setTimeout(50), re-query container | Scroll preserved ✅ |
-| 10 | Tooltip early return | Used `if (isMobile) return children` | Broke mobile - context error |
-| 11 | Tooltip controlled state | Used `open={false}` on mobile | Tooltips disabled without breaking context ✅ |
+| Iteration | Focus                             | Changes                                           | Result                                        |
+| --------- | --------------------------------- | ------------------------------------------------- | --------------------------------------------- |
+| 1         | Sheet animation - CSS animations  | Added `animate-in`/`animate-out` classes          | Only close animated, open instant             |
+| 2         | Sheet animation - CSS transitions | Added `transition-transform` with translate       | Still only close animated                     |
+| 3         | Sheet animation - forceMount      | Added `forceMount={true}` to keep content mounted | No change                                     |
+| 4         | Sheet animation - remove all      | Removed all animation classes                     | Still animated on close!                      |
+| 5         | Investigation                     | Found tw-animate-css as culprit                   | Root cause identified                         |
+| 6         | Sheet animation - CSS override    | Added !important rules + inline styles            | Animation disabled                            |
+| 7         | Widescreen sidebar                | Removed CSS transitions from WidescreenLayout.css | Instant snap achieved                         |
+| 8         | Scroll preservation               | Added ratio-based scroll save/restore with RAF    | Still teleported to top!                      |
+| 9         | Scroll preservation fix           | Changed RAF to setTimeout(50), re-query container | Scroll preserved ✅                           |
+| 10        | Tooltip early return              | Used `if (isMobile) return children`              | Broke mobile - context error                  |
+| 11        | Tooltip controlled state          | Used `open={false}` on mobile                     | Tooltips disabled without breaking context ✅ |
 
 ### Testing Coverage
 
@@ -315,6 +324,7 @@ This keeps the full component tree intact (children have their context) but prev
 **Key Insight**: The `tw-animate-css` package (different from `tailwindcss-animate`) provides CSS rules that automatically animate elements based on data attributes like `data-[closed]`. When using Kobalte or similar libraries that set these attributes, you get animations "for free" - but also can't easily disable them.
 
 **Detection**: If you see animations happening without explicit animation classes, check for:
+
 - `tw-animate-css` in your CSS imports
 - Data attributes on the element (`data-closed`, `data-expanded`, etc.)
 - CSS rules targeting `[data-closed]` or similar selectors
@@ -332,6 +342,7 @@ This keeps the full component tree intact (children have their context) but prev
 **Key Insight**: When a container's dimensions change (e.g., sidebar toggle affecting main content width), using absolute `scrollTop` doesn't preserve visual position because content reflows.
 
 **Best Practice**:
+
 1. Calculate scroll ratio: `scrollTop / (scrollHeight - clientHeight)`
 2. Apply state change
 3. After layout settles (via `setTimeout(50)`), re-query container and restore: `newScrollTop = ratio * (newScrollHeight - newClientHeight)`
@@ -351,6 +362,7 @@ This keeps the full component tree intact (children have their context) but prev
 **Key Insight**: Kobalte components use React/SolidJS context extensively. Children like `TooltipTrigger` and `TooltipContent` expect their parent context to exist. Early returning to skip the parent component breaks this contract.
 
 **Best Practice**: Use controlled props (`open`, `value`, etc.) to modify behavior instead of conditionally rendering the component tree:
+
 ```tsx
 // BAD - breaks context
 if (shouldDisable) return <>{children}</>
@@ -365,6 +377,7 @@ return <TooltipPrimitive>{children}</TooltipPrimitive>
 ### 6. setTimeout vs requestAnimationFrame for Layout Changes
 
 **Key Insight**: `requestAnimationFrame` only waits for the next paint, but layout calculations may not be complete. For instant layout changes (no transitions), a small `setTimeout` delay (~50ms) gives the browser time to:
+
 1. Complete layout recalculation
 2. Update scroll container dimensions
 3. Settle any cascading style changes

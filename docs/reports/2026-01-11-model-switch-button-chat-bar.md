@@ -48,6 +48,7 @@ Implemented a Model Switch button in the chat bottom bar as a quick shortcut to 
 ### New Modal Component
 
 Created `ModelSwitchModal.tsx` with the following features:
+
 - Uses Kobalte Dialog primitives via shadcn/ui wrapper
 - Fetches models via `useAllServices()` hook
 - Reads/updates model selection via `useModelPreferences()` hook
@@ -74,6 +75,7 @@ Created `ModelSwitchModal.tsx` with the following features:
 ### State Management
 
 The implementation reuses existing hooks:
+
 - `useModelPreferences()` - Context provider with Solid Query for reading/updating model preferences
 - `useAllServices()` - Fetches and caches all available models with infinite query pagination
 - Optimistic updates ensure instant UI feedback
@@ -111,6 +113,7 @@ The implementation reuses existing hooks:
 
 **Problem**: Modal needed to behave differently on mobile (bottom sheet) vs desktop (centered dialog)
 **Solution**: Used conditional Tailwind classes based on `getPlatformInfo().isMobile`:
+
 - Mobile: `fixed bottom-0 left-0 right-0 top-auto max-h-[70vh] rounded-t-2xl`
 - Desktop: `max-w-md max-h-[60vh]` (centered by Dialog defaults)
 
@@ -140,17 +143,17 @@ The implementation reuses existing hooks:
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Use `Bot` icon | Clear representation of "AI model", user preference confirmed |
-| No keyboard shortcut | User requested removal - can be added later if needed |
-| No success toast | UX guideline specified subtle inline confirmation (checkmark) over toast |
-| Stable sort order | Avoids disorienting reordering when selection changes |
-| Close on selection | Keeps interaction fast (≤2 taps) per acceptance criteria |
-| Reuse existing hooks | Ensures state consistency, avoids duplicate logic |
-| Stat bars over text labels | Matches Settings → Models visual style, more scannable |
-| Long-press for details | Consistent with ModelCard behavior in Settings |
-| No focus return on close | Prevents keyboard from opening on mobile |
+| Decision                   | Rationale                                                                |
+| -------------------------- | ------------------------------------------------------------------------ |
+| Use `Bot` icon             | Clear representation of "AI model", user preference confirmed            |
+| No keyboard shortcut       | User requested removal - can be added later if needed                    |
+| No success toast           | UX guideline specified subtle inline confirmation (checkmark) over toast |
+| Stable sort order          | Avoids disorienting reordering when selection changes                    |
+| Close on selection         | Keeps interaction fast (≤2 taps) per acceptance criteria                 |
+| Reuse existing hooks       | Ensures state consistency, avoids duplicate logic                        |
+| Stat bars over text labels | Matches Settings → Models visual style, more scannable                   |
+| Long-press for details     | Consistent with ModelCard behavior in Settings                           |
+| No focus return on close   | Prevents keyboard from opening on mobile                                 |
 
 [back to top](#table-of-contents)
 
@@ -169,11 +172,11 @@ The implementation reuses existing hooks:
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Initial implementation | Created modal component and button | Passing |
-| 2 | Lint fix | Removed duplicate `getSpeedLabel` function | Clean lint |
-| 3 | UX fixes | Fixed keyboard popup, stable ordering, long-press details, stat bars | Complete |
+| Iteration | Focus                  | Changes                                                              | Result     |
+| --------- | ---------------------- | -------------------------------------------------------------------- | ---------- |
+| 1         | Initial implementation | Created modal component and button                                   | Passing    |
+| 2         | Lint fix               | Removed duplicate `getSpeedLabel` function                           | Clean lint |
+| 3         | UX fixes               | Fixed keyboard popup, stable ordering, long-press details, stat bars | Complete   |
 
 ### Testing Coverage
 

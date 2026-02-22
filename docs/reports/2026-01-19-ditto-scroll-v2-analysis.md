@@ -22,10 +22,13 @@
 This report documents instrumented testing of Ditto's updated scroll implementation compared to ChatGPT. Two critical issues were identified:
 
 ### Issue #1: SendMessage "Peeking" Effect
+
 The sticky SendMessage component uses **80% opacity background** (`bg-background/80`), causing chat messages to visibly "peek through" underneath. ChatGPT uses **100% solid background** with no transparency.
 
 ### Issue #2: User Message Scroll-to-Top Not Working
+
 The intended behavior of snapping user message bottom to viewport top is **not occurring**. When a message is sent:
+
 - **Expected**: User message bottom positioned at viewport top (~16px padding)
 - **Actual**: User message appears below existing content with minimal scroll adjustment (18px)
 
@@ -44,13 +47,13 @@ The intended behavior of snapping user message bottom to viewport top is **not o
 ```css
 /* Ditto - PROBLEMATIC */
 .sticky.bottom-0 {
-  background: oklab(0.182203 ... / 0.8);  /* 80% opacity! */
+  background: oklab(0.182203... / 0.8); /* 80% opacity! */
   backdrop-filter: blur(12px);
 }
 
 /* ChatGPT - CORRECT */
 .sticky.bottom-0 {
-  background: rgb(24, 24, 24);  /* 100% solid */
+  background: rgb(24, 24, 24); /* 100% solid */
   backdrop-filter: none;
 }
 ```
@@ -67,14 +70,15 @@ The intended behavior of snapping user message bottom to viewport top is **not o
 
 **Test Results**:
 
-| Metric | Expected | Actual |
-|--------|----------|--------|
-| User message bottom relative to container top | ~16px | 771px |
-| Scroll events fired | Multiple | 1 |
-| scrollTop change | Large (to position user msg) | 18px |
-| User message visible after send | Partially (at top) | No (below viewport) |
+| Metric                                        | Expected                     | Actual              |
+| --------------------------------------------- | ---------------------------- | ------------------- |
+| User message bottom relative to container top | ~16px                        | 771px               |
+| Scroll events fired                           | Multiple                     | 1                   |
+| scrollTop change                              | Large (to position user msg) | 18px                |
+| User message visible after send               | Partially (at top)           | No (below viewport) |
 
 **Root Cause**: The scroll-to-user-message logic is either:
+
 1. Not being triggered
 2. Being triggered but not executing correctly
 3. Being overridden by something else
@@ -85,31 +89,31 @@ The intended behavior of snapping user message bottom to viewport top is **not o
 
 ### Send Long Message Test
 
-| Metric | ChatGPT | Ditto |
-|--------|---------|-------|
-| Pre-send scrollTop | 0 | 6632 |
-| Post-send scrollTop | 0 (grew naturally) | 6650 (+18px only!) |
-| Scroll events during streaming | 0 (browser handles) | 1 |
+| Metric                           | ChatGPT                    | Ditto                          |
+| -------------------------------- | -------------------------- | ------------------------------ |
+| Pre-send scrollTop               | 0                          | 6632                           |
+| Post-send scrollTop              | 0 (grew naturally)         | 6650 (+18px only!)             |
+| Scroll events during streaming   | 0 (browser handles)        | 1                              |
 | User message position after send | top: 64px (visible at top) | bottom: 852px (below viewport) |
-| scrollTo() API calls | 0 | 0 |
+| scrollTo() API calls             | 0                          | 0                              |
 
 ### Sticky Composer Background
 
-| Property | ChatGPT | Ditto |
-|----------|---------|-------|
-| `background-color` | `rgb(24, 24, 24)` (solid) | `oklab(... / 0.8)` (80% opacity) |
-| `backdrop-filter` | `none` | `blur(12px)` |
-| `opacity` | `1` | `1` |
-| Content visible through? | No | **Yes (peeking issue)** |
+| Property                 | ChatGPT                   | Ditto                            |
+| ------------------------ | ------------------------- | -------------------------------- |
+| `background-color`       | `rgb(24, 24, 24)` (solid) | `oklab(... / 0.8)` (80% opacity) |
+| `backdrop-filter`        | `none`                    | `blur(12px)`                     |
+| `opacity`                | `1`                       | `1`                              |
+| Content visible through? | No                        | **Yes (peeking issue)**          |
 
 ### Layout Structure
 
-| Aspect | ChatGPT | Ditto |
-|--------|---------|-------|
-| Sticky composer inside scroll | Yes | Yes (correct!) |
-| Sticky position | `sticky; bottom: 0` | `sticky; bottom: 0` (correct!) |
-| Background solid | Yes | **No (80% opacity)** |
-| 1px anchor elements | Yes | No |
+| Aspect                        | ChatGPT             | Ditto                          |
+| ----------------------------- | ------------------- | ------------------------------ |
+| Sticky composer inside scroll | Yes                 | Yes (correct!)                 |
+| Sticky position               | `sticky; bottom: 0` | `sticky; bottom: 0` (correct!) |
+| Background solid              | Yes                 | **No (80% opacity)**           |
+| 1px anchor elements           | Yes                 | No                             |
 
 ---
 
@@ -133,6 +137,7 @@ ChatGPT does **NOT** artificially snap user message to viewport top. They let br
 ### Expected Ditto Behavior (Per Original Report)
 
 The original report stated Ditto should:
+
 1. Position user message BOTTOM at viewport TOP (16px padding)
 2. Use spacer to fill remaining viewport
 3. Shrink spacer as assistant response grows
@@ -165,6 +170,7 @@ div.messages-scroll-view (SCROLL CONTAINER)
 ### Key Observation
 
 The sticky composer IS inside the scroll container (matching ChatGPT pattern). However:
+
 1. Background opacity is wrong (80% vs 100%)
 2. User message scroll anchoring is not working
 
@@ -218,11 +224,13 @@ The sticky composer IS inside the scroll container (matching ChatGPT pattern). H
 ### Fix #1: Solid Background (Quick Fix)
 
 Change the SendMessage sticky container from:
+
 ```tsx
 class="sticky bottom-0 z-20 bg-background/80 backdrop-blur-md"
 ```
 
 To:
+
 ```tsx
 class="sticky bottom-0 z-20 bg-background"
 ```
@@ -234,18 +242,21 @@ Or if blur effect is desired, use solid background with blur on a pseudo-element
 **Decision**: Simplify to ChatGPT's approach - rely entirely on browser's native `overflow-anchor: auto`.
 
 **Rationale**:
+
 - ChatGPT uses **zero JavaScript scroll manipulation** and it works smoothly
 - Browser's native scroll anchoring is well-optimized and handles edge cases
 - Removes complexity from our codebase
 - User message naturally scrolls off top as response streams (acceptable UX)
 
 **Implementation**:
+
 1. Remove any custom scroll-to-user-message logic
 2. Remove spacer mechanism if present
 3. Ensure `overflow-anchor: auto` is set on scroll container (already done)
 4. Let browser handle all scroll positioning automatically
 
 **What this means for UX**:
+
 - User message appears at bottom of existing content when sent
 - As assistant response streams, content grows downward
 - User message naturally scrolls off top as viewport fills with response
@@ -254,6 +265,7 @@ Or if blur effect is desired, use solid background with blur on a pseudo-element
 ### Fix #3: Add Solid Background Behind Blur (Alternative)
 
 If blur effect is needed:
+
 ```tsx
 <div class="sticky bottom-0 z-20">
   <div class="absolute inset-0 bg-background" /> {/* Solid background layer */}
@@ -306,6 +318,7 @@ Two fixes needed:
 2. **Simplify**: Adopt ChatGPT's approach - remove custom scroll anchoring, rely on browser's native `overflow-anchor: auto`
 
 **Decision**: We will use browser-native scroll anchoring like ChatGPT. This means:
+
 - No JavaScript scroll manipulation
 - No spacer mechanism
 - User message naturally scrolls off top as response streams

@@ -17,13 +17,13 @@ The codebase shows **excellent awareness of Suspense waterfall issues**, evidenc
 
 ## Suspense Boundary Inventory
 
-| Location | Purpose | Potential Issues |
-|----------|---------|------------------|
-| `src/App.tsx:323` | Login route lazy loading | OK - isolated route |
-| `src/App.tsx:336` | HomeScreen with AppSkeleton | OK - properly wraps authenticated content |
-| `src/components/DesktopLayout.tsx:605` | Subjects sidebar view | OK - conditional render |
-| `src/components/DesktopLayout.tsx:624` | Graph sidebar view | OK - conditional render |
-| `src/components/DesktopLayout.tsx:676` | Chats sidebar view | OK - conditional render |
+| Location                               | Purpose                     | Potential Issues                          |
+| -------------------------------------- | --------------------------- | ----------------------------------------- |
+| `src/App.tsx:323`                      | Login route lazy loading    | OK - isolated route                       |
+| `src/App.tsx:336`                      | HomeScreen with AppSkeleton | OK - properly wraps authenticated content |
+| `src/components/DesktopLayout.tsx:605` | Subjects sidebar view       | OK - conditional render                   |
+| `src/components/DesktopLayout.tsx:624` | Graph sidebar view          | OK - conditional render                   |
+| `src/components/DesktopLayout.tsx:676` | Chats sidebar view          | OK - conditional render                   |
 
 ---
 
@@ -42,13 +42,15 @@ function useModels() {
   const queryClient = useQueryClient()
 
   // Get user profile from API which includes preferences
-  const userQuery = useUser()  // Query A starts
+  const userQuery = useUser() // Query A starts
 
   // ...
 
   const preferences = useQuery(() => ({
     queryKey: ["modelPreferences", user()?.uid],
-    queryFn: () => { /* uses userQuery.data */ },
+    queryFn: () => {
+      /* uses userQuery.data */
+    },
     // WATERFALL: Query B waits for Query A to complete
     enabled: !!user() && !userQuery.isLoading,
   }))
@@ -56,6 +58,7 @@ function useModels() {
 ```
 
 **Impact**: The `modelPreferences` query intentionally waits for `userQuery` to finish loading. This creates a waterfall where:
+
 1. `useUser` fetches user profile data (~100-500ms)
 2. Only then does `modelPreferences` compute and cache preferences
 
@@ -121,6 +124,7 @@ const memoryStats = createMemoryStats()
 #### 5. Multiple components independently call useUser
 
 **Files**:
+
 - `src/components/HomeScreen.tsx:18`
 - `src/components/SendMessage.tsx:127`
 - `src/components/theme-provider.tsx:36`
@@ -133,6 +137,7 @@ const memoryStats = createMemoryStats()
 #### 6. LazyShow and LazyModal avoid internal data fetch waterfalls
 
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/lib/LazyShow.tsx`
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/LazyModal.tsx`
 
@@ -148,6 +153,7 @@ const [mod] = createResource(props.load)
 #### 7. Query enabled patterns are well-structured
 
 Most queries use simple auth-based enabling:
+
 ```typescript
 enabled: !!user()?.uid
 ```
@@ -202,11 +208,11 @@ The waterfall for `useModelPreferences` is intentional because it derives from `
 
 ## Suspense Boundary Coverage
 
-| Boundary Type | Count | Purpose |
-|--------------|-------|---------|
-| Route-level | 2 | Login and HomeScreen lazy loading |
-| Sidebar views | 3 | DesktopLayout conditional content |
-| Modal skeletons | 5+ | LazyShow-based modal content loading |
+| Boundary Type   | Count | Purpose                              |
+| --------------- | ----- | ------------------------------------ |
+| Route-level     | 2     | Login and HomeScreen lazy loading    |
+| Sidebar views   | 3     | DesktopLayout conditional content    |
+| Modal skeletons | 5+    | LazyShow-based modal content loading |
 
 All Suspense boundaries are appropriately placed for their use cases.
 

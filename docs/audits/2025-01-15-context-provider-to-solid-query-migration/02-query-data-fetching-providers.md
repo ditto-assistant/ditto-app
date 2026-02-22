@@ -12,6 +12,7 @@
 Five providers currently wrap solid-query implementations in the application root layout, causing queries to execute and cache eagerly regardless of whether components actually consume them. This violates SolidJS/solid-query best practices: **queries should be colocated with components that use them**, not lifted to the provider tree.
 
 Of the five providers analyzed:
+
 - **3 are thin wrappers** that merely expose raw query data via context (MemoryCount, Services, PromptStorage)
 - **2 have legitimate coordination logic** but can still move closer to consumers (ModelPreferences, Conversation)
 
@@ -45,17 +46,21 @@ Best practice: Move queries **closer to the consuming components**, letting Soli
 **Cache Configuration**: 1 hour stale time, 1 hour gcTime
 
 **Added Value Beyond Query**:
+
 - Event listener setup for real-time memory updates (`onMemoryUpdated`)
 - Query invalidation on memory change events
 - Getter accessors for reactivity (minimal value)
 - Error message extraction to string
 
 **Code Evidence**:
+
 ```typescript
 export function MemoryCountProvider(props: MemoryCountProviderProps) {
   const query = useQuery<ConversationCountResponse, Error>(() => ({
     queryKey: ["memory-count", user()?.uid],
-    queryFn: async () => { /* fetch memory count */ },
+    queryFn: async () => {
+      /* fetch memory count */
+    },
     staleTime: ONE_HOUR_MS,
     // ...
   }))
@@ -72,8 +77,12 @@ export function MemoryCountProvider(props: MemoryCountProviderProps) {
 
   // Expose via context
   const contextValue: MemoryCountContextValue = {
-    get count() { return query.data?.count ?? 0 },
-    get loading() { return query.isLoading },
+    get count() {
+      return query.data?.count ?? 0
+    },
+    get loading() {
+      return query.isLoading
+    },
     // ...
   }
 }
@@ -81,7 +90,8 @@ export function MemoryCountProvider(props: MemoryCountProviderProps) {
 
 **Verdict**: Convert to Hook 🔄
 
-**Migration Path**: 
+**Migration Path**:
+
 1. Create `useMemoryCountQuery()` hook (move the entire provider logic into a hook)
 2. Keep the event listener setup inside the hook
 3. Return query data + event handler management directly
@@ -100,6 +110,7 @@ export function MemoryCountProvider(props: MemoryCountProviderProps) {
 **Dependencies**: `useUser()` query must complete first
 
 **Added Value Beyond Query**:
+
 - **Significant**: Waits for `useUser()` query before computing preferences
 - **Significant**: Complex optimistic update logic with rollback on error
 - **Significant**: Merges API preferences with defaults
@@ -108,10 +119,11 @@ export function MemoryCountProvider(props: MemoryCountProviderProps) {
 - Getter accessors for reactivity
 
 **Code Evidence**:
+
 ```typescript
 function useModels() {
   const userQuery = useUser()
-  
+
   // Query depends on userQuery completion
   const preferences = useQuery(() => ({
     queryKey: ["modelPreferences", user()?.uid],
@@ -123,9 +135,9 @@ function useModels() {
         // ... merge logic
       }
       // Validates memory chain length
-      if (modelPreferences.memory.longTermMemoryChain?.length > 
+      if (modelPreferences.memory.longTermMemoryChain?.length >
           MEMORY_CONFIG.longTerm.maxChainLength) {
-        modelPreferences.memory.longTermMemoryChain = 
+        modelPreferences.memory.longTermMemoryChain =
           modelPreferences.memory.longTermMemoryChain.slice(0, maxChainLength)
       }
       return modelPreferences
@@ -152,6 +164,7 @@ function useModels() {
 **Verdict**: Keep as Provider ✅ (but move lower in tree)
 
 **Migration Path**:
+
 1. Keep the provider, but **move it out of app root**
 2. Place ModelPreferencesProvider only around components that actually update preferences (ModelSwitchModal, MemoryControlsModal, Settings screens)
 3. This preserves the complex coordination logic while avoiding root-level query execution
@@ -160,6 +173,7 @@ function useModels() {
 **Why This Works**: The provider does real work (preference merging, validation, optimistic updates). However, it doesn't need to run at app startup. Place it where preferences are actually modified, and query will only execute when that component mounts.
 
 **Current Usage**:
+
 - ModelList.tsx - reads preferences
 - SendMessage.tsx - indirectly via model selection
 - SelectedModel.tsx - displays current model
@@ -178,17 +192,18 @@ function useModels() {
 **Added Value Beyond Query**: Virtually none
 
 **Code Evidence**:
+
 ```typescript
 export function ServicesProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
-  
+
   // Just wraps the query in a context
   const promptQuery = usePromptModelsQuery(() => user()?.uid)
-  
+
   const value: ServicesContextType = {
     promptModels: promptQuery, // Exposes raw query object
   }
-  
+
   return (
     <ServicesContext.Provider value={value}>
       {props.children}
@@ -200,6 +215,7 @@ export function ServicesProvider(props: { children: JSX.Element }) {
 **Verdict**: Convert to Hook 🔄
 
 **Migration Path**:
+
 1. Delete ServicesProvider entirely
 2. Replace with `usePromptModelsQuery()` hook (already exists as internal function)
 3. Call `usePromptModelsQuery()` in components that need models:
@@ -211,6 +227,7 @@ export function ServicesProvider(props: { children: JSX.Element }) {
 **Why This Works**: ServicesProvider is a pure wrapper with no additional logic. The query object is passed directly through context. Consumers can import and call the hook directly, which is simpler and avoids root-level query execution.
 
 **Current Usage**:
+
 - ModelList.tsx (indirectly via useAllServices → useServices)
 - ModelPreferences flows
 - Model selection screens
@@ -226,12 +243,14 @@ export function ServicesProvider(props: { children: JSX.Element }) {
 **Location**: `src/hooks/usePromptStorage.tsx`
 
 **Added Value Beyond Query**:
+
 - Debounced save functionality (300ms debounce)
 - Simple mutation wrapping
 - Cache update on save success
 - Getter accessors for reactivity
 
 **Code Evidence**:
+
 ```typescript
 function usePromptStorageData(): PromptStorageContextType {
   const debounceSave = debounce(async (userId: string, prompt: string) => {
@@ -241,7 +260,9 @@ function usePromptStorageData(): PromptStorageContextType {
 
   const query = useQuery(() => ({
     queryKey: ["promptStorage", user()?.uid],
-    queryFn: async () => { /* fetch saved draft */ },
+    queryFn: async () => {
+      /* fetch saved draft */
+    },
     staleTime: 60 * 1000, // 60 seconds - prevent refetch while user typing
   }))
 
@@ -256,7 +277,9 @@ function usePromptStorageData(): PromptStorageContextType {
   }))
 
   return {
-    get promptData() { return query.data ?? null },
+    get promptData() {
+      return query.data ?? null
+    },
     savePrompt: (prompt: string) => saveMutation.mutate({ prompt }),
   }
 }
@@ -265,6 +288,7 @@ function usePromptStorageData(): PromptStorageContextType {
 **Verdict**: Convert to Hook 🔄
 
 **Migration Path**:
+
 1. Create `usePromptDraftStorage()` hook (move provider logic into hook)
 2. Call in SendMessage.tsx or ComposeModal only
 3. The debounce logic stays in the hook, query executes only when component mounts
@@ -273,6 +297,7 @@ function usePromptStorageData(): PromptStorageContextType {
 **Why This Works**: Draft storage is only needed when user is actively composing. There's no value in fetching it at app startup. The debounce logic moves with the hook and works identically.
 
 **Current Usage**:
+
 - ComposeContext.tsx - via PromptStorageProvider
 - Compose modal flows
 
@@ -288,6 +313,7 @@ function usePromptStorageData(): PromptStorageContextType {
 **Complexity**: Very high - extensive optimistic message handling
 
 **Added Value Beyond Query**:
+
 - **Significant**: 10+ optimistic message update functions for streaming
 - **Significant**: Tool call tracking and progressive image generation support
 - **Significant**: Real-time memory event listeners
@@ -296,11 +322,12 @@ function usePromptStorageData(): PromptStorageContextType {
 - **Moderate**: Message finalization with cache updates
 
 **Code Evidence** (abbreviated):
+
 ```typescript
 export function ConversationProvider(props: { children: JSX.Element }) {
-  const [optimisticMessage, setOptimisticMessage] = 
+  const [optimisticMessage, setOptimisticMessage] =
     createSignal<OptimisticMemory | null>(null)
-  
+
   const query = useInfiniteQuery<ConversationResponse>(() => ({
     queryKey: conversationKeys.list(user()?.uid ?? ""),
     queryFn: async ({ pageParam }) => { /* fetch page of conversations */ },
@@ -324,7 +351,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const setImageCompleted = (toolCallId: string, url: string) => { /* ... */ }
   const addToolCalls = (toolCalls: ToolCallInfo[]) => { /* ... */ }
   // ... more functions
-  
+
   return (
     <ConversationContext.Provider value={{
       messages,
@@ -342,6 +369,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 **Verdict**: Keep as Provider ✅ (but consider splitting concerns)
 
 **Migration Path - Option A (Keep as-is)**:
+
 1. Leave provider at current level - it's complex enough to justify
 2. However, wrap it in a `Show` component that only activates on non-login screens:
    ```typescript
@@ -354,16 +382,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 3. This defers query execution until user is logged in and on main chat screen
 
 **Migration Path - Option B (Split Concerns)**:
+
 1. Extract optimistic message state to a separate `useOptimisticMessageStore()` (no query)
 2. Create `useConversationListQuery()` hook for the infinite query
 3. Create `useConversationEventHandlers()` hook for memory event listeners
 4. Compose these in ChatFeed where conversations are actually displayed
 
-**Why This Works**: 
+**Why This Works**:
+
 - Option A: Conversation query truly needs to persist across screen navigation for infinite scroll and pagination state
 - Option B: Separates the concerns - query state vs. optimistic UI state vs. event handling - making each testable and moveable independently
 
 **Current Usage**:
+
 - ChatFeed.tsx - reads messages, uses pagination
 - SendMessage.tsx - calls addOptimisticMessage, updateOptimisticResponse, etc.
 - Message rendering components - read optimisticMessage
@@ -375,13 +406,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
 ## Summary Table
 
-| Provider | Query Type | Added Value | Verdict | Priority |
-|----------|------------|-------------|---------|----------|
-| **MemoryCount** | useQuery | Event listener, error extraction | Convert to Hook 🔄 | HIGH |
-| **ModelPreferences** | useQuery + useMutation | Preference merging, validation, optimistic updates | Keep/Move Lower ✅ | MEDIUM |
-| **Services** | useInfiniteQuery | None - pure wrapper | Convert to Hook 🔄 | HIGH |
-| **PromptStorage** | useQuery + useMutation | Debounced save | Convert to Hook 🔄 | MEDIUM |
-| **Conversation** | useInfiniteQuery | Optimistic messages, streaming handlers | Keep/Split ✅ | MEDIUM |
+| Provider             | Query Type             | Added Value                                        | Verdict            | Priority |
+| -------------------- | ---------------------- | -------------------------------------------------- | ------------------ | -------- |
+| **MemoryCount**      | useQuery               | Event listener, error extraction                   | Convert to Hook 🔄 | HIGH     |
+| **ModelPreferences** | useQuery + useMutation | Preference merging, validation, optimistic updates | Keep/Move Lower ✅ | MEDIUM   |
+| **Services**         | useInfiniteQuery       | None - pure wrapper                                | Convert to Hook 🔄 | HIGH     |
+| **PromptStorage**    | useQuery + useMutation | Debounced save                                     | Convert to Hook 🔄 | MEDIUM   |
+| **Conversation**     | useInfiniteQuery       | Optimistic messages, streaming handlers            | Keep/Split ✅      | MEDIUM   |
 
 ---
 
@@ -442,12 +473,11 @@ These have legitimate coordination needs but should move lower:
    - Type: Split concerns OR reposition
    - Impact: Medium-High (could defer conversation query load)
    - Effort: 3-4 hours (Option B is more complex)
-   - 
+   -
    - **Option A - Simple Move**:
      - Move provider to wrap only ChatFeed and DesktopLayout main content
      - Use `Show` to activate provider only on authenticated main screens
      - Conversations query won't fetch on login or settings screens
-     
    - **Option B - Split Concerns**:
      - Extract optimistic message state to separate hook (pure state, no query)
      - Create `useConversationListQuery()` for the query part
@@ -460,29 +490,26 @@ These have legitimate coordination needs but should move lower:
 ## Implementation Order
 
 **Phase 1** (High Priority - Do First):
+
 1. Convert Services → Hook (biggest impact, simplest)
 2. Convert PromptStorage → Hook (isolated to compose flow)
 3. Convert MemoryCount → Hook (isolated to dashboard)
 
-**Phase 2** (Medium Priority - Do Second):
-4. Move ModelPreferences Provider lower in tree
-5. Move/split Conversation Provider (or just move lower)
+**Phase 2** (Medium Priority - Do Second): 4. Move ModelPreferences Provider lower in tree 5. Move/split Conversation Provider (or just move lower)
 
-**Phase 3** (Nice To Have):
-6. Performance monitoring to confirm waterfall elimination
-7. Add query placement guidelines to architecture docs
+**Phase 3** (Nice To Have): 6. Performance monitoring to confirm waterfall elimination 7. Add query placement guidelines to architecture docs
 
 ---
 
 ## Expected Outcomes After Migration
 
-| Metric | Before | After | Impact |
-|--------|--------|-------|--------|
-| Queries in root provider tree | 5 | 1-2 (if Conversation stays) | Cleaner architecture |
-| Root-level query executions | 5+ | 0-1 | Faster app startup |
-| Query cache entries created on app load | All 5 | None until needed | Less memory usage |
-| Developer friction when adding features | High (globals) | Low (colocated) | Better DX |
-| Testability of query logic | Poor (needs provider wrapper) | Good (direct hook) | Easier tests |
+| Metric                                  | Before                        | After                       | Impact               |
+| --------------------------------------- | ----------------------------- | --------------------------- | -------------------- |
+| Queries in root provider tree           | 5                             | 1-2 (if Conversation stays) | Cleaner architecture |
+| Root-level query executions             | 5+                            | 0-1                         | Faster app startup   |
+| Query cache entries created on app load | All 5                         | None until needed           | Less memory usage    |
+| Developer friction when adding features | High (globals)                | Low (colocated)             | Better DX            |
+| Testability of query logic              | Poor (needs provider wrapper) | Good (direct hook)          | Easier tests         |
 
 ---
 
@@ -530,14 +557,14 @@ Better pattern:
             <ChatScreen /> {/* Uses useConversationHistory() */}
           </ConversationProvider>
         </Show>
-        
+
         <Route path="/settings">
           {/* Preferences query only executes when settings open */}
           <ModelPreferencesProvider>
             <SettingsScreen /> {/* Uses useModelPreferences() */}
           </ModelPreferencesProvider>
         </Route>
-        
+
         {/* Other components call hooks directly, no provider */}
         <MemoriesDashboard /> {/* Calls useMemoryCountQuery() */}
         <ModelSwitchModal /> {/* Calls usePromptModelsQuery() */}
@@ -556,6 +583,7 @@ The current provider-tree approach violates SolidJS best practices by centralizi
 Two providers (ModelPreferences, Conversation) do have legitimate state coordination but should be repositioned lower in the component tree to avoid executing unnecessarily.
 
 **Next Steps**:
+
 1. Create task tickets for Phase 1 conversions (Services, PromptStorage, MemoryCount)
 2. Implement and test each conversion independently
 3. Verify query caching behavior with devtools after each migration

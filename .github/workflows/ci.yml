@@ -22,7 +22,7 @@ jobs:
           fallback-on-error: true
           github-token: ${{ secrets.RUNNER_TOKEN }}
 
-  biome:
+  lint:
     needs: preflight
     runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
 
@@ -37,8 +37,11 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Run Biome (format, lint, imports)
-        run: ./scripts/run-tool.ts biome check
+      - name: Run oxlint (lint)
+        run: ./scripts/run-tool.ts oxlint
+
+      - name: Run oxfmt (format check)
+        run: ./scripts/run-tool.ts oxfmt --check
 
   knip:
     needs: preflight

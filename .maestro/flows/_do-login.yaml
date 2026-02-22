@@ -8,7 +8,6 @@ env:
   DITTO_TEST_PASSWORD: djedjegordon
 
 ---
-
 # Tap on Email field
 - tapOn:
     text: "Email"

@@ -55,6 +55,7 @@ const resetFileInput = (inputId: string) => {
 ```
 
 Called in three places:
+
 - `handleClearImage()` - resets `#image-upload`
 - Document removal onClick - resets `#pdf-upload`
 - Audio removal onClick - resets `#audio-upload`
@@ -66,7 +67,9 @@ Removed the success toast after file uploads since inline progress already indic
 ```typescript
 // Before
 toast.dismiss(toastId)
-toast.success(`Successfully uploaded ${totalFiles} file${totalFiles > 1 ? "s" : ""}`)
+toast.success(
+  `Successfully uploaded ${totalFiles} file${totalFiles > 1 ? "s" : ""}`
+)
 
 // After
 toast.dismiss(toastId)
@@ -147,6 +150,7 @@ Removed `toast.success("Copied to clipboard")` from ChatMessage.tsx, keeping onl
 ### 6. Status Indicator Verification
 
 Reviewed indicator logic and confirmed mutually exclusive states:
+
 - **Optimistic message exists**: Shows skeleton placeholder + typing dots in gutter
 - **No optimistic message + waiting**: Shows standalone typing indicator
 - These conditions cannot overlap
@@ -187,6 +191,7 @@ Reviewed indicator logic and confirmed mutually exclusive states:
 **Problem**: Image carousels could cause horizontal scroll to "leak" up through parent containers, allowing users to accidentally scroll the chat sideways.
 
 **Solution**: Multi-layered approach:
+
 1. Added `overflow-x: hidden` to `.messages-container` and `.messages-scroll-view`
 2. Added `overflow-hidden max-w-full` to ImageCarousel outer container
 3. This contains horizontal scroll to ONLY the carousel's inner scroll container
@@ -197,14 +202,14 @@ Reviewed indicator logic and confirmed mutually exclusive states:
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Reset input by ID rather than ref | Simpler implementation, inputs have stable IDs |
-| Remove success toast entirely (not replace) | Inline preview already indicates success; less visual noise |
-| Use `<button>` for PDF card | Better semantics and accessibility than `<div>` with onClick |
-| ChevronRight as affordance | Subtle, consistent with native iOS patterns |
-| 2-second checkmark display | Matches existing code block copy behavior |
-| Keep error toasts | Errors require user attention; inline feedback insufficient |
+| Decision                                    | Rationale                                                    |
+| ------------------------------------------- | ------------------------------------------------------------ |
+| Reset input by ID rather than ref           | Simpler implementation, inputs have stable IDs               |
+| Remove success toast entirely (not replace) | Inline preview already indicates success; less visual noise  |
+| Use `<button>` for PDF card                 | Better semantics and accessibility than `<div>` with onClick |
+| ChevronRight as affordance                  | Subtle, consistent with native iOS patterns                  |
+| 2-second checkmark display                  | Matches existing code block copy behavior                    |
+| Keep error toasts                           | Errors require user attention; inline feedback insufficient  |
 
 [back to top](#table-of-contents)
 
@@ -221,12 +226,12 @@ Reviewed indicator logic and confirmed mutually exclusive states:
 
 ### Browser Testing
 
-| Test | Method | Result |
-|------|--------|--------|
-| Copy animation | Click copy button | ✅ Checkmark shown, no toast |
-| Horizontal scroll | Scroll right gesture | ✅ Chat doesn't move sideways |
-| Scroll preservation | Toggle sidebar | ✅ Position maintained |
-| Attachment menu | Click paperclip | ✅ Dropdown appears correctly |
+| Test                | Method               | Result                        |
+| ------------------- | -------------------- | ----------------------------- |
+| Copy animation      | Click copy button    | ✅ Checkmark shown, no toast  |
+| Horizontal scroll   | Scroll right gesture | ✅ Chat doesn't move sideways |
+| Scroll preservation | Toggle sidebar       | ✅ Position maintained        |
+| Attachment menu     | Click paperclip      | ✅ Dropdown appears correctly |
 
 ### Not Testable via Automation
 

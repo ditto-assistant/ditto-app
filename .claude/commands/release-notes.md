@@ -36,7 +36,7 @@ You are tasked with creating release notes for a new version of HeyDitto.
 
 7. **Check for unused dependencies and lint**
    - Run: `bun run knip` to check for unused dependencies, exports, and types
-   - Run: `bun run lint` to check for linting issues (uses Biome)
+   - Run: `bun run lint` to check for linting issues (uses oxlint)
 
 8. **Stage all changes**
    - Run: `git add .`

@@ -57,6 +57,7 @@ createEffect(
 ```
 
 **Assessment**: Excellent pattern. Using `on()` provides:
+
 - Access to previous values (critical for detecting transitions)
 - Explicit dependency tracking (prevents unintended re-runs)
 - Clean separation of concerns
@@ -73,6 +74,7 @@ let scrollPreservationData: {
 ```
 
 **Assessment**: This is a **deliberate choice**, not an anti-pattern. The data is only read synchronously within the same effect cycle (captured before fetch, restored after). It doesn't need to be reactive because:
+
 1. It's set synchronously before `fetchNextPage()`
 2. It's read in the same effect's `on()` callback
 3. No async gap where a closure might capture stale values
@@ -132,6 +134,7 @@ createEffect(() => {
 **Assessment**: Correct pattern with proper cleanup via return value.
 
 **Alternative**: Could also use `onCleanup()` explicitly:
+
 ```typescript
 createEffect(() => {
   window.addEventListener("resize", handleResize)
@@ -154,7 +157,8 @@ const handleScroll = () => {
   if (!scrollContainerRef) return
   const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef
   const distanceFromBottom = scrollHeight - scrollTop - clientHeight
-  const isAtBottom = distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+  const isAtBottom =
+    distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
   const hasOverflow = scrollHeight > clientHeight
   setShowScrollToBottom(hasOverflow && !isAtBottom)
 }
@@ -163,6 +167,7 @@ const handleScroll = () => {
 **Concern**: The scroll handler updates a signal on every scroll event. While SolidJS batches signal updates efficiently, high-frequency scroll events could still cause unnecessary work.
 
 **Recommendation**: Consider using `requestAnimationFrame` throttling or `createDeferred` for the signal:
+
 ```typescript
 // Option 1: RAF throttling
 let rafId: number | null = null
@@ -193,11 +198,12 @@ function useScrollPosition(containerRef: () => HTMLElement | null) {
       return () => {}
     }
 
-    const update = () => set({
-      scrollTop: el.scrollTop,
-      scrollHeight: el.scrollHeight,
-      clientHeight: el.clientHeight
-    })
+    const update = () =>
+      set({
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      })
 
     update() // Initial value
     el.addEventListener("scroll", update)
@@ -215,6 +221,7 @@ function useScrollPosition(containerRef: () => HTMLElement | null) {
 **Critical Finding**: The codebase has conflicting comments about scroll direction semantics.
 
 **File**: `/src/lib/scroll-preservation.ts`
+
 ```typescript
 // With column-reverse: scrollTop near 0 = at visual bottom
 wasAtBottom = Math.abs(scrollContainer.scrollTop) < 10
@@ -224,6 +231,7 @@ container.scrollTop = 0
 ```
 
 **File**: `/src/components/CustomScrollToBottom.tsx`
+
 ```typescript
 // With normal column flow: scrollTop = 0 is visual top, scrollHeight - clientHeight is max scroll
 // ...
@@ -231,6 +239,7 @@ container.scrollTop = 0
 ```
 
 **File**: `/src/components/ChatFeed.css`
+
 ```css
 .messages-scroll-view,
 .custom-scroll-view {
@@ -241,6 +250,7 @@ container.scrollTop = 0
 **Assessment**: The CSS shows `flex-direction: column` (normal flow), but `scroll-preservation.ts` has comments assuming `column-reverse`. This suggests a **recent architecture change** where the flow direction was switched, but `scroll-preservation.ts` wasn't updated.
 
 **Impact**: `withScrollPreservation()` may incorrectly determine "at bottom" state:
+
 - Current code: `wasAtBottom = Math.abs(scrollContainer.scrollTop) < 10` (column-reverse logic)
 - Should be: `wasAtBottom = scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - 10` (normal column logic)
 
@@ -250,13 +260,13 @@ container.scrollTop = 0
 
 Based on the skills documentation (anti-patterns.md, Anti-Pattern 11), here's when to use each:
 
-| Scenario | Use Signal | Use Plain Ref |
-|----------|------------|---------------|
-| Read in `setTimeout`/`setInterval` | Yes | No (stale closure) |
-| Read across async boundaries | Yes | No (stale closure) |
-| Synchronous read in same cycle | Either | Either |
-| Need reactivity/subscription | Yes | No |
-| Ephemeral state (e.g., scroll position capture) | No | Yes |
+| Scenario                                        | Use Signal | Use Plain Ref      |
+| ----------------------------------------------- | ---------- | ------------------ |
+| Read in `setTimeout`/`setInterval`              | Yes        | No (stale closure) |
+| Read across async boundaries                    | Yes        | No (stale closure) |
+| Synchronous read in same cycle                  | Either     | Either             |
+| Need reactivity/subscription                    | Yes        | No                 |
+| Ephemeral state (e.g., scroll position capture) | No         | Yes                |
 
 The current codebase mostly follows this correctly.
 
@@ -285,6 +295,7 @@ The current codebase mostly follows this correctly.
 ## Conclusion
 
 The scroll architecture demonstrates **strong SolidJS patterns**:
+
 - Correct use of `on()` for explicit tracking and previous value access
 - Proper cleanup of event listeners
 - Appropriate signal usage for UI state
@@ -295,22 +306,22 @@ The main area of concern is the **column-reverse/normal flow inconsistency** in 
 
 ## Files Analyzed
 
-| File | Relevance |
-|------|-----------|
-| `/src/components/ChatFeed.tsx` | Primary scroll logic |
-| `/src/components/CustomScrollToBottom.tsx` | Scroll container and button |
-| `/src/lib/scroll-preservation.ts` | Layout change scroll preservation |
-| `/src/components/ChatFeed/constants.ts` | Scroll constants |
-| `/src/components/ChatFeed.css` | Scroll container styles |
-| `/src/hooks/useMediaQuery.tsx` | Example of `from()` usage |
+| File                                       | Relevance                         |
+| ------------------------------------------ | --------------------------------- |
+| `/src/components/ChatFeed.tsx`             | Primary scroll logic              |
+| `/src/components/CustomScrollToBottom.tsx` | Scroll container and button       |
+| `/src/lib/scroll-preservation.ts`          | Layout change scroll preservation |
+| `/src/components/ChatFeed/constants.ts`    | Scroll constants                  |
+| `/src/components/ChatFeed.css`             | Scroll container styles           |
+| `/src/hooks/useMediaQuery.tsx`             | Example of `from()` usage         |
 
 ## SolidJS Skills Documentation Referenced
 
-| Document | Key Patterns |
-|----------|--------------|
-| `reactivity.md` | Signal tracking rules |
-| `anti-patterns.md` | Plain refs vs signals, effect order |
-| `explicit-tracking.md` | `on()` and `untrack()` usage |
-| `external-interop.md` | `from()` for subscriptions |
-| `performance.md` | `createDeferred` for debouncing |
-| `advanced-primitives.md` | `onMount`, `onCleanup` lifecycle |
+| Document                 | Key Patterns                        |
+| ------------------------ | ----------------------------------- |
+| `reactivity.md`          | Signal tracking rules               |
+| `anti-patterns.md`       | Plain refs vs signals, effect order |
+| `explicit-tracking.md`   | `on()` and `untrack()` usage        |
+| `external-interop.md`    | `from()` for subscriptions          |
+| `performance.md`         | `createDeferred` for debouncing     |
+| `advanced-primitives.md` | `onMount`, `onCleanup` lifecycle    |

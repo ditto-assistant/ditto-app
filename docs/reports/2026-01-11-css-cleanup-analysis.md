@@ -22,6 +22,7 @@
 Investigation of unused CSS in the ditto-app codebase revealed several categories of dead or problematic styles. The primary issue is ~200 lines of unused "TableView" styles preserved in MemoryNetwork.css from a deleted component. Additionally, several CSS variables are referenced but never defined, which may cause rendering issues.
 
 **Key Metrics:**
+
 - ~200 lines of unused CSS in MemoryNetwork.css (6% of 3,214-line file)
 - 4 undefined CSS variables being referenced
 - Duplicate minimap styling that could be consolidated
@@ -73,6 +74,7 @@ Investigation of unused CSS in the ditto-app codebase revealed several categorie
 The CSS file contains a large section commented as "Original TableView styles preserved" starting at line 1886. These styles were for a TableView component that has since been deleted.
 
 **Affected Classes:**
+
 ```css
 .memory-node { ... }              /* lines 1887-2029 */
 .memory-node-content { ... }
@@ -88,12 +90,12 @@ The CSS file contains a large section commented as "Original TableView styles pr
 
 ### 2. Undefined CSS Variables
 
-| Variable | Used In | Should Be |
-|----------|---------|-----------|
-| `--primary-rgb` | SlidingMenu.css (lines 99-100, 108-109) | `37, 99, 235` (light) / `54, 132, 201` (dark) |
-| `--primary-hover` | WhatsNew.css (line 82) | Needs definition or use existing variable |
-| `--gradient-start-color` | ChatFeed.css (line 18), WidescreenLayout.css (line 7) | Needs definition |
-| `--gradient-end-color` | ChatFeed.css (line 19), WidescreenLayout.css (line 8) | Needs definition |
+| Variable                 | Used In                                               | Should Be                                     |
+| ------------------------ | ----------------------------------------------------- | --------------------------------------------- |
+| `--primary-rgb`          | SlidingMenu.css (lines 99-100, 108-109)               | `37, 99, 235` (light) / `54, 132, 201` (dark) |
+| `--primary-hover`        | WhatsNew.css (line 82)                                | Needs definition or use existing variable     |
+| `--gradient-start-color` | ChatFeed.css (line 18), WidescreenLayout.css (line 7) | Needs definition                              |
+| `--gradient-end-color`   | ChatFeed.css (line 19), WidescreenLayout.css (line 8) | Needs definition                              |
 
 These undefined variables will fall back to invalid values, potentially breaking gradients and rgba() colors.
 
@@ -107,6 +109,7 @@ The overlay and docked minimap variants share nearly identical internal structur
 ```
 
 Both define identical:
+
 - `.memory-minimap-graph`
 - `.memory-minimap-expand`
 - `:hover`, `:active` states
@@ -122,26 +125,26 @@ Both define identical:
 
 ### Files with Issues
 
-| File | Lines | Issue |
-|------|-------|-------|
-| [`src/components/modals/MemoryNetwork.css`](../../src/components/modals/MemoryNetwork.css) | 1886-2132 | Unused TableView styles |
-| [`src/components/modals/MemoryNetwork.css`](../../src/components/modals/MemoryNetwork.css) | 48-248 | Duplicate minimap styles |
-| [`src/components/ui/SlidingMenu.css`](../../src/components/ui/SlidingMenu.css) | 99-109, 143-145 | Undefined `--primary-rgb`, unused `.lock-icon` |
-| [`src/components/WhatsNew/WhatsNew.css`](../../src/components/WhatsNew/WhatsNew.css) | 82 | Undefined `--primary-hover` |
-| [`src/components/ChatFeed.css`](../../src/components/ChatFeed.css) | 18-19 | Undefined gradient variables |
-| [`src/components/WidescreenLayout.css`](../../src/components/WidescreenLayout.css) | 7-8 | Undefined gradient variables |
-| [`src/styles/variables.css`](../../src/styles/variables.css) | - | Missing variable definitions |
+| File                                                                                       | Lines           | Issue                                          |
+| ------------------------------------------------------------------------------------------ | --------------- | ---------------------------------------------- |
+| [`src/components/modals/MemoryNetwork.css`](../../src/components/modals/MemoryNetwork.css) | 1886-2132       | Unused TableView styles                        |
+| [`src/components/modals/MemoryNetwork.css`](../../src/components/modals/MemoryNetwork.css) | 48-248          | Duplicate minimap styles                       |
+| [`src/components/ui/SlidingMenu.css`](../../src/components/ui/SlidingMenu.css)             | 99-109, 143-145 | Undefined `--primary-rgb`, unused `.lock-icon` |
+| [`src/components/WhatsNew/WhatsNew.css`](../../src/components/WhatsNew/WhatsNew.css)       | 82              | Undefined `--primary-hover`                    |
+| [`src/components/ChatFeed.css`](../../src/components/ChatFeed.css)                         | 18-19           | Undefined gradient variables                   |
+| [`src/components/WidescreenLayout.css`](../../src/components/WidescreenLayout.css)         | 7-8             | Undefined gradient variables                   |
+| [`src/styles/variables.css`](../../src/styles/variables.css)                               | -               | Missing variable definitions                   |
 
 ### CSS File Statistics
 
-| File | Size | Status |
-|------|------|--------|
-| MemoryNetwork.css | 3,214 lines | ~200 lines unused |
-| global.css | 210 lines | Clean |
-| variables.css | 413 lines | Missing some definitions |
-| ChatFeed.css | 217 lines | Uses undefined variables |
-| WidescreenLayout.css | 498 lines | Uses undefined variables |
-| MarkdownRenderer.css | 887 lines | Clean |
+| File                 | Size        | Status                   |
+| -------------------- | ----------- | ------------------------ |
+| MemoryNetwork.css    | 3,214 lines | ~200 lines unused        |
+| global.css           | 210 lines   | Clean                    |
+| variables.css        | 413 lines   | Missing some definitions |
+| ChatFeed.css         | 217 lines   | Uses undefined variables |
+| WidescreenLayout.css | 498 lines   | Uses undefined variables |
+| MarkdownRenderer.css | 887 lines   | Clean                    |
 
 [back to top](#table-of-contents)
 
@@ -156,6 +159,7 @@ Both define identical:
    - No risk - verified unused
 
 2. **Define missing CSS variables** in variables.css:
+
    ```css
    :root {
      --primary-rgb: 37, 99, 235;

@@ -45,6 +45,7 @@ Implemented a "Stop" button enhancement that cancels streaming responses, remove
 ### State Management (useConversationHistory.tsx)
 
 1. **New Interface**: Added `RollbackData` to define the structure for storing restorable user input:
+
    ```typescript
    export interface RollbackData {
      messageText: string
@@ -55,6 +56,7 @@ Implemented a "Stop" button enhancement that cancels streaming responses, remove
    ```
 
 2. **Extended Store**: The optimistic store now tracks both the current optimistic message AND rollback data:
+
    ```typescript
    const [optimisticStore, setOptimisticStore] = createStore<{
      current: OptimisticMemory | null
@@ -71,6 +73,7 @@ Implemented a "Stop" button enhancement that cancels streaming responses, remove
 ### User Interface (SendMessage.tsx)
 
 1. **Capture Rollback Data**: Before uploading files and clearing the composer, the original user input is captured:
+
    ```typescript
    const rollbackData = {
      messageText,

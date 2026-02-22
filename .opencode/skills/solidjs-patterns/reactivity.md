@@ -14,7 +14,7 @@ console.log(count()) // 0
 
 // Writing: call the setter
 setCount(1)
-setCount(prev => prev + 1)
+setCount((prev) => prev + 1)
 ```
 
 ### When Signals Track
@@ -49,7 +49,7 @@ import { createStore } from "solid-js/store"
 
 const [state, setState] = createStore({
   users: [],
-  settings: { theme: "dark" }
+  settings: { theme: "dark" },
 })
 
 // Reading: access like a normal object (no function call)
@@ -57,7 +57,7 @@ console.log(state.settings.theme) // "dark"
 
 // Writing: path-based setters
 setState("settings", "theme", "light")
-setState("users", users => [...users, newUser])
+setState("users", (users) => [...users, newUser])
 ```
 
 ### Store vs Signal for Collections
@@ -65,7 +65,7 @@ setState("users", users => [...users, newUser])
 ```typescript
 // ❌ BAD: Signal with array - changing one item updates ALL subscribers
 const [items, setItems] = createSignal<Item[]>([])
-setItems(prev => prev.map((item, i) => i === 2 ? newItem : item))
+setItems((prev) => prev.map((item, i) => (i === 2 ? newItem : item)))
 
 // ✅ GOOD: Store with array - changing items[2] only updates that subscriber
 const [items, setItems] = createStore<Item[]>([])

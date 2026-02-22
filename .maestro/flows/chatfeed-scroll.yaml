@@ -9,7 +9,6 @@ tags:
   - smoke
 
 ---
-
 # Open Safari and navigate to the app
 - launchApp:
     appId: com.apple.mobilesafari

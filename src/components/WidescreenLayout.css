@@ -66,7 +66,7 @@
 
 /* Adjust border radius when sidebar is collapsed */
 .widescreen-chat-container:has(.widescreen-sidebar-collapsed)
-.widescreen-chat-content {
+  .widescreen-chat-content {
   border-radius: 0;
 }
 
@@ -358,7 +358,7 @@
 
 /* Add padding to sidebar content area for spacing */
 .widescreen-sidebar-content
-> div:not(.widescreen-sidebar-header):not(.widescreen-sidebar-loading) {
+  > div:not(.widescreen-sidebar-header):not(.widescreen-sidebar-loading) {
   padding: 16px;
   overflow: hidden;
   flex: 1;

@@ -9,10 +9,10 @@
 
 ## Audit Team
 
-| Auditor | Specialty | Status | Findings |
-|---------|-----------|--------|----------|
-| Trace | Performance Logging Detection | Issues Found | 2 high, 7 medium, 1 low |
-| Phantom | Commented Code Detection | Minor Issues | 2 high, 1 medium |
+| Auditor | Specialty                     | Status       | Findings                |
+| ------- | ----------------------------- | ------------ | ----------------------- |
+| Trace   | Performance Logging Detection | Issues Found | 2 high, 7 medium, 1 low |
+| Phantom | Commented Code Detection      | Minor Issues | 2 high, 1 medium        |
 
 ---
 
@@ -32,12 +32,12 @@ The codebase shows good practices overall (dev-guarded logs in many places, a `d
 
 ## Finding Summary
 
-| Severity | Count | Primary Source |
-|----------|-------|----------------|
-| High | 4 | queryClient.ts, firebase.ts, SendMessage.tsx, firebaseConfig.ts |
-| Medium | 8 | updateService.ts, LLM.ts, MemoriesNetworkGraph.tsx, Settings.tsx, HomeScreen.tsx |
-| Low | 1 | SendMessage.tsx (unguarded stop log) |
-| Info | 3 | Intentional patterns (test docs, utils, legacy TODOs) |
+| Severity | Count | Primary Source                                                                   |
+| -------- | ----- | -------------------------------------------------------------------------------- |
+| High     | 4     | queryClient.ts, firebase.ts, SendMessage.tsx, firebaseConfig.ts                  |
+| Medium   | 8     | updateService.ts, LLM.ts, MemoriesNetworkGraph.tsx, Settings.tsx, HomeScreen.tsx |
+| Low      | 1     | SendMessage.tsx (unguarded stop log)                                             |
+| Info     | 3     | Intentional patterns (test docs, utils, legacy TODOs)                            |
 
 ---
 
@@ -58,12 +58,14 @@ The codebase shows good practices overall (dev-guarded logs in many places, a `d
 ## Consolidated Recommendations
 
 ### Immediate Actions (High Priority)
+
 1. [ ] Remove or guard `perfLog` in `queryClient.ts` - _via Trace_
 2. [ ] Remove `[PERF]` logs from `firebase.ts` - _via Trace_
 3. [ ] Remove commented imports/code in `SendMessage.tsx` (keep explanatory comments) - _via Phantom_
 4. [ ] Remove `// const MODE = "staging"` from `firebaseConfig.ts` - _via Phantom_
 
 ### Short-Term (Medium Priority)
+
 5. [ ] Remove debug console.logs from `MemoriesNetworkGraph.tsx` (5 locations) - _via Trace_
 6. [ ] Remove logout/delete logs from `Settings.tsx` - _via Trace_
 7. [ ] Guard or remove URL logging in `userContent.ts:193` - _via Trace_
@@ -71,6 +73,7 @@ The codebase shows good practices overall (dev-guarded logs in many places, a `d
 9. [ ] Remove stale comment marker from `MemoriesNetworkGraph.tsx:1616` - _via Phantom_
 
 ### Lower Priority
+
 10. [ ] Review `updateService.ts` logger verbosity - _via Trace_
 11. [ ] Guard HomeScreen.tsx PWA flag log - _via Trace_
 12. [ ] Guard SendMessage.tsx:184 stop generation log - _via Trace_

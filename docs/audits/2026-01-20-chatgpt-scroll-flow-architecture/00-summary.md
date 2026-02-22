@@ -9,12 +9,12 @@
 
 ## Audit Team
 
-| Auditor | Specialty | Status | Key Finding |
-|---------|-----------|--------|-------------|
-| 🌊 Flow | Browser Scroll Primitives | ⚠️ | `overflow-anchor` prevents motion, doesn't create it |
-| 👻 Ghost | ChatGPT Reverse Engineering | 🚨 | ChatGPT uses **0 JS scroll calls**; smoothness is from doing nothing |
-| 🏗️ Architect | Ditto Implementation Analysis | 🚨 | Implementation is in incomplete transition state |
-| 🧘 Zen | Motion & Perception | ⚠️ | Discrete events (spacer appearing) fragment flow perception |
+| Auditor      | Specialty                     | Status | Key Finding                                                          |
+| ------------ | ----------------------------- | ------ | -------------------------------------------------------------------- |
+| 🌊 Flow      | Browser Scroll Primitives     | ⚠️     | `overflow-anchor` prevents motion, doesn't create it                 |
+| 👻 Ghost     | ChatGPT Reverse Engineering   | 🚨     | ChatGPT uses **0 JS scroll calls**; smoothness is from doing nothing |
+| 🏗️ Architect | Ditto Implementation Analysis | 🚨     | Implementation is in incomplete transition state                     |
+| 🧘 Zen       | Motion & Perception           | ⚠️     | Discrete events (spacer appearing) fragment flow perception          |
 
 ---
 
@@ -38,14 +38,14 @@ The audit reveals a **fundamental architectural mismatch** between our implement
 
 ### Why This Affects Perceived Motion
 
-| Aspect | ChatGPT | Ditto |
-|--------|---------|-------|
-| Flex direction | `column-reverse` | `column` |
-| New content position | DOM top (visual bottom) | DOM bottom (visual bottom) |
-| Anchor node | Above viewport, content pushes it | Above viewport, content doesn't touch it |
-| Browser scroll adjustment | YES - anchor moved, compensate | NO - anchor stable, nothing to do |
-| JS scroll calls | **0** during streaming | **0** during streaming |
-| Result | Content flows into view | Content invisible below viewport |
+| Aspect                    | ChatGPT                           | Ditto                                    |
+| ------------------------- | --------------------------------- | ---------------------------------------- |
+| Flex direction            | `column-reverse`                  | `column`                                 |
+| New content position      | DOM top (visual bottom)           | DOM bottom (visual bottom)               |
+| Anchor node               | Above viewport, content pushes it | Above viewport, content doesn't touch it |
+| Browser scroll adjustment | YES - anchor moved, compensate    | NO - anchor stable, nothing to do        |
+| JS scroll calls           | **0** during streaming            | **0** during streaming                   |
+| Result                    | Content flows into view           | Content invisible below viewport         |
 
 **The "giving way" feeling comes from browser scroll anchoring making continuous micro-adjustments (60fps) as content grows. We have the CSS property but not the DOM structure that activates it.**
 
@@ -53,12 +53,12 @@ The audit reveals a **fundamental architectural mismatch** between our implement
 
 ## Finding Summary
 
-| Severity | Count | Source |
-|----------|-------|--------|
-| 🔴 Critical | 2 | Architect, Ghost |
-| 🟠 High | 3 | All auditors |
-| 🟡 Medium | 2 | Flow, Zen |
-| ⚪ Info | 2 | Flow, Zen |
+| Severity    | Count | Source           |
+| ----------- | ----- | ---------------- |
+| 🔴 Critical | 2     | Architect, Ghost |
+| 🟠 High     | 3     | All auditors     |
+| 🟡 Medium   | 2     | Flow, Zen        |
+| ⚪ Info     | 2     | Flow, Zen        |
 
 ---
 
@@ -97,16 +97,18 @@ Based on the convergent findings from all four auditors, there is **ONE concrete
 ### Option A: True `column-reverse` Architecture (Recommended)
 
 **What to change:**
+
 ```css
 .messages-scroll-view {
   display: flex;
-  flex-direction: column-reverse;  /* Changed from column */
+  flex-direction: column-reverse; /* Changed from column */
   overflow-y: auto;
   overflow-anchor: auto;
 }
 ```
 
 **What this enables:**
+
 - `scrollTop = 0` now means "at bottom" (most recent content)
 - New content prepends at DOM top (appears at visual bottom)
 - Browser's `overflow-anchor` keeps viewport stable at "bottom"
@@ -114,12 +116,14 @@ Based on the convergent findings from all four auditors, there is **ONE concrete
 - Matches ChatGPT's actual architecture
 
 **Trade-offs:**
+
 - Requires reversing message render order in component
 - DOM order ≠ visual order (accessibility implications)
 - All scroll math inverts (`scrollTop` meaning flips)
 - Tab order and screen reader order affected
 
 **Mitigation:**
+
 ```html
 <div role="log" aria-label="Chat messages" tabindex="0">
   <!-- Messages in reverse DOM order but correct visual order -->
@@ -129,6 +133,7 @@ Based on the convergent findings from all four auditors, there is **ONE concrete
 ### Option B: Restore JS Scroll During Streaming (Simpler but Less Smooth)
 
 If `column-reverse` is too disruptive:
+
 - Keep current `column` direction
 - Add RAF-based scroll loop during streaming
 - Smooth scroll to bottom as content grows
@@ -139,6 +144,7 @@ This would work but won't feel as smooth as browser-native anchoring.
 ### Option C: Remove All Intervention (Match ChatGPT Exactly)
 
 The simplest path:
+
 - Keep `column` direction
 - Remove any remaining scroll intervention
 - Let user message scroll off naturally
@@ -185,6 +191,7 @@ This matches ChatGPT's actual user experience (user message scrolls away during 
 > **ChatGPT lets the browser do ALL the work.**
 
 The "giving way" feeling is an emergent property of:
+
 1. Many small content additions (token-by-token streaming)
 2. Browser's native scroll anchoring responding to each (~60fps)
 3. **Nothing interfering** with the browser's optimized scroll adjustment

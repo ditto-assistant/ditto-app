@@ -9,11 +9,11 @@
 
 ## Audit Team
 
-| Auditor | Specialty | Status | Findings |
-|---------|-----------|--------|----------|
-| 🌊 Tide | Scroll Behavior | ⚠️ Issues Found | 1 high, 5 medium, 3 low |
+| Auditor  | Specialty        | Status          | Findings                |
+| -------- | ---------------- | --------------- | ----------------------- |
+| 🌊 Tide  | Scroll Behavior  | ⚠️ Issues Found | 1 high, 5 medium, 3 low |
 | 🔧 Forge | TypeScript Types | ⚠️ Issues Found | 2 high, 1 medium, 2 low |
-| ✨ Prism | CSS & Styling | ⚠️ Issues Found | 1 high, 2 medium, 1 low |
+| ✨ Prism | CSS & Styling    | ⚠️ Issues Found | 1 high, 2 medium, 1 low |
 
 ---
 
@@ -27,13 +27,13 @@ The ChatGPT-style scroll anchoring implementation was successfully completed, bu
 
 ## Finding Summary
 
-| Severity | Count | Primary Sources |
-|----------|-------|-----------------|
-| 🔴 Critical | 0 | - |
-| 🟠 High | 4 | Forge (2), Tide (1), Prism (1) |
-| 🟡 Medium | 8 | Tide (5), Prism (2), Forge (1) |
-| 🟢 Low | 6 | Tide (3), Forge (2), Prism (1) |
-| ⚪ Info | 2 | Prism (1), Forge (1) |
+| Severity    | Count | Primary Sources                |
+| ----------- | ----- | ------------------------------ |
+| 🔴 Critical | 0     | -                              |
+| 🟠 High     | 4     | Forge (2), Tide (1), Prism (1) |
+| 🟡 Medium   | 8     | Tide (5), Prism (2), Forge (1) |
+| 🟢 Low      | 6     | Tide (3), Forge (2), Prism (1) |
+| ⚪ Info     | 2     | Prism (1), Forge (1)           |
 
 ---
 
@@ -58,14 +58,14 @@ The ChatGPT-style scroll anchoring implementation was successfully completed, bu
 
 These 6 errors must be fixed for a clean build:
 
-| File | Line | Error |
-|------|------|-------|
-| ChatFeed.tsx | 350 | `_userScrollingImageRef` → should be `__userScrollingImageRef` |
-| ChatFeed.tsx | 354 | `_userScrollingImageRef` → should be `__userScrollingImageRef` |
-| ChatFeed.tsx | 384 | `handleImageLoad` is not defined |
-| ChatFeed.tsx | 406 | `_userScrollingKeyboardRef` → should be `__userScrollingKeyboardRef` |
-| ChatFeed.tsx | 410 | `_userScrollingKeyboardRef` → should be `__userScrollingKeyboardRef` |
-| ChatFeed.tsx | 423 | `_userScrollingKeyboardRef` → should be `__userScrollingKeyboardRef` |
+| File         | Line | Error                                                                |
+| ------------ | ---- | -------------------------------------------------------------------- |
+| ChatFeed.tsx | 350  | `_userScrollingImageRef` → should be `__userScrollingImageRef`       |
+| ChatFeed.tsx | 354  | `_userScrollingImageRef` → should be `__userScrollingImageRef`       |
+| ChatFeed.tsx | 384  | `handleImageLoad` is not defined                                     |
+| ChatFeed.tsx | 406  | `_userScrollingKeyboardRef` → should be `__userScrollingKeyboardRef` |
+| ChatFeed.tsx | 410  | `_userScrollingKeyboardRef` → should be `__userScrollingKeyboardRef` |
+| ChatFeed.tsx | 423  | `_userScrollingKeyboardRef` → should be `__userScrollingKeyboardRef` |
 
 ---
 
@@ -98,12 +98,12 @@ These 6 errors must be fixed for a clean build:
 
 ## Impact Estimate
 
-| Category | Lines Affected | Risk |
-|----------|---------------|------|
-| TypeScript fixes | 6 lines | Low - simple renames/removals |
-| Dead JS code | ~35 lines | Low - pure removal |
-| Dead CSS | ~44 lines | Low - pure removal |
-| **Total** | **~85 lines** | **Low risk cleanup** |
+| Category         | Lines Affected | Risk                          |
+| ---------------- | -------------- | ----------------------------- |
+| TypeScript fixes | 6 lines        | Low - simple renames/removals |
+| Dead JS code     | ~35 lines      | Low - pure removal            |
+| Dead CSS         | ~44 lines      | Low - pure removal            |
+| **Total**        | **~85 lines**  | **Low risk cleanup**          |
 
 ---
 

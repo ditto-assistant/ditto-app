@@ -24,6 +24,7 @@
 Fixed a persistent layout shift bug that occurred during the transition from optimistic messages to server messages in the chat interface. The root cause was identified through browser instrumentation: when an optimistic message was cleared and a server message was added, these two reactive updates happened in separate render cycles, causing a brief intermediate state where **neither** message was rendered. This caused the UI to collapse and expand rapidly, creating a jarring visual experience.
 
 The solution involved multiple layers:
+
 1. Height-matching between TypingIndicator and MessageActions components
 2. Using `invisible` class instead of `<Show>` for conditional button rendering
 3. Implementing a "lingering optimistic" pattern that keeps the optimistic message visible until the server message arrives
@@ -50,6 +51,7 @@ The solution involved multiple layers:
 ### Component Height Normalization
 
 **TypingIndicator.tsx** - Changed from variable padding-based height to fixed 32px:
+
 ```tsx
 // Before: Variable height from padding (~26px)
 <div class="bg-card rounded-full px-4 py-2.5 flex items-center gap-1">
@@ -61,6 +63,7 @@ The solution involved multiple layers:
 ### Button Visibility Pattern
 
 **ReadAloudButton.tsx** - Removed `<Show when={isSupported}>` wrapper that caused buttons to be removed from DOM:
+
 ```tsx
 // Before: Button removed from DOM when not supported
 <Show when={isSupported}>
@@ -78,6 +81,7 @@ The solution involved multiple layers:
 ```
 
 **MessageActions.tsx** - Added `isOptimistic` prop and switched from `<Show>` to `invisible`:
+
 ```tsx
 // Before: Buttons removed from DOM
 <Show when={!props.hideActions.memories}>
@@ -98,6 +102,7 @@ The solution involved multiple layers:
 ### Unified Gutter Container
 
 **ChatMessage.tsx** - Both optimistic and non-optimistic states now share the same flex container wrapper:
+
 ```tsx
 {/* Unified flex container for both states */}
 <div class={cn(
@@ -120,12 +125,15 @@ The solution involved multiple layers:
 ### Lingering Optimistic Pattern
 
 **ChatFeed.tsx** - The key fix that prevents the empty intermediate state:
+
 ```tsx
 // Track lingering optimistic message to prevent layout shift
 const [lingeringOptimistic, setLingeringOptimistic] =
   createSignal<OptimisticMemory | null>(null)
-const [messagesCountWhenOptimisticCleared, setMessagesCountWhenOptimisticCleared] =
-  createSignal<number | null>(null)
+const [
+  messagesCountWhenOptimisticCleared,
+  setMessagesCountWhenOptimisticCleared,
+] = createSignal<number | null>(null)
 
 // When optimistic is cleared, keep showing it until server message arrives
 createEffect(
@@ -159,6 +167,7 @@ const effectiveOptimisticMessage = () =>
 ### Deferred Optimistic Clearing
 
 **useConversationHistory.tsx** - Added queueMicrotask to help with timing:
+
 ```tsx
 // Clear optimistic after microtask to let query update propagate first
 queueMicrotask(() => {
@@ -190,6 +199,7 @@ queueMicrotask(() => {
 **Problem**: Layout shift was too fast to capture with screenshots. The intermediate state existed for only a single frame.
 
 **Solution**: Added console.log instrumentation with JSON.stringify to track:
+
 - Gutter container heights
 - MessageActions heights
 - optimisticMessage and messages() state changes
@@ -201,6 +211,7 @@ This revealed the key insight - there was a frame where `hasOptimistic: false` b
 **Problem**: `optimisticMessage` is managed by a SolidJS store, while `messages` comes from solid-query. These don't update atomically, even when called sequentially or wrapped in `batch()`.
 
 **Solution**: Tried multiple approaches:
+
 1. `batch()` from SolidJS - didn't help because queryClient.setQueryData uses separate reactivity
 2. `queueMicrotask` - helped but didn't fully solve it
 3. **Lingering optimistic pattern** - the final solution that works by keeping optimistic visible until server messages count increases
@@ -223,19 +234,20 @@ This revealed the key insight - there was a frame where `hasOptimistic: false` b
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Use `invisible` instead of `<Show>` for buttons | Preserves space in layout, prevents width shifts |
-| Implement lingering optimistic at ChatFeed level | Cleaner than modifying the reactive timing in useConversationHistory |
+| Decision                                            | Rationale                                                                                                  |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Use `invisible` instead of `<Show>` for buttons     | Preserves space in layout, prevents width shifts                                                           |
+| Implement lingering optimistic at ChatFeed level    | Cleaner than modifying the reactive timing in useConversationHistory                                       |
 | Keep optimisticMessage separate from messages array | Better architectural separation; solid-query for server state, SolidJS store for ephemeral streaming state |
-| Match all heights to 32px | Standard button height, allows seamless component swaps |
-| Add `isOptimistic` prop to MessageActions | Allows showing disabled/grayed buttons during optimistic phase |
+| Match all heights to 32px                           | Standard button height, allows seamless component swaps                                                    |
+| Add `isOptimistic` prop to MessageActions           | Allows showing disabled/grayed buttons during optimistic phase                                             |
 
 ### Alternative Considered: Merge Optimistic into Messages
 
 An alternative approach was discussed: store the optimistic message directly in the messages array (backed by solid-query) with an `isOptimistic: true` flag. This would eliminate the transition entirely since there's no swap.
 
 **Rejected because:**
+
 - Would require many `queryClient.setQueryData` calls during streaming (50-200+ per message)
 - solid-query is optimized for server state, not high-frequency local mutations
 - Architectural mismatch - using query cache as a real-time local store
@@ -254,17 +266,18 @@ An alternative approach was discussed: store the optimistic message directly in 
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Height matching | Fixed TypingIndicator to 32px, unified gutter container | Partial fix - heights matched but transition still shifted |
-| 2 | Button visibility | Replaced `<Show>` with `invisible` class for buttons | Partial fix - width stable but still seeing shifts |
-| 3 | Reactive timing | Added `batch()` around updates | No improvement - separate reactive systems |
-| 4 | Deferred clearing | Used `queueMicrotask` to defer optimistic clearing | Slight improvement but still showing intermediate state |
-| 5 | Lingering optimistic | Keep optimistic visible until server message arrives | **Success** - no more layout shift |
+| Iteration | Focus                | Changes                                                 | Result                                                     |
+| --------- | -------------------- | ------------------------------------------------------- | ---------------------------------------------------------- |
+| 1         | Height matching      | Fixed TypingIndicator to 32px, unified gutter container | Partial fix - heights matched but transition still shifted |
+| 2         | Button visibility    | Replaced `<Show>` with `invisible` class for buttons    | Partial fix - width stable but still seeing shifts         |
+| 3         | Reactive timing      | Added `batch()` around updates                          | No improvement - separate reactive systems                 |
+| 4         | Deferred clearing    | Used `queueMicrotask` to defer optimistic clearing      | Slight improvement but still showing intermediate state    |
+| 5         | Lingering optimistic | Keep optimistic visible until server message arrives    | **Success** - no more layout shift                         |
 
 ### Console Log Evidence
 
 Before fix:
+
 ```
 [ChatFeed] {"hasOptimistic":true,"optimisticId":"784471","messagesCount":5}
 [ChatFeed] {"hasOptimistic":false,"messagesCount":5}  // ← Empty intermediate state!

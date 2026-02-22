@@ -3,7 +3,7 @@ name: Cleanup Stale Firebase Preview Channels
 on:
   schedule:
     # Run daily at 2am UTC
-    - cron: '0 2 * * *'
+    - cron: "0 2 * * *"
   workflow_dispatch: # Allow manual trigger
 
 jobs:

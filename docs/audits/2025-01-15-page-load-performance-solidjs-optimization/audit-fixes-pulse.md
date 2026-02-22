@@ -9,9 +9,9 @@
 ## Summary
 
 | Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| Medium | 3 | 3 | 35 |
-| Low | 2 | 2 | 16 |
+| -------- | -------- | ----- | ---------------- |
+| Medium   | 3        | 3     | 35               |
+| Low      | 2        | 2     | 16               |
 
 **Total Files**: 5
 **Total Est. LOC**: 51
@@ -24,6 +24,7 @@
 ### Package 1: Props Destructuring Fixes
 
 **Files**:
+
 - `src/components/WhatsNew/WhatsNew.tsx`
 - `src/components/modals/PersonalityAssessments/components/BigFivePentagon.tsx`
 
@@ -40,6 +41,7 @@
 **Pattern Violated**: Anti-Pattern 3 - Destructuring Props
 
 **Current Code**:
+
 ```typescript
 const WhatsNew = ({ version = appVersion }: WhatsNewProps) => {
   // Find the component for the current version
@@ -64,6 +66,7 @@ const WhatsNew = ({ version = appVersion }: WhatsNewProps) => {
 ```
 
 **Fixed Code**:
+
 ```typescript
 import { mergeProps, Show } from "solid-js"
 
@@ -97,6 +100,7 @@ const WhatsNew = (rawProps: WhatsNewProps) => {
 ```
 
 **Changes Required**:
+
 1. Add `mergeProps` and `Show` imports from "solid-js" (line 1)
 2. Change function signature from destructuring to `rawProps` parameter (line 105)
 3. Add `mergeProps` call to merge defaults (new line after signature)
@@ -107,6 +111,7 @@ const WhatsNew = (rawProps: WhatsNewProps) => {
 **Est. LOC**: 15 lines modified/added
 
 **Verification**:
+
 - [ ] Component updates when `version` prop changes dynamically
 - [ ] Default version from `appVersion` still works when no prop provided
 - [ ] Modal title reflects current version
@@ -121,6 +126,7 @@ const WhatsNew = (rawProps: WhatsNewProps) => {
 **Pattern Violated**: Anti-Pattern 3 - Destructuring Props
 
 **Current Code**:
+
 ```typescript
 export const BigFivePentagon = ({ results }: BigFivePentagonProps) => {
   const dimensions = Object.entries(results.dimension_scores || {})
@@ -146,6 +152,7 @@ export const BigFivePentagon = ({ results }: BigFivePentagonProps) => {
 ```
 
 **Fixed Code**:
+
 ```typescript
 export const BigFivePentagon = (props: BigFivePentagonProps) => {
   // Make dimensions reactive - recomputes when props.results changes
@@ -173,6 +180,7 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
 ```
 
 **Changes Required**:
+
 1. Change function signature from `{ results }` to `props` (line 9)
 2. Convert `dimensions` to getter function for reactivity (line 10)
 3. Update `results` reference to `props.results` (line 10)
@@ -186,6 +194,7 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
 **Est. LOC**: 8 lines modified
 
 **Verification**:
+
 - [ ] Pentagon updates when `results` prop changes (e.g., assessment recalculation)
 - [ ] SVG polygon points recalculate reactively
 - [ ] Badge scores update reactively
@@ -196,6 +205,7 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
 ### Package 2: createSignal<Set> to createStore<Record> Migration
 
 **Files**:
+
 - `src/components/chat-message/SeedMemoriesDisplay.tsx`
 
 **Severity**: Medium
@@ -211,6 +221,7 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
 **Pattern Violated**: Anti-Pattern 2 - Using Set/Map with createSignal
 
 **Current Code**:
+
 ```typescript
 const [expandedNodes, setExpandedNodes] = createSignal<Set<string>>(new Set())
 
@@ -243,7 +254,9 @@ const isNodeExpanded = () => props.expandedNodes().has(props.pairID)
 import { createStore } from "solid-js/store"
 
 // Line 131 - Replace signal with store
-const [expandedNodes, setExpandedNodes] = createStore<Record<string, boolean>>({})
+const [expandedNodes, setExpandedNodes] = createStore<Record<string, boolean>>(
+  {}
+)
 
 // Lines 163-173 - Simplified toggle function
 const toggleNodeExpansion = (pairID: string) => {
@@ -252,6 +265,7 @@ const toggleNodeExpansion = (pairID: string) => {
 ```
 
 **Update MemoryNodeProps interface** (line 40):
+
 ```typescript
 // Before
 expandedNodes: Accessor<Set<string>>
@@ -261,6 +275,7 @@ expandedNodes: Record<string, boolean>
 ```
 
 **Update MemoryNode isNodeExpanded** (line 51):
+
 ```typescript
 // Before
 const isNodeExpanded = () => props.expandedNodes().has(props.pairID)
@@ -270,6 +285,7 @@ const isNodeExpanded = () => props.expandedNodes[props.pairID] === true
 ```
 
 **Update prop passing** (lines 113, 214):
+
 ```typescript
 // Before
 expandedNodes={props.expandedNodes}  // line 113 (child nodes)
@@ -281,6 +297,7 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 ```
 
 **Changes Required**:
+
 1. Add `createStore` import from "solid-js/store" (line 1)
 2. Remove `Accessor` from imports if no longer needed elsewhere
 3. Change `createSignal<Set<string>>` to `createStore<Record<string, boolean>>` (line 131)
@@ -291,10 +308,12 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 **Est. LOC**: 12 lines modified
 
 **Performance Impact**:
+
 - Before: Toggling ANY node caused ALL MemoryNode components to re-render (O(n))
 - After: Toggling a node only re-renders THAT specific node (O(1))
 
 **Verification**:
+
 - [ ] Node expansion/collapse still works correctly
 - [ ] Only the toggled node re-renders (verify with console.log or SolidJS devtools)
 - [ ] Nested node expansion works correctly
@@ -305,6 +324,7 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 ### Package 3: JSX && to <Show> Migrations
 
 **Files**:
+
 - `src/components/ChatFeed.tsx`
 - `src/components/SendMessage.tsx`
 
@@ -321,6 +341,7 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 **Pattern**: JSX `&&` conditional instead of `<Show>`
 
 **Current Code**:
+
 ```typescript
 {showScrollToBottom() && (
   <button
@@ -344,6 +365,7 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 ```
 
 **Fixed Code**:
+
 ```typescript
 <Show when={showScrollToBottom()}>
   <button
@@ -367,6 +389,7 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 ```
 
 **Changes Required**:
+
 1. Replace `{showScrollToBottom() && (` with `<Show when={showScrollToBottom()}>`
 2. Replace closing `)}` with `</Show>`
 
@@ -375,6 +398,7 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 **Note**: `Show` should already be imported in ChatFeed.tsx given the audit found 152 uses across the codebase.
 
 **Verification**:
+
 - [ ] Scroll-to-bottom button appears/disappears correctly
 - [ ] Button instance preserved when remaining visible (minor optimization)
 - [ ] Build succeeds
@@ -388,6 +412,7 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 **Pattern**: JSX `&&` conditional instead of `<Show>`
 
 **Current Code**:
+
 ```typescript
 {/* Camera button - only shown if camera is available */}
 {hasCamera() && (
@@ -413,6 +438,7 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 ```
 
 **Fixed Code**:
+
 ```typescript
 {/* Camera button - only shown if camera is available */}
 <Show when={hasCamera()}>
@@ -438,6 +464,7 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 ```
 
 **Changes Required**:
+
 1. Ensure `Show` is imported from "solid-js" (verify existing imports)
 2. Replace `{hasCamera() && (` with `<Show when={hasCamera()}>`
 3. Replace closing `)}` with `</Show>`
@@ -445,6 +472,7 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 **Est. LOC**: 2 lines modified
 
 **Verification**:
+
 - [ ] Camera button appears when camera is available
 - [ ] Camera button hidden when no camera
 - [ ] Build succeeds
@@ -485,13 +513,13 @@ expandedNodes={expandedNodes}        // line 214 (unchanged - now store not sign
 
 ## Risk Assessment
 
-| Fix | Risk Level | Rationale |
-|-----|------------|-----------|
-| WhatsNew props | Low | Modal rarely receives dynamic version changes; mostly static usage |
-| BigFivePentagon props | Low | Assessment results typically don't change while viewing; defensive fix |
-| SeedMemoriesDisplay store | Low | Internal state change only; external API unchanged |
-| ChatFeed Show | Very Low | Pure JSX structure change; identical behavior |
-| SendMessage Show | Very Low | Pure JSX structure change; identical behavior |
+| Fix                       | Risk Level | Rationale                                                              |
+| ------------------------- | ---------- | ---------------------------------------------------------------------- |
+| WhatsNew props            | Low        | Modal rarely receives dynamic version changes; mostly static usage     |
+| BigFivePentagon props     | Low        | Assessment results typically don't change while viewing; defensive fix |
+| SeedMemoriesDisplay store | Low        | Internal state change only; external API unchanged                     |
+| ChatFeed Show             | Very Low   | Pure JSX structure change; identical behavior                          |
+| SendMessage Show          | Very Low   | Pure JSX structure change; identical behavior                          |
 
 **Overall Risk**: Low - All changes are well-documented SolidJS patterns with clear before/after code.
 
@@ -509,37 +537,42 @@ _Plan created by Planner-Pulse_
 
 ### Finding Status
 
-| Finding | Severity | Status | Notes |
-|---------|----------|--------|-------|
-| WhatsNew props destructuring | Medium | Fixed | Uses `rawProps` parameter with `mergeProps`, accesses `props.version` reactively |
-| BigFivePentagon props destructuring | Medium | Fixed | Uses `props` parameter, `dimensions()` and `scores()` are getter functions |
-| SeedMemoriesDisplay createSignal<Set> | Medium | Fixed | Uses `createStore<Record<string, boolean>>`, interface updated, path-based setter |
-| ChatFeed JSX && | Low | Fixed | Line 763 uses `<Show when={showScrollToBottom()}>` |
-| SendMessage JSX && | Low | Fixed | Line 964 uses `<Show when={hasCamera()}>` |
+| Finding                               | Severity | Status | Notes                                                                             |
+| ------------------------------------- | -------- | ------ | --------------------------------------------------------------------------------- |
+| WhatsNew props destructuring          | Medium   | Fixed  | Uses `rawProps` parameter with `mergeProps`, accesses `props.version` reactively  |
+| BigFivePentagon props destructuring   | Medium   | Fixed  | Uses `props` parameter, `dimensions()` and `scores()` are getter functions        |
+| SeedMemoriesDisplay createSignal<Set> | Medium   | Fixed  | Uses `createStore<Record<string, boolean>>`, interface updated, path-based setter |
+| ChatFeed JSX &&                       | Low      | Fixed  | Line 763 uses `<Show when={showScrollToBottom()}>`                                |
+| SendMessage JSX &&                    | Low      | Fixed  | Line 964 uses `<Show when={hasCamera()}>`                                         |
 
 ### Pattern Verification
 
 **WhatsNew.tsx**:
+
 - [x] Uses `mergeProps` for default props (line 106: `const props = mergeProps({ version: appVersion }, rawProps)`)
 - [x] Uses `props.version` not destructured `version` (lines 109, 112, 118)
 - [x] Uses `<Show>` for conditional rendering (line 114)
 
 **BigFivePentagon.tsx**:
+
 - [x] Uses `props.results` not destructured `results` (line 11: `props.results.dimension_scores`)
 - [x] `dimensions` is a getter function (line 11: `const dimensions = () => Object.entries(props.results.dimension_scores || {})`)
 - [x] `scores` is a getter function (line 51: `const scores = () => dimensions().map(([_, dim]) => dim.score)`)
 - [x] JSX calls functions correctly: `dimensions()` on lines 60, 83, 109; `scores()` on line 75
 
 **SeedMemoriesDisplay.tsx**:
+
 - [x] Uses `createStore<Record<string, boolean>>` not `createSignal<Set>` (line 131)
 - [x] Interface uses `Record<string, boolean>` (line 40: `expandedNodes: Record<string, boolean>`)
 - [x] Toggle uses path syntax (line 164: `setExpandedNodes(pairID, (prev) => !prev)`)
 - [x] Direct property access in reactive context (line 51: `props.expandedNodes[props.pairID] === true`)
 
 **ChatFeed.tsx**:
+
 - [x] Scroll button uses `<Show when={showScrollToBottom()}>` not JSX `&&` (line 763)
 
 **SendMessage.tsx**:
+
 - [x] Camera button uses `<Show when={hasCamera()}>` not JSX `&&` (line 964)
 
 ### Verification Tests Run

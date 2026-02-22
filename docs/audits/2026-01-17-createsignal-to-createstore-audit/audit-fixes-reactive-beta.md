@@ -9,9 +9,9 @@
 ## Summary
 
 | Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| HIGH | 1 | 1 | ~25 |
-| MEDIUM | 2 | 2 | ~60 |
+| -------- | -------- | ----- | ---------------- |
+| HIGH     | 1        | 1     | ~25              |
+| MEDIUM   | 2        | 2     | ~60              |
 
 **Total Files**: 3
 **Total Est. LOC**: ~85
@@ -25,6 +25,7 @@
 
 **Assigned To**: Worker-1
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/SendMessage.tsx` (~25 LOC changes)
 
 **Fixes**:
@@ -34,6 +35,7 @@
 **Location**: `SendMessage.tsx:88-92`
 
 **Current Code**:
+
 ```typescript
 const [uploadProgress, setUploadProgress] = createSignal<{
   current: number
@@ -57,22 +59,30 @@ type UploadProgressState = {
 } | null
 
 // Create store - stores can't be null at top level, so we wrap in an object
-const [uploadProgressStore, setUploadProgressStore] = createStore<{ value: UploadProgressState }>({ value: null })
+const [uploadProgressStore, setUploadProgressStore] = createStore<{
+  value: UploadProgressState
+}>({ value: null })
 
 // Accessor for reading (maintains same API as signal for JSX)
 const uploadProgress = () => uploadProgressStore.value
 ```
 
 **Update the initialization** (line 237):
+
 ```typescript
 // Before:
 setUploadProgress({ current: 0, total: totalFiles, currentFile: "" })
 
 // After:
-setUploadProgressStore("value", { current: 0, total: totalFiles, currentFile: "" })
+setUploadProgressStore("value", {
+  current: 0,
+  total: totalFiles,
+  currentFile: "",
+})
 ```
 
 **Update the progress updates** (lines 244-249):
+
 ```typescript
 // Before:
 setUploadProgress({
@@ -92,6 +102,7 @@ if (isComplete) {
 ```
 
 **Update the reset** (line 315):
+
 ```typescript
 // Before:
 setUploadProgress(null)
@@ -103,6 +114,7 @@ setUploadProgressStore("value", null)
 **JSX Usage** (lines 898-921): No changes needed - the `uploadProgress()` accessor works the same way.
 
 **Verification**:
+
 1. Upload multiple files and verify progress bar updates smoothly
 2. Verify progress text shows correct file count and current filename
 3. Check React DevTools/console that only progress-related elements re-render
@@ -115,6 +127,7 @@ setUploadProgressStore("value", null)
 
 **Assigned To**: Worker-2
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/MemoriesDashboardContent.tsx` (~30 LOC changes)
 - `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx` (~30 LOC changes)
 
@@ -127,6 +140,7 @@ setUploadProgressStore("value", null)
 **Location**: `MemoriesDashboardContent.tsx:85-97`
 
 **Current Code**:
+
 ```typescript
 const [searchState, setSearchState] = createSignal<{
   isSearching: boolean
@@ -168,6 +182,7 @@ const [searchState, setSearchState] = createStore<SearchState>({
 ```
 
 **Update handleSearch loading state** (lines 162-167):
+
 ```typescript
 // Before:
 setSearchState((prev) => ({
@@ -186,6 +201,7 @@ setSearchState({
 ```
 
 **Update handleSearch success** (lines 179-185):
+
 ```typescript
 // Before:
 setSearchState({
@@ -207,6 +223,7 @@ setSearchState({
 ```
 
 **Update handleSearch error** (lines 188-191):
+
 ```typescript
 // Before:
 setSearchState((prev) => ({
@@ -217,10 +234,14 @@ setSearchState((prev) => ({
 
 // After - path-based update:
 setSearchState("isSearching", false)
-setSearchState("error", error instanceof Error ? error.message : "Search failed")
+setSearchState(
+  "error",
+  error instanceof Error ? error.message : "Search failed"
+)
 ```
 
 **Update resetToTopSubjects** (lines 214-220):
+
 ```typescript
 // Before:
 setSearchState({
@@ -242,12 +263,13 @@ setSearchState({
 ```
 
 **Update networkState memo** (lines 104-135): Change signal accessor to direct property access:
+
 ```typescript
 // Before:
 const currentSearchState = searchState()
 
 // After:
-const currentSearchState = searchState  // Store is accessed directly, not called
+const currentSearchState = searchState // Store is accessed directly, not called
 
 // Update all references from currentSearchState.* to searchState.*
 // For example:
@@ -261,6 +283,7 @@ if (searchState.searchTerm !== null) {
 ```
 
 **Verification**:
+
 1. Search for a term in the memories dashboard
 2. Verify loading state appears during search
 3. Verify results display correctly
@@ -274,6 +297,7 @@ if (searchState.searchTerm !== null) {
 **Location**: `DesktopLayout.tsx:103-115`
 
 **Current Code**:
+
 ```typescript
 const [graphSearchState, setGraphSearchState] = createSignal<{
   isSearching: boolean
@@ -313,6 +337,7 @@ const [graphSearchState, setGraphSearchState] = createStore<GraphSearchState>({
 ```
 
 **Update handleGraphSearch loading state** (lines 154-159):
+
 ```typescript
 // Before:
 setGraphSearchState((prev) => ({
@@ -331,6 +356,7 @@ setGraphSearchState({
 ```
 
 **Update handleGraphSearch success** (lines 168-174):
+
 ```typescript
 // Before:
 setGraphSearchState({
@@ -352,6 +378,7 @@ setGraphSearchState({
 ```
 
 **Update handleGraphSearch error** (lines 177-181):
+
 ```typescript
 // Before:
 setGraphSearchState((prev) => ({
@@ -362,10 +389,14 @@ setGraphSearchState((prev) => ({
 
 // After:
 setGraphSearchState("isSearching", false)
-setGraphSearchState("error", error instanceof Error ? error.message : "Search failed")
+setGraphSearchState(
+  "error",
+  error instanceof Error ? error.message : "Search failed"
+)
 ```
 
 **Update resetGraphToTopSubjects** (lines 188-194):
+
 ```typescript
 // Before:
 setGraphSearchState({
@@ -387,12 +418,13 @@ setGraphSearchState({
 ```
 
 **Update graphNetworkState memo** (lines 118-144): Change signal accessor to direct property access:
+
 ```typescript
 // Before:
 const currentSearchState = graphSearchState()
 
 // After:
-const currentSearchState = graphSearchState  // Direct store access
+const currentSearchState = graphSearchState // Direct store access
 
 // Update all property accesses
 if (graphSearchState.searchTerm !== null) {
@@ -405,6 +437,7 @@ if (graphSearchState.searchTerm !== null) {
 ```
 
 **Verification**:
+
 1. Open desktop layout (widescreen view)
 2. Navigate to Graph view in sidebar
 3. Search for a term
@@ -424,18 +457,21 @@ if (graphSearchState.searchTerm !== null) {
 ## Import Changes Summary
 
 ### SendMessage.tsx
+
 ```typescript
 // Add to imports:
 import { createStore } from "solid-js/store"
 ```
 
 ### MemoriesDashboardContent.tsx
+
 ```typescript
 // Add to imports:
 import { createStore } from "solid-js/store"
 ```
 
 ### DesktopLayout.tsx
+
 ```typescript
 // Add to imports:
 import { createStore } from "solid-js/store"
@@ -459,11 +495,11 @@ import { createStore } from "solid-js/store"
 
 ## Risk Assessment
 
-| Fix | Risk Level | Notes |
-|-----|------------|-------|
-| uploadProgress conversion | Low | Self-contained, accessor pattern maintains API |
-| searchState conversion | Low | Store API is similar, main change is accessor syntax |
-| graphSearchState conversion | Low | Identical to searchState pattern |
+| Fix                         | Risk Level | Notes                                                |
+| --------------------------- | ---------- | ---------------------------------------------------- |
+| uploadProgress conversion   | Low        | Self-contained, accessor pattern maintains API       |
+| searchState conversion      | Low        | Store API is similar, main change is accessor syntax |
+| graphSearchState conversion | Low        | Identical to searchState pattern                     |
 
 **Overall Risk**: LOW - These are straightforward primitive conversions with minimal API changes. The accessor pattern for nullable stores maintains backward compatibility with existing JSX.
 
@@ -485,6 +521,7 @@ _Plan created by Planner-ReactiveBeta_
 **Status**: ✅ **Fixed**
 
 **Verification**:
+
 - ✅ Import added: `import { createStore } from "solid-js/store"` (line 28)
 - ✅ Store created with nullable wrapper pattern: `const [uploadProgressStore, setUploadProgressStore] = createStore<{ value: { current: number; total: number; currentFile: string } | null }>({ value: null })` (lines 90-92)
 - ✅ Accessor created for backward compatibility: `const uploadProgress = () => uploadProgressStore.value` (line 93)
@@ -506,6 +543,7 @@ _Plan created by Planner-ReactiveBeta_
 **Status**: ✅ **Fixed**
 
 **Verification**:
+
 - ✅ Import added: `import { createStore } from "solid-js/store"` (line 11)
 - ✅ Type defined: `type SearchState = { ... }` (lines 86-92)
 - ✅ Store created: `const [searchState, setSearchState] = createStore<SearchState>({ ... })` (lines 94-100)
@@ -524,6 +562,7 @@ _Plan created by Planner-ReactiveBeta_
 **Status**: ✅ **Fixed**
 
 **Verification**:
+
 - ✅ Import added: `import { createStore } from "solid-js/store"` (line 18)
 - ✅ Type defined: `type GraphSearchState = { ... }` (lines 104-110)
 - ✅ Store created: `const [graphSearchState, setGraphSearchState] = createStore<GraphSearchState>({ ... })` (lines 112-120)
@@ -539,11 +578,11 @@ _Plan created by Planner-ReactiveBeta_
 
 ### Summary
 
-| Fix | Status | Notes |
-|-----|--------|-------|
-| SendMessage.tsx `uploadProgress` | ✅ Fixed | Nullable wrapper pattern, path-based updates |
-| MemoriesDashboardContent.tsx `searchState` | ✅ Fixed | Direct store access, mixed update patterns |
-| DesktopLayout.tsx `graphSearchState` | ✅ Fixed | Direct store access, mixed update patterns |
+| Fix                                        | Status   | Notes                                        |
+| ------------------------------------------ | -------- | -------------------------------------------- |
+| SendMessage.tsx `uploadProgress`           | ✅ Fixed | Nullable wrapper pattern, path-based updates |
+| MemoriesDashboardContent.tsx `searchState` | ✅ Fixed | Direct store access, mixed update patterns   |
+| DesktopLayout.tsx `graphSearchState`       | ✅ Fixed | Direct store access, mixed update patterns   |
 
 **All HIGH priority fixes**: ✅ Implemented
 **All MEDIUM priority fixes**: ✅ Implemented

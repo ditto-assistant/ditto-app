@@ -22,6 +22,7 @@ The API layer shows consistent patterns but contains significant code duplicatio
 #### 1. Duplicate ErrorPaymentRequired Definitions
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/userPreferences.ts:12`
 - `/Users/peyton/code/ditto/ditto-app/src/types/errors.ts:1-9`
 - `/Users/peyton/code/ditto/ditto-app/src/api/LLM.ts:9` (imports from types/errors)
@@ -29,12 +30,14 @@ The API layer shows consistent patterns but contains significant code duplicatio
 **Duplicated Code**:
 
 In `userPreferences.ts`:
+
 ```typescript
 // Special error for payment required
 export const ErrorPaymentRequired = new Error("Payment required")
 ```
 
 In `types/errors.ts`:
+
 ```typescript
 export const ErrorPaymentRequired = new Error(
   "Payment Required. Please check your token balance.",
@@ -56,6 +59,7 @@ export const ErrorPaymentRequired = new Error(
 #### 2. Repeated 401 Error Handling Pattern
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/subscriptions.ts:37-39`
 - `/Users/peyton/code/ditto/ditto-app/src/api/userPreferences.ts:42-44`
 - `/Users/peyton/code/ditto/ditto-app/src/api/getSingleMemory.ts:15-17`
@@ -76,6 +80,7 @@ export const ErrorPaymentRequired = new Error(
 **Duplicated Code** (appears 30+ times across files):
 
 Pattern A (Result type):
+
 ```typescript
 if (response.status === 401) {
   return { err: "User not logged in" }
@@ -83,6 +88,7 @@ if (response.status === 401) {
 ```
 
 Pattern B (Error type):
+
 ```typescript
 if (response.status === 401) {
   return new Error("User not logged in")
@@ -115,6 +121,7 @@ function handleAuthError<T>(response: Response): Result<T> | null {
 #### 3. Duplicate Error Response Handling Pattern
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/bucket.ts:33-37`
 - `/Users/peyton/code/ditto/ditto-app/src/api/userPreferences.ts:51-55`
 - `/Users/peyton/code/ditto/ditto-app/src/api/appPreferences.ts:27-31,67-71`
@@ -127,9 +134,7 @@ function handleAuthError<T>(response: Response): Result<T> | null {
 ```typescript
 if (!response.ok) {
   const errorText = await response.text()
-  return new Error(
-    `Failed to [action]: HTTP ${response.status} - ${errorText}`
-  )
+  return new Error(`Failed to [action]: HTTP ${response.status} - ${errorText}`)
 }
 ```
 
@@ -141,7 +146,9 @@ async function handleErrorResponse(
   action: string
 ): Promise<Error> {
   const errorText = await response.text()
-  return new Error(`Failed to ${action}: HTTP ${response.status} - ${errorText}`)
+  return new Error(
+    `Failed to ${action}: HTTP ${response.status} - ${errorText}`
+  )
 }
 ```
 
@@ -152,6 +159,7 @@ async function handleErrorResponse(
 #### 4. Duplicate Zod Validation Error Handling
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/bucket.ts:42-45`
 - `/Users/peyton/code/ditto/ditto-app/src/api/userPreferences.ts:63-66`
 - `/Users/peyton/code/ditto/ditto-app/src/api/appPreferences.ts:36-40,78-82`
@@ -179,7 +187,10 @@ function validateResponse<T>(
 ): T | Error {
   const result = schema.safeParse(data)
   if (!result.success) {
-    console.error(`Validation error${context ? ` (${context})` : ""}:`, result.error)
+    console.error(
+      `Validation error${context ? ` (${context})` : ""}:`,
+      result.error
+    )
     return new Error("Invalid response from server")
   }
   return result.data
@@ -193,6 +204,7 @@ function validateResponse<T>(
 #### 5. Duplicate Catch Block Error Handling
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/bucket.ts:48-50`
 - `/Users/peyton/code/ditto/ditto-app/src/api/userPreferences.ts:69-71`
 - `/Users/peyton/code/ditto/ditto-app/src/api/appPreferences.ts:43-45,73-75`
@@ -226,6 +238,7 @@ function handleCatchError(error: unknown, context: string): Error {
 #### 6. Duplicate Model Schema Definitions
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/services.ts:17-55`
 - `/Users/peyton/code/ditto/ditto-app/src/api/modelServices.ts:8-62`
 
@@ -234,6 +247,7 @@ function handleCatchError(error: unknown, context: string): Error {
 Both files define nearly identical `LLMModelSchema` and `ImageModelSchema`:
 
 In `services.ts`:
+
 ```typescript
 const BaseModelCapabilitiesSchema = z.object({
   name: z.string() as z.ZodType<Model>,
@@ -251,6 +265,7 @@ const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
 ```
 
 In `modelServices.ts`:
+
 ```typescript
 const LLMModelSchema = z.object({
   name: z.string(),
@@ -271,6 +286,7 @@ const LLMModelSchema = z.object({
 #### 7. Duplicate Memory/ContentV2 Type Definitions
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/getMemories.ts:1-60`
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts:1-71`
 
@@ -316,6 +332,7 @@ export interface Memory {
 #### 8. Duplicate formatTimestamp Helper Function
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/kg.ts:315-322`
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts:170-177`
 
@@ -343,6 +360,7 @@ function formatTimestamp(timestamp: string | null): string {
 #### 9. Similar Paginated API Fetch Patterns
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/services.ts:77-124` (getPromptModels)
 - `/Users/peyton/code/ditto/ditto-app/src/api/services.ts:129-176` (getImageModels)
 
@@ -351,7 +369,9 @@ function formatTimestamp(timestamp: string | null): string {
 These two functions are nearly identical, differing only in endpoint URL and schema:
 
 ```typescript
-export async function getPromptModels(params: PageParams = { page: 1, pageSize: 50 }): Promise<Result<PaginatedLLMModels>> {
+export async function getPromptModels(
+  params: PageParams = { page: 1, pageSize: 50 }
+): Promise<Result<PaginatedLLMModels>> {
   try {
     const validParams = PageParamsSchema.parse(params)
     const queryParams = new URLSearchParams({
@@ -391,6 +411,7 @@ async function fetchPaginatedResource<T>(
 #### 10. Duplicate URL Building with Query Params
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/kg.ts:92-95,135-138,461-464,519-522,581-584`
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts:228-238,330-339`
 
@@ -445,14 +466,14 @@ function buildUrlWithParams(
 
 ## Impact Assessment
 
-| Refactor | Files Affected | Lines Reduced | Risk |
-|----------|----------------|---------------|------|
-| ErrorPaymentRequired consolidation | 2 | ~5 | Very Low |
-| formatTimestamp extraction | 2 | ~15 | Very Low |
-| Model schema consolidation | 2 | ~80 | Low |
-| Memory types consolidation | 2 | ~70 | Low |
-| Error handling helpers | 15+ | ~200 | Low |
-| Paginated fetch helper | 2+ | ~50 | Medium |
+| Refactor                           | Files Affected | Lines Reduced | Risk     |
+| ---------------------------------- | -------------- | ------------- | -------- |
+| ErrorPaymentRequired consolidation | 2              | ~5            | Very Low |
+| formatTimestamp extraction         | 2              | ~15           | Very Low |
+| Model schema consolidation         | 2              | ~80           | Low      |
+| Memory types consolidation         | 2              | ~70           | Low      |
+| Error handling helpers             | 15+            | ~200          | Low      |
+| Paginated fetch helper             | 2+             | ~50           | Medium   |
 
 ---
 

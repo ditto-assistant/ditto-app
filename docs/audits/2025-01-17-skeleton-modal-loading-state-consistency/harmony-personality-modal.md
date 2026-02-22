@@ -17,21 +17,21 @@ The `PersonalitySkeletonModal` in `App.tsx` does not match the actual `Personali
 
 ## Files Analyzed
 
-| File | Location |
-|------|----------|
-| Skeleton | `/Users/peyton/code/ditto/ditto-app/src/App.tsx` (lines 74-81) |
+| File         | Location                                                                                                                           |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Skeleton     | `/Users/peyton/code/ditto/ditto-app/src/App.tsx` (lines 74-81)                                                                     |
 | Actual Modal | `/Users/peyton/code/ditto/ditto-app/src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx` (lines 702-705) |
 
 ---
 
 ## Comparison Matrix
 
-| Property | Skeleton Value | Actual Modal Value | Match? |
-|----------|----------------|-------------------|--------|
-| Modal ID | `ModalId.personalityAssessments` | `ModalId.personalityAssessments` | YES |
-| Title | `"How Well Does Ditto Know You?"` | `"Ditto's Personality"` | **NO** |
-| Icon | None | None | YES |
-| Header Buttons | None | None | YES |
+| Property       | Skeleton Value                    | Actual Modal Value               | Match? |
+| -------------- | --------------------------------- | -------------------------------- | ------ |
+| Modal ID       | `ModalId.personalityAssessments`  | `ModalId.personalityAssessments` | YES    |
+| Title          | `"How Well Does Ditto Know You?"` | `"Ditto's Personality"`          | **NO** |
+| Icon           | None                              | None                             | YES    |
+| Header Buttons | None                              | None                             | YES    |
 
 ---
 
@@ -40,6 +40,7 @@ The `PersonalitySkeletonModal` in `App.tsx` does not match the actual `Personali
 ### Issue 1: Title Mismatch (HIGH PRIORITY)
 
 **Skeleton (App.tsx lines 74-81):**
+
 ```tsx
 const PersonalitySkeletonModal = () => (
   <Modal
@@ -52,6 +53,7 @@ const PersonalitySkeletonModal = () => (
 ```
 
 **Actual Modal (PersonalityAssessmentOverlay.tsx lines 702-705):**
+
 ```tsx
 <Modal
   id={ModalId.personalityAssessments}
@@ -80,7 +82,7 @@ Update the skeleton title in `App.tsx` to match the actual modal:
 const PersonalitySkeletonModal = () => (
   <Modal
     id={ModalId.personalityAssessments}
-    title="Ditto's Personality"  // Changed from "How Well Does Ditto Know You?"
+    title="Ditto's Personality" // Changed from "How Well Does Ditto Know You?"
   >
     <PersonalitySkeleton />
   </Modal>
@@ -91,8 +93,8 @@ const PersonalitySkeletonModal = () => (
 
 ## Severity Assessment
 
-| Issue | Severity | User Impact |
-|-------|----------|-------------|
+| Issue          | Severity | User Impact                                                           |
+| -------------- | -------- | --------------------------------------------------------------------- |
 | Title mismatch | **High** | Visible flash/jump when modal content loads, disrupts user experience |
 
 ---

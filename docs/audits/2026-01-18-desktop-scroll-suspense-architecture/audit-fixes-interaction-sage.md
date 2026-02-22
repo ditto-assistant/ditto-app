@@ -9,10 +9,10 @@
 ## Summary
 
 | Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| Critical | 2 | 3 | ~80 |
-| High | 2 | 1 | ~15 |
-| Medium | 3 | 2 | ~45 |
+| -------- | -------- | ----- | ---------------- |
+| Critical | 2        | 3     | ~80              |
+| High     | 2        | 1     | ~15              |
+| Medium   | 3        | 2     | ~45              |
 
 **Total Files**: 3
 **Total Est. LOC**: ~140
@@ -26,6 +26,7 @@
 
 **Assigned To**: Worker-1
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx` (~60 LOC changes)
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useMemoryNetwork.tsx` (~35 LOC changes)
 
@@ -35,6 +36,7 @@
 
 - **Location**: `DesktopLayout.tsx:297-346`
 - **Current Code**:
+
 ```typescript
 // Lines 297-346
 let modalCheckInterval: ReturnType<typeof setInterval> | null = null
@@ -122,6 +124,7 @@ createEffect(() => {
 
 - **Location**: `useMemoryNetwork.tsx:144-174`
 - **Current Code**:
+
 ```typescript
 const fetchMemories = async (memory: Memory): Promise<void> => {
   setCurrentRootMemory(memory)
@@ -130,7 +133,7 @@ const fetchMemories = async (memory: Memory): Promise<void> => {
   return new Promise((resolve, reject) => {
     const checkComplete = () => {
       if (memoriesQuery.isPending || pairDetailsQuery.isPending) {
-        setTimeout(checkComplete, 50)  // <-- 50ms polling
+        setTimeout(checkComplete, 50) // <-- 50ms polling
         return
       }
       // ... resolve/reject
@@ -143,6 +146,7 @@ const fetchMemories = async (memory: Memory): Promise<void> => {
 - **Fix**: Use SolidJS reactive patterns instead of polling. Option A: Return immediately and let consumers use reactive `loading()` state. Option B: Use a reactive effect to resolve the promise.
 
 **Option A (Preferred - Breaking Change to API):**
+
 ```typescript
 // Replace fetchMemories with a simpler version that returns immediately
 // Consumers should use loading() accessor for reactive loading state
@@ -153,6 +157,7 @@ const fetchMemories = (memory: Memory): void => {
 ```
 
 **Option B (Non-Breaking - Reactive Promise Resolution):**
+
 ```typescript
 // Replace lines 144-174 with:
 const fetchMemories = (memory: Memory): Promise<void> => {
@@ -206,6 +211,7 @@ const fetchMemories = (memory: Memory): Promise<void> => {
 
 **Assigned To**: Worker-2
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx` (~45 LOC changes)
 
 **Fixes**:
@@ -249,6 +255,7 @@ const fetchMemories = (memory: Memory): Promise<void> => {
 
 - **Location**: `DesktopLayout.tsx:592-640`
 - **Current Code**:
+
 ```typescript
 onClick={() => {
   triggerHaptic(HapticPattern.Light)
@@ -317,6 +324,7 @@ onClick={() => {
 
 - **Location**: `DesktopLayout.tsx:269-295`
 - **Current Code**:
+
 ```typescript
 const withScrollPreservation = (action: () => void) => {
   const scrollContainer = document.querySelector(
@@ -337,6 +345,7 @@ const withScrollPreservation = (action: () => void) => {
 - **Fix**: Pass a ref from ChatFeed or use a shared context. However, this requires coordination with ChatFeed component which is outside the current audit scope.
 
 **Minimal Fix (add fallback and logging):**
+
 ```typescript
 const withScrollPreservation = (action: () => void) => {
   const scrollContainer = document.querySelector(
@@ -345,7 +354,9 @@ const withScrollPreservation = (action: () => void) => {
 
   if (!scrollContainer) {
     // Fallback: just execute action without scroll preservation
-    console.debug("withScrollPreservation: scroll container not found, executing action without preservation")
+    console.debug(
+      "withScrollPreservation: scroll container not found, executing action without preservation"
+    )
     action()
     return
   }
@@ -383,6 +394,7 @@ const withScrollPreservation = (action: () => void) => {
 
 - **Location**: `DesktopLayout.tsx:66-67`
 - **Current Code**:
+
 ```typescript
 let lastAutoLoadedMessageIdRef: string | null = null
 let userSelectedMemoryRef: Memory | null = null
@@ -435,26 +447,31 @@ Fix #2 (fetchMemories)      Fix #4 (View State)
 ## Verification Checklist
 
 ### Critical Fixes
+
 - [ ] Fix #1: Modal interception uses reactive effect instead of polling
 - [ ] Fix #1: No 100ms setInterval visible in DevTools Performance tab
 - [ ] Fix #1: Rapid Brain icon clicks work correctly without race conditions
 - [ ] Fix #3: Sidebar state documentation added
 
 ### High Priority Fixes
+
 - [ ] Fix #2: fetchMemories uses reactive patterns (if implemented)
 - [ ] Fix #4: Graph view preserves root memory when toggling views
 
 ### Medium Priority Fixes
+
 - [ ] Fix #5: withScrollPreservation has proper fallback
 - [ ] Fix #6: Mutable refs are documented
 
 ### Build Verification
+
 - [ ] Lint passes: `bun lint`
 - [ ] Build succeeds: `bun run build`
 - [ ] No TypeScript errors
 - [ ] No console errors in browser
 
 ### Manual Testing
+
 - [ ] Toggle sidebar via TopBar Brain icon (widescreen)
 - [ ] Open memories modal on mobile/tablet (< 1280px)
 - [ ] Click "Show memory graph" on chat message
@@ -468,7 +485,9 @@ Fix #2 (fetchMemories)      Fix #4 (View State)
 ## Implementation Notes
 
 ### Import Changes for Fix #1
+
 Add `untrack` to the existing solid-js import:
+
 ```typescript
 import {
   createEffect,
@@ -479,18 +498,20 @@ import {
   onCleanup,
   Show,
   Suspense,
-  untrack,  // Add this
+  untrack, // Add this
 } from "solid-js"
 ```
 
 ### Import Changes for Fix #2 (Option B)
+
 Add `createRoot` to the existing solid-js import in useMemoryNetwork.tsx:
+
 ```typescript
 import {
   Accessor,
   createContext,
   createEffect,
-  createRoot,  // Add this
+  createRoot, // Add this
   createSignal,
   JSX,
   Setter,
@@ -500,14 +521,14 @@ import {
 
 ### Risk Assessment
 
-| Fix | Risk Level | Reason |
-|-----|------------|--------|
-| #1 Modal Polling | Medium | Core interaction, needs careful testing |
-| #2 fetchMemories | Medium | API change if using Option A |
-| #3 Documentation | Low | No functional changes |
-| #4 View State | Low | Simple conditional change |
-| #5 DOM Query | Low | Adds fallback, doesn't change happy path |
-| #6 Refs Docs | Low | No functional changes |
+| Fix              | Risk Level | Reason                                   |
+| ---------------- | ---------- | ---------------------------------------- |
+| #1 Modal Polling | Medium     | Core interaction, needs careful testing  |
+| #2 fetchMemories | Medium     | API change if using Option A             |
+| #3 Documentation | Low        | No functional changes                    |
+| #4 View State    | Low        | Simple conditional change                |
+| #5 DOM Query     | Low        | Adds fallback, doesn't change happy path |
+| #6 Refs Docs     | Low        | No functional changes                    |
 
 ---
 
@@ -523,20 +544,20 @@ _Plan created by Planner-InteractionSage_
 
 ### Finding Status
 
-| Finding | Severity | Status | Notes |
-|---------|----------|--------|-------|
-| Polling-Based Modal Interception | Critical | ✅ Fixed | Reactive `createEffect` with `untrack` properly replaces 100ms polling interval (lines 286-316) |
-| Dual State Control for sidebarOpen | Critical | ✅ Fixed | Documentation added at lines 75-82 explaining state sources and priorities |
-| View Switches Clear Root Memory | High | ✅ Fixed | Graph button now preserves memory when already in graph view (lines 579-589) |
-| withScrollPreservation DOM Query | Medium | ✅ Fixed | Extracted to shared utility at `src/lib/scroll-preservation.ts`, includes fallback behavior |
-| Mutable Refs Documentation | Medium | ✅ Fixed | Comments added at lines 69-73 explaining purpose of non-reactive refs |
-| fetchMemories Polling | Medium | ❌ Not Fixed | Still uses 50ms polling pattern (lines 145-175 in useMemoryNetwork.tsx). Deferred - likely kept for API backward compatibility |
+| Finding                            | Severity | Status       | Notes                                                                                                                          |
+| ---------------------------------- | -------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Polling-Based Modal Interception   | Critical | ✅ Fixed     | Reactive `createEffect` with `untrack` properly replaces 100ms polling interval (lines 286-316)                                |
+| Dual State Control for sidebarOpen | Critical | ✅ Fixed     | Documentation added at lines 75-82 explaining state sources and priorities                                                     |
+| View Switches Clear Root Memory    | High     | ✅ Fixed     | Graph button now preserves memory when already in graph view (lines 579-589)                                                   |
+| withScrollPreservation DOM Query   | Medium   | ✅ Fixed     | Extracted to shared utility at `src/lib/scroll-preservation.ts`, includes fallback behavior                                    |
+| Mutable Refs Documentation         | Medium   | ✅ Fixed     | Comments added at lines 69-73 explaining purpose of non-reactive refs                                                          |
+| fetchMemories Polling              | Medium   | ❌ Not Fixed | Still uses 50ms polling pattern (lines 145-175 in useMemoryNetwork.tsx). Deferred - likely kept for API backward compatibility |
 
 ### Additional Fix During Review
 
-| Issue | Severity | Status | Notes |
-|-------|----------|--------|-------|
-| Missing getIsSidebarTransitioning export | High | 🆕 Regression Fixed | `scroll-preservation.ts` was missing the `getIsSidebarTransitioning()` function that ChatFeed.tsx imports. Added during review with proper transition state tracking. |
+| Issue                                    | Severity | Status              | Notes                                                                                                                                                                 |
+| ---------------------------------------- | -------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Missing getIsSidebarTransitioning export | High     | 🆕 Regression Fixed | `scroll-preservation.ts` was missing the `getIsSidebarTransitioning()` function that ChatFeed.tsx imports. Added during review with proper transition state tracking. |
 
 ### Detailed Verification
 
@@ -564,6 +585,7 @@ createEffect(() => {
 #### Fix #3: Sidebar State Documentation (Critical) - ✅ VERIFIED
 
 Documentation block added at lines 75-82:
+
 ```typescript
 // SIDEBAR STATE DOCUMENTATION
 // sidebarOpen is controlled from multiple sources with these priorities:
@@ -576,6 +598,7 @@ Documentation block added at lines 75-82:
 #### Fix #4: View State Preservation (High) - ✅ VERIFIED
 
 Graph button onClick at lines 579-589 now preserves memory context:
+
 ```typescript
 onClick={() => {
   triggerHaptic(HapticPattern.Light)
@@ -591,6 +614,7 @@ onClick={() => {
 #### Fix #5: withScrollPreservation Utility (Medium) - ✅ VERIFIED
 
 New shared utility created at `/Users/peyton/code/ditto/ditto-app/src/lib/scroll-preservation.ts`:
+
 - Uses SCROLL_CONSTANTS from ChatFeed for consistent behavior
 - Triple RAF for reliable scroll restoration
 - Tracks sidebar transition state via `getIsSidebarTransitioning()`
@@ -599,6 +623,7 @@ New shared utility created at `/Users/peyton/code/ditto/ditto-app/src/lib/scroll
 #### Fix #6: Mutable Refs Documentation (Medium) - ✅ VERIFIED
 
 Comments added at lines 69-73:
+
 ```typescript
 // Non-reactive refs for tracking state that shouldn't trigger re-renders:
 // - lastAutoLoadedMessageIdRef: prevents re-loading the same message
@@ -610,13 +635,14 @@ let userSelectedMemoryRef: Memory | null = null
 #### Fix #2: fetchMemories Polling (Medium) - ❌ NOT FIXED
 
 Still uses 50ms polling at lines 145-175 in useMemoryNetwork.tsx:
+
 ```typescript
 const fetchMemories = async (memory: Memory): Promise<void> => {
   setCurrentRootMemory(memory)
   return new Promise((resolve, reject) => {
     const checkComplete = () => {
       if (memoriesQuery.isPending || pairDetailsQuery.isPending) {
-        setTimeout(checkComplete, 50)  // Still polling
+        setTimeout(checkComplete, 50) // Still polling
         return
       }
       // ...

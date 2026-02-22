@@ -21,13 +21,13 @@ function from<T>(
 
 ### When to Use `from`
 
-| Use Case | Example |
-|----------|---------|
-| Browser APIs with event listeners | `matchMedia`, `ResizeObserver`, `IntersectionObserver` |
-| RxJS observables | `from(myObservable$)` |
-| Svelte stores | `from(svelteStore)` |
-| Custom subscription patterns | Websockets, EventEmitters |
-| Any "subscribe/unsubscribe" pattern | Third-party state managers |
+| Use Case                            | Example                                                |
+| ----------------------------------- | ------------------------------------------------------ |
+| Browser APIs with event listeners   | `matchMedia`, `ResizeObserver`, `IntersectionObserver` |
+| RxJS observables                    | `from(myObservable$)`                                  |
+| Svelte stores                       | `from(svelteStore)`                                    |
+| Custom subscription patterns        | Websockets, EventEmitters                              |
+| Any "subscribe/unsubscribe" pattern | Third-party state managers                             |
 
 ### Real Example: `useMediaQuery` Hook
 
@@ -41,21 +41,22 @@ export function useMediaQuery(query: string): Accessor<boolean | undefined> {
   return from((set) => {
     if (typeof window === "undefined") {
       set(false)
-      return () => {}  // Must always return cleanup function
+      return () => {} // Must always return cleanup function
     }
 
     const media = window.matchMedia(query)
-    set(media.matches)  // Set initial value
+    set(media.matches) // Set initial value
 
     const listener = () => set(media.matches)
     media.addEventListener("change", listener)
 
-    return () => media.removeEventListener("change", listener)  // Cleanup
+    return () => media.removeEventListener("change", listener) // Cleanup
   })
 }
 ```
 
 **Usage:**
+
 ```typescript
 const isWidescreen = useMediaQuery("(min-width: 1280px)")
 const prefersDark = useMediaQuery("(prefers-color-scheme: dark)")
@@ -90,6 +91,7 @@ const signal = from((set) => {
 ### Common Patterns
 
 **Interval/Timer:**
+
 ```typescript
 const elapsed = from((set) => {
   let count = 0
@@ -100,6 +102,7 @@ const elapsed = from((set) => {
 ```
 
 **ResizeObserver:**
+
 ```typescript
 function useElementSize(element: () => HTMLElement | null) {
   return from((set) => {
@@ -121,6 +124,7 @@ function useElementSize(element: () => HTMLElement | null) {
 ```
 
 **WebSocket:**
+
 ```typescript
 function useWebSocket(url: string) {
   return from((set) => {
@@ -152,11 +156,11 @@ function observable<T>(input: Accessor<T>): Observable<T>
 
 ### When to Use `observable`
 
-| Use Case | Example |
-|----------|---------|
-| RxJS integration | Piping through RxJS operators |
-| External libraries expecting observables | Analytics, logging pipelines |
-| Interop with other reactive systems | Connecting to non-Solid code |
+| Use Case                                 | Example                       |
+| ---------------------------------------- | ----------------------------- |
+| RxJS integration                         | Piping through RxJS operators |
+| External libraries expecting observables | Analytics, logging pipelines  |
+| Interop with other reactive systems      | Connecting to non-Solid code  |
 
 ### Example with RxJS
 
@@ -170,22 +174,19 @@ const [searchTerm, setSearchTerm] = createSignal("")
 const search$ = rxFrom(observable(searchTerm))
 
 // Use RxJS operators
-search$.pipe(
-  debounceTime(300),
-  distinctUntilChanged()
-).subscribe((term) => {
+search$.pipe(debounceTime(300), distinctUntilChanged()).subscribe((term) => {
   performSearch(term)
 })
 ```
 
 ## Comparison: `from` vs `observable`
 
-| Aspect | `from` | `observable` |
-|--------|--------|--------------|
-| Direction | External → Solid | Solid → External |
-| Input | Producer function or subscribable | Solid accessor |
-| Output | Solid accessor | Observable |
-| Use case | Consume external data reactively | Expose signals to RxJS/etc |
+| Aspect    | `from`                            | `observable`               |
+| --------- | --------------------------------- | -------------------------- |
+| Direction | External → Solid                  | Solid → External           |
+| Input     | Producer function or subscribable | Solid accessor             |
+| Output    | Solid accessor                    | Observable                 |
+| Use case  | Consume external data reactively  | Expose signals to RxJS/etc |
 
 ## When NOT to Use These
 

@@ -25,6 +25,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 **Consumers**: 7 files including SendMessage, ImageViewerHandler, MessagePartsRenderer
 
 **Analysis**:
+
 - Minimal provider: stores single `mediaUrl` signal
 - No DOM rendering in provider itself
 - Used by `useImageViewerHandler()` to coordinate image click → modal open flow
@@ -44,6 +45,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 **Consumers**: 6 files including ChatMessage, SubscriptionTabContent
 
 **Analysis**:
+
 - Stores font size preference ("small" | "medium" | "large")
 - **Renders side-effects**: Updates localStorage, sets CSS variables, modifies DOM data attributes
 - Uses `createEffect` to keep localStorage + CSS in sync with signal
@@ -63,6 +65,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 **Consumers**: 3 files including TermsOfServiceDialog, Settings, useMemoryDeletion
 
 **Analysis**:
+
 - **Renders a Dialog UI element** (`<Dialog>` from shadcn) within provider
 - Manages config state (title, content, buttons, callbacks) + open/close state
 - Handles hide animation with 300ms delay before clearing config
@@ -81,6 +84,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 **Consumers**: 20+ files (heavy usage throughout app)
 
 **Analysis**:
+
 - **Renders modal UI components** from registry: `<For each={Object.entries(modals())}>...`
 - Manages z-index coordination across multiple open modals
 - Stable handler references cached in Map for memoization
@@ -90,6 +94,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 
 **Verdict**: Keep as Provider ✅  
 **Recommendation**: Must be context provider. Complexity justifies it:
+
 - Renders modal UI in correct DOM location (portal)
 - Coordinates z-index across multiple modals
 - Prevents orphaned modal state
@@ -105,6 +110,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 **Consumers**: 3 files including SendMessage, ChatFeed, ComposeModal
 
 **Analysis**:
+
 - Manages compose modal visibility, message text, waiting state
 - **Does NOT render UI itself** but coordinates with ComposeModal
 - Uses `usePromptStorage()` to sync message with localStorage via debounce
@@ -113,6 +119,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 
 **Verdict**: Keep as Provider ✅  
 **Recommendation**: Justified. The callback registration pattern requires shared state. However, note:
+
 - Consider if callback pattern could be replaced with events/signals in future
 - Currently tightly couples SendMessage and ComposeModal via context
 - localStorage sync is a side-effect but is managed cleanly
@@ -127,6 +134,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 **Consumers**: 4 files including MemoryNodeModal, MarkdownRenderer
 
 **Analysis**:
+
 - **Hybrid pattern**: Both context provider AND module-level store
 - Context stores: `nodeData`, `onDelete` callback
 - External store (`memoryLinkStore`): stores pending memory to handle memory link clicks
@@ -136,6 +144,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 
 **Verdict**: Keep as Provider (Complex) ⚠️  
 **Recommendation**: Justified but complex. The dual pattern (context + external store) serves two distinct flows:
+
 - Context: for components within MemoryNodeViewerProvider tree
 - Store: for markdown link clicks that happen outside provider tree (in rendered content)
 - Could be clearer with documentation
@@ -151,6 +160,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 **Consumers**: 4 files including SendMessage, ReadAloudButton, AudioControlsOverlay
 
 **Analysis**:
+
 - **Renders side-effects**: Creates and manages Audio element lifecycle in createEffect
 - Manages rich state: isLoading, isPlaying, audioUrl, transcript, currentTime, duration, error
 - Handles audio event listeners (playing, pause, ended, error, loadedmetadata, timeupdate)
@@ -160,6 +170,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 
 **Verdict**: Keep as Provider ✅  
 **Recommendation**: Must be context provider because:
+
 - Manages shared Audio element lifecycle
 - Multiple components (ReadAloudButton, AudioControlsOverlay, SendMessage) all need access
 - Complex async state (loading audio, playing status, transcript)
@@ -170,15 +181,15 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 
 ## Summary Table
 
-| Provider | Type | Renders UI? | Keep as Provider? | Simplification Potential |
-|----------|------|-------------|-------------------|-------------------------|
-| ImageViewerProvider | UI State | No | ✅ | Low (already minimal) |
-| FontSizeProvider | UI State (Preference) | No | ✅ | None (DOM side-effects) |
-| ConfirmationDialogProvider | UI State (Dialog) | **Yes** | ✅ | None (must render UI) |
-| ModalProvider | UI State (Registry) | **Yes** | ✅ | None (complex coordination) |
-| ComposeProvider | UI State (Modal) | No | ✅ | Low (callback pattern works) |
-| MemoryNodeViewerProvider | UI State (Node) | No | ✅ | Low (dual pattern justified) |
-| ReadAloudProvider | UI State + Effects | No | ✅ | None (Audio lifecycle) |
+| Provider                   | Type                  | Renders UI? | Keep as Provider? | Simplification Potential     |
+| -------------------------- | --------------------- | ----------- | ----------------- | ---------------------------- |
+| ImageViewerProvider        | UI State              | No          | ✅                | Low (already minimal)        |
+| FontSizeProvider           | UI State (Preference) | No          | ✅                | None (DOM side-effects)      |
+| ConfirmationDialogProvider | UI State (Dialog)     | **Yes**     | ✅                | None (must render UI)        |
+| ModalProvider              | UI State (Registry)   | **Yes**     | ✅                | None (complex coordination)  |
+| ComposeProvider            | UI State (Modal)      | No          | ✅                | Low (callback pattern works) |
+| MemoryNodeViewerProvider   | UI State (Node)       | No          | ✅                | Low (dual pattern justified) |
+| ReadAloudProvider          | UI State + Effects    | No          | ✅                | None (Audio lifecycle)       |
 
 ---
 
@@ -216,6 +227,7 @@ Analyzed 7 UI state providers in the Ditto codebase. All providers serve legitim
 ### Module-Level Signals (Not Recommended)
 
 Only 2 could theoretically use module-level signals IF architecture changed:
+
 - **ImageViewerProvider**: Already minimal, simple state. BUT requires context for coordination.
 - **FontSizeProvider**: Could be module-level IF we don't care about multiple app instances. BUT currently needs provider for proper cleanup and tree positioning.
 
@@ -226,15 +238,18 @@ Only 2 could theoretically use module-level signals IF architecture changed:
 ## Recommendations
 
 ### Priority 1: Documentation
+
 - [ ] Add JSDoc comments explaining WHY each provider is a context provider
 - [ ] Document the dual-pattern in MemoryNodeViewerProvider (context + external store)
 - [ ] Clarify ReadAloudProvider's Audio element lifecycle management
 
 ### Priority 2: Minor Improvements (Optional)
+
 - [ ] Consider extracting Audio element creation logic in ReadAloudProvider into separate utility for clarity
 - [ ] Add type guards in ComposeProvider's callback handling for safety
 
 ### Priority 3: Future Considerations
+
 - [ ] Monitor ComposeProvider's callback pattern - could be replaced with event system if complexity grows
 - [ ] MemoryNodeViewerProvider could be simplified if markdown renderer is refactored into context tree
 

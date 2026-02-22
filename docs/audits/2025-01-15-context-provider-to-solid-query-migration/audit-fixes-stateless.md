@@ -8,11 +8,11 @@
 
 ## Summary
 
-| Component | Current Location | Target Location | Est. LOC |
-|-----------|------------------|-----------------|----------|
-| Top Subjects | Frontend: `useTopSubjects()` + `stringifyTopSubjects()` | ChatV2 concurrent fetch via Supabase | ~40 |
-| Personality Summary | Frontend: `usePersonalityAssessments()` + `formatPersonalitySummary()` | ChatV2 concurrent fetch via Supabase | ~100 |
-| Formatting Functions | Frontend: `src/lib/personalityUtils.ts`, `src/hooks/useMemoryStats.ts` | Backend: `pkg/api/v2/prompt_context.go` | ~150 |
+| Component            | Current Location                                                       | Target Location                         | Est. LOC |
+| -------------------- | ---------------------------------------------------------------------- | --------------------------------------- | -------- |
+| Top Subjects         | Frontend: `useTopSubjects()` + `stringifyTopSubjects()`                | ChatV2 concurrent fetch via Supabase    | ~40      |
+| Personality Summary  | Frontend: `usePersonalityAssessments()` + `formatPersonalitySummary()` | ChatV2 concurrent fetch via Supabase    | ~100     |
+| Formatting Functions | Frontend: `src/lib/personalityUtils.ts`, `src/hooks/useMemoryStats.ts` | Backend: `pkg/api/v2/prompt_context.go` | ~150     |
 
 **Total Backend LOC**: ~290
 **Total Frontend Cleanup LOC**: ~50 (removal only)
@@ -26,6 +26,7 @@
 Location: `/Users/peyton/code/ditto/backend/pkg/api/v2/chatv2.go:127-160`
 
 The concurrent errgroup section already fetches:
+
 1. `profile` - User profile via `GetUserForPromptV2`
 2. `conversationCount` - Via Firestore `GetConversationCount`
 3. `inputEmbedding` - Via `EmbedSingle`
@@ -61,6 +62,7 @@ The Supabase queries already exist and are optimized:
 ### Package 1: Backend - Add Concurrent Fetches to ChatV2
 
 **Files**:
+
 - `/Users/peyton/code/ditto/backend/pkg/api/v2/chatv2.go`
 
 **Changes**:
@@ -127,6 +129,7 @@ if personalitySummaryStr != "" {
 ### Package 2: Backend - Add Formatting Functions
 
 **Files**:
+
 - `/Users/peyton/code/ditto/backend/pkg/api/v2/prompt_context.go` (NEW FILE)
 
 **Implementation**:
@@ -439,6 +442,7 @@ func formatDISCScore(dimension string, scoreData interface{}) string {
 ### Package 3: Backend - Import Updates
 
 **Files**:
+
 - `/Users/peyton/code/ditto/backend/pkg/api/v2/chatv2.go`
 
 **Changes**:
@@ -459,6 +463,7 @@ import (
 ### Package 4: Frontend Cleanup (After Backend Complete)
 
 **Files to Modify**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/LLM.ts` - Remove `personalitySummary` and `memoryStats` from request body
 - `/Users/peyton/code/ditto/ditto-app/src/components/SendMessage.tsx` - Remove data fetching calls
 
@@ -474,9 +479,11 @@ The `personalitySummary` and `memoryStats` parameters can be removed from the pr
 4. Simplify the `prompt()` call
 
 **Files to Consider Removing** (if no other consumers):
+
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useMemoryStats.ts` - Only used by SendMessage
 
 **Note**: Keep the following since they have other consumers:
+
 - `usePersonalityAssessments` - Used by PersonalityAssessments modal
 - `useTopSubjects` - Used by MemoriesNetworkGraph
 
@@ -503,6 +510,7 @@ Timeline:
 ```
 
 **Benefits**:
+
 1. **Eliminated waterfalls**: All data fetched concurrently on backend
 2. **Direct DB access**: No HTTP overhead for internal queries
 3. **Single network request**: Frontend just sends user input
@@ -561,12 +569,12 @@ The backend change is **backwards compatible**:
 
 ## Risk Assessment
 
-| Risk | Likelihood | Impact | Mitigation |
-|------|------------|--------|------------|
-| Query performance regression | Low | Medium | Queries already proven fast in v4 API |
-| Personality JSON parsing errors | Medium | Low | Graceful fallback, log warnings |
-| Supabase connection issues | Low | Medium | Non-blocking errors, continue without context |
-| Frontend/backend version mismatch | Low | Low | Backend accepts both modes during transition |
+| Risk                              | Likelihood | Impact | Mitigation                                    |
+| --------------------------------- | ---------- | ------ | --------------------------------------------- |
+| Query performance regression      | Low        | Medium | Queries already proven fast in v4 API         |
+| Personality JSON parsing errors   | Medium     | Low    | Graceful fallback, log warnings               |
+| Supabase connection issues        | Low        | Medium | Non-blocking errors, continue without context |
+| Frontend/backend version mismatch | Low        | Low    | Backend accepts both modes during transition  |
 
 ---
 
@@ -591,28 +599,31 @@ _Plan created by Planner-Stateless_
 
 ### Finding Status
 
-| Finding | Severity | Status | Notes |
-|---------|----------|--------|-------|
-| Supabase imports added | HIGH | ✅ Fixed | Import added at line 17 in chatv2.go |
-| Concurrent fetches added | HIGH | ✅ Fixed | Two new goroutines added to errgroup (lines 160-181) |
-| Formatting functions created | HIGH | ✅ Fixed | prompt_context.go created with 299 lines of formatting logic |
-| Override logic implemented | MEDIUM | ✅ Fixed | Lines 187-197: backend values override frontend when non-empty |
-| Error handling graceful | MEDIUM | ✅ Fixed | Both goroutines log warnings and return nil on error |
+| Finding                      | Severity | Status   | Notes                                                          |
+| ---------------------------- | -------- | -------- | -------------------------------------------------------------- |
+| Supabase imports added       | HIGH     | ✅ Fixed | Import added at line 17 in chatv2.go                           |
+| Concurrent fetches added     | HIGH     | ✅ Fixed | Two new goroutines added to errgroup (lines 160-181)           |
+| Formatting functions created | HIGH     | ✅ Fixed | prompt_context.go created with 299 lines of formatting logic   |
+| Override logic implemented   | MEDIUM   | ✅ Fixed | Lines 187-197: backend values override frontend when non-empty |
+| Error handling graceful      | MEDIUM   | ✅ Fixed | Both goroutines log warnings and return nil on error           |
 
 ### Implementation Details Verified
 
 **1. Supabase Import (Package 3)**
+
 - Location: `/Users/peyton/code/ditto/backend/pkg/api/v2/chatv2.go:17`
 - Import: `"github.com/ditto-assistant/backend/pkg/database/supabase"`
 - Status: ✅ Correctly added
 
 **2. Variable Declarations (Package 1)**
+
 - Location: Lines 133-134
 - Added: `topSubjects []supabase.GetTopSubjectsByPairCountRow`
 - Added: `personalityAssessments []supabase.GetPersonalityAssessmentsRow`
 - Status: ✅ Correctly declared
 
 **3. Concurrent Goroutines (Package 1)**
+
 - Top Subjects goroutine (lines 160-173):
   - Uses correct `kgID` format: `"user_memories_" + v2.UserID`
   - Query params: UserID, KgID, Limit: 15, Offset: 0
@@ -623,6 +634,7 @@ _Plan created by Planner-Stateless_
 - Status: ✅ Both goroutines correctly implemented
 
 **4. Formatting Functions (Package 2)**
+
 - File: `/Users/peyton/code/ditto/backend/pkg/api/v2/prompt_context.go`
 - Functions implemented:
   - `formatTopSubjectsForAI()` - Converts subjects to markdown list
@@ -634,6 +646,7 @@ _Plan created by Planner-Stateless_
 - Status: ✅ All formatters complete (299 LOC)
 
 **5. Override Logic (Package 1)**
+
 - Location: Lines 187-197
 - Logic: Backend-fetched values override frontend-provided values when non-empty
 - Correctly preserves frontend values as fallback if backend fetch fails
@@ -641,9 +654,9 @@ _Plan created by Planner-Stateless_
 
 ### Test Results
 
-| Test | Result |
-|------|--------|
-| `go build ./...` | ✅ PASS |
+| Test                      | Result  |
+| ------------------------- | ------- |
+| `go build ./...`          | ✅ PASS |
 | `go vet ./pkg/api/v2/...` | ✅ PASS |
 
 ### Verification Checklist Status

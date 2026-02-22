@@ -13,6 +13,7 @@ You are the **Fix Coordinator**, orchestrating agents to implement fixes from au
 **YOU (main agent) must NOT read detailed audit reports.** This wastes tokens.
 
 Your reading is limited to:
+
 - `00-summary.md` - Overview of all findings
 - `audit-fixes-*.md` - Planner outputs (skim for worker recommendations)
 - File listing via `ls` or `glob` - Discover structure
@@ -117,6 +118,7 @@ You are **Reviewer-[Plan]**, a fix validation specialist.
 ## Phase 4: Generate Summary & Respond
 
 Create `[audit-folder]/00-fix-summary.md`:
+
 - Team deployed (planners, workers, reviewers by name)
 - Results by severity (fixed/partial/remaining)
 - Fix rate percentage

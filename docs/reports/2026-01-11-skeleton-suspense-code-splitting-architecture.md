@@ -65,6 +65,7 @@ function LazyShow<T extends Component>(props: {
 ```
 
 **Key benefits:**
+
 - Skeleton renders synchronously (no waiting for JS chunk)
 - Chunk loading happens in parallel with skeleton display
 - Once loaded, component renders with its internal data fetching
@@ -143,15 +144,18 @@ export default function SettingsSkeleton() {
 ## Code References
 
 ### Skeleton Components
+
 - Frontend: [`src/components/modals/skeletons/SettingsSkeleton.tsx`](../../src/components/modals/skeletons/SettingsSkeleton.tsx) - Settings modal skeleton with 4-tab layout
 - Frontend: [`src/components/modals/skeletons/PersonalitySkeleton.tsx`](../../src/components/modals/skeletons/PersonalitySkeleton.tsx) - Personality assessments skeleton
 - Frontend: [`src/components/modals/skeletons/MemoriesSkeleton.tsx`](../../src/components/modals/skeletons/MemoriesSkeleton.tsx) - Memories dashboard skeleton
 
 ### Core Architecture
+
 - Frontend: [`src/App.tsx`](../../src/App.tsx) - Modal registry, LazyShow component, skeleton wrappers
 - Frontend: [`src/components/skeletons/AppSkeleton.tsx`](../../src/components/skeletons/AppSkeleton.tsx) - Full app skeleton for route transitions
 
 ### Modal Components (lazy loaded)
+
 - Frontend: [`src/components/modals/Settings/Settings.tsx`](../../src/components/modals/Settings/Settings.tsx) - Settings with 4 tabs
 - Frontend: [`src/components/modals/MemoriesDashboard/MemoriesDashboardOverlay.tsx`](../../src/components/modals/MemoriesDashboard/MemoriesDashboardOverlay.tsx) - Memories modal
 - Frontend: [`src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx`](../../src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx) - Personality modal
@@ -181,6 +185,7 @@ export default function SettingsSkeleton() {
 **Problem**: Settings modal was using a generic `SimpleSkeleton` that didn't match its 4-tab structure, making the loading transition jarring.
 
 **Solution**: Created dedicated `SettingsSkeleton` with:
+
 - Accurate 4-tab bar with actual icons (Crown, Settings, MemoryStick, Skull)
 - Account tab shown as active with primary color
 - Content placeholders matching subscription cards, token balance, action buttons
@@ -194,12 +199,16 @@ export default function SettingsSkeleton() {
 ```css
 /* Before: Conflicted with Tailwind's pulse */
 @keyframes pulse {
-  50% { transform: scale(1.1); }
+  50% {
+    transform: scale(1.1);
+  }
 }
 
 /* After: Separate keyframe for intentional scale effects */
 @keyframes scale-pulse {
-  50% { transform: scale(1.1); }
+  50% {
+    transform: scale(1.1);
+  }
 }
 ```
 
@@ -259,24 +268,26 @@ User clicks modal button
 
 ### Modals by Loading Strategy
 
-| Modal | Skeleton | Chunk Size | Notes |
-|-------|----------|------------|-------|
-| Settings | SettingsSkeleton | ~15KB | 4-tab structure, subscription data |
-| Memories | MemoriesSkeleton | ~25KB | Search, filters, memory cards |
-| Personality | PersonalitySkeleton | ~20KB | Assessment cards, progress |
-| MemoryNetwork | Inline skeleton | ~40KB | vis-network library |
-| ImageViewer | Inline skeleton | ~10KB | Media viewer controls |
-| WhatsNew | None (light) | ~5KB | Simple changelog |
-| TokenCheckout | None (light) | ~8KB | Stripe integration |
+| Modal         | Skeleton            | Chunk Size | Notes                              |
+| ------------- | ------------------- | ---------- | ---------------------------------- |
+| Settings      | SettingsSkeleton    | ~15KB      | 4-tab structure, subscription data |
+| Memories      | MemoriesSkeleton    | ~25KB      | Search, filters, memory cards      |
+| Personality   | PersonalitySkeleton | ~20KB      | Assessment cards, progress         |
+| MemoryNetwork | Inline skeleton     | ~40KB      | vis-network library                |
+| ImageViewer   | Inline skeleton     | ~10KB      | Media viewer controls              |
+| WhatsNew      | None (light)        | ~5KB       | Simple changelog                   |
+| TokenCheckout | None (light)        | ~8KB       | Stripe integration                 |
 
 ### Why Not Standard lazy()?
 
 SolidJS's `lazy()` with `<Suspense>` can cause issues:
+
 1. Suspense boundary location affects what gets hidden
 2. Parent suspense can hide unrelated content
 3. Less control over fallback timing
 
 `LazyShow` provides:
+
 1. Explicit fallback per component
 2. No suspense boundary propagation
 3. Resource-based loading with fine control
@@ -296,11 +307,11 @@ SolidJS's `lazy()` with `<Suspense>` can cause issues:
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Generic skeleton | Used SimpleSkeleton for Settings | Jarring transition |
-| 2 | Specific skeleton | Created SettingsSkeleton with tabs | Smooth transition |
-| 3 | Icon integration | Added real icons to skeleton tabs | Visual continuity |
+| Iteration | Focus             | Changes                            | Result             |
+| --------- | ----------------- | ---------------------------------- | ------------------ |
+| 1         | Generic skeleton  | Used SimpleSkeleton for Settings   | Jarring transition |
+| 2         | Specific skeleton | Created SettingsSkeleton with tabs | Smooth transition  |
+| 3         | Icon integration  | Added real icons to skeleton tabs  | Visual continuity  |
 
 [back to top](#table-of-contents)
 
@@ -310,16 +321,16 @@ SolidJS's `lazy()` with `<Suspense>` can cause issues:
 
 ### Actual Chunk Sizes
 
-| Chunk | Size | Gzipped | Notes |
-|-------|------|---------|-------|
-| **main** | 618KB | 188KB | Core app bundle |
-| **MemoryNetwork** | 557KB | 168KB | vis-network library heavy |
-| **HomeScreen** | 73KB | 24KB | Main chat interface |
-| **useWhatsNew** | 57KB | 18KB | Changelog data |
-| **PersonalityAssessment** | 48KB | 13KB | Assessment cards |
-| **MemoriesDashboard** | ~14KB | ~5KB | Combined chunks |
-| **Login** | 13KB | 4KB | Auth flow |
-| **ImageViewer** | 8KB | 3KB | Media viewer |
+| Chunk                     | Size  | Gzipped | Notes                     |
+| ------------------------- | ----- | ------- | ------------------------- |
+| **main**                  | 618KB | 188KB   | Core app bundle           |
+| **MemoryNetwork**         | 557KB | 168KB   | vis-network library heavy |
+| **HomeScreen**            | 73KB  | 24KB    | Main chat interface       |
+| **useWhatsNew**           | 57KB  | 18KB    | Changelog data            |
+| **PersonalityAssessment** | 48KB  | 13KB    | Assessment cards          |
+| **MemoriesDashboard**     | ~14KB | ~5KB    | Combined chunks           |
+| **Login**                 | 13KB  | 4KB     | Auth flow                 |
+| **ImageViewer**           | 8KB   | 3KB     | Media viewer              |
 
 **Observation**: MemoryNetwork is the heaviest chunk due to vis-network graph library. Worth considering alternate visualization or further code splitting.
 
@@ -335,21 +346,22 @@ The app already implements **prefetching on mount** rather than hover-based pref
 
 ### Current Coverage
 
-| Modal | Has Skeleton | Lazy Loaded | Data Fetch on Mount |
-|-------|--------------|-------------|---------------------|
-| Settings | ✅ SettingsSkeleton | ✅ Yes | Light (context) |
-| Memories | ✅ MemoriesSkeleton | ✅ Yes | Medium (search) |
-| Personality | ✅ PersonalitySkeleton | ✅ Yes | Medium (assessments) |
-| MemoryNetwork | ✅ Inline skeleton | ✅ Yes | Heavy (graph data) |
-| ImageViewer | ✅ Inline skeleton | ✅ Yes | None |
-| TokenCheckout | ❌ LoadingSpinner | ❌ Inline | Light (balance) |
-| WhatsNew | ❌ None needed | ❌ Inline | None (static) |
-| MemoryNodeViewer | ❌ None needed | ❌ Inline | None (context) |
-| ComposeModal | ❌ None needed | ❌ Inline | None |
+| Modal            | Has Skeleton           | Lazy Loaded | Data Fetch on Mount  |
+| ---------------- | ---------------------- | ----------- | -------------------- |
+| Settings         | ✅ SettingsSkeleton    | ✅ Yes      | Light (context)      |
+| Memories         | ✅ MemoriesSkeleton    | ✅ Yes      | Medium (search)      |
+| Personality      | ✅ PersonalitySkeleton | ✅ Yes      | Medium (assessments) |
+| MemoryNetwork    | ✅ Inline skeleton     | ✅ Yes      | Heavy (graph data)   |
+| ImageViewer      | ✅ Inline skeleton     | ✅ Yes      | None                 |
+| TokenCheckout    | ❌ LoadingSpinner      | ❌ Inline   | Light (balance)      |
+| WhatsNew         | ❌ None needed         | ❌ Inline   | None (static)        |
+| MemoryNodeViewer | ❌ None needed         | ❌ Inline   | None (context)       |
+| ComposeModal     | ❌ None needed         | ❌ Inline   | None                 |
 
 ### Recommendation
 
 **TokenModal** is the only modal that could benefit from a dedicated skeleton. Currently shows a generic `LoadingSpinner` while fetching user balance. A proper skeleton would show:
+
 - Current balance card placeholder
 - Pricing tier cards as animated placeholders
 - Action button placeholders
@@ -364,13 +376,13 @@ Priority: Low - the current LoadingSpinner is acceptable.
 
 ### Animation Patterns
 
-| Type | Animation | Duration | Used In |
-|------|-----------|----------|---------|
-| Skeleton pulse | `animate-[pulse_2s_ease-in-out_infinite]` | 2s | Modal skeletons |
-| Tailwind pulse | `animate-pulse` | Default | Generic skeletons |
-| Spin | `animate-spin` | Infinite | Lucide icons |
-| Custom spinner | CSS keyframes | 0.75-1.25s | LoadingSpinner |
-| Bounce dots | `animate-bounce` | Staggered | TypingIndicator |
+| Type           | Animation                                 | Duration   | Used In           |
+| -------------- | ----------------------------------------- | ---------- | ----------------- |
+| Skeleton pulse | `animate-[pulse_2s_ease-in-out_infinite]` | 2s         | Modal skeletons   |
+| Tailwind pulse | `animate-pulse`                           | Default    | Generic skeletons |
+| Spin           | `animate-spin`                            | Infinite   | Lucide icons      |
+| Custom spinner | CSS keyframes                             | 0.75-1.25s | LoadingSpinner    |
+| Bounce dots    | `animate-bounce`                          | Staggered  | TypingIndicator   |
 
 ### Loading State Types
 

@@ -50,7 +50,9 @@ export function useUser() {
 
 ```typescript
 // useWhatsNewDismissedVersions - Similar boilerplate
-export function useWhatsNewDismissedVersions(userID: Accessor<string | undefined>) {
+export function useWhatsNewDismissedVersions(
+  userID: Accessor<string | undefined>
+) {
   return useQuery<string[], Error>(() => ({
     queryKey: ["whatsNewDismissedVersions", userID()],
     queryFn: async () => {
@@ -71,13 +73,13 @@ export function useWhatsNewDismissedVersions(userID: Accessor<string | undefined
 
 ### Common Boilerplate Elements
 
-| Element | Occurrence | Lines Saved |
-|---------|------------|-------------|
-| `const { user } = useAuth()` | Every authenticated hook | 1 |
-| `enabled: !!authUser()?.uid` | Every authenticated hook | 1 |
-| `queryKey: ["key", userId]` | 90% of hooks | 1 |
-| Result/Error unwrapping | Every hook | 6-8 |
-| Zod safeParse + error handling | API layer | 8-10 |
+| Element                        | Occurrence               | Lines Saved |
+| ------------------------------ | ------------------------ | ----------- |
+| `const { user } = useAuth()`   | Every authenticated hook | 1           |
+| `enabled: !!authUser()?.uid`   | Every authenticated hook | 1           |
+| `queryKey: ["key", userId]`    | 90% of hooks             | 1           |
+| Result/Error unwrapping        | Every hook               | 6-8         |
+| Zod safeParse + error handling | API layer                | 8-10        |
 
 **Total potential savings: ~15 lines per hook**
 
@@ -94,7 +96,7 @@ export function useWhatsNewDismissedVersions(userID: Accessor<string | undefined
 
 ### Implementation
 
-```typescript
+````typescript
 // src/lib/useDittoQuery.ts
 import { useQuery, CreateQueryResult } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
@@ -193,16 +195,15 @@ export interface DittoQueryOptions<
 export function useDittoQuery<
   TSchema extends ZodType<unknown, ZodTypeDef, unknown>,
   TData = z.infer<TSchema>,
->(
-  options: DittoQueryOptions<TSchema, TData>
-): CreateQueryResult<TData, Error> {
+>(options: DittoQueryOptions<TSchema, TData>): CreateQueryResult<TData, Error> {
   const { user: authUser } = useAuth()
 
   // Resolve query key - always append userId for cache isolation
   const resolveQueryKey = (): readonly unknown[] => {
-    const base = typeof options.queryKey === "string"
-      ? [options.queryKey]
-      : [...options.queryKey]
+    const base =
+      typeof options.queryKey === "string"
+        ? [options.queryKey]
+        : [...options.queryKey]
 
     if (options.requiresAuth !== false) {
       return [...base, authUser()?.uid]
@@ -214,9 +215,10 @@ export function useDittoQuery<
   const resolveEnabled = (): boolean => {
     // If explicitly set, use that value
     if (options.enabled !== undefined) {
-      const enabledValue = typeof options.enabled === "function"
-        ? options.enabled()
-        : options.enabled
+      const enabledValue =
+        typeof options.enabled === "function"
+          ? options.enabled()
+          : options.enabled
 
       // If auth required, also check for user
       if (options.requiresAuth !== false) {
@@ -239,7 +241,9 @@ export function useDittoQuery<
 
     if (typeof options.url === "function") {
       if (!userId) {
-        throw new Error("URL builder requires userId but user is not authenticated")
+        throw new Error(
+          "URL builder requires userId but user is not authenticated"
+        )
       }
       const path = options.url(userId)
       // Handle both absolute URLs and relative paths
@@ -329,8 +333,9 @@ export function useDittoQuery<
 /**
  * Helper type for extracting the data type from a useDittoQuery result
  */
-export type DittoQueryData<T> = T extends CreateQueryResult<infer D, Error> ? D : never
-```
+export type DittoQueryData<T> =
+  T extends CreateQueryResult<infer D, Error> ? D : never
+````
 
 ---
 
@@ -441,12 +446,19 @@ export function useMemoryCount(): MemoryCountData {
   })
 
   return {
-    get count() { return query.data?.count ?? 0 },
-    get loading() { return query.isLoading },
-    get error() { return query.error?.message ?? null },
-    refetch: () => queryClient.invalidateQueries({
-      queryKey: ["memory-count", user()?.uid],
-    }),
+    get count() {
+      return query.data?.count ?? 0
+    },
+    get loading() {
+      return query.isLoading
+    },
+    get error() {
+      return query.error?.message ?? null
+    },
+    refetch: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["memory-count", user()?.uid],
+      }),
   }
 }
 ```
@@ -479,18 +491,27 @@ export function useMemoryCount() {
   createEffect(() => {
     if (user()?.uid) {
       return onMemoryUpdated(() => {
-        queryClient.invalidateQueries({ queryKey: ["memory-count", user()?.uid] })
+        queryClient.invalidateQueries({
+          queryKey: ["memory-count", user()?.uid],
+        })
       })
     }
   })
 
   return {
-    get count() { return query.data?.count ?? 0 },
-    get loading() { return query.isLoading },
-    get error() { return query.error?.message ?? null },
-    refetch: () => queryClient.invalidateQueries({
-      queryKey: ["memory-count", user()?.uid],
-    }),
+    get count() {
+      return query.data?.count ?? 0
+    },
+    get loading() {
+      return query.isLoading
+    },
+    get error() {
+      return query.error?.message ?? null
+    },
+    refetch: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["memory-count", user()?.uid],
+      }),
   }
 }
 ```
@@ -523,7 +544,8 @@ export function useAppConfig() {
 export function useMemorySearch(searchTerm: Accessor<string>) {
   return useDittoQuery({
     queryKey: ["memory-search", searchTerm()],
-    url: (userId) => `/api/v2/users/${userId}/memories/search?q=${encodeURIComponent(searchTerm())}`,
+    url: (userId) =>
+      `/api/v2/users/${userId}/memories/search?q=${encodeURIComponent(searchTerm())}`,
     schema: MemorySearchResultSchema,
     enabled: () => searchTerm().length >= 3, // <-- Custom condition
     staleTime: 30 * 1000,
@@ -571,7 +593,7 @@ export function useUserWithMutations() {
     onSuccess: () => {
       // Invalidate handled normally
       queryClient.invalidateQueries({ queryKey: ["user"] })
-    }
+    },
   }))
 
   return { query, mutation }
@@ -604,7 +626,8 @@ export const queryKeys = {
   user: (userId: string) => ["user", userId] as const,
   memories: {
     all: (userId: string) => ["memories", userId] as const,
-    search: (userId: string, term: string) => ["memories", userId, "search", term] as const,
+    search: (userId: string, term: string) =>
+      ["memories", userId, "search", term] as const,
   },
 } as const
 
@@ -642,17 +665,17 @@ const query = useDittoQuery({
 
 ## Edge Cases & Escape Hatches
 
-| Scenario | Solution |
-|----------|----------|
-| No auth required | `requiresAuth: false` |
-| Custom enabled logic | `enabled: () => customCondition()` |
-| Different HTTP method | `method: "POST"` |
-| Request body | `body: { key: value }` |
-| Pre-process response | `preprocess: (raw) => raw.data` |
-| Transform after validation | `transform: (data) => data.items` |
+| Scenario                         | Solution                                              |
+| -------------------------------- | ----------------------------------------------------- |
+| No auth required                 | `requiresAuth: false`                                 |
+| Custom enabled logic             | `enabled: () => customCondition()`                    |
+| Different HTTP method            | `method: "POST"`                                      |
+| Request body                     | `body: { key: value }`                                |
+| Pre-process response             | `preprocess: (raw) => raw.data`                       |
+| Transform after validation       | `transform: (data) => data.items`                     |
 | Custom validation error handling | `onValidationError: (error) => reportToSentry(error)` |
-| Fallback on error | `fallback: { items: [] }` |
-| Complex query keys | `queryKey: ["items", filters.category, filters.page]` |
+| Fallback on error                | `fallback: { items: [] }`                             |
+| Complex query keys               | `queryKey: ["items", filters.category, filters.page]` |
 
 ---
 
@@ -660,24 +683,24 @@ const query = useDittoQuery({
 
 ### vs. Factory Pattern (createDittoQuery)
 
-| Aspect | Wrapper Hook | Factory |
-|--------|--------------|---------|
+| Aspect           | Wrapper Hook   | Factory         |
+| ---------------- | -------------- | --------------- |
 | Runtime behavior | Single wrapper | Generates hooks |
-| Type inference | Excellent | Can be complex |
-| Learning curve | Minimal | Higher |
-| Flexibility | Very high | Medium |
-| Tree-shaking | N/A | Slightly better |
+| Type inference   | Excellent      | Can be complex  |
+| Learning curve   | Minimal        | Higher          |
+| Flexibility      | Very high      | Medium          |
+| Tree-shaking     | N/A            | Slightly better |
 
 **Verdict**: Wrapper is simpler and equally powerful for this use case.
 
 ### vs. Full Code Generation
 
-| Aspect | Wrapper Hook | Code Gen |
-|--------|--------------|----------|
-| Setup cost | Zero | High (tooling) |
-| Maintenance | Low | Medium |
-| Customization | Inline | Regenerate |
-| Type safety | Zod-based | Schema-based |
+| Aspect        | Wrapper Hook | Code Gen       |
+| ------------- | ------------ | -------------- |
+| Setup cost    | Zero         | High (tooling) |
+| Maintenance   | Low          | Medium         |
+| Customization | Inline       | Regenerate     |
+| Type safety   | Zod-based    | Schema-based   |
 
 **Verdict**: Code gen is overkill for ~20 hooks.
 
@@ -685,13 +708,13 @@ const query = useDittoQuery({
 
 ## Risks & Mitigations
 
-| Risk | Mitigation |
-|------|------------|
-| Learning curve | Comprehensive docs + examples |
-| Hidden behavior | Explicit option names, console warnings |
-| Performance | Same as raw useQuery (thin wrapper) |
-| Breaking changes | Versioned options object |
-| Over-abstraction | Keep escape hatches prominent |
+| Risk             | Mitigation                              |
+| ---------------- | --------------------------------------- |
+| Learning curve   | Comprehensive docs + examples           |
+| Hidden behavior  | Explicit option names, console warnings |
+| Performance      | Same as raw useQuery (thin wrapper)     |
+| Breaking changes | Versioned options object                |
+| Over-abstraction | Keep escape hatches prominent           |
 
 ---
 
@@ -742,9 +765,8 @@ export interface DittoQueryOptions<
 export function useDittoQuery<
   TSchema extends ZodType<unknown, ZodTypeDef, unknown>,
   TData = z.infer<TSchema>,
->(
-  options: DittoQueryOptions<TSchema, TData>
-): CreateQueryResult<TData, Error>
+>(options: DittoQueryOptions<TSchema, TData>): CreateQueryResult<TData, Error>
 
-export type DittoQueryData<T> = T extends CreateQueryResult<infer D, Error> ? D : never
+export type DittoQueryData<T> =
+  T extends CreateQueryResult<infer D, Error> ? D : never
 ```

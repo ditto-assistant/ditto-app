@@ -9,11 +9,11 @@
 
 ## Audit Team
 
-| Auditor | Specialty | Status | Findings |
-|---------|-----------|--------|----------|
-| ⚡ Flux | SolidJS Reactivity | 🚨 Critical | 2 critical, 1 high, 2 medium |
-| 🔄 Query | Solid-Query Patterns | 🚨 Critical | 1 critical (stale cache interference) |
-| 🔗 Sync | State Synchronization | 🚨 Critical | 1 critical (dual source of truth) |
+| Auditor  | Specialty             | Status      | Findings                              |
+| -------- | --------------------- | ----------- | ------------------------------------- |
+| ⚡ Flux  | SolidJS Reactivity    | 🚨 Critical | 2 critical, 1 high, 2 medium          |
+| 🔄 Query | Solid-Query Patterns  | 🚨 Critical | 1 critical (stale cache interference) |
+| 🔗 Sync  | State Synchronization | 🚨 Critical | 1 critical (dual source of truth)     |
 
 ---
 
@@ -35,13 +35,13 @@ The user's diagnosis was correct: the query should only run on app startup or wi
 
 ## Finding Summary
 
-| Severity | Count | Primary Source |
-|----------|-------|----------------|
-| 🔴 Critical | 3 | Flux, Query, Sync |
-| 🟠 High | 1 | Flux |
-| 🟡 Medium | 2 | Flux |
-| 🟢 Low | 0 | - |
-| ⚪ Info | 0 | - |
+| Severity    | Count | Primary Source    |
+| ----------- | ----- | ----------------- |
+| 🔴 Critical | 3     | Flux, Query, Sync |
+| 🟠 High     | 1     | Flux              |
+| 🟡 Medium   | 2     | Flux              |
+| 🟢 Low      | 0     | -                 |
+| ⚪ Info     | 0     | -                 |
 
 ---
 
@@ -96,6 +96,7 @@ T8: Button shows SEND icon, never shows STOP
 ### Immediate Actions (Critical)
 
 1. [ ] **Remove the problematic else branch** (lines 165-175) - _via Query, Flux_
+
    ```tsx
    createEffect(() => {
      const status = streamStatusQuery.data
@@ -111,27 +112,32 @@ T8: Button shows SEND icon, never shows STOP
    ```
 
 2. [ ] **Use `on()` and `untrack()` to break reactive cycle** - _via Flux_
+
    ```tsx
    import { on, untrack } from "solid-js"
 
-   createEffect(on(
-     () => streamStatusQuery.data,
-     (status) => {
-       if (!status || streamStatusQuery.isPlaceholderData) return
-       const waiting = untrack(() => isWaitingForResponse())
-       if (status.isStreaming && !waiting) {
-         setIsWaitingForResponse(true)
-       }
-     },
-     { defer: true }
-   ))
+   createEffect(
+     on(
+       () => streamStatusQuery.data,
+       (status) => {
+         if (!status || streamStatusQuery.isPlaceholderData) return
+         const waiting = untrack(() => isWaitingForResponse())
+         if (status.isStreaming && !waiting) {
+           setIsWaitingForResponse(true)
+         }
+       },
+       { defer: true }
+     )
+   )
    ```
 
 ### Short-Term (High)
 
 3. [ ] **Convert query to startup-only** (per user's suggestion) - _via Sync_
+
    ```tsx
-   const [hasCheckedInitialStatus, setHasCheckedInitialStatus] = createSignal(false)
+   const [hasCheckedInitialStatus, setHasCheckedInitialStatus] =
+     createSignal(false)
 
    const streamStatusQuery = useQuery(() => ({
      queryKey: ["stream-status", authUser()?.uid],
@@ -162,15 +168,15 @@ T8: Button shows SEND icon, never shows STOP
 
 ## Code References
 
-| File | Line | Issue |
-|------|------|-------|
-| `SendMessage.tsx` | 141-147 | Query `enabled` creates circular dependency |
-| `SendMessage.tsx` | 151-180 | Effect can reset state with stale data |
-| `SendMessage.tsx` | 165-167 | The exact lines that reset `isWaitingForResponse` |
-| `SendMessage.tsx` | 361 | Correct: sets `isWaitingForResponse(true)` |
-| `SendMessage.tsx` | 528 | Correct: sets `isWaitingForResponse(false)` on complete |
-| `SendMessage.tsx` | 1064-1100 | UI `<Show>` is correct, issue is state being reset |
-| `ComposeContext.tsx` | 32 | Signal definition is correct |
+| File                 | Line      | Issue                                                   |
+| -------------------- | --------- | ------------------------------------------------------- |
+| `SendMessage.tsx`    | 141-147   | Query `enabled` creates circular dependency             |
+| `SendMessage.tsx`    | 151-180   | Effect can reset state with stale data                  |
+| `SendMessage.tsx`    | 165-167   | The exact lines that reset `isWaitingForResponse`       |
+| `SendMessage.tsx`    | 361       | Correct: sets `isWaitingForResponse(true)`              |
+| `SendMessage.tsx`    | 528       | Correct: sets `isWaitingForResponse(false)` on complete |
+| `SendMessage.tsx`    | 1064-1100 | UI `<Show>` is correct, issue is state being reset      |
+| `ComposeContext.tsx` | 32        | Signal definition is correct                            |
 
 ---
 

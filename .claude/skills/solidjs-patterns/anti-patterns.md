@@ -100,7 +100,7 @@ const isExpanded = (index: number) => expanded[index] === true
 const [expandedIds, setExpandedIds] = createSignal<Set<string>>(new Set())
 
 const toggle = (id: string) => {
-  setExpandedIds(prev => {
+  setExpandedIds((prev) => {
     const next = new Set(prev)
     if (next.has(id)) next.delete(id)
     else next.add(id)
@@ -118,7 +118,7 @@ const toggle = (id: string) => {
 const [expanded, setExpanded] = createStore<boolean[]>([])
 
 const toggle = (index: number) => {
-  setExpanded(index, prev => !prev)
+  setExpanded(index, (prev) => !prev)
 }
 
 // Only components reading expanded[specificIndex] update
@@ -233,15 +233,17 @@ state.items.push(newItem) // Won't trigger reactivity!
 
 ```typescript
 // ✅ GOOD: Use setter for mutations
-setState("items", items => [...items, newItem])
+setState("items", (items) => [...items, newItem])
 
 // Or use produce for complex mutations
 import { produce } from "solid-js/store"
 
-setState(produce(state => {
-  state.items.push(newItem)
-  state.count++
-}))
+setState(
+  produce((state) => {
+    state.items.push(newItem)
+    state.count++
+  })
+)
 ```
 
 ## Anti-Pattern 7: Accessing Signals in Event Handler Setup
@@ -253,7 +255,7 @@ setState(produce(state => {
 createEffect(() => {
   element.addEventListener("click", () => {
     // multiplier() was captured when effect ran, not when clicked
-    setCount(c => c * multiplier())
+    setCount((c) => c * multiplier())
   })
 })
 ```
@@ -354,15 +356,16 @@ See [Performance Patterns](performance.md) for the full LazyShow implementation.
 let isPaginating = false
 
 const handleLoadMore = () => {
-  isPaginating = true  // Set the flag
-  fetchNextPage()      // Async - returns immediately
+  isPaginating = true // Set the flag
+  fetchNextPage() // Async - returns immediately
 }
 
 createEffect(() => {
   // This setTimeout captures isPaginating at scheduling time
   const timeout = setTimeout(() => {
-    if (!isPaginating) {  // ❌ Reads OLD value from closure
-      scrollToBottom()     // Scroll happens even though isPaginating was set!
+    if (!isPaginating) {
+      // ❌ Reads OLD value from closure
+      scrollToBottom() // Scroll happens even though isPaginating was set!
     }
   }, 100)
   return () => clearTimeout(timeout)
@@ -384,7 +387,8 @@ const handleLoadMore = () => {
 
 createEffect(() => {
   const timeout = setTimeout(() => {
-    if (!isPaginating()) {  // ✅ Reads CURRENT value
+    if (!isPaginating()) {
+      // ✅ Reads CURRENT value
       scrollToBottom()
     }
   }, 100)
@@ -405,7 +409,7 @@ const [isPaginatingNow, setIsPaginatingNow] = createSignal(false)
 const handleLoadMore = () => {
   // Set IMMEDIATELY, BEFORE async fetchNextPage
   setIsPaginatingNow(true)
-  fetchNextPage()  // Async - isFetchingNextPage updates later
+  fetchNextPage() // Async - isFetchingNextPage updates later
 }
 
 // Clear after pagination completes
@@ -418,7 +422,7 @@ createEffect(() => {
 // Effects read the signal at execution time
 createEffect(() => {
   if (isPaginatingNow()) {
-    return  // Block scroll-to-bottom
+    return // Block scroll-to-bottom
   }
   scrollToBottom()
 })
@@ -440,7 +444,7 @@ createEffect(() => {
 createEffect(() => {
   // "Then this will see the flag"
   if (!wasPaginatingRef.current) {
-    scrollToBottom()  // ❌ May run BEFORE the first effect!
+    scrollToBottom() // ❌ May run BEFORE the first effect!
   }
 })
 ```

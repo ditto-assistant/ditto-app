@@ -91,7 +91,9 @@ element.style.animation = 'none'
 ```css
 /* BAD - conflicts with Tailwind's opacity-only pulse */
 @keyframes pulse {
-  50% { transform: scale(1.1); }
+  50% {
+    transform: scale(1.1);
+  }
 }
 ```
 
@@ -100,7 +102,9 @@ element.style.animation = 'none'
 ```css
 /* GOOD - separate keyframe */
 @keyframes scale-pulse {
-  50% { transform: scale(1.1); }
+  50% {
+    transform: scale(1.1);
+  }
 }
 ```
 
@@ -137,15 +141,13 @@ if (shouldSkip) return <>{props.children}</>
 Smooth height animation without JavaScript height calculation:
 
 ```tsx
-<div class={cn(
-  "grid transition-all duration-300",
-  isExpanded
-    ? "grid-rows-[1fr] opacity-100"
-    : "grid-rows-[0fr] opacity-0"
-)}>
-  <div class="overflow-hidden">
-    {/* Content */}
-  </div>
+<div
+  class={cn(
+    "grid transition-all duration-300",
+    isExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+  )}
+>
+  <div class="overflow-hidden">{/* Content */}</div>
 </div>
 ```
 

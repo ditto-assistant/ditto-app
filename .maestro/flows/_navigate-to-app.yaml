@@ -4,7 +4,6 @@
 appId: com.apple.mobilesafari
 
 ---
-
 # Open the URL directly - this properly navigates instead of searching
 - openLink: http://localhost:3000
 

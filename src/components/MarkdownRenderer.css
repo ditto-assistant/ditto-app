@@ -414,7 +414,7 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    var(--muted-foreground / 10) 50%,
+    color-mix(in srgb, var(--muted-foreground) 10%, transparent) 50%,
     transparent 100%
   );
   background-size: 200% 100%;
@@ -764,7 +764,7 @@
 }
 
 .markdown-table-row:hover {
-  background-color: var(--muted / 50);
+  background-color: color-mix(in srgb, var(--muted) 50%, transparent);
 }
 
 .markdown-table-row:last-child {
@@ -872,7 +872,7 @@
 }
 
 .dark .markdown-table-row:hover {
-  background-color: var(--muted / 30);
+  background-color: color-mix(in srgb, var(--muted) 30%, transparent);
 }
 
 .dark .markdown-table-cell {

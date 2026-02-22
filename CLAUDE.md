@@ -4,9 +4,10 @@
 
 - Build: `bun run build`
 - Dev server: assume the user is running their dev server already
-- Lint: `bun run lint` or `bun lint`
-- Fix linting: `bun lint-fix`
-- Format: `bun run format`
+- Lint: `bun run lint` (oxlint)
+- Fix linting: `bun run lint:fix` (oxlint --fix)
+- Format: `bun run format` (oxfmt)
+- Format check: `bun run format:check` (oxfmt --check)
 - Create release notes: Use the `/release-notes` slash command
 
 ## Project Structure
@@ -57,14 +58,15 @@
 When two boolean conditions seem similar but have different sources or semantics, keep them as separate signals. Merging them into one boolean can hide important state distinctions.
 
 **Example**: Stream status tracking in `SendMessage.tsx`
+
 ```typescript
 // ❌ Bad: One boolean hides important distinction
 const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
 // Problem: Can't tell if THIS device is streaming (has SSE) vs detected via polling
 
 // ✅ Good: Separate states for different sources
-const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)  // THIS device has SSE
-const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)  // UI loading state
+const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false) // THIS device has SSE
+const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false) // UI loading state
 
 // Now query can stay enabled for polling when !isLocalStreamActive
 // even while isWaitingForResponse is true (detected stream from other device)
@@ -72,6 +74,7 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
 ```
 
 **When to split states**:
+
 - Different sources (local action vs polling vs SSE)
 - Different lifecycles (one resets on completion, other resets on navigation)
 - Different consumers need different behaviors based on the distinction
@@ -79,13 +82,17 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
 ## Solid Query
 
 - **Suspense by default**: Unlike React Query, Solid Query suspends automatically when accessing `.data` inside a Suspense boundary. Always guard `.data` access with `.isLoading` check to prevent unintended suspension:
+
   ```typescript
   // ❌ Triggers suspension - blocks entire component tree
   const value = createMemo(() => query.data?.property)
 
   // ✅ Safe - returns default while loading, no suspension
-  const value = createMemo(() => query.isLoading ? null : query.data?.property)
+  const value = createMemo(() =>
+    query.isLoading ? null : query.data?.property
+  )
   ```
+
 - **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`)
 - See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns
 
@@ -93,14 +100,15 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
 
 The following hooks return query objects. When accessing `.data` or derived accessors in `createMemo`, always guard with `.isLoading` to prevent unintended Suspense:
 
-| Hook | Returns | Guard Pattern |
-|------|---------|---------------|
-| `useSubjectGraph` | `{ data, isLoading, error }` | `if (result.isLoading) return []` |
-| `useTopSubjects` | `{ subjects(), isLoading(), ... }` | `if (query.isLoading()) return []` |
-| `useMemorySearch` | Query with data | `if (query.isLoading) return fallback` |
-| `useDittoQuery` | Standard query | `if (query.isLoading) return fallback` |
+| Hook              | Returns                            | Guard Pattern                          |
+| ----------------- | ---------------------------------- | -------------------------------------- |
+| `useSubjectGraph` | `{ data, isLoading, error }`       | `if (result.isLoading) return []`      |
+| `useTopSubjects`  | `{ subjects(), isLoading(), ... }` | `if (query.isLoading()) return []`     |
+| `useMemorySearch` | Query with data                    | `if (query.isLoading) return fallback` |
+| `useDittoQuery`   | Standard query                     | `if (query.isLoading) return fallback` |
 
 **Example from DesktopLayout.tsx (lines 117-136)**:
+
 ```typescript
 // Guard .data access with .isLoading check to prevent Suspense from
 // blocking the entire layout
@@ -117,12 +125,14 @@ const graphMemories = createMemo((): Memory[] => {
 Use `useDittoQuery` from `@/lib/useDittoQuery` for all new data fetching hooks. It's a thin wrapper around `useQuery` that eliminates boilerplate:
 
 **Features:**
+
 - Auto-disabled until user is authenticated (configurable via `requiresAuth: false`)
 - Automatic userId in query key for cache isolation
 - Built-in Zod validation with type inference from schema
 - Uses `fetchWithDittoHeaders` for consistent auth headers
 
 **Basic Usage:**
+
 ```typescript
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { UserSchema } from "@/api/getUser"
@@ -138,6 +148,7 @@ export function useUser() {
 ```
 
 **Public Endpoint (No Auth):**
+
 ```typescript
 export function useSubscriptionTiers() {
   return useDittoQuery({
@@ -150,11 +161,13 @@ export function useSubscriptionTiers() {
 ```
 
 **With Custom Enabled Logic:**
+
 ```typescript
 export function useMemorySearch(searchTerm: Accessor<string>) {
   return useDittoQuery({
     queryKey: ["memory-search", searchTerm()],
-    url: (userId) => `/api/v2/users/${userId}/memories/search?q=${encodeURIComponent(searchTerm())}`,
+    url: (userId) =>
+      `/api/v2/users/${userId}/memories/search?q=${encodeURIComponent(searchTerm())}`,
     schema: MemorySearchResultSchema,
     enabled: () => searchTerm().length >= 3,
     fallback: { results: [], total: 0 },
@@ -214,6 +227,7 @@ export function useMemorySearch(searchTerm: Accessor<string>) {
 ## Styling Tips
 
 - **Tailwind v4 Gradient Syntax**: Use `bg-linear-to-r` (not `bg-gradient-to-r`) for gradients
+
   ```typescript
   // ❌ Old Tailwind v3 syntax
   class="bg-gradient-to-r from-blue-500 to-blue-600"
@@ -221,7 +235,9 @@ export function useMemorySearch(searchTerm: Accessor<string>) {
   // ✅ Tailwind v4 syntax
   class="bg-linear-to-r from-blue-500 to-blue-600"
   ```
+
 - **Button as Clickable Wrapper**: When using `<Button>` as a clickable container (not a styled button), use `variant="ghost"` with reset classes:
+
   ```typescript
   // ❌ Default Button adds bg-primary background
   <Button class="w-full">...</Button>
@@ -229,6 +245,7 @@ export function useMemorySearch(searchTerm: Accessor<string>) {
   // ✅ Ghost variant with reset for transparent clickable area
   <Button variant="ghost" class="w-full p-0 h-auto">...</Button>
   ```
+
 - **Full-Width Elements in Flex Containers**: Always add `w-full` to elements that should span full width, even in `flex-col` containers where stretch is default
 
 ## UI Migration Best Practices
@@ -256,6 +273,7 @@ When using Claude agent for browser-based testing, follow these guidelines for r
 ### Use Console Logs Over Visual Inspection
 
 Due to the latency of the Claude agent taking screenshots and processing them, rely on `console.log` statements for precise debugging rather than visual inspection. Console logs provide:
+
 - Exact numeric values (e.g., `elementBottomInContainer: 15.953125`)
 - Timing information that screenshots miss
 - State at specific moments during streaming/animation
@@ -283,6 +301,7 @@ console.log("[DEBUG] spacer created", {
 ### Screenshot Timing Matters
 
 For scroll behavior testing, capture screenshots **during streaming**, not after completion:
+
 - After streaming completes, animations settle and spacers collapse
 - The final state may look different from the mid-stream behavior you're testing
 - Use `getBoundingClientRect()` logging to verify positions during streaming

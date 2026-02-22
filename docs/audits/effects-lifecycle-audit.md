@@ -35,6 +35,7 @@ zoomIndicatorTimeout = setTimeout(() => setShowZoomIndicator(false), 1500)
 **Problem:** Timeout set in event handler not guaranteed to clear on unmount.
 
 **Recommended Fix:**
+
 ```typescript
 createEffect(() => {
   isMountedRef = true
@@ -101,6 +102,7 @@ createEffect(() => {
 ```
 
 **Recommended Fix:**
+
 ```typescript
 createEffect(() => {
   void options.value
@@ -281,10 +283,11 @@ createEffect(() => {
 Searched for `.push()`, `.splice()`, `.pop()` on store state: **No issues found**
 
 The codebase properly uses immutable updates:
+
 ```typescript
 setOptimisticMessage((prev) => ({
   ...prev,
-  output: [...currentOutput, toolResultImageContent]
+  output: [...currentOutput, toolResultImageContent],
 }))
 ```
 
@@ -292,27 +295,30 @@ setOptimisticMessage((prev) => ({
 
 ## Summary Table
 
-| File | Issue | Severity | Type |
-|------|-------|----------|------|
-| CameraModal.tsx | Missing zoom timeout cleanup | MEDIUM | Forgetting onCleanup |
-| ChatFeed.tsx | Multiple related effects | LOW | Effect Ordering |
-| useAutoResizeTextarea.tsx | No RAF/debounce cleanup | LOW | Missing onCleanup |
-| SendMessage.tsx | Async refetch cleanup | LOW | Missing onCleanup |
-| useReadAloud.tsx | Audio listener cleanup | MEDIUM | Missing onCleanup |
+| File                      | Issue                        | Severity | Type                 |
+| ------------------------- | ---------------------------- | -------- | -------------------- |
+| CameraModal.tsx           | Missing zoom timeout cleanup | MEDIUM   | Forgetting onCleanup |
+| ChatFeed.tsx              | Multiple related effects     | LOW      | Effect Ordering      |
+| useAutoResizeTextarea.tsx | No RAF/debounce cleanup      | LOW      | Missing onCleanup    |
+| SendMessage.tsx           | Async refetch cleanup        | LOW      | Missing onCleanup    |
+| useReadAloud.tsx          | Audio listener cleanup       | MEDIUM   | Missing onCleanup    |
 
 ---
 
 ## Recommendations
 
 ### Priority 1 (Fix Soon)
+
 - CameraModal.tsx - Add timeout cleanup
 - useReadAloud.tsx - Add listener cleanup on effect re-run
 
 ### Priority 2 (Nice to Have)
+
 - useAutoResizeTextarea.tsx - Cancel debounced/RAF operations
 - SendMessage.tsx - Track async operations
 
 ### Priority 3 (Consider Refactoring)
+
 - ChatFeed.tsx - Consolidate related scroll effects
 
 ---
@@ -320,11 +326,13 @@ setOptimisticMessage((prev) => ({
 ## Conclusion
 
 **Key Strengths:**
+
 - Consistent use of `onCleanup()` for event listeners
 - Proper signal-based reactivity patterns
 - Good use of `createMemo()` for derived state
 - Well-documented complex scroll/streaming logic
 
 **Areas for Improvement:**
+
 - Handle cleanup for debounced/RAF operations
 - Ensure listeners removed during effect re-runs

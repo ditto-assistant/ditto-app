@@ -80,7 +80,7 @@ const query = useQuery(() => ({
 // BLOCKING - all children blocked by slowest
 <Suspense fallback={<Skeleton />}>
   <FastComponent />
-  <SlowComponent />  {/* Blocks FastComponent */}
+  <SlowComponent /> {/* Blocks FastComponent */}
 </Suspense>
 ```
 
@@ -191,12 +191,12 @@ return (
 
 ## Anti-Pattern Summary
 
-| Anti-Pattern | Fix |
-|--------------|-----|
-| createResource without initialValue | Add `{ initialValue: undefined }` |
-| Multiple resource instances | Lift to provider context |
-| useQuery without placeholderData | Add sensible default |
-| Suspense wrapping multiple components | Separate or remove |
-| Service worker blocking auth | Defer with requestIdleCallback |
-| Mutable cache keys | Use stable IDs |
-| Always-active global listeners | Gate on visibility/focus |
+| Anti-Pattern                          | Fix                               |
+| ------------------------------------- | --------------------------------- |
+| createResource without initialValue   | Add `{ initialValue: undefined }` |
+| Multiple resource instances           | Lift to provider context          |
+| useQuery without placeholderData      | Add sensible default              |
+| Suspense wrapping multiple components | Separate or remove                |
+| Service worker blocking auth          | Defer with requestIdleCallback    |
+| Mutable cache keys                    | Use stable IDs                    |
+| Always-active global listeners        | Gate on visibility/focus          |

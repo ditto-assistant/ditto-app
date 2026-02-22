@@ -9,9 +9,9 @@
 ## Summary
 
 | Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| High | 1 | 1 | ~150 |
-| Medium | 1 | 1 | ~40 |
+| -------- | -------- | ----- | ---------------- |
+| High     | 1        | 1     | ~150             |
+| Medium   | 1        | 1     | ~40              |
 
 **Total Files**: 2
 **Total Est. LOC**: ~190
@@ -25,6 +25,7 @@
 
 **Assigned To**: Worker-1
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useConversationHistory.tsx` (~150 LOC changes)
 
 **Overview**: The `optimisticMessage` signal holds an `OptimisticMemory` object with a nested `output` array that receives frequent incremental updates during streaming. Currently, every update creates a full copy of the object and array via spread operators. Migrating to `createStore` with `produce()` enables fine-grained reactivity and cleaner mutation syntax.
@@ -35,11 +36,14 @@
 
 - **Location**: `useConversationHistory.tsx:92-93`
 - **Current Code**:
+
 ```typescript
 const [optimisticMessage, setOptimisticMessage] =
   createSignal<OptimisticMemory | null>(null)
 ```
+
 - **Fix**: Replace with `createStore` wrapping the nullable value:
+
 ```typescript
 import { createStore, produce, reconcile } from "solid-js/store"
 
@@ -51,6 +55,7 @@ const [optimisticStore, setOptimisticStore] = createStore<{
 // Create accessor for backward compatibility with consumers
 const optimisticMessage = () => optimisticStore.current
 ```
+
 - **Verification**:
   - Ensure `optimisticMessage()` still returns `OptimisticMemory | null`
   - Components consuming `optimisticMessage` should continue working without changes
@@ -59,6 +64,7 @@ const optimisticMessage = () => optimisticStore.current
 
 - **Location**: `useConversationHistory.tsx:191-208`
 - **Current Code**:
+
 ```typescript
 const addOptimisticMessage = (input: PromptV2Content[]): string => {
   const timestamp = Date.now()
@@ -79,7 +85,9 @@ const addOptimisticMessage = (input: PromptV2Content[]): string => {
   return tempPairId
 }
 ```
+
 - **Fix**:
+
 ```typescript
 const addOptimisticMessage = (input: PromptV2Content[]): string => {
   const timestamp = Date.now()
@@ -100,6 +108,7 @@ const addOptimisticMessage = (input: PromptV2Content[]): string => {
   return tempPairId
 }
 ```
+
 - **Verification**: Test creating a new optimistic message and ensure it appears in the chat feed
 
 #### 1.3 Refactor updateOptimisticResponse - Streaming Text (High)
@@ -107,6 +116,7 @@ const addOptimisticMessage = (input: PromptV2Content[]): string => {
 - **Location**: `useConversationHistory.tsx:212-248`
 - **Current Code**: Complex spread-based updates to append/modify text content in output array
 - **Fix**: Use `produce()` for in-place mutations:
+
 ```typescript
 const updateOptimisticResponse = (responseChunk: string) => {
   setOptimisticStore(
@@ -135,6 +145,7 @@ const updateOptimisticResponse = (responseChunk: string) => {
   )
 }
 ```
+
 - **Verification**: Test streaming response - text should append correctly without duplications
 
 #### 1.4 Refactor finalizeOptimisticMessage (High)
@@ -142,6 +153,7 @@ const updateOptimisticResponse = (responseChunk: string) => {
 - **Location**: `useConversationHistory.tsx:252-326`
 - **Current Code**: Uses functional update pattern with spread operators
 - **Fix**:
+
 ```typescript
 const finalizeOptimisticMessage = (finalizedPairId: string) => {
   const prev = optimisticStore.current
@@ -207,6 +219,7 @@ const finalizeOptimisticMessage = (finalizedPairId: string) => {
   setOptimisticStore("current", null)
 }
 ```
+
 - **Verification**: Test that finalized messages appear in the conversation history and optimistic message clears
 
 #### 1.5 Refactor setImagePartial (High)
@@ -214,6 +227,7 @@ const finalizeOptimisticMessage = (finalizedPairId: string) => {
 - **Location**: `useConversationHistory.tsx:329-370`
 - **Current Code**: Spread-based array iteration and update
 - **Fix**:
+
 ```typescript
 const setImagePartial = (_index: number, b64: string) => {
   if (!b64) return
@@ -250,6 +264,7 @@ const setImagePartial = (_index: number, b64: string) => {
   )
 }
 ```
+
 - **Verification**: Test progressive image generation updates
 
 #### 1.6 Refactor setImageCompleted (High)
@@ -257,6 +272,7 @@ const setImagePartial = (_index: number, b64: string) => {
 - **Location**: `useConversationHistory.tsx:372-425`
 - **Current Code**: Spread-based find and update
 - **Fix**:
+
 ```typescript
 const setImageCompleted = (toolCallId: string, url: string, title: string) => {
   if (!url || !toolCallId) return
@@ -300,6 +316,7 @@ const setImageCompleted = (toolCallId: string, url: string, title: string) => {
   )
 }
 ```
+
 - **Verification**: Test completed image display after generation
 
 #### 1.7 Refactor addToolCalls (High)
@@ -307,6 +324,7 @@ const setImageCompleted = (toolCallId: string, url: string, title: string) => {
 - **Location**: `useConversationHistory.tsx:427-471`
 - **Current Code**: Nested loops with spread-based updates
 - **Fix**:
+
 ```typescript
 const addToolCalls = (toolCalls: ToolCallInfo[]) => {
   if (!toolCalls || toolCalls.length === 0) return
@@ -319,7 +337,8 @@ const addToolCalls = (toolCalls: ToolCallInfo[]) => {
 
       for (const toolCall of toolCalls) {
         const existingIndex = output.findIndex(
-          (item) => item.type === "tool_call" && item.toolCall?.id === toolCall.id
+          (item) =>
+            item.type === "tool_call" && item.toolCall?.id === toolCall.id
         )
 
         if (existingIndex >= 0 && output[existingIndex].toolCall) {
@@ -343,6 +362,7 @@ const addToolCalls = (toolCalls: ToolCallInfo[]) => {
   )
 }
 ```
+
 - **Verification**: Test tool call display during streaming
 
 #### 1.8 Refactor addToolCallProgress (High)
@@ -350,6 +370,7 @@ const addToolCalls = (toolCalls: ToolCallInfo[]) => {
 - **Location**: `useConversationHistory.tsx:473-539`
 - **Current Code**: Complex conditional logic with spread updates
 - **Fix**:
+
 ```typescript
 const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
   if (!toolCallData) return
@@ -398,6 +419,7 @@ const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
   )
 }
 ```
+
 - **Verification**: Test progressive tool call argument streaming
 
 #### 1.9 Refactor addToolCallCompleted (High)
@@ -405,6 +427,7 @@ const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
 - **Location**: `useConversationHistory.tsx:541-605`
 - **Current Code**: Find, update, and conditional push with spreads
 - **Fix**:
+
 ```typescript
 const addToolCallCompleted = (id: string, name: string) => {
   if (!id) return
@@ -425,7 +448,10 @@ const addToolCallCompleted = (id: string, name: string) => {
           const toolCall = output[i].toolCall
           if (toolCall?.rawArguments) {
             try {
-              toolCallArgs = JSON.parse(toolCall.rawArguments) as Record<string, unknown>
+              toolCallArgs = JSON.parse(toolCall.rawArguments) as Record<
+                string,
+                unknown
+              >
               toolCall.args = toolCallArgs
             } catch {
               // Keep rawArguments if parsing fails
@@ -439,7 +465,9 @@ const addToolCallCompleted = (id: string, name: string) => {
 
       // For create_image tool, create tool_result_image block immediately
       if (name === "create_image" && toolCallIndex >= 0) {
-        const title = (toolCallArgs.title || toolCallArgs.prompt || "Image") as string
+        const title = (toolCallArgs.title ||
+          toolCallArgs.prompt ||
+          "Image") as string
         const metadata = { title }
         const toolResultImageContent: ContentV2 = {
           type: "tool_result_image",
@@ -461,6 +489,7 @@ const addToolCallCompleted = (id: string, name: string) => {
   )
 }
 ```
+
 - **Verification**: Test image generation tool call completion
 
 #### 1.10 Refactor addReasoningContent (High)
@@ -468,6 +497,7 @@ const addToolCallCompleted = (id: string, name: string) => {
 - **Location**: `useConversationHistory.tsx:607-644`
 - **Current Code**: Check last item type, spread to update or push
 - **Fix**:
+
 ```typescript
 const addReasoningContent = (reasoningContent: string) => {
   if (!reasoningContent) return
@@ -496,6 +526,7 @@ const addReasoningContent = (reasoningContent: string) => {
   )
 }
 ```
+
 - **Verification**: Test reasoning content streaming display
 
 #### 1.11 Refactor setReasoningComplete (High)
@@ -503,6 +534,7 @@ const addReasoningContent = (reasoningContent: string) => {
 - **Location**: `useConversationHistory.tsx:646-666`
 - **Current Code**: Find and update with spread
 - **Fix**:
+
 ```typescript
 const setReasoningComplete = () => {
   setOptimisticStore(
@@ -522,6 +554,7 @@ const setReasoningComplete = () => {
   )
 }
 ```
+
 - **Verification**: Test reasoning block completes and stops showing streaming indicator
 
 #### 1.12 Refactor addSeedMemories (High)
@@ -529,6 +562,7 @@ const setReasoningComplete = () => {
 - **Location**: `useConversationHistory.tsx:668-696`
 - **Current Code**: Spread to prepend to output array
 - **Fix**:
+
 ```typescript
 const addSeedMemories = (seedMemories: {
   memories: Array<{
@@ -555,6 +589,7 @@ const addSeedMemories = (seedMemories: {
   )
 }
 ```
+
 - **Verification**: Test seed memories appear at the start of response content
 
 #### 1.13 Refactor addToolResult (High)
@@ -562,6 +597,7 @@ const addSeedMemories = (seedMemories: {
 - **Location**: `useConversationHistory.tsx:698-747`
 - **Current Code**: Check, push, find, and modify with spreads
 - **Fix**:
+
 ```typescript
 const addToolResult = (toolResult: { id: string; output: string }) => {
   if (!toolResult || !toolResult.id) return
@@ -609,6 +645,7 @@ const addToolResult = (toolResult: { id: string; output: string }) => {
   )
 }
 ```
+
 - **Verification**: Test tool results display and tool call auto-collapse
 
 ---
@@ -617,6 +654,7 @@ const addToolResult = (toolResult: { id: string; output: string }) => {
 
 **Assigned To**: Worker-2
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useModal.tsx` (~40 LOC changes)
 
 **Overview**: The `modals` signal holds a dictionary of modal states where individual entries are added, removed, or updated. Migrating to `createStore` enables per-modal fine-grained updates.
@@ -627,12 +665,15 @@ const addToolResult = (toolResult: { id: string; output: string }) => {
 
 - **Location**: `useModal.tsx:51-53`
 - **Current Code**:
+
 ```typescript
 const [modals, setModals] = createSignal<{
   [key in ModalId]?: SingleModalState
 }>({})
 ```
+
 - **Fix**:
+
 ```typescript
 import { createStore, reconcile } from "solid-js/store"
 
@@ -640,12 +681,14 @@ const [modals, setModals] = createStore<{
   [key in ModalId]?: SingleModalState
 }>({})
 ```
+
 - **Verification**: Ensure modals render correctly after migration
 
 #### 2.2 Refactor Modal Open Handler (Medium)
 
 - **Location**: `useModal.tsx:84-91`
 - **Current Code**:
+
 ```typescript
 setModals((prev) => ({
   ...prev,
@@ -656,7 +699,9 @@ setModals((prev) => ({
   },
 }))
 ```
+
 - **Fix**:
+
 ```typescript
 setModals(id, {
   component: registration.component,
@@ -664,28 +709,34 @@ setModals(id, {
   initialTabId: tabId,
 })
 ```
+
 - **Verification**: Test opening multiple modals
 
 #### 2.3 Refactor Modal Close Handler (Medium)
 
 - **Location**: `useModal.tsx:95-98`
 - **Current Code**:
+
 ```typescript
 setModals((prev) => {
   const { [id]: _, ...rest } = prev
   return rest
 })
 ```
+
 - **Fix**:
+
 ```typescript
 setModals(id, undefined)
 ```
+
 - **Verification**: Test closing modals - ensure they are removed from the DOM
 
 #### 2.4 Refactor Bring to Front Handler (Medium)
 
 - **Location**: `useModal.tsx:101-123`
 - **Current Code**:
+
 ```typescript
 setModals((prev) => {
   const currentModal = prev[id]
@@ -711,7 +762,9 @@ setModals((prev) => {
   }
 })
 ```
+
 - **Fix**:
+
 ```typescript
 const currentModal = modals[id]
 if (!currentModal) return
@@ -729,42 +782,52 @@ if ((currentModal.zIndex || 0) >= maxZIndex) return
 
 setModals(id, "zIndex", maxZIndex + 1)
 ```
+
 - **Verification**: Test clicking on background modal brings it to front
 
 #### 2.5 Refactor closeAllModals (Medium)
 
 - **Location**: `useModal.tsx:147-149`
 - **Current Code**:
+
 ```typescript
 const closeAllModals = () => {
   setModals({})
 }
 ```
+
 - **Fix**:
+
 ```typescript
 const closeAllModals = () => {
   setModals(reconcile({}))
 }
 ```
+
 - **Verification**: Test close all modals functionality
 
 #### 2.6 Update getModalState (Medium)
 
 - **Location**: `useModal.tsx:151`
 - **Current Code**:
+
 ```typescript
 const getModalState = (id: ModalId) => modals()[id]
 ```
+
 - **Fix**: With createStore, `modals` is now a direct object, not a function:
+
 ```typescript
 const getModalState = (id: ModalId) => modals[id]
 ```
+
 - **Verification**: Test that modal state is correctly retrieved
 
 #### 2.7 Update getMaxZIndex Helper (Medium)
 
 - **Location**: `useModal.tsx:66-71`
 - **Current Code**:
+
 ```typescript
 const getMaxZIndex = () => {
   const currentModals = modals()
@@ -773,7 +836,9 @@ const getMaxZIndex = () => {
     .reduce((max, current) => Math.max(max, current), 0)
 }
 ```
+
 - **Fix**: With createStore, access the store directly:
+
 ```typescript
 const getMaxZIndex = () => {
   return Object.values(modals)
@@ -781,19 +846,24 @@ const getMaxZIndex = () => {
     .reduce((max, current) => Math.max(max, current), 0)
 }
 ```
+
 - **Verification**: Test z-index calculation when opening multiple modals
 
 #### 2.8 Update For Each in JSX (Medium)
 
 - **Location**: `useModal.tsx:204`
 - **Current Code**:
+
 ```typescript
 <For each={Object.entries(modals())}>
 ```
+
 - **Fix**: With createStore, `modals` is now a direct object:
+
 ```typescript
 <For each={Object.entries(modals)}>
 ```
+
 - **Verification**: Test that all open modals render correctly
 
 ---
@@ -810,16 +880,21 @@ The two packages are **independent** and can be worked on in parallel by differe
 ## Import Changes Summary
 
 ### useConversationHistory.tsx
+
 Add to imports:
+
 ```typescript
 import { createStore, produce } from "solid-js/store"
 ```
 
 ### useModal.tsx
+
 Add to imports:
+
 ```typescript
 import { createStore, reconcile } from "solid-js/store"
 ```
+
 Remove `createSignal` from existing solid-js import if no longer used.
 
 ---
@@ -827,6 +902,7 @@ Remove `createSignal` from existing solid-js import if no longer used.
 ## Verification Checklist
 
 ### Package 1 (useConversationHistory.tsx)
+
 - [ ] `optimisticMessage()` returns correct type (`OptimisticMemory | null`)
 - [ ] New optimistic messages appear in chat feed
 - [ ] Streaming text appends correctly without duplication
@@ -841,6 +917,7 @@ Remove `createSignal` from existing solid-js import if no longer used.
 - [ ] Tool results display and tool calls auto-collapse
 
 ### Package 2 (useModal.tsx)
+
 - [ ] Modals open correctly with proper z-index
 - [ ] Modals close correctly (removed from DOM)
 - [ ] Clicking background modal brings it to front
@@ -848,6 +925,7 @@ Remove `createSignal` from existing solid-js import if no longer used.
 - [ ] Modal state is retrievable via getModalState
 
 ### Final Verification
+
 - [ ] All high fixes implemented
 - [ ] All medium fixes implemented
 - [ ] Lint passes: `bun lint`
@@ -859,10 +937,10 @@ Remove `createSignal` from existing solid-js import if no longer used.
 
 ## Risk Assessment
 
-| Fix | Risk Level | Notes |
-|-----|------------|-------|
+| Fix                           | Risk Level  | Notes                                                   |
+| ----------------------------- | ----------- | ------------------------------------------------------- |
 | Package 1 (optimisticMessage) | Medium-High | Core streaming functionality; thorough testing required |
-| Package 2 (modals) | Low-Medium | Less critical; modal system is simpler |
+| Package 2 (modals)            | Low-Medium  | Less critical; modal system is simpler                  |
 
 **Rollback Strategy**: Both changes are isolated to single files. If issues arise, revert the specific file to the previous commit.
 
@@ -880,39 +958,41 @@ _Plan created by Planner-ReactiveAlpha_
 
 ### Finding Status
 
-| Finding | Severity | Status | Notes |
-|---------|----------|--------|-------|
-| 1.1 Replace createSignal with createStore | 🔴 High | ✅ Fixed | `createStore` used with `{ current: OptimisticMemory | null }` wrapper; accessor properly returns `optimisticStore.current` |
-| 1.2 Refactor addOptimisticMessage | 🔴 High | ✅ Fixed | Uses `setOptimisticStore("current", newOptimisticMessage)` |
-| 1.3 Refactor updateOptimisticResponse | 🔴 High | ✅ Fixed | Uses `produce()` for in-place mutations |
-| 1.4 Refactor finalizeOptimisticMessage | 🔴 High | ✅ Fixed | Accesses `optimisticStore.current` directly; clears with `setOptimisticStore("current", null)` |
-| 1.5 Refactor setImagePartial | 🔴 High | ✅ Fixed | Uses `produce()` for in-place mutations |
-| 1.6 Refactor setImageCompleted | 🔴 High | ✅ Fixed | Uses `produce()` for in-place mutations |
-| 1.7 Refactor addToolCalls | 🔴 High | ✅ Fixed | Uses `produce()` for in-place mutations |
-| 1.8 Refactor addToolCallProgress | 🔴 High | ✅ Fixed | Uses `produce()` for in-place mutations |
-| 1.9 Refactor addToolCallCompleted | 🔴 High | ✅ Fixed | Uses `produce()` for in-place mutations |
-| 1.10 Refactor addReasoningContent | 🔴 High | ✅ Fixed | Uses `produce()` for in-place mutations |
-| 1.11 Refactor setReasoningComplete | 🔴 High | ✅ Fixed | Uses `produce()` for in-place mutations |
-| 1.12 Refactor addSeedMemories | 🔴 High | ✅ Fixed | Uses `produce()` for in-place mutations |
-| 1.13 Refactor addToolResult | 🔴 High | ✅ Fixed | Uses `produce()` for in-place mutations |
-| 2.1 Replace createSignal with createStore | 🟡 Medium | ✅ Fixed | `createStore` with proper type annotation |
-| 2.2 Refactor Modal Open Handler | 🟡 Medium | ✅ Fixed | Uses path-based `setModals(id, {...})` |
-| 2.3 Refactor Modal Close Handler | 🟡 Medium | ✅ Fixed | Uses `setModals(id, undefined)` |
-| 2.4 Refactor Bring to Front Handler | 🟡 Medium | ✅ Fixed | Accesses `modals[id]` directly; uses path-based `setModals(id, "zIndex", ...)` |
-| 2.5 Refactor closeAllModals | 🟡 Medium | ✅ Fixed | Uses `setModals(reconcile({}))` |
-| 2.6 Update getModalState | 🟡 Medium | ✅ Fixed | Accesses `modals[id]` directly (not as function) |
-| 2.7 Update getMaxZIndex Helper | 🟡 Medium | ✅ Fixed | Accesses `Object.values(modals)` directly |
-| 2.8 Update For Each in JSX | 🟡 Medium | ✅ Fixed | Uses `Object.entries(modals)` directly |
+| Finding                                   | Severity  | Status   | Notes                                                                                          |
+| ----------------------------------------- | --------- | -------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 1.1 Replace createSignal with createStore | 🔴 High   | ✅ Fixed | `createStore` used with `{ current: OptimisticMemory                                           | null }`wrapper; accessor properly returns`optimisticStore.current` |
+| 1.2 Refactor addOptimisticMessage         | 🔴 High   | ✅ Fixed | Uses `setOptimisticStore("current", newOptimisticMessage)`                                     |
+| 1.3 Refactor updateOptimisticResponse     | 🔴 High   | ✅ Fixed | Uses `produce()` for in-place mutations                                                        |
+| 1.4 Refactor finalizeOptimisticMessage    | 🔴 High   | ✅ Fixed | Accesses `optimisticStore.current` directly; clears with `setOptimisticStore("current", null)` |
+| 1.5 Refactor setImagePartial              | 🔴 High   | ✅ Fixed | Uses `produce()` for in-place mutations                                                        |
+| 1.6 Refactor setImageCompleted            | 🔴 High   | ✅ Fixed | Uses `produce()` for in-place mutations                                                        |
+| 1.7 Refactor addToolCalls                 | 🔴 High   | ✅ Fixed | Uses `produce()` for in-place mutations                                                        |
+| 1.8 Refactor addToolCallProgress          | 🔴 High   | ✅ Fixed | Uses `produce()` for in-place mutations                                                        |
+| 1.9 Refactor addToolCallCompleted         | 🔴 High   | ✅ Fixed | Uses `produce()` for in-place mutations                                                        |
+| 1.10 Refactor addReasoningContent         | 🔴 High   | ✅ Fixed | Uses `produce()` for in-place mutations                                                        |
+| 1.11 Refactor setReasoningComplete        | 🔴 High   | ✅ Fixed | Uses `produce()` for in-place mutations                                                        |
+| 1.12 Refactor addSeedMemories             | 🔴 High   | ✅ Fixed | Uses `produce()` for in-place mutations                                                        |
+| 1.13 Refactor addToolResult               | 🔴 High   | ✅ Fixed | Uses `produce()` for in-place mutations                                                        |
+| 2.1 Replace createSignal with createStore | 🟡 Medium | ✅ Fixed | `createStore` with proper type annotation                                                      |
+| 2.2 Refactor Modal Open Handler           | 🟡 Medium | ✅ Fixed | Uses path-based `setModals(id, {...})`                                                         |
+| 2.3 Refactor Modal Close Handler          | 🟡 Medium | ✅ Fixed | Uses `setModals(id, undefined)`                                                                |
+| 2.4 Refactor Bring to Front Handler       | 🟡 Medium | ✅ Fixed | Accesses `modals[id]` directly; uses path-based `setModals(id, "zIndex", ...)`                 |
+| 2.5 Refactor closeAllModals               | 🟡 Medium | ✅ Fixed | Uses `setModals(reconcile({}))`                                                                |
+| 2.6 Update getModalState                  | 🟡 Medium | ✅ Fixed | Accesses `modals[id]` directly (not as function)                                               |
+| 2.7 Update getMaxZIndex Helper            | 🟡 Medium | ✅ Fixed | Accesses `Object.values(modals)` directly                                                      |
+| 2.8 Update For Each in JSX                | 🟡 Medium | ✅ Fixed | Uses `Object.entries(modals)` directly                                                         |
 
 ### Verification Summary
 
 **useConversationHistory.tsx**:
+
 - ✅ Signal replaced with `createStore` (lines 94-96)
 - ✅ All 13 setter calls refactored to use `produce()` or path-based updates
 - ✅ `optimisticMessage()` returns correct type `OptimisticMemory | null` (line 99)
 - ✅ Import includes `createStore, produce` from "solid-js/store" (line 17)
 
 **useModal.tsx**:
+
 - ✅ Signal replaced with `createStore` (lines 45-47)
 - ✅ All setters using path-based updates (`setModals(id, ...)`, `setModals(id, "zIndex", ...)`)
 - ✅ `modals` accessed directly as store object, not as function

@@ -167,7 +167,7 @@ export default defineConfig({
   build: {
     outDir: "build",
     sourcemap: false,
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
       },
@@ -178,15 +178,10 @@ export default defineConfig({
     },
     chunkSizeWarningLimit: 1100,
   },
-  esbuild: {
-    loader: "tsx",
-    include: /src\/.*\.[jt]sx?$/,
-    exclude: [],
-  },
   optimizeDeps: {
-    // Exclude packages with JSX that need Solid's transform (not esbuild's React transform)
+    // Exclude packages with JSX that need Solid's transform
     exclude: ["@solidjs/router", "@kobalte/core"],
-    // Include CommonJS packages that need ESM conversion (used by solid-markdown)
+    // Include CommonJS packages that need ESM conversion
     include: [
       "debug",
       "extend",

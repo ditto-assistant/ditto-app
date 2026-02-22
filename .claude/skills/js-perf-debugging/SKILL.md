@@ -29,12 +29,12 @@ A comprehensive toolkit for diagnosing and fixing performance issues in JavaScri
 
 ## Key Metrics to Target
 
-| Metric | Good | Source |
-|--------|------|--------|
-| FCP (First Contentful Paint) | <500ms | Performance API |
-| Main bundle size | <600KB | Build output |
-| API call deduplication | 1 call per endpoint | Network tab |
-| Memory baseline | Stable, no leaks | DevTools Memory |
+| Metric                       | Good                | Source          |
+| ---------------------------- | ------------------- | --------------- |
+| FCP (First Contentful Paint) | <500ms              | Performance API |
+| Main bundle size             | <600KB              | Build output    |
+| API call deduplication       | 1 call per endpoint | Network tab     |
+| Memory baseline              | Stable, no leaks    | DevTools Memory |
 
 ## Proven Results from This Codebase
 

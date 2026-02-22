@@ -64,6 +64,7 @@ resizeObserver = new ResizeObserver((entries) => {
 ### Auto-Scroll Removal
 
 Removed all automatic scroll-to-bottom behaviors:
+
 - Image load auto-scroll
 - Keyboard appear auto-scroll
 - Stream completion auto-scroll
@@ -72,6 +73,7 @@ Removed all automatic scroll-to-bottom behaviors:
 - Aggressive follow-up scroll checks
 
 The only remaining scroll actions:
+
 1. Initial page load (scrolls to bottom once)
 2. User clicks follow button (manual)
 3. New message anchor (scrolls user message to top)
@@ -136,13 +138,13 @@ Also updated the base Textarea component with inline touch scrolling styles.
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Remove all auto-scroll | User requested full manual control; auto-scroll was fighting with the new anchoring behavior |
-| Use ResizeObserver | Most reliable way to track element size changes during streaming |
-| Spacer div vs padding | Div is more explicit and easier to debug; can be inspected in DevTools |
-| Keep initial load scroll | Starting at bottom of conversation is expected behavior for chat apps |
-| `!important` only for Android PWA | Needed to override inherited touch-action; scoped to specific platform class |
+| Decision                          | Rationale                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| Remove all auto-scroll            | User requested full manual control; auto-scroll was fighting with the new anchoring behavior |
+| Use ResizeObserver                | Most reliable way to track element size changes during streaming                             |
+| Spacer div vs padding             | Div is more explicit and easier to debug; can be inspected in DevTools                       |
+| Keep initial load scroll          | Starting at bottom of conversation is expected behavior for chat apps                        |
+| `!important` only for Android PWA | Needed to override inherited touch-action; scoped to specific platform class                 |
 
 [back to top](#table-of-contents)
 
@@ -152,12 +154,12 @@ Also updated the base Textarea component with inline touch scrolling styles.
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Initial scroll-to-top | Added `scrollToUserMessage` function and anchor signal | Scroll didn't work - no space to scroll into |
-| 2 | Dynamic spacer | Added spacer div with ResizeObserver | Scroll anchoring works correctly |
-| 3 | Warning fixes | Moved RAF to createEffect inside Show | Warnings resolved |
-| 4 | Auto-scroll removal | Stripped all auto-scroll logic | User has full manual control |
+| Iteration | Focus                 | Changes                                                | Result                                       |
+| --------- | --------------------- | ------------------------------------------------------ | -------------------------------------------- |
+| 1         | Initial scroll-to-top | Added `scrollToUserMessage` function and anchor signal | Scroll didn't work - no space to scroll into |
+| 2         | Dynamic spacer        | Added spacer div with ResizeObserver                   | Scroll anchoring works correctly             |
+| 3         | Warning fixes         | Moved RAF to createEffect inside Show                  | Warnings resolved                            |
+| 4         | Auto-scroll removal   | Stripped all auto-scroll logic                         | User has full manual control                 |
 
 ### Manual Testing Performed
 

@@ -66,16 +66,16 @@ div.@w-sm/main (SCROLL CONTAINER)
 
 ### Key CSS Properties
 
-| Element | Property | Value | Purpose |
-|---------|----------|-------|---------|
-| Scroll container | `overflow-y` | `auto` | Enable scrolling |
-| Scroll container | `overflow-anchor` | `auto` | Browser CSS scroll anchoring (default) |
-| Scroll container | `scroll-snap-type` | `none` | NOT using CSS scroll-snap |
-| Message list | `padding-bottom` | `100px` (`pb-25`) | Space at bottom of messages |
-| Composer | `position` | `sticky` | Stays at viewport bottom |
-| Composer | `bottom` | `0` | Anchored to bottom |
-| Messages container | `-mb-(--composer-overlap-px)` | `-28px` | Overlaps with composer |
-| 1px anchors | `pointer-events-none` | - | Invisible anchor points |
+| Element            | Property                      | Value             | Purpose                                |
+| ------------------ | ----------------------------- | ----------------- | -------------------------------------- |
+| Scroll container   | `overflow-y`                  | `auto`            | Enable scrolling                       |
+| Scroll container   | `overflow-anchor`             | `auto`            | Browser CSS scroll anchoring (default) |
+| Scroll container   | `scroll-snap-type`            | `none`            | NOT using CSS scroll-snap              |
+| Message list       | `padding-bottom`              | `100px` (`pb-25`) | Space at bottom of messages            |
+| Composer           | `position`                    | `sticky`          | Stays at viewport bottom               |
+| Composer           | `bottom`                      | `0`               | Anchored to bottom                     |
+| Messages container | `-mb-(--composer-overlap-px)` | `-28px`           | Overlaps with composer                 |
+| 1px anchors        | `pointer-events-none`         | -                 | Invisible anchor points                |
 
 ### JavaScript Scroll Behavior
 
@@ -86,6 +86,7 @@ div.@w-sm/main (SCROLL CONTAINER)
 - **0 `scrollTop` setter calls** detected during streaming
 
 Instead, ChatGPT relies on:
+
 1. **Browser's native CSS scroll anchoring** (`overflow-anchor: auto`)
 2. **Flexbox layout** with `flex-grow: 1` on messages area
 3. **Sticky positioning** for the composer
@@ -93,11 +94,13 @@ Instead, ChatGPT relies on:
 ### Scroll Anchoring Behavior
 
 The browser's native `overflow-anchor: auto` works as follows:
+
 1. Browser picks an "anchor node" - typically the first visible element in the scroll container
 2. When content is added (streaming), the browser adjusts `scrollTop` to keep the anchor node in the same viewport position
 3. This happens automatically without JavaScript
 
 **During streaming**:
+
 - Content grows at the bottom
 - Browser adjusts scroll position to keep visible content stable
 - New content appears at the bottom, pushing scroll position down
@@ -108,12 +111,12 @@ The browser's native `overflow-anchor: auto` works as follows:
 
 Test performed with a ~150 word user message:
 
-| Timing | User Message Visibility |
-|--------|------------------------|
-| Just sent | Fully visible |
-| During streaming (early) | Partially visible at top |
-| During streaming (late) | 0% visible (fully scrolled off) |
-| After completion | 0% visible (at scroll bottom) |
+| Timing                   | User Message Visibility         |
+| ------------------------ | ------------------------------- |
+| Just sent                | Fully visible                   |
+| During streaming (early) | Partially visible at top        |
+| During streaming (late)  | 0% visible (fully scrolled off) |
+| After completion         | 0% visible (at scroll bottom)   |
 
 **ChatGPT does NOT try to keep the user message visible.** They prioritize showing the streaming response.
 
@@ -132,19 +135,20 @@ These appear to be measurement/anchor points for scroll calculations, but furthe
 ### Mutation Analysis
 
 During a single streaming response, observed:
+
 - **675+ DOM mutations** (childList changes)
 - **28 scroll events** (fired by browser, not JS)
 - Mutations target: `DIV.markdown`, `TD`, `DIV.sr-only`, etc.
 
 ### Comparison: ChatGPT vs Our Implementation
 
-| Aspect | ChatGPT | Our Implementation |
-|--------|---------|-------------------|
-| Scroll method | CSS `overflow-anchor: auto` (browser native) | JavaScript + spacer |
-| User message anchoring | None (scrolls off) | Bottom at viewport top (16px padding) |
-| Spacer | None | Dynamic spacer that shrinks with ResizeObserver |
-| Composer | `position: sticky; bottom: 0` | Fixed at bottom |
-| JS scroll calls | 0 | `scrollTop` manipulation |
+| Aspect                 | ChatGPT                                      | Our Implementation                              |
+| ---------------------- | -------------------------------------------- | ----------------------------------------------- |
+| Scroll method          | CSS `overflow-anchor: auto` (browser native) | JavaScript + spacer                             |
+| User message anchoring | None (scrolls off)                           | Bottom at viewport top (16px padding)           |
+| Spacer                 | None                                         | Dynamic spacer that shrinks with ResizeObserver |
+| Composer               | `position: sticky; bottom: 0`                | Fixed at bottom                                 |
+| JS scroll calls        | 0                                            | `scrollTop` manipulation                        |
 
 ### Implications for Our Implementation
 
@@ -220,7 +224,7 @@ The spacer div lives outside the `<Show when={optimisticMessage()}>` block to su
 const [persistentSpacerHeight, setPersistentSpacerHeight] = createSignal(0)
 let persistentSpacerRef: HTMLDivElement | undefined
 let initialSpacerHeightRef = 0
-let spacerCreatedForMessageId: string | null = null  // NEW: prevents duplicate creation
+let spacerCreatedForMessageId: string | null = null // NEW: prevents duplicate creation
 ```
 
 ### Message ID Deduplication Fix
@@ -270,7 +274,10 @@ const spacerHeight = deficit + baseSpacerHeight
 resizeObserver = new ResizeObserver((entries) => {
   for (const entry of entries) {
     const assistantHeight = entry.contentRect.height
-    const newSpacerHeight = Math.max(0, initialSpacerHeightRef - assistantHeight)
+    const newSpacerHeight = Math.max(
+      0,
+      initialSpacerHeightRef - assistantHeight
+    )
 
     if (persistentSpacerRef) {
       persistentSpacerRef.setAttribute(
@@ -302,6 +309,7 @@ resizeObserver.observe(assistantMessageRef)
 ### Challenge 1: Spacer Recreation Loop (HMR-related)
 
 **Problem**: During development, the spacer was being recreated multiple times in a loop:
+
 1. "Streaming complete" fires
 2. Spacer animates to 0
 3. Component re-renders (due to Vite HMR)
@@ -317,6 +325,7 @@ resizeObserver.observe(assistantMessageRef)
 **Problem**: Console logs showed `spacerActualHeight: 0` intermittently, causing the scroll anchoring to fail because we couldn't scroll far enough (`clamped: true`).
 
 **Debug Process**:
+
 1. Added extensive logging to track ref existence and setAttribute timing
 2. Discovered the issue was NOT with the ref or setAttribute
 3. Found that `hasScrolledInitially` was scoped to the Show block's render function
@@ -324,8 +333,9 @@ resizeObserver.observe(assistantMessageRef)
 5. This caused the spacer creation effect to run multiple times for the same message
 
 **Solution**: Track spacer creation by message ID at the component level (outside the Show block scope):
+
 ```typescript
-let spacerCreatedForMessageId: string | null = null  // At component level
+let spacerCreatedForMessageId: string | null = null // At component level
 ```
 
 ### Challenge 3: Verifying Scroll Position Visually
@@ -333,6 +343,7 @@ let spacerCreatedForMessageId: string | null = null  // At component level
 **Problem**: Screenshots taken after response completion showed the entire user message visible, making it seem like the anchoring wasn't working.
 
 **Debug Process**:
+
 1. Added `getBoundingClientRect()` logging to see actual element positions
 2. Discovered `elementBottomInContainer: 15.953125` - the math was correct!
 3. The user message bottom WAS at ~16px from container top
@@ -347,6 +358,7 @@ let spacerCreatedForMessageId: string | null = null  // At component level
 **Problem**: Initial scroll position calculations used `offsetTop` traversal, which is relative to `offsetParent` and can be tricky with nested positioned containers.
 
 **Debug Process**:
+
 1. Added `getBoundingClientRect()` logging which gives viewport-relative coordinates
 2. Confirmed the calculations were correct
 3. The math: `targetBottom - SCROLL_TOP_PADDING` correctly positions element bottom at 16px from viewport top
@@ -358,6 +370,7 @@ let spacerCreatedForMessageId: string | null = null  // At component level
 **Problem**: SolidJS signal updates are asynchronous, which doesn't work for scroll calculations that need the DOM updated immediately.
 
 **Solution**: Use `setAttribute("style", ...)` for synchronous DOM updates:
+
 ```typescript
 persistentSpacerRef.setAttribute(
   "style",
@@ -373,14 +386,14 @@ void persistentSpacerRef.offsetHeight
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Spacer lives outside `<Show>` block | Survives optimistic-to-server message transition |
-| Use `setAttribute` instead of signals for spacer height | Synchronous DOM updates needed for scroll calculations |
-| Track spacer by message ID at component level | Prevents duplicate creation on Show block re-renders |
-| 16px padding (SCROLL_TOP_PADDING) | Small buffer prevents user message from being completely invisible |
-| ResizeObserver for spacer shrinking | More reliable than polling or effect-based approaches |
-| 300ms CSS transition on spacer | Smooth animation, matches reduced-motion preference |
+| Decision                                                | Rationale                                                          |
+| ------------------------------------------------------- | ------------------------------------------------------------------ |
+| Spacer lives outside `<Show>` block                     | Survives optimistic-to-server message transition                   |
+| Use `setAttribute` instead of signals for spacer height | Synchronous DOM updates needed for scroll calculations             |
+| Track spacer by message ID at component level           | Prevents duplicate creation on Show block re-renders               |
+| 16px padding (SCROLL_TOP_PADDING)                       | Small buffer prevents user message from being completely invisible |
+| ResizeObserver for spacer shrinking                     | More reliable than polling or effect-based approaches              |
+| 300ms CSS transition on spacer                          | Smooth animation, matches reduced-motion preference                |
 
 [back to top](#table-of-contents)
 
@@ -399,15 +412,15 @@ void persistentSpacerRef.offsetHeight
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Initial implementation | Spacer + scroll anchoring | User message showing (not cut off) |
-| 2 | Debug scroll position | Added extensive logging | Discovered measurements were correct |
-| 3 | Debug HMR issues | Tried module-level variables | Still seeing loops (HMR artifact) |
-| 4 | Hard refresh testing | Cmd+Shift+R between tests | Confirmed HMR was the issue |
-| 5 | Fix intermittent spacerActualHeight: 0 | Added message ID deduplication | Fixed duplicate spacer creation |
-| 6 | Final verification | Element position logging with getBoundingClientRect | Confirmed correct behavior |
-| 7 | Cleanup | Removed all debug console.log statements | Clean production code |
+| Iteration | Focus                                  | Changes                                             | Result                               |
+| --------- | -------------------------------------- | --------------------------------------------------- | ------------------------------------ |
+| 1         | Initial implementation                 | Spacer + scroll anchoring                           | User message showing (not cut off)   |
+| 2         | Debug scroll position                  | Added extensive logging                             | Discovered measurements were correct |
+| 3         | Debug HMR issues                       | Tried module-level variables                        | Still seeing loops (HMR artifact)    |
+| 4         | Hard refresh testing                   | Cmd+Shift+R between tests                           | Confirmed HMR was the issue          |
+| 5         | Fix intermittent spacerActualHeight: 0 | Added message ID deduplication                      | Fixed duplicate spacer creation      |
+| 6         | Final verification                     | Element position logging with getBoundingClientRect | Confirmed correct behavior           |
+| 7         | Cleanup                                | Removed all debug console.log statements            | Clean production code                |
 
 ### Testing Methodology for Chrome-Based Testing
 

@@ -20,9 +20,11 @@ The codebase is remarkably clean with minimal commented-out code. I found only a
 ### High Priority (Dead Code - Remove)
 
 #### 1. SendMessage.tsx - Commented Imports and Hook Calls
+
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/components/SendMessage.tsx:38-39, 68-69, 130-133, 498-500`
 
 **Commented Code**:
+
 ```typescript
 // Line 38-39:
 // Backend now fetches personality - see backend/pkg/api/v2/chatv2.go
@@ -33,15 +35,15 @@ The codebase is remarkably clean with minimal commented-out code. I found only a
 // import { createMemoryStats, stringifyTopSubjects } from "@/hooks/useMemoryStats"
 
 // Line 130-133:
-  // Backend now fetches top subjects - see backend/pkg/api/v2/chatv2.go
-  // const memoryStats = createMemoryStats()
-  // Backend now fetches personality - see backend/pkg/api/v2/chatv2.go
-  // const personality = usePersonalityAssessments(() => authUser()?.uid)
+// Backend now fetches top subjects - see backend/pkg/api/v2/chatv2.go
+// const memoryStats = createMemoryStats()
+// Backend now fetches personality - see backend/pkg/api/v2/chatv2.go
+// const personality = usePersonalityAssessments(() => authUser()?.uid)
 
 // Line 498-500:
-        // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
-        // personalitySummary: personality.personalitySummary,
-        // memoryStats: stringifyTopSubjects(memoryStats.topSubjects),
+// Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
+// personalitySummary: personality.personalitySummary,
+// memoryStats: stringifyTopSubjects(memoryStats.topSubjects),
 ```
 
 **Assessment**: These are clearly dead code from a recent refactor where personality and memory stats fetching was moved to the backend. The explanatory comments are helpful but the actual import/variable declarations should be removed. The comments documenting "why" are valuable and could remain, but the actual code lines should go.
@@ -49,9 +51,11 @@ The codebase is remarkably clean with minimal commented-out code. I found only a
 ---
 
 #### 2. firebaseConfig.ts - Debug Mode Override
+
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/firebaseConfig.ts:2`
 
 **Commented Code**:
+
 ```typescript
 const MODE = import.meta.env.MODE
 // const MODE = "staging"
@@ -64,9 +68,11 @@ const MODE = import.meta.env.MODE
 ### Medium Priority (Review - Likely Dead Code)
 
 #### 3. MemoriesNetworkGraph.tsx - Removed Section Comment
+
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/MemoriesNetworkGraph.tsx:1616`
 
 **Commented Code**:
+
 ```tsx
 /* Connected Memory Pairs section removed */
 ```
@@ -78,9 +84,11 @@ const MODE = import.meta.env.MODE
 ### Info (Intentional - Keep)
 
 #### 4. PersonalityAssessmentOverlay.test.tsx - Documentation Tests
+
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.test.tsx:211-240`
 
 **Commented Code**:
+
 ```typescript
 // This pattern LOOKS like it should work but doesn't provide fine-grained reactivity:
 //
@@ -105,9 +113,11 @@ const MODE = import.meta.env.MODE
 ---
 
 #### 5. ChatMessage.tsx - Migration TODO
+
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/components/chat-message/ChatMessage.tsx:201`
 
 **Commented Code**:
+
 ```typescript
 // legacy support, todo remove this once we've migrated all messages
 textToCopy = props.content
@@ -121,24 +131,24 @@ textToCopy = props.content
 
 The following are NOT dead code but proper documentation comments:
 
-- **fetch-event-source/*.ts**: Library code with inline documentation explaining SSE parsing logic
+- **fetch-event-source/\*.ts**: Library code with inline documentation explaining SSE parsing logic
 - **lib/prefetchQueries.ts**: Comments documenting which modals use which prefetched queries
 - **api/LLM.ts**: Comments documenting the backend event format for each event type
-- **Various *.tsx files**: JSDoc comments, SolidJS reactivity notes, and architectural decisions
+- **Various \*.tsx files**: JSDoc comments, SolidJS reactivity notes, and architectural decisions
 
 ---
 
 ## Summary Table
 
-| File | Lines | Type | Priority | Description |
-|------|-------|------|----------|-------------|
-| SendMessage.tsx | 38-39, 68-69 | Commented imports | High | Unused imports after backend refactor |
-| SendMessage.tsx | 130-133 | Commented variables | High | Unused hook calls after backend refactor |
-| SendMessage.tsx | 498-500 | Commented object props | High | Unused prompt options after backend refactor |
-| firebaseConfig.ts | 2 | Debug override | High | Staging mode toggle - should use env vars |
-| MemoriesNetworkGraph.tsx | 1616 | Removal marker | Medium | Empty comment marking removed section |
-| PersonalityAssessmentOverlay.test.tsx | 211-240 | Documentation | Info | Intentional - documents anti-patterns |
-| ChatMessage.tsx | 201 | Migration TODO | Info | Active code with TODO comment |
+| File                                  | Lines        | Type                   | Priority | Description                                  |
+| ------------------------------------- | ------------ | ---------------------- | -------- | -------------------------------------------- |
+| SendMessage.tsx                       | 38-39, 68-69 | Commented imports      | High     | Unused imports after backend refactor        |
+| SendMessage.tsx                       | 130-133      | Commented variables    | High     | Unused hook calls after backend refactor     |
+| SendMessage.tsx                       | 498-500      | Commented object props | High     | Unused prompt options after backend refactor |
+| firebaseConfig.ts                     | 2            | Debug override         | High     | Staging mode toggle - should use env vars    |
+| MemoriesNetworkGraph.tsx              | 1616         | Removal marker         | Medium   | Empty comment marking removed section        |
+| PersonalityAssessmentOverlay.test.tsx | 211-240      | Documentation          | Info     | Intentional - documents anti-patterns        |
+| ChatMessage.tsx                       | 201          | Migration TODO         | Info     | Active code with TODO comment                |
 
 ---
 
@@ -157,6 +167,7 @@ The following are NOT dead code but proper documentation comments:
 ## Overall Assessment
 
 The codebase demonstrates good hygiene around commented code. The few instances found are:
+
 - Recent refactor artifacts (SendMessage.tsx) that need cleanup
 - A development convenience that should be removed (firebaseConfig.ts)
 - One stale removal marker (MemoriesNetworkGraph.tsx)

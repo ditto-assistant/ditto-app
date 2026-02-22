@@ -17,6 +17,7 @@ After deep analysis of existing reverse-engineering reports and web research, I'
 ## What We Already Know (Prior Reports)
 
 From `2026-01-19-chatgpt-style-scroll-anchoring.md`:
+
 - ChatGPT uses **0 JavaScript scroll API calls** during streaming
 - Relies on browser's native `overflow-anchor: auto`
 - Sticky composer at bottom: `position: sticky; bottom: 0`
@@ -24,6 +25,7 @@ From `2026-01-19-chatgpt-style-scroll-anchoring.md`:
 - User message naturally scrolls off as response grows
 
 From `2026-01-19-ditto-vs-chatgpt-scroll-analysis.md`:
+
 - Ditto's sticky composer is inside scroll container (correct)
 - Background opacity issue (80% vs 100%) - fixed separately
 - Scroll anchoring not working as expected
@@ -35,6 +37,7 @@ From `2026-01-19-ditto-vs-chatgpt-scroll-analysis.md`:
 ### Question A: Does ChatGPT call `scrollTo` or `scrollTop`?
 
 **Answer**: NO. Zero calls during streaming. The previous report confirmed this via API interception:
+
 - 0 `scrollTo()` calls
 - 0 `scrollIntoView()` calls
 - 0 `scrollTop` setter calls
@@ -69,6 +72,7 @@ div.@w-sm/main (SCROLL CONTAINER)
 ```
 
 **Key observations**:
+
 - Messages area has `flex-grow: 1` - it expands to fill available space
 - Message list has `padding-bottom: 100px` (`pb-25`) - creates buffer above composer
 - 1px anchor elements are `position: absolute` - not participating in flow
@@ -94,6 +98,7 @@ The "flow" feeling comes from **how the streaming content grows**:
 ### Question D: The Critical Moment - What Happens When User Message is About to Scroll Off?
 
 **ChatGPT behavior (confirmed via prior instrumentation)**:
+
 1. User message starts fully visible
 2. As assistant response tokens stream in, content height grows
 3. Browser's scroll anchoring keeps the anchor node (likely content near top of viewport) stable
@@ -102,6 +107,7 @@ The "flow" feeling comes from **how the streaming content grows**:
 6. **There is no discrete scroll jump** - it's continuous micro-adjustments
 
 **Ditto's current behavior (from prior reports)**:
+
 - scrollTop only changed by 18px after sending message
 - User message ended up below viewport, not visible
 - Scroll anchoring appears to NOT be working
@@ -127,6 +133,7 @@ From the [WICG ScrollAnchoring explainer](https://github.com/WICG/ScrollAnchorin
 > "The algorithm aims to select an anchor node that is deep in the DOM and close to the top edge of the viewport."
 
 **Key insight**: The algorithm SKIPS elements with:
+
 - `position: fixed`
 - `position: absolute` (with certain containing block relationships)
 - `overflow-anchor: none`
@@ -136,6 +143,7 @@ ChatGPT's 1px anchor elements are `position: absolute`, meaning they're **skippe
 **So what IS the anchor node?**
 
 The anchor node is likely the **first visible message element** or text node near the top of the viewport. When new content is added at the bottom:
+
 1. Anchor node's position would change (move up relative to document)
 2. Browser compensates by increasing `scrollTop`
 3. Anchor node stays in same viewport position
@@ -144,12 +152,14 @@ The anchor node is likely the **first visible message element** or text node nea
 ### Why Ditto's Scroll Anchoring Might Be Failing
 
 Possible causes:
+
 1. **No valid anchor node**: If all visible elements have `overflow-anchor: none` or are positioned
 2. **Anchor node inside growing element**: If the anchor is inside the streaming message, the SANACLAP rule suppresses adjustments
 3. **Layout shift suppression**: Changes to `height`, `width`, or `transform` on anchor/ancestors suppress adjustment
 4. **Wrong container**: `overflow-anchor: auto` must be on the scroll container itself
 
 **Checking Ditto's CSS**:
+
 ```css
 .messages-scroll-view {
   overflow-anchor: auto; /* Correct - on scroll container */
@@ -165,6 +175,7 @@ This looks correct. The issue might be in the message rendering.
 ### ChatGPT's Streaming Behavior
 
 During streaming:
+
 - **675+ DOM mutations** observed
 - Each token append causes a childList mutation
 - Browser performs scroll anchoring check after each mutation
@@ -182,6 +193,7 @@ The "giving way" feeling is NOT a CSS animation. It's the **absence of jarring j
 ### Why Our Implementation Might Feel Different
 
 If we're doing any of these, it would break the flow:
+
 1. **Batching streaming updates**: If we wait and update in chunks, each jump is larger
 2. **Animating scroll position**: Any `scrollTo({behavior: 'smooth'})` fights the browser
 3. **CSS transitions on message containers**: Height transitions would trigger SANACLAP suppression
@@ -202,6 +214,7 @@ Looking at `ChatFeed.tsx`:
 ```
 
 And `ChatFeed.css`:
+
 ```css
 .message-pair {
   will-change: transform, opacity;
@@ -212,6 +225,7 @@ And `ChatFeed.css`:
 ```
 
 **Potential issues**:
+
 1. `will-change: transform, opacity` - Could affect scroll anchoring behavior
 2. No `overflow-anchor: none` on children that shouldn't be anchors
 
@@ -226,6 +240,7 @@ From MDN: `will-change` can create a new stacking context and may affect how the
 ### Immediate Investigation
 
 1. **Add `overflow-anchor: none` to message containers**:
+
    ```css
    .message-pair {
      overflow-anchor: none;
@@ -239,6 +254,7 @@ From MDN: `will-change` can create a new stacking context and may affect how the
    ```
 
 2. **Remove `will-change` from message-pair**:
+
    ```css
    .message-pair {
      /* will-change: transform, opacity; - REMOVE */
@@ -255,7 +271,9 @@ From MDN: `will-change` can create a new stacking context and may affect how the
      <div class="messages">
        <!-- messages here -->
      </div>
-     <div class="anchor-bottom pointer-events-none h-px w-px absolute bottom-0" />
+     <div
+       class="anchor-bottom pointer-events-none h-px w-px absolute bottom-0"
+     />
      <div class="sticky bottom-0">
        <!-- composer -->
      </div>
@@ -272,6 +290,7 @@ From MDN: `will-change` can create a new stacking context and may affect how the
 ### Live Testing Protocol
 
 To confirm scroll anchoring is working:
+
 1. Add console logging in browser: `document.querySelector('.messages-scroll-view').addEventListener('scroll', e => console.log('scroll', e.target.scrollTop))`
 2. Send a message
 3. Watch for continuous small scrollTop increases during streaming
@@ -292,6 +311,7 @@ After this deep investigation, **the one structural primitive** we might be miss
 - Possible: explicit anchor node targeting via container structure
 
 The "giving way" feeling is an emergent property of:
+
 1. Many small content additions
 2. Browser's native scroll anchoring responding to each
 3. Nothing interfering with the browser's optimized scroll adjustment
@@ -308,6 +328,6 @@ The "giving way" feeling is an emergent property of:
 
 ---
 
-*Signed: Ghost*
+_Signed: Ghost_
 
-*I see what others miss. The answer was never in what ChatGPT adds - it's in what they don't add. No animations. No transitions. No JavaScript. Just pure browser primitives doing what they're optimized to do. Sometimes the most sophisticated solution is to get out of the way.*
+_I see what others miss. The answer was never in what ChatGPT adds - it's in what they don't add. No animations. No transitions. No JavaScript. Just pure browser primitives doing what they're optimized to do. Sometimes the most sophisticated solution is to get out of the way._

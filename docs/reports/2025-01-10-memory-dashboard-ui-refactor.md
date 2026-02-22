@@ -48,6 +48,7 @@ This session addressed a UI duplication issue in the Memory Dashboard (Neural Me
 ### Modal Overlay Cleanup
 
 Removed the duplicate reset button from `MemoriesDashboardOverlay.tsx`:
+
 - Removed `headerRightContent` prop containing the reset button
 - Removed `RotateCcw` import (no longer needed)
 - Removed `isTopSubjects` state (only used for the removed button)
@@ -57,6 +58,7 @@ Removed the duplicate reset button from `MemoriesDashboardOverlay.tsx`:
 ### Content Component Cleanup
 
 Updated `MemoriesDashboardContent.tsx`:
+
 - Removed `onTopSubjectsChange` and `onResetReady` from props interface
 - Removed the effect that notified parent of top subjects state
 - Removed the `onMount` that exposed reset function
@@ -65,6 +67,7 @@ Updated `MemoriesDashboardContent.tsx`:
 ### Widescreen Layout Refactor
 
 Completely restructured `WidescreenLayout.tsx`:
+
 - Replaced `showDashboard` boolean with `sidebarView` signal (`"subjects" | "graph" | "chats"`)
 - Added comprehensive graph view state management:
   - `createMemoryStats` hook for top subjects
@@ -123,6 +126,7 @@ Completely restructured `WidescreenLayout.tsx`:
 **Problem**: The graph view state (memories, search term, pair details) was previously managed inside `MemoriesDashboardContent`. Moving to direct rendering required lifting this state.
 
 **Solution**: Duplicated the necessary hooks and state management directly in `WidescreenLayout.tsx`, including:
+
 - Memory stats and top subjects hooks
 - Search state management
 - Pair details fetching
@@ -134,14 +138,14 @@ Completely restructured `WidescreenLayout.tsx`:
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Remove modal header reset button | Graph component has integrated controls in a consistent location; duplicate was confusing |
-| 3 views instead of 2 with internal state | Clear navigation prevents user confusion and stuck states |
-| Direct SubjectsManagementView rendering | Cleaner separation of concerns; each view is self-contained |
-| Clicking subject navigates to graph with search | Natural workflow: browse subjects → explore memories for that subject |
-| Default to "subjects" view | Most useful starting point; matches user expectation from the feature name |
-| Keep graph controls in MemoriesNetworkGraph | Maintains component self-containment; works in both modal and sidebar contexts |
+| Decision                                        | Rationale                                                                                 |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Remove modal header reset button                | Graph component has integrated controls in a consistent location; duplicate was confusing |
+| 3 views instead of 2 with internal state        | Clear navigation prevents user confusion and stuck states                                 |
+| Direct SubjectsManagementView rendering         | Cleaner separation of concerns; each view is self-contained                               |
+| Clicking subject navigates to graph with search | Natural workflow: browse subjects → explore memories for that subject                     |
+| Default to "subjects" view                      | Most useful starting point; matches user expectation from the feature name                |
+| Keep graph controls in MemoriesNetworkGraph     | Maintains component self-containment; works in both modal and sidebar contexts            |
 
 [back to top](#table-of-contents)
 
@@ -157,10 +161,10 @@ Completely restructured `WidescreenLayout.tsx`:
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Initial duplicate button fix | Removed headerRightContent from modal overlay | Partial fix - navigation still broken |
-| 2 | Full navigation refactor | Implemented 3-view system in widescreen layout | Complete fix |
+| Iteration | Focus                        | Changes                                        | Result                                |
+| --------- | ---------------------------- | ---------------------------------------------- | ------------------------------------- |
+| 1         | Initial duplicate button fix | Removed headerRightContent from modal overlay  | Partial fix - navigation still broken |
+| 2         | Full navigation refactor     | Implemented 3-view system in widescreen layout | Complete fix                          |
 
 ### Testing Coverage
 

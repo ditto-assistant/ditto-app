@@ -24,6 +24,7 @@
 This session focused on comprehensive loading state improvements across the HeyDitto frontend application. The work began with fixing a sidebar toggle scroll state bug and evolved into a full audit and implementation of loading state best practices across the codebase.
 
 Key achievements include:
+
 - Fixed scroll position preservation when toggling the widescreen sidebar via the TopBar brain button
 - Created smart responsive AppSkeleton that adapts to widescreen vs mobile layouts
 - Conducted comprehensive 5-agent audit of loading states across the entire app
@@ -64,7 +65,8 @@ const withScrollPreservation = (action: () => void) => {
   const scrollContainer = document.querySelector(".messages-scroll-view")
   let scrollRatio = 0
   if (scrollContainer) {
-    const maxScroll = scrollContainer.scrollHeight - scrollContainer.clientHeight
+    const maxScroll =
+      scrollContainer.scrollHeight - scrollContainer.clientHeight
     scrollRatio = maxScroll > 0 ? scrollContainer.scrollTop / maxScroll : 0
   }
 
@@ -121,14 +123,14 @@ function LazyShow<T extends Component>(props: {
 
 ### Hooks staleTime Configuration
 
-| Hook | staleTime | Additional Config |
-|------|-----------|-------------------|
-| useUser | 10 minutes | - |
-| useConversationHistory | 5 minutes | - |
-| useTermsOfService (TOS doc) | 24 hours | Immutable content |
-| useTermsOfService (status) | - | refetchOnWindowFocus: false, refetchOnReconnect: false |
-| usePersonalitySyncStatus | - | refetchOnMount: false, refetchOnWindowFocus: false |
-| useAuthToken | - | suspense: false |
+| Hook                        | staleTime  | Additional Config                                      |
+| --------------------------- | ---------- | ------------------------------------------------------ |
+| useUser                     | 10 minutes | -                                                      |
+| useConversationHistory      | 5 minutes  | -                                                      |
+| useTermsOfService (TOS doc) | 24 hours   | Immutable content                                      |
+| useTermsOfService (status)  | -          | refetchOnWindowFocus: false, refetchOnReconnect: false |
+| usePersonalitySyncStatus    | -          | refetchOnMount: false, refetchOnWindowFocus: false     |
+| useAuthToken                | -          | suspense: false                                        |
 
 ### Contextual Loading Indicators
 
@@ -138,9 +140,15 @@ type LoadingType = "typing" | "thinking" | "processing"
 const LoadingIndicator: Component<{ type?: LoadingType }> = (props) => {
   return (
     <Switch fallback={<TypingDots />}>
-      <Match when={props.type === "typing"}><TypingDots /></Match>
-      <Match when={props.type === "thinking"}><ThinkingIndicator /></Match>
-      <Match when={props.type === "processing"}><ProcessingIndicator /></Match>
+      <Match when={props.type === "typing"}>
+        <TypingDots />
+      </Match>
+      <Match when={props.type === "thinking"}>
+        <ThinkingIndicator />
+      </Match>
+      <Match when={props.type === "processing"}>
+        <ProcessingIndicator />
+      </Match>
     </Switch>
   )
 }
@@ -153,20 +161,24 @@ const LoadingIndicator: Component<{ type?: LoadingType }> = (props) => {
 ## Code References
 
 ### Files Created
+
 - [`src/components/skeletons/AppSkeleton.tsx`](../../src/components/skeletons/AppSkeleton.tsx) - Smart responsive app skeleton for widescreen/mobile
 - [`src/components/skeletons/MessageSkeleton.tsx`](../../src/components/skeletons/MessageSkeleton.tsx) - Chat message bubble skeleton
 
 ### Files Modified
 
 **Sidebar & Layout:**
+
 - [`src/components/WidescreenLayout.tsx`](../../src/components/WidescreenLayout.tsx) - Added withScrollPreservation helper, removed small toggle button
 - [`src/components/WidescreenLayout.css`](../../src/components/WidescreenLayout.css) - Removed collapsed button CSS
 
 **App & Modals:**
+
 - [`src/App.tsx`](../../src/App.tsx) - Added AppSkeleton fallback, created LazyShow pattern, modal skeletons (ImageViewer, MemoryNetwork)
 - [`src/hooks/useModal.tsx`](../../src/hooks/useModal.tsx) - Added ErrorBoundary for chunk load failures
 
 **Hooks:**
+
 - [`src/hooks/useAuth.tsx`](../../src/hooks/useAuth.tsx) - Added suspense: false to useAuthToken
 - [`src/hooks/useUser.tsx`](../../src/hooks/useUser.tsx) - Added staleTime: 10 minutes
 - [`src/hooks/useConversationHistory.tsx`](../../src/hooks/useConversationHistory.tsx) - Added staleTime: 5 minutes
@@ -175,6 +187,7 @@ const LoadingIndicator: Component<{ type?: LoadingType }> = (props) => {
 - [`src/hooks/useModelPreferences.tsx`](../../src/hooks/useModelPreferences.tsx) - Changed to load in parallel with user data
 
 **Chat Components:**
+
 - [`src/components/ChatFeed.tsx`](../../src/components/ChatFeed.tsx) - Replaced spinner with MessageSkeleton, subtle pagination indicator
 - [`src/components/chat-message/ChatMessage.tsx`](../../src/components/chat-message/ChatMessage.tsx) - Added optimistic message skeleton
 - [`src/components/chat-message/MessagePartsRenderer.tsx`](../../src/components/chat-message/MessagePartsRenderer.tsx) - Enhanced image generation placeholder
@@ -182,6 +195,7 @@ const LoadingIndicator: Component<{ type?: LoadingType }> = (props) => {
 - [`src/components/chat-message/MemoryResultCard.tsx`](../../src/components/chat-message/MemoryResultCard.tsx) - Added Loader2 spinner during fetch
 
 **Styling:**
+
 - [`src/components/MarkdownRenderer.css`](../../src/components/MarkdownRenderer.css) - Added memory link spinner, image lazy load placeholders
 
 [back to top](#table-of-contents)
@@ -220,16 +234,16 @@ const LoadingIndicator: Component<{ type?: LoadingType }> = (props) => {
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Use double RAF instead of setTimeout for scroll restoration | More reliable for ensuring layout has fully recalculated before measuring |
-| Use ratio-based scroll calculation | Preserves relative scroll position even when sidebar changes content width |
-| Set useUser staleTime to 10 minutes | User profile data doesn't change frequently |
-| Set useConversationHistory staleTime to 5 minutes | Conversations don't update frequently enough to justify immediate staleness |
-| Set TOS document staleTime to 24 hours | TOS documents are immutable once published |
-| Use LazyShow pattern over Suspense for modals | Prevents internal data fetches from blocking skeleton display |
-| Remove small sidebar toggle button | TopBar brain button with chevron indicator is more discoverable and consistent |
-| Use shimmer animation for image placeholders | Provides visual indication of loading while maintaining layout stability |
+| Decision                                                    | Rationale                                                                      |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Use double RAF instead of setTimeout for scroll restoration | More reliable for ensuring layout has fully recalculated before measuring      |
+| Use ratio-based scroll calculation                          | Preserves relative scroll position even when sidebar changes content width     |
+| Set useUser staleTime to 10 minutes                         | User profile data doesn't change frequently                                    |
+| Set useConversationHistory staleTime to 5 minutes           | Conversations don't update frequently enough to justify immediate staleness    |
+| Set TOS document staleTime to 24 hours                      | TOS documents are immutable once published                                     |
+| Use LazyShow pattern over Suspense for modals               | Prevents internal data fetches from blocking skeleton display                  |
+| Remove small sidebar toggle button                          | TopBar brain button with chevron indicator is more discoverable and consistent |
+| Use shimmer animation for image placeholders                | Provides visual indication of loading while maintaining layout stability       |
 
 [back to top](#table-of-contents)
 
@@ -246,12 +260,12 @@ const LoadingIndicator: Component<{ type?: LoadingType }> = (props) => {
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Scroll state bug | Created withScrollPreservation helper | Fixed scroll jump issue |
-| 2 | Loading screen fix | Created AppSkeleton | Fixed black screen flash |
-| 3 | Audit phase | Launched 5 audit subagents | Identified 8 HIGH, 15+ MEDIUM priority issues |
-| 4 | Implementation | Launched 5 implementation subagents | All fixes applied successfully |
+| Iteration | Focus              | Changes                               | Result                                        |
+| --------- | ------------------ | ------------------------------------- | --------------------------------------------- |
+| 1         | Scroll state bug   | Created withScrollPreservation helper | Fixed scroll jump issue                       |
+| 2         | Loading screen fix | Created AppSkeleton                   | Fixed black screen flash                      |
+| 3         | Audit phase        | Launched 5 audit subagents            | Identified 8 HIGH, 15+ MEDIUM priority issues |
+| 4         | Implementation     | Launched 5 implementation subagents   | All fixes applied successfully                |
 
 ### Testing Coverage
 

@@ -9,11 +9,11 @@
 
 ## Audit Team
 
-| Auditor | Specialty | Status | Findings |
-|---------|-----------|--------|----------|
-| 🔦 Beacon | PWA Configuration & Manifest | 🚨 Critical | 1 critical, 1 high, 3 medium, 2 low |
-| 🛡️ Sentinel | Service Worker Update Flow | ⚠️ Issues Found | 1 critical, 2 high, 3 medium, 2 low |
-| 🔮 Prism | UX & Edge Cases | ⚠️ Issues Found | 0 critical, 2 high, 4 medium, 3 low |
+| Auditor     | Specialty                    | Status          | Findings                            |
+| ----------- | ---------------------------- | --------------- | ----------------------------------- |
+| 🔦 Beacon   | PWA Configuration & Manifest | 🚨 Critical     | 1 critical, 1 high, 3 medium, 2 low |
+| 🛡️ Sentinel | Service Worker Update Flow   | ⚠️ Issues Found | 1 critical, 2 high, 3 medium, 2 low |
+| 🔮 Prism    | UX & Edge Cases              | ⚠️ Issues Found | 0 critical, 2 high, 4 medium, 3 low |
 
 ---
 
@@ -32,13 +32,13 @@ Additional high-priority concerns include a race condition in the update reload 
 
 ## Finding Summary
 
-| Severity | Count | Primary Source |
-|----------|-------|----------------|
-| 🔴 Critical | 2 | Beacon (icon), Sentinel (deprecated API) |
-| 🟠 High | 5 | Sentinel (race conditions, cleanup), Prism (a11y), Beacon (theme) |
-| 🟡 Medium | 10 | All auditors |
-| 🟢 Low | 7 | All auditors |
-| ⚪ Info | 7 | All auditors |
+| Severity    | Count | Primary Source                                                    |
+| ----------- | ----- | ----------------------------------------------------------------- |
+| 🔴 Critical | 2     | Beacon (icon), Sentinel (deprecated API)                          |
+| 🟠 High     | 5     | Sentinel (race conditions, cleanup), Prism (a11y), Beacon (theme) |
+| 🟡 Medium   | 10    | All auditors                                                      |
+| 🟢 Low      | 7     | All auditors                                                      |
+| ⚪ Info     | 7     | All auditors                                                      |
 
 ---
 
@@ -81,10 +81,12 @@ Additional high-priority concerns include a race condition in the update reload 
 ## Consolidated Recommendations
 
 ### Immediate Actions (Critical)
+
 1. [ ] Copy `public/assets/originals/ditto-icon-square.png` → `public/icons/square/ditto-icon-square.png` - _via Beacon_
 2. [ ] Replace `onRegistered` with `onRegisteredSW` in updateService.ts - _via Sentinel_
 
 ### Short-Term (High)
+
 3. [ ] Align theme-color in index.html to `#121212` - _via Beacon_
 4. [ ] Fix race condition in `__updateSW` by removing redundant setTimeout - _via Sentinel_
 5. [ ] Add `pagehide` listener for mobile cleanup reliability - _via Sentinel_
@@ -92,6 +94,7 @@ Additional high-priority concerns include a race condition in the update reload 
 7. [ ] Implement update re-prompt mechanism (snooze or indicator) - _via Prism_
 
 ### Medium-Term
+
 8. [ ] Remove overly broad `request.url.includes("assets/")` from cache pattern - _via Beacon_
 9. [ ] Add throttling to visibility change update checks - _via Sentinel_
 10. [ ] Await cache clearing before setting reload flag - _via Sentinel_

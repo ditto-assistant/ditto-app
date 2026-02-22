@@ -9,6 +9,7 @@
 ## Executive Summary
 
 Found **6 instances** of `window.matchMedia` usage across **4 files** in the source code. Of these:
+
 - **2 Critical** - In reactive contexts that need migration
 - **2 Low Priority** - One-time checks during initialization
 - **2 Info** - The hook implementation itself and test file
@@ -146,6 +147,7 @@ export function useMediaQuery(query: string): Accessor<boolean | undefined> {
 ```
 
 **Assessment**: This IS the proper implementation. It correctly:
+
 - Uses Solid's `from` to create a reactive signal
 - Sets up a change listener so updates propagate
 - Cleans up the listener on disposal
@@ -197,14 +199,14 @@ expect(window.matchMedia).toHaveBeenCalledWith(query)
 
 ## Summary Table
 
-| File | Line | Severity | Context | Should Migrate |
-|------|------|----------|---------|----------------|
-| `MemoriesNetworkGraph.tsx` | 353 | CRITICAL | `createEffect` - reactive context | YES |
-| `useMemoryNetwork.tsx` | 148 | CRITICAL | Async function - click handler | YES (or improve comment) |
-| `platform.ts` | 20-21 | LOW | One-time PWA detection | NO - cached initialization |
-| `useMediaQuery.tsx` | 9 | INFO | Hook implementation | NO - this IS the solution |
-| `useMediaQuery.test.tsx` | 63,180 | INFO | Test mocking | NO - test infrastructure |
-| `index.html` | 57 | INFO | Pre-framework init | NO - early CSS setup |
+| File                       | Line   | Severity | Context                           | Should Migrate             |
+| -------------------------- | ------ | -------- | --------------------------------- | -------------------------- |
+| `MemoriesNetworkGraph.tsx` | 353    | CRITICAL | `createEffect` - reactive context | YES                        |
+| `useMemoryNetwork.tsx`     | 148    | CRITICAL | Async function - click handler    | YES (or improve comment)   |
+| `platform.ts`              | 20-21  | LOW      | One-time PWA detection            | NO - cached initialization |
+| `useMediaQuery.tsx`        | 9      | INFO     | Hook implementation               | NO - this IS the solution  |
+| `useMediaQuery.test.tsx`   | 63,180 | INFO     | Test mocking                      | NO - test infrastructure   |
+| `index.html`               | 57     | INFO     | Pre-framework init                | NO - early CSS setup       |
 
 ---
 
@@ -218,6 +220,7 @@ expect(window.matchMedia).toHaveBeenCalledWith(query)
 ## Example Migration Pattern
 
 ### Before (Non-reactive)
+
 ```typescript
 createEffect(() => {
   const isSmall = window.matchMedia("(max-width: 768px)").matches
@@ -228,6 +231,7 @@ createEffect(() => {
 ```
 
 ### After (Reactive with useMediaQuery)
+
 ```typescript
 const isSmall = useMediaQuery("(max-width: 768px)")
 

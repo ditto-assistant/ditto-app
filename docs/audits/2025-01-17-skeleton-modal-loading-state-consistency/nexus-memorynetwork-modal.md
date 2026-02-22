@@ -4,6 +4,7 @@
 **Date**: 2025-01-17
 **Component**: MemoryNetwork Modal
 **Files Reviewed**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/App.tsx` (lines 102-130: `MemoryNetworkSkeletonModal`)
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoryNetwork.tsx`
 
@@ -17,14 +18,14 @@ The MemoryNetwork skeleton modal is **well-aligned** with its actual modal imple
 
 ## Comparison Matrix
 
-| Property | Skeleton Value | Actual Modal Value | Status |
-|----------|---------------|-------------------|--------|
-| Modal ID | `ModalId.memoryNetwork` | `ModalId.memoryNetwork` | MATCH |
-| Title | `"Memory Network"` | `"Memory Network"` | MATCH |
-| Icon | None specified | None specified | MATCH |
-| Header Buttons | None | None | MATCH |
-| Min Height | `min-h-[500px]` | `min-h-[500px]` (in fallback) | MATCH |
-| Background | `bg-background` | `bg-background` | MATCH |
+| Property       | Skeleton Value          | Actual Modal Value            | Status |
+| -------------- | ----------------------- | ----------------------------- | ------ |
+| Modal ID       | `ModalId.memoryNetwork` | `ModalId.memoryNetwork`       | MATCH  |
+| Title          | `"Memory Network"`      | `"Memory Network"`            | MATCH  |
+| Icon           | None specified          | None specified                | MATCH  |
+| Header Buttons | None                    | None                          | MATCH  |
+| Min Height     | `min-h-[500px]`         | `min-h-[500px]` (in fallback) | MATCH  |
+| Background     | `bg-background`         | `bg-background`               | MATCH  |
 
 ---
 
@@ -36,7 +37,7 @@ The MemoryNetwork skeleton modal is **well-aligned** with its actual modal imple
 
 ### Medium Severity Issues
 
-*None identified*
+_None identified_
 
 ### Low Severity Issues
 
@@ -47,6 +48,7 @@ The MemoryNetwork skeleton modal is **well-aligned** with its actual modal imple
 **Description**: The skeleton modal displays a static graph visualization placeholder with multiple orbiting nodes and connection lines. However, the actual MemoryNetwork component has its own internal loading state that displays a `LoadingSpinner` with text messages like "Loading memory network..." or "Preparing memory network...".
 
 **Skeleton Content**:
+
 ```tsx
 <div class="flex flex-col h-full min-h-[500px] bg-background p-4">
   {/* Graph visualization placeholder with central node, orbiting nodes, and connection lines */}
@@ -54,6 +56,7 @@ The MemoryNetwork skeleton modal is **well-aligned** with its actual modal imple
 ```
 
 **Actual Loading State**:
+
 ```tsx
 <div class="w-full h-full min-h-[500px] flex flex-col items-center justify-center gap-4">
   <LoadingSpinner size={50} inline={true} />
@@ -66,6 +69,7 @@ The MemoryNetwork skeleton modal is **well-aligned** with its actual modal imple
 ```
 
 **Impact**: Minor visual transition difference. User sees a network graph placeholder during chunk load, then briefly sees a spinner during data loading. This is acceptable because:
+
 1. The skeleton correctly represents what the content will eventually be (a network graph)
 2. Both use the same `min-h-[500px]` ensuring no height flash
 3. The internal loading state is contextual and provides meaningful status updates

@@ -46,6 +46,7 @@ This session focused on improving the ChatFeed loading experience and scroll beh
 ### ChatMessageSkeleton Component
 
 Created a new skeleton component that mirrors ChatMessage's exact structure:
+
 - Same outer wrapper with `flex flex-col w-full` and `items-end/items-start` alignment
 - Same Card component with identical border-radius patterns (`rounded-br-sm` for user, `rounded-bl-sm` for assistant)
 - Same gutter area structure (Avatar, timestamp placeholder)
@@ -61,6 +62,7 @@ Created a new skeleton component that mirrors ChatMessage's exact structure:
 ### Scroll-to-Bottom Fix
 
 Added `scrollOnReady` prop to CustomScrollToBottom:
+
 ```tsx
 // In CustomScrollToBottom
 createEffect(() => {
@@ -82,8 +84,10 @@ createEffect(() => {
 ### Pagination Scroll Preservation
 
 Implemented manual scroll preservation since `overflow-anchor` is intentionally disabled:
+
 ```tsx
-let scrollPreservationData: { scrollHeight: number; scrollTop: number } | null = null
+let scrollPreservationData: { scrollHeight: number; scrollTop: number } | null =
+  null
 
 const fetchNextPageWithScrollPreservation = () => {
   const scrollContainer = document.querySelector(".messages-scroll-view")
@@ -97,18 +101,22 @@ const fetchNextPageWithScrollPreservation = () => {
 }
 
 // Effect restores position after fetch completes
-createEffect(on(
-  () => conversationHistory.isFetchingNextPage,
-  (isFetching, wasFetching) => {
-    if (!isFetching && wasFetching && scrollPreservationData) {
-      requestAnimationFrame(() => {
-        const heightDelta = scrollContainer.scrollHeight - scrollPreservationData.scrollHeight
-        scrollContainer.scrollTop = scrollPreservationData.scrollTop + heightDelta
-        scrollPreservationData = null
-      })
+createEffect(
+  on(
+    () => conversationHistory.isFetchingNextPage,
+    (isFetching, wasFetching) => {
+      if (!isFetching && wasFetching && scrollPreservationData) {
+        requestAnimationFrame(() => {
+          const heightDelta =
+            scrollContainer.scrollHeight - scrollPreservationData.scrollHeight
+          scrollContainer.scrollTop =
+            scrollPreservationData.scrollTop + heightDelta
+          scrollPreservationData = null
+        })
+      }
     }
-  }
-))
+  )
+)
 ```
 
 ### StreamingIndicator Removal
@@ -121,6 +129,7 @@ createEffect(on(
 ### Sidebar Loading State Fix
 
 Added `isPending` to useTopSubjects hook:
+
 ```tsx
 // In useTopSubjects.ts
 isPending: () => query.isPending,
@@ -140,12 +149,15 @@ This handles the gap where `isLoading` is false but the query is disabled (waiti
 ## Code References
 
 ### Created Files
+
 - [`ditto-app/src/components/skeletons/ChatMessageSkeleton.tsx`](../../ditto-app/src/components/skeletons/ChatMessageSkeleton.tsx) - New skeleton component mirroring ChatMessage structure
 
 ### Renamed Files
+
 - `MessageSkeleton.tsx` → [`ditto-app/src/components/skeletons/ConversationSkeleton.tsx`](../../ditto-app/src/components/skeletons/ConversationSkeleton.tsx) - Renamed and refactored
 
 ### Modified Files
+
 - [`ditto-app/src/components/ChatFeed.tsx`](../../ditto-app/src/components/ChatFeed.tsx) - Removed StreamingIndicator, added scroll preservation, updated imports
 - [`ditto-app/src/components/CustomScrollToBottom.tsx`](../../ditto-app/src/components/CustomScrollToBottom.tsx) - Added `scrollOnReady` prop
 - [`ditto-app/src/components/skeletons/AppSkeleton.tsx`](../../ditto-app/src/components/skeletons/AppSkeleton.tsx) - Updated import to use ConversationSkeleton
@@ -195,18 +207,23 @@ This handles the gap where `isLoading` is false but the query is disabled (waiti
 ## Decisions Made
 
 ### 1. Keep overflow-anchor disabled
+
 **Rationale**: Manual scroll control is more consistent and avoids browser "surprises" during streaming, image loads, and message finalization. The disable was originally added during column-reverse era but remains beneficial for full control over scroll behavior.
 
 ### 2. Use actual CSS classes for skeleton layout
+
 **Rationale**: Using `.messages-list` and `.message-pair` classes ensures skeleton matches loaded state exactly, preventing layout shift during transition.
 
 ### 3. Remove StreamingIndicator in favor of ChatMessage's built-in handling
+
 **Rationale**: ChatMessage already handles optimistic states with skeleton content and TypingIndicator in the gutter. Having a separate StreamingIndicator was redundant and semantically belonged in ChatMessage anyway.
 
 ### 4. Create ChatMessageSkeleton based on ChatMessage structure
+
 **Rationale**: By mirroring the exact structure (Card, Avatar, gutter layout), the skeleton provides accurate visual preview and smooth transition to loaded state.
 
 ### 5. Use isPending instead of just isLoading for sidebar
+
 **Rationale**: TanStack Query's `isLoading` is only true during active fetch with no cache. `isPending` covers the initial state before fetch starts (e.g., waiting for auth to enable query).
 
 [back to top](#table-of-contents)
@@ -228,15 +245,15 @@ This handles the gap where `isLoading` is false but the query is disabled (waiti
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Skeleton height | Added `min-h-full` | Caused scrollbar with SendMessage |
-| 2 | Skeleton height | Changed to `flex-1` | Proper fill without overflow |
-| 3 | Skeleton alignment | Added `justify-end` | Inverted appearance (wrong) |
-| 4 | Skeleton alignment | Removed `justify-end` | Correct top-aligned |
-| 5 | Skeleton layout | Used actual CSS classes | Layout parity achieved |
-| 6 | Scroll-to-bottom | Added `scrollOnReady` prop | Initial scroll working |
-| 7 | Pagination scroll | Manual scroll preservation | Position preserved |
+| Iteration | Focus              | Changes                    | Result                            |
+| --------- | ------------------ | -------------------------- | --------------------------------- |
+| 1         | Skeleton height    | Added `min-h-full`         | Caused scrollbar with SendMessage |
+| 2         | Skeleton height    | Changed to `flex-1`        | Proper fill without overflow      |
+| 3         | Skeleton alignment | Added `justify-end`        | Inverted appearance (wrong)       |
+| 4         | Skeleton alignment | Removed `justify-end`      | Correct top-aligned               |
+| 5         | Skeleton layout    | Used actual CSS classes    | Layout parity achieved            |
+| 6         | Scroll-to-bottom   | Added `scrollOnReady` prop | Initial scroll working            |
+| 7         | Pagination scroll  | Manual scroll preservation | Position preserved                |
 
 [back to top](#table-of-contents)
 

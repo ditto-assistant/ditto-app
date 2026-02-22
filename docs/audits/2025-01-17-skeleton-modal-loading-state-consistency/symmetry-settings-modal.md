@@ -15,14 +15,14 @@ The Settings modal skeleton implementation is well-aligned with the actual modal
 
 ## Comparison Matrix
 
-| Property | Skeleton (App.tsx) | Actual (Settings.tsx) | Match |
-|----------|-------------------|----------------------|-------|
-| Modal ID | `ModalId.settings` | `ModalId.settings` | YES |
-| Title | `"Settings"` | `"Settings"` | YES |
-| Icon | None (undefined) | None (undefined) | YES |
-| Tabs | Visual skeleton tabs | 4 actual tabs | PARTIAL |
-| Header Buttons | Default modal controls | Default modal controls | YES |
-| `notResizable` | Default (false) | `false` (explicit) | YES |
+| Property       | Skeleton (App.tsx)     | Actual (Settings.tsx)  | Match   |
+| -------------- | ---------------------- | ---------------------- | ------- |
+| Modal ID       | `ModalId.settings`     | `ModalId.settings`     | YES     |
+| Title          | `"Settings"`           | `"Settings"`           | YES     |
+| Icon           | None (undefined)       | None (undefined)       | YES     |
+| Tabs           | Visual skeleton tabs   | 4 actual tabs          | PARTIAL |
+| Header Buttons | Default modal controls | Default modal controls | YES     |
+| `notResizable` | Default (false)        | `false` (explicit)     | YES     |
 
 ---
 
@@ -58,18 +58,22 @@ const SettingsSkeletonModal = () => (
 ### No Issues Found
 
 **1. Modal ID - CORRECT**
+
 - Both use `ModalId.settings` (value: 3)
 - No mismatch that could cause modal state confusion
 
 **2. Title - CORRECT**
+
 - Both use exact string `"Settings"`
 - No text flash on transition
 
 **3. Icon - CORRECT**
+
 - Neither skeleton nor actual modal pass an `icon` prop
 - Modal component handles this gracefully with `<Show when={icon}>`
 
 **4. Header Structure - CORRECT**
+
 - Both rely on Modal's default header which includes:
   - Minimize/Maximize button (since `notResizable` is false)
   - Close button
@@ -149,6 +153,7 @@ The skeleton architecture follows best practices:
 None required. The current implementation is well-designed and will not cause layout flash issues.
 
 **Optional Enhancement** (not required):
+
 - Consider reading `localStorage.getItem("settings:lastTab")` in the skeleton to show the correct tab as selected, though this adds complexity for minimal benefit.
 
 ---

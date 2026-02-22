@@ -28,12 +28,14 @@ This report covers three phases of work on the SolidJS migration branch (now pra
 **Phase 1**: Re-integrated IndexedDB persistence for Solid Query. The `queryClient.ts` file was previously unused in the SolidJS branch but contained valuable persistence logic from the main branch. This integration enables client-side caching of query data, providing users with fast loading times even after closing and reopening the app.
 
 **Phase 2**: Fixed 3 failing CI checks on PR #641 and modernized the tooling stack:
+
 - Fixed test mock export name mismatch
 - Added missing audio MIME types to content type definitions
 - Replaced `depcheck` + `ts-prune` with `knip` (single unified tool)
 - Centralized audio MIME type definitions into a single source of truth
 
 **Phase 3**: Dead code cleanup using ts-prune analysis:
+
 - Deleted 3 entirely unused files
 - Removed dead function from API module
 - Made internal functions non-exported in updateService
@@ -46,6 +48,7 @@ This report covers three phases of work on the SolidJS migration branch (now pra
 ## Key Accomplishments
 
 ### Phase 1: IndexedDB Persistence
+
 - Integrated `PersistQueryClientProvider` from `@tanstack/solid-query-persist-client` into App.tsx
 - Enabled IndexedDB persistence for Solid Query cache with 1-hour TTL
 - Removed `caniuse-lite` as a direct dependency (it's a transitive dependency of autoprefixer)
@@ -53,6 +56,7 @@ This report covers three phases of work on the SolidJS migration branch (now pra
 - Cleaned up `knip.json` configuration
 
 ### Phase 2: CI Fixes & Tooling Upgrade
+
 - Fixed test mock to use correct export name (`getComprehensivePairDetails` instead of `getComprehensivePairDetailsV1`)
 - Added 8 missing audio MIME types to `PromptV2ContentType` and `ContentTypeV2`
 - Replaced `depcheck` + `ts-prune` with `knip` for unified dependency/dead code checking
@@ -61,6 +65,7 @@ This report covers three phases of work on the SolidJS migration branch (now pra
 - Removed `.depcheckrc` in favor of `knip.json` configuration
 
 ### Phase 3: Dead Code Cleanup
+
 - Deleted `src/api/memoryStats.ts` - entirely unused file
 - Deleted `src/hooks/useRewardNotification.tsx` - entirely unused hook
 - Deleted `src/components/ui/RewardNotification.tsx` - orphaned component
@@ -77,6 +82,7 @@ This report covers three phases of work on the SolidJS migration branch (now pra
 ### IndexedDB Persistence Integration
 
 The existing `queryClient.ts` file provides:
+
 - IndexedDB persister using `idb-keyval` library
 - JSON serialization to strip non-serializable data (functions, symbols, etc.)
 - 1-hour cache lifetime with automatic garbage collection
@@ -84,6 +90,7 @@ The existing `queryClient.ts` file provides:
 - Only successful queries are persisted (not pending/error states)
 
 **Before**: App.tsx created a basic inline QueryClient with no persistence
+
 ```typescript
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -97,6 +104,7 @@ const queryClient = new QueryClient({
 ```
 
 **After**: App.tsx uses the configured queryClient with persistence
+
 ```typescript
 import { persistOptions, queryClient } from "./lib/queryClient"
 // Used with <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
@@ -109,21 +117,40 @@ Created a new shared types file to eliminate duplication across 4 files:
 ```typescript
 // src/types/content.ts
 export type AudioMimeType =
-  | "audio/aac" | "audio/flac" | "audio/m4a" | "audio/mp3"
-  | "audio/mp4" | "audio/mpeg" | "audio/mpga" | "audio/ogg"
-  | "audio/pcm" | "audio/wav" | "audio/webm"
-  | "audio/x-aac" | "audio/x-m4a" | "audio/x-wav"
+  | "audio/aac"
+  | "audio/flac"
+  | "audio/m4a"
+  | "audio/mp3"
+  | "audio/mp4"
+  | "audio/mpeg"
+  | "audio/mpga"
+  | "audio/ogg"
+  | "audio/pcm"
+  | "audio/wav"
+  | "audio/webm"
+  | "audio/x-aac"
+  | "audio/x-m4a"
+  | "audio/x-wav"
 
-export type PromptContentType = "text" | "image" | "application/pdf" | AudioMimeType
+export type PromptContentType =
+  | "text"
+  | "image"
+  | "application/pdf"
+  | AudioMimeType
 
-export type StoredContentType = PromptContentType
-  | "tool_call" | "tool_result" | "tool_result_image"
-  | "reasoning" | "seed_memories"
+export type StoredContentType =
+  | PromptContentType
+  | "tool_call"
+  | "tool_result"
+  | "tool_result_image"
+  | "reasoning"
+  | "seed_memories"
 ```
 
 ### Tooling Modernization: depcheck + ts-prune → knip
 
 Replaced two separate tools with `knip`, which provides:
+
 - Unused dependency detection (like depcheck)
 - Dead code/export detection (like ts-prune)
 - Unused file detection
@@ -131,6 +158,7 @@ Replaced two separate tools with `knip`, which provides:
 - Configuration hints
 
 **CI workflow change**:
+
 ```yaml
 # Before: Two separate jobs
 depcheck:
@@ -145,15 +173,15 @@ knip:
 
 ### Dependency Cleanup
 
-| Dependency | Status | Reason |
-|------------|--------|--------|
-| `@tanstack/solid-query-persist-client` | Now used | Integrated into App.tsx |
-| `idb-keyval` | Now used | Used by queryClient.ts |
-| `caniuse-lite` | Removed from package.json | Transitive dep of autoprefixer |
-| `@vitest/coverage-v8` | Added to package.json | Was used but unlisted |
-| `depcheck` | Removed | Replaced by knip |
-| `ts-prune` | Removed | Replaced by knip |
-| `knip` | Added | Unified replacement |
+| Dependency                             | Status                    | Reason                         |
+| -------------------------------------- | ------------------------- | ------------------------------ |
+| `@tanstack/solid-query-persist-client` | Now used                  | Integrated into App.tsx        |
+| `idb-keyval`                           | Now used                  | Used by queryClient.ts         |
+| `caniuse-lite`                         | Removed from package.json | Transitive dep of autoprefixer |
+| `@vitest/coverage-v8`                  | Added to package.json     | Was used but unlisted          |
+| `depcheck`                             | Removed                   | Replaced by knip               |
+| `ts-prune`                             | Removed                   | Replaced by knip               |
+| `knip`                                 | Added                     | Unified replacement            |
 
 ### Dead Code Cleanup (Phase 3)
 
@@ -181,10 +209,12 @@ Used `ts-prune` (via `bun find-dead-code`) to identify unused exports, then inve
 ## Code References
 
 ### Phase 1: Persistence Integration
+
 - Frontend: [`src/App.tsx`](../../src/App.tsx) - Replaced QueryClientProvider with PersistQueryClientProvider
 - Frontend: [`src/lib/queryClient.ts`](../../src/lib/queryClient.ts) - IndexedDB persister and QueryClient configuration (now used)
 
 ### Phase 2: CI Fixes & Tooling
+
 - Types: [`src/types/content.ts`](../../src/types/content.ts) - New centralized audio MIME types
 - API: [`src/api/LLM.ts`](../../src/api/LLM.ts) - Updated to use PromptContentType
 - API: [`src/api/memories.ts`](../../src/api/memories.ts) - Updated to use StoredContentType
@@ -197,10 +227,12 @@ Used `ts-prune` (via `bun find-dead-code`) to identify unused exports, then inve
 - Config: [`package.json`](../../package.json) - Dependency updates
 
 ### Phase 3: Dead Code Cleanup
+
 - API: [`src/api/getMemories.ts`](../../src/api/getMemories.ts) - Removed dead `getMemories` function
 - Lib: [`src/lib/updateService.ts`](../../src/lib/updateService.ts) - Made internal functions non-exported, removed dead exports
 
 ### Removed Files
+
 - `.depcheckrc` - No longer needed with knip
 - `src/api/memoryStats.ts` - Entirely unused
 - `src/hooks/useRewardNotification.tsx` - Entirely unused
@@ -217,6 +249,7 @@ Used `ts-prune` (via `bun find-dead-code`) to identify unused exports, then inve
 **Problem**: The `knip.json` file had several dependencies in `ignoreDependencies` but it wasn't clear which were actually needed vs. which were just silencing false positives.
 
 **Solution**: Removed all `ignoreDependencies` entries and ran knip to see what it reported:
+
 - `caniuse-lite` - Marked as unused (transitive dep, safe to remove from package.json)
 - `tw-animate-css` - Marked as unused (CSS import, knip can't trace, needs ignore)
 - `vite-env` - Marked as unused (types package, implicit usage, needs ignore)
@@ -233,6 +266,7 @@ Used `ts-prune` (via `bun find-dead-code`) to identify unused exports, then inve
 **Problem**: Audio MIME types were duplicated in 4 different files (`LLM.ts`, `memories.ts`, `getMemories.ts`, `SendMessage.tsx`), leading to inconsistencies when new types were added.
 
 **Solution**: Created `src/types/content.ts` as a single source of truth with hierarchical type definitions:
+
 - `AudioMimeType` - 14 supported audio formats
 - `PromptContentType` - For LLM API requests (text, image, pdf, audio)
 - `StoredContentType` - For memories/conversations (adds tool call types)
@@ -248,6 +282,7 @@ Used `ts-prune` (via `bun find-dead-code`) to identify unused exports, then inve
 **Problem**: ts-prune reports all unused exports, but many are intentionally exported (types for external use, module re-exports, shadcn components with unused variants).
 
 **Solution**: Used subagents to investigate each potentially dead export:
+
 - Checked if the export was imported anywhere in the codebase
 - Verified if it was a type that might be used externally
 - Confirmed component usage patterns before deletion
@@ -261,11 +296,13 @@ This prevented accidental deletion of legitimately used code while identifying t
 ## Decisions Made
 
 ### Phase 1: Persistence
+
 1. **Use PersistQueryClientProvider instead of custom persistence logic** - The tanstack library provides a well-tested solution that integrates directly with Solid Query
 
 2. **1-hour cache TTL** - Balanced between freshness and performance; matches the existing configuration in queryClient.ts
 
 ### Phase 2: Tooling
+
 3. **Replace depcheck + ts-prune with knip** - Single tool that does both, actively maintained, more comprehensive
 
 4. **Centralize audio types in src/types/content.ts** - Eliminates duplication, easier to maintain, clear hierarchy of types
@@ -275,6 +312,7 @@ This prevented accidental deletion of legitimately used code while identifying t
 6. **Keep some dependencies in ignoreDependencies** - `tw-animate-css` and `vite-env` are legitimately used but knip can't trace CSS imports or implicit type usage
 
 ### Phase 3: Dead Code
+
 7. **Keep type exports even when functions are dead** - `getMemories.ts` exports useful types (`ContentTypeV2`, `Memory`, etc.) even though the function was unused
 
 8. **Make internal functions non-exported rather than deleting** - `validateVersion` and `compareVersions` are used internally by updateService, just shouldn't be exported
@@ -300,18 +338,18 @@ This prevented accidental deletion of legitimately used code while identifying t
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Initial persistence integration | Added PersistQueryClientProvider, imported from queryClient.ts | Success |
-| 2 | Dependency audit | Removed all ignoreDependencies to test | Found 4 issues |
-| 3 | Cleanup | Restored needed ignores, fixed package.json | Clean knip output |
-| 4 | CI fix - test mock | Fixed getComprehensivePairDetails mock name | Tests pass |
-| 5 | CI fix - audio types | Added missing audio MIME types | Typecheck passes |
-| 6 | Tooling upgrade | Replaced depcheck + ts-prune with knip | CI passes |
-| 7 | Audio type refactor | Created src/types/content.ts | All checks pass |
-| 8 | Dead code analysis | Ran ts-prune, launched 5 subagents | Identified 5 areas |
-| 9 | Delete dead files | Removed memoryStats, useRewardNotification, RewardNotification | Clean |
-| 10 | Clean updateService | Made internal functions non-exported, removed dead exports | Typecheck passes |
+| Iteration | Focus                           | Changes                                                        | Result             |
+| --------- | ------------------------------- | -------------------------------------------------------------- | ------------------ |
+| 1         | Initial persistence integration | Added PersistQueryClientProvider, imported from queryClient.ts | Success            |
+| 2         | Dependency audit                | Removed all ignoreDependencies to test                         | Found 4 issues     |
+| 3         | Cleanup                         | Restored needed ignores, fixed package.json                    | Clean knip output  |
+| 4         | CI fix - test mock              | Fixed getComprehensivePairDetails mock name                    | Tests pass         |
+| 5         | CI fix - audio types            | Added missing audio MIME types                                 | Typecheck passes   |
+| 6         | Tooling upgrade                 | Replaced depcheck + ts-prune with knip                         | CI passes          |
+| 7         | Audio type refactor             | Created src/types/content.ts                                   | All checks pass    |
+| 8         | Dead code analysis              | Ran ts-prune, launched 5 subagents                             | Identified 5 areas |
+| 9         | Delete dead files               | Removed memoryStats, useRewardNotification, RewardNotification | Clean              |
+| 10        | Clean updateService             | Made internal functions non-exported, removed dead exports     | Typecheck passes   |
 
 [back to top](#table-of-contents)
 
@@ -333,6 +371,7 @@ This prevented accidental deletion of legitimately used code while identifying t
 ### No Breaking Changes
 
 All changes are backward-compatible:
+
 - Persistence integration is additive
 - Audio MIME type changes are type-level only
 - Tooling changes only affect CI
@@ -389,6 +428,7 @@ To verify that query caching is working correctly:
 ### Clearing the Cache
 
 To force a fresh start:
+
 - DevTools > Application > IndexedDB > keyval-store > Right-click > Delete database
 - Or increment `CACHE_BUSTER` in `src/lib/queryClient.ts`
 

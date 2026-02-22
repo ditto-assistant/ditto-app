@@ -21,18 +21,18 @@
 
 ## Document Inventory
 
-| # | Document | Date | Type | Status |
-|---|----------|------|------|--------|
-| 1 | `reports/2026-01-22-peyton-heyditto-chagpt-style-scrolling-to-omar.md` | Jan 22 | Executive Report | **Current (Being Updated)** |
-| 2 | `reports/2026-01-21-chatfeed-skeleton-scroll-refactor.md` | Jan 21 | Technical Report | Recent |
-| 3 | `reports/2026-01-19-ditto-scroll-v2-analysis.md` | Jan 19 | Analysis | Superseded |
-| 4 | `reports/2026-01-19-ditto-vs-chatgpt-scroll-analysis.md` | Jan 19 | Comparison | Superseded |
-| 5 | `reports/2026-01-19-chatgpt-style-scroll-anchoring.md` | Jan 19 | Implementation | Partially Superseded |
-| 6 | `audits/2026-01-20-chatgpt-scroll-flow-architecture/00-summary.md` | Jan 20 | Architecture Audit | Key Reference |
-| 7 | `audits/2026-01-18-chatfeed-scroll-anchoring-cleanup/00-summary.md` | Jan 18 | Cleanup Audit | Completed |
-| 8 | `audits/2026-01-18-desktop-scroll-suspense-architecture/00-summary.md` | Jan 18 | Architecture Audit | Active Issues |
-| 9 | `scroll-behavior-best-practices.md` | Undated | Best Practices | Needs Update |
-| 10 | `android-sendmessage-scrollability-issues.md` | May 2025 | Issue Tracker | Active |
+| #   | Document                                                               | Date     | Type               | Status                      |
+| --- | ---------------------------------------------------------------------- | -------- | ------------------ | --------------------------- |
+| 1   | `reports/2026-01-22-peyton-heyditto-chagpt-style-scrolling-to-omar.md` | Jan 22   | Executive Report   | **Current (Being Updated)** |
+| 2   | `reports/2026-01-21-chatfeed-skeleton-scroll-refactor.md`              | Jan 21   | Technical Report   | Recent                      |
+| 3   | `reports/2026-01-19-ditto-scroll-v2-analysis.md`                       | Jan 19   | Analysis           | Superseded                  |
+| 4   | `reports/2026-01-19-ditto-vs-chatgpt-scroll-analysis.md`               | Jan 19   | Comparison         | Superseded                  |
+| 5   | `reports/2026-01-19-chatgpt-style-scroll-anchoring.md`                 | Jan 19   | Implementation     | Partially Superseded        |
+| 6   | `audits/2026-01-20-chatgpt-scroll-flow-architecture/00-summary.md`     | Jan 20   | Architecture Audit | Key Reference               |
+| 7   | `audits/2026-01-18-chatfeed-scroll-anchoring-cleanup/00-summary.md`    | Jan 18   | Cleanup Audit      | Completed                   |
+| 8   | `audits/2026-01-18-desktop-scroll-suspense-architecture/00-summary.md` | Jan 18   | Architecture Audit | Active Issues               |
+| 9   | `scroll-behavior-best-practices.md`                                    | Undated  | Best Practices     | Needs Update                |
+| 10  | `android-sendmessage-scrollability-issues.md`                          | May 2025 | Issue Tracker      | Active                      |
 
 ---
 
@@ -43,6 +43,7 @@
 **File**: `reports/2026-01-22-peyton-heyditto-chagpt-style-scrolling-to-omar.md`
 
 **Key Claims**:
+
 1. Abandoned `column-reverse` due to "scroll anchoring compensation" causing phantom jumps
 2. Adopted standard `flex-direction: column` with `overflow-anchor: auto`
 3. Removed ALL autoscroll JS during streaming - browser handles naturally
@@ -51,6 +52,7 @@
 6. Claims system is "stable, ready for release"
 
 **Architecture Decisions**:
+
 - Standard flex column (NOT column-reverse)
 - `overflow-anchor: auto` enabled
 - `overscroll-behavior-y: none` on container
@@ -58,6 +60,7 @@
 - Monotonic buffer to prevent CLS on removal
 
 **Potential Issues**:
+
 - Claims `column-reverse` was abandoned, but Jan 20 audit RECOMMENDED adopting it
 - This represents a **deliberate pivot away** from the Jan 20 recommendation
 
@@ -68,17 +71,20 @@
 **File**: `reports/2026-01-21-chatfeed-skeleton-scroll-refactor.md`
 
 **Key Claims**:
+
 1. `overflow-anchor` is "intentionally disabled" for manual scroll control
 2. Implemented `scrollOnReady` prop for skeleton-to-content transition
 3. Manual scroll preservation for "Load more messages" pagination
 4. Removed redundant StreamingIndicator component
 
 **Architecture Decisions**:
+
 - Keep `overflow-anchor` disabled for full control
 - Manual scroll preservation: capture scrollHeight/scrollTop pre-fetch, adjust post-render
 - `scrollOnReady` triggers scroll when `hasContent() && !isLoading()`
 
 **Potential Contradictions**:
+
 - **CONTRADICTION**: Jan 21 says `overflow-anchor` is "intentionally disabled"
 - **CONTRADICTION**: Jan 22 says `overflow-anchor: auto` is enabled
 - One of these claims is outdated or there was a subsequent change
@@ -90,12 +96,14 @@
 **File**: `reports/2026-01-19-ditto-scroll-v2-analysis.md`
 
 **Key Claims**:
+
 1. SendMessage uses 80% opacity background (`bg-background/80`) causing "peeking" issue
 2. User message scroll-to-top anchoring is NOT working (expected 16px, actual 771px)
 3. **Decided**: Adopt ChatGPT's browser-native scroll anchoring approach
 4. Remove custom scroll-to-user-message logic and spacer mechanism
 
 **Architecture Decisions**:
+
 - Fix: Change `bg-background/80` to `bg-background` (100% solid)
 - Decision: Rely entirely on browser's `overflow-anchor: auto`
 - Decision: Remove JavaScript scroll manipulation
@@ -109,6 +117,7 @@
 **File**: `reports/2026-01-19-ditto-vs-chatgpt-scroll-analysis.md`
 
 **Key Claims**:
+
 1. ChatGPT uses sticky composer INSIDE scroll container
 2. Ditto uses footer OUTSIDE scroll container (static position)
 3. ChatGPT: 28 scroll events, 0 JS scroll API calls
@@ -116,6 +125,7 @@
 5. Missing: scroll-to-bottom trigger when `hasOptimisticMessages` changes
 
 **Architecture Decisions Recommended**:
+
 - Option A: Fix current architecture (minimal changes) - add scroll trigger
 - Option B: Adopt ChatGPT architecture (recommended) - move composer inside scroll
 - Option C: Hybrid approach - JS scroll during streaming
@@ -129,6 +139,7 @@
 **File**: `reports/2026-01-19-chatgpt-style-scroll-anchoring.md`
 
 **Key Claims**:
+
 1. Implemented spacer mechanism for user message anchoring
 2. User message BOTTOM anchors at viewport TOP (16px padding)
 3. ResizeObserver shrinks spacer as assistant response grows
@@ -136,6 +147,7 @@
 5. ChatGPT uses 0 JS scroll calls during streaming
 
 **ChatGPT Reverse Engineering Findings**:
+
 - `overflow-anchor: auto` (browser default)
 - Sticky composer at bottom
 - 1px anchor elements at top/bottom
@@ -143,6 +155,7 @@
 - User message scrolls OFF viewport during response (0% visible after completion)
 
 **Architecture Decisions**:
+
 - Spacer lives outside `<Show>` block to survive transitions
 - Use `setAttribute` for synchronous DOM updates
 - Track spacer by message ID at component level
@@ -157,6 +170,7 @@
 **File**: `audits/2026-01-20-chatgpt-scroll-flow-architecture/00-summary.md`
 
 **Key Claims**:
+
 1. **CRITICAL**: We're in an "incomplete transition state" - neither natural flow nor programmatic control
 2. ChatGPT uses `column-reverse` so new content prepends at DOM top (visual bottom)
 3. We use `column` so new content appends at DOM bottom - browser anchoring doesn't activate
@@ -164,11 +178,13 @@
 5. Safari has NO support for `overflow-anchor` (~20% of users affected)
 
 **Recommendations**:
+
 - **Option A (Recommended)**: Adopt `column-reverse` architecture
 - Option B: Restore JS scroll during streaming (simpler but less smooth)
 - Option C: Remove all intervention (match ChatGPT exactly)
 
 **Key Insight**:
+
 > "ChatGPT lets the browser do ALL the work. The solution is to get out of the way and let the browser's native primitives work - but that requires the right DOM structure (`column-reverse`) to activate them."
 
 **Status**: **Recommendation NOT followed** - Jan 22 explicitly chose standard `column` direction and abandoned `column-reverse`
@@ -180,6 +196,7 @@
 **File**: `audits/2026-01-18-chatfeed-scroll-anchoring-cleanup/00-summary.md`
 
 **Key Claims**:
+
 1. 6 TypeScript compiler errors preventing clean build
 2. ~44 lines dead CSS
 3. ~35 lines dead/unused JavaScript
@@ -187,6 +204,7 @@
 5. Variable naming mismatches (`_userScrollingImageRef` vs `__userScrollingImageRef`)
 
 **Issues Found**:
+
 - Dead CSS: `.loading-indicator`, `.loading-spinner`
 - Duplicate `@keyframes spin`
 - Orphaned scrollbar styles for `.chat-feed-container`
@@ -200,6 +218,7 @@
 **File**: `audits/2026-01-18-desktop-scroll-suspense-architecture/00-summary.md`
 
 **Key Claims**:
+
 1. **CRITICAL**: Polling-based modal interception (100ms setInterval) instead of reactive
 2. **CRITICAL**: `sidebarOpen` signal modified from 5 different locations without coordination
 3. TopBar Brain button and showMemoryNetwork bypass scroll preservation
@@ -207,6 +226,7 @@
 5. Potential race condition between ChatFeed auto-scroll and sidebar transitions
 
 **Issues Still Relevant**:
+
 - TopBar's `setSidebarOpen` doesn't use `withScrollPreservation`
 - `showMemoryNetwork` causes scroll jump when opening sidebar
 - Multiple state control sources for sidebar
@@ -220,6 +240,7 @@
 **File**: `scroll-behavior-best-practices.md`
 
 **Key Claims**:
+
 1. Prefer native scrolling over component libraries for complex scenarios
 2. Use `prevHeight`/`prevScrollTop` delta calculation for position maintenance
 3. Debounce scroll handlers (200ms recommended)
@@ -227,6 +248,7 @@
 5. Android: Use hardware acceleration (`transform: translateZ(0)`)
 
 **Recommendations**:
+
 - Use refs instead of DOM queries
 - Clean up event listeners properly
 - Test: initial load, older messages, image loading, keyboard, rotation, long messages
@@ -240,6 +262,7 @@
 **File**: `android-sendmessage-scrollability-issues.md`
 
 **Key Claims**:
+
 1. Global `position: fixed` and `overflow: hidden` on html/body blocks natural reflow
 2. `.no-scroll` class removes `touch-action` which can block textarea scroll
 3. `handleTouchMove` calls `e.preventDefault()` when `autoScroll=true`, blocking scroll
@@ -247,6 +270,7 @@
 5. Multiple gesture conflicts from `touch-action` spread across layers
 
 **Recommended Experiments**:
+
 - Remove `e.preventDefault()` in `handleTouchMove`
 - Replace `position: fixed` with `height: 100dvh` or responsive flex
 - Use `visualViewport` resize events for keyboard handling
@@ -286,28 +310,28 @@ Jan 22: FINAL ARCHITECTURE (pivot)
 
 ## Key Claims Matrix
 
-| Claim | Jan 18 | Jan 19 | Jan 20 | Jan 21 | Jan 22 |
-|-------|--------|--------|--------|--------|--------|
-| Use `column-reverse` | - | - | RECOMMENDED | - | REJECTED |
-| Use spacer mechanism | - | IMPLEMENTED | - | - | REMOVED |
-| `overflow-anchor: auto` | - | enabled | misapplied | DISABLED | ENABLED |
-| JS scroll during streaming | - | removed | - | - | removed |
-| Sticky composer inside scroll | - | recommended | - | - | unclear |
-| Monotonic bottom buffer | - | - | - | - | IMPLEMENTED |
+| Claim                         | Jan 18 | Jan 19      | Jan 20      | Jan 21   | Jan 22      |
+| ----------------------------- | ------ | ----------- | ----------- | -------- | ----------- |
+| Use `column-reverse`          | -      | -           | RECOMMENDED | -        | REJECTED    |
+| Use spacer mechanism          | -      | IMPLEMENTED | -           | -        | REMOVED     |
+| `overflow-anchor: auto`       | -      | enabled     | misapplied  | DISABLED | ENABLED     |
+| JS scroll during streaming    | -      | removed     | -           | -        | removed     |
+| Sticky composer inside scroll | -      | recommended | -           | -        | unclear     |
+| Monotonic bottom buffer       | -      | -           | -           | -        | IMPLEMENTED |
 
 ---
 
 ## Architecture Decision Timeline
 
-| Date | Decision | Rationale | Status |
-|------|----------|-----------|--------|
-| Jan 19 | Implement spacer mechanism | Position user msg at top | **Superseded** |
-| Jan 19 | Enable `overflow-anchor: auto` | Browser-native anchoring | **Current** |
-| Jan 20 | RECOMMEND `column-reverse` | Activate browser anchoring | **Rejected** |
-| Jan 21 | Disable `overflow-anchor` | Full manual control | **Likely superseded** |
-| Jan 22 | Standard `column` direction | Avoid "phantom jumps" from column-reverse | **Current** |
-| Jan 22 | Monotonic Gesture Buffer | Prevent CLS from removing buffer | **Current** |
-| Jan 22 | Remove all autoscroll | Trust browser physics | **Current** |
+| Date   | Decision                       | Rationale                                 | Status                |
+| ------ | ------------------------------ | ----------------------------------------- | --------------------- |
+| Jan 19 | Implement spacer mechanism     | Position user msg at top                  | **Superseded**        |
+| Jan 19 | Enable `overflow-anchor: auto` | Browser-native anchoring                  | **Current**           |
+| Jan 20 | RECOMMEND `column-reverse`     | Activate browser anchoring                | **Rejected**          |
+| Jan 21 | Disable `overflow-anchor`      | Full manual control                       | **Likely superseded** |
+| Jan 22 | Standard `column` direction    | Avoid "phantom jumps" from column-reverse | **Current**           |
+| Jan 22 | Monotonic Gesture Buffer       | Prevent CLS from removing buffer          | **Current**           |
+| Jan 22 | Remove all autoscroll          | Trust browser physics                     | **Current**           |
 
 ---
 
@@ -349,30 +373,30 @@ Jan 22: FINAL ARCHITECTURE (pivot)
 
 ### Critical Contradiction #1: overflow-anchor Status
 
-| Document | Claim |
-|----------|-------|
-| Jan 19 Analysis | Enable `overflow-anchor: auto` |
-| Jan 20 Audit | "We have the CSS property but wrong DOM structure" |
-| Jan 21 Refactor | "overflow-anchor is intentionally disabled" |
-| Jan 22 Final | "We enable overflow-anchor: auto" |
+| Document        | Claim                                              |
+| --------------- | -------------------------------------------------- |
+| Jan 19 Analysis | Enable `overflow-anchor: auto`                     |
+| Jan 20 Audit    | "We have the CSS property but wrong DOM structure" |
+| Jan 21 Refactor | "overflow-anchor is intentionally disabled"        |
+| Jan 22 Final    | "We enable overflow-anchor: auto"                  |
 
 **Resolution needed**: Verify current CSS state
 
 ### Critical Contradiction #2: column-reverse Stance
 
-| Document | Claim |
-|----------|-------|
-| Jan 20 Audit | "RECOMMENDED: True column-reverse architecture" |
+| Document     | Claim                                                         |
+| ------------ | ------------------------------------------------------------- |
+| Jan 20 Audit | "RECOMMENDED: True column-reverse architecture"               |
 | Jan 22 Final | "We abandoned column-reverse because it causes phantom jumps" |
 
 **Resolution**: Deliberate pivot, not contradiction. Jan 22 supersedes.
 
 ### Critical Contradiction #3: Spacer Mechanism
 
-| Document | Claim |
-|----------|-------|
-| Jan 19 Implementation | Spacer with ResizeObserver |
-| Jan 22 Final | "Monotonic Gesture Buffer" (different concept) |
+| Document              | Claim                                          |
+| --------------------- | ---------------------------------------------- |
+| Jan 19 Implementation | Spacer with ResizeObserver                     |
+| Jan 22 Final          | "Monotonic Gesture Buffer" (different concept) |
 
 **Resolution**: Spacer mechanism was replaced with Monotonic Buffer
 

@@ -15,6 +15,7 @@ SendMessage.tsx currently fetches two data dependencies that are passed to the `
 2. **Personality Summary** - User's personality assessment results, formatted as markdown
 
 Both are fetched client-side, formatted into strings, and sent as parameters in the POST body. This creates:
+
 - Extra client-side queries at prompt time
 - Potential waterfalls (must wait for data before sending prompt)
 - Unnecessary complexity in SendMessage.tsx
@@ -45,12 +46,14 @@ Frontend Flow:
 ```
 
 **Files involved**:
+
 - `src/components/SendMessage.tsx:128` - calls `createMemoryStats()`
 - `src/hooks/useMemoryStats.ts` - thin wrapper around `useTopSubjects()`
 - `src/hooks/useTopSubjects.ts` - infinite query to `/api/kg/top-subjects`
 - `src/api/kg.ts` - `getTopSubjects()` API call
 
 **Data shape**:
+
 ```typescript
 interface Subject {
   id: string
@@ -61,12 +64,13 @@ interface Subject {
 ```
 
 **Formatted output** (sent to backend):
+
 ```markdown
 1. **Technology** (15 conversations)
    - Discussions about AI, programming, and software
 2. **Travel** (8 conversations)
    - Planning trips and travel experiences
-...
+     ...
 ```
 
 ### Personality Summary
@@ -87,14 +91,16 @@ Frontend Flow:
 ```
 
 **Files involved**:
+
 - `src/components/SendMessage.tsx:129` - calls `usePersonalityAssessments()`
 - `src/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments.ts` - query + formatting
 - `src/lib/personalityUtils.ts` - `formatPersonalitySummary()` formatting logic
 
 **Data shape**:
+
 ```typescript
 interface PersonalityAssessment {
-  assessment_id: string  // "big-five" | "mbti" | "disc"
+  assessment_id: string // "big-five" | "mbti" | "disc"
   session_id: string
   name: string
   results: BigFiveResults | MBTIResults | DISCResults
@@ -104,12 +110,14 @@ interface PersonalityAssessment {
 ```
 
 **Formatted output** (sent to backend):
+
 ```markdown
 BIG FIVE PERSONALITY ASSESSMENT:
 Summary: Highly creative individual with strong analytical skills...
 Trait Scores:
-  - Openness: 85% - Very open to new experiences
-  - Conscientiousness: 72% - Generally organized and reliable
+
+- Openness: 85% - Very open to new experiences
+- Conscientiousness: 72% - Generally organized and reliable
   ...
 
 MBTI PERSONALITY ASSESSMENT:
@@ -124,14 +132,15 @@ Description: The Architect - Imaginative and strategic thinkers...
 ### POST `/v1/prompt` (v2)
 
 **Current Request Body**:
+
 ```typescript
 interface PromptV2Request {
   userID: string
   input: PromptV2Content[]
-  personalitySummary: string     // <-- Pre-formatted markdown
+  personalitySummary: string // <-- Pre-formatted markdown
   timezoneOffset: number
   deviceID: string
-  memoryStats?: string           // <-- Pre-formatted markdown
+  memoryStats?: string // <-- Pre-formatted markdown
 }
 ```
 
@@ -146,6 +155,7 @@ interface PromptV2Request {
 **Change**: Backend fetches and formats both personality and top subjects internally.
 
 **New Request Body**:
+
 ```typescript
 interface PromptV2Request {
   userID: string
@@ -160,6 +170,7 @@ interface PromptV2Request {
 **Backend Implementation Requirements**:
 
 1. **Top Subjects Fetch**:
+
    ```go
    // In prompt handler, before building context
    topSubjects, err := kg.GetTopSubjects(ctx, userID, 15, 0)
@@ -171,6 +182,7 @@ interface PromptV2Request {
    ```
 
 2. **Personality Assessments Fetch**:
+
    ```go
    // In prompt handler, before building context
    assessments, err := personality.GetUserAssessments(ctx, userID)
@@ -187,6 +199,7 @@ interface PromptV2Request {
    - `formatBigFiveForAI()`, `formatMBTIForAI()`, `formatDISCForAI()`
 
 **Benefits**:
+
 - Frontend becomes simpler - just sends user input
 - No frontend queries needed before prompt
 - Backend has direct DB access - faster than HTTP round-trip
@@ -194,6 +207,7 @@ interface PromptV2Request {
 - Caching can be done server-side (Redis, etc.)
 
 **Risks**:
+
 - Backend latency increases slightly (two DB queries)
 - Formatting logic duplication (or remove from frontend)
 
@@ -214,11 +228,13 @@ interface PromptContextResponse {
 **Frontend calls this once on app load**, caches via solid-query, passes to prompt.
 
 **Benefits**:
+
 - Separates concerns - context fetching vs prompt sending
 - Frontend can cache the context (staleTime: 1 hour)
 - Backend can implement server-side caching
 
 **Risks**:
+
 - Still requires frontend to manage the data
 - Extra network round-trip (though cacheable)
 - Doesn't fully solve the "stateless frontend" goal
@@ -228,23 +244,26 @@ interface PromptContextResponse {
 **Change**: Backend accepts optional params, fetches if not provided.
 
 **Request Body**:
+
 ```typescript
 interface PromptV2Request {
   userID: string
   input: PromptV2Content[]
   timezoneOffset: number
   deviceID: string
-  personalitySummary?: string  // Optional - backend fetches if omitted
-  memoryStats?: string         // Optional - backend fetches if omitted
+  personalitySummary?: string // Optional - backend fetches if omitted
+  memoryStats?: string // Optional - backend fetches if omitted
 }
 ```
 
 **Benefits**:
+
 - Backwards compatible
 - Gradual migration possible
 - Frontend can still override if needed
 
 **Risks**:
+
 - Complexity in backend (conditional fetching)
 - Not a clean separation of concerns
 
@@ -265,6 +284,7 @@ interface PromptV2Request {
    - `formatPersonalitySummaryForAI(assessments []Assessment) string`
 
 3. **Update prompt handler**:
+
    ```go
    func handlePromptV2(ctx context.Context, req PromptV2Request) {
      // Fetch context data server-side
@@ -311,17 +331,20 @@ interface PromptV2Request {
 ### Top Subjects
 
 Backend needs access to:
+
 - Knowledge Graph queries (`pkg/services/kg/`)
 - `GetTopSubjects(userID, limit, offset)` already exists
 
 ### Personality Assessments
 
 Backend needs access to:
+
 - Personality assessment storage
 - Query: Get all completed assessments for user
 - Filter: Get latest completed assessment per type (big-five, mbti, disc)
 
 **Existing backend code to leverage**:
+
 - Check `pkg/services/personality/` or equivalent
 - May need to add `GetUserAssessments(userID)` if not exists
 
@@ -352,6 +375,7 @@ Net benefit: 100-300ms saved on client, moved to server (where it's faster due t
 ### Caching Strategy
 
 Backend can implement:
+
 - **Top Subjects**: Cache for 1 hour per user (already has staleTime: 1hr on frontend)
 - **Personality**: Cache for 24 hours per user (already has staleTime: 24hr on frontend)
 - Use Redis or in-memory cache with TTL
@@ -360,31 +384,31 @@ Backend can implement:
 
 ## Summary
 
-| Aspect | Current | Proposed |
-|--------|---------|----------|
-| **Top Subjects** | Frontend: useTopSubjects() + format | Backend: direct DB + format |
-| **Personality** | Frontend: usePersonalityAssessments() + format | Backend: direct DB + format |
-| **API Params** | personalitySummary, memoryStats required | Removed - backend fetches |
-| **SendMessage.tsx** | 2 queries + formatting logic | Just input handling |
-| **Network** | 2 extra fetches before prompt | Single prompt request |
-| **Caching** | Client-side solid-query | Server-side Redis/memory |
+| Aspect              | Current                                        | Proposed                    |
+| ------------------- | ---------------------------------------------- | --------------------------- |
+| **Top Subjects**    | Frontend: useTopSubjects() + format            | Backend: direct DB + format |
+| **Personality**     | Frontend: usePersonalityAssessments() + format | Backend: direct DB + format |
+| **API Params**      | personalitySummary, memoryStats required       | Removed - backend fetches   |
+| **SendMessage.tsx** | 2 queries + formatting logic                   | Just input handling         |
+| **Network**         | 2 extra fetches before prompt                  | Single prompt request       |
+| **Caching**         | Client-side solid-query                        | Server-side Redis/memory    |
 
 ### Files to Modify (Frontend)
 
-| File | Change |
-|------|--------|
-| `src/api/LLM.ts` | Remove `personalitySummary`, `memoryStats` params |
+| File                             | Change                                                            |
+| -------------------------------- | ----------------------------------------------------------------- |
+| `src/api/LLM.ts`                 | Remove `personalitySummary`, `memoryStats` params                 |
 | `src/components/SendMessage.tsx` | Remove `createMemoryStats()`, `usePersonalityAssessments()` calls |
-| `src/hooks/useMemoryStats.ts` | Can be deleted if no other consumers |
+| `src/hooks/useMemoryStats.ts`    | Can be deleted if no other consumers                              |
 
 ### Backend Files to Add/Modify
 
-| Area | Change |
-|------|--------|
-| `/v1/prompt` handler | Add internal context fetching |
-| `pkg/services/kg/` | Ensure `GetTopSubjects` is accessible internally |
-| `pkg/services/personality/` | Add `GetUserAssessments` if not exists |
-| New file | `pkg/services/prompt/context.go` - formatting functions |
+| Area                        | Change                                                  |
+| --------------------------- | ------------------------------------------------------- |
+| `/v1/prompt` handler        | Add internal context fetching                           |
+| `pkg/services/kg/`          | Ensure `GetTopSubjects` is accessible internally        |
+| `pkg/services/personality/` | Add `GetUserAssessments` if not exists                  |
+| New file                    | `pkg/services/prompt/context.go` - formatting functions |
 
 ---
 

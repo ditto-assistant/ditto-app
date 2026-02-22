@@ -39,6 +39,7 @@ The `onRegistered` callback is deprecated as of vite-plugin-pwa v0.12.8+. Accord
 **Impact**: Critical - Future plugin updates could break periodic update checks entirely.
 
 **Recommendation**: Replace with `onRegisteredSW(swUrl, registration)`:
+
 ```typescript
 onRegisteredSW(swUrl: string, registration: ServiceWorkerRegistration | undefined) {
   if (!registration) {
@@ -63,10 +64,10 @@ window.__updateSW = () => {
   try {
     logger.info("Applying update")
     safeLocalStorage.setItem("force-reload-lazy", "true")
-    updateSW(true)  // This should reload...
+    updateSW(true) // This should reload...
     setTimeout(() => {
       logger.info("Forcing complete page reload")
-      window.location.reload()  // ...but we also manually reload 500ms later
+      window.location.reload() // ...but we also manually reload 500ms later
     }, CONFIG.RELOAD_DELAY_MS)
   } catch (error) {
     // ...
@@ -79,13 +80,14 @@ This creates a race condition. `updateSW(true)` is supposed to reload the page a
 **Impact**: High - Users may experience partial updates where the new SW is not fully active, or double reloads.
 
 **Recommendation**: Either trust `updateSW(true)` or use a Promise-based approach with proper fallback:
+
 ```typescript
 window.__updateSW = async () => {
   try {
     safeLocalStorage.setItem("force-reload-lazy", "true")
     await updateSW(true)
     // If we're still here after 1s, updateSW didn't reload
-    await new Promise(resolve => setTimeout(resolve, 1000))
+    await new Promise((resolve) => setTimeout(resolve, 1000))
     window.location.reload()
   } catch {
     window.location.reload()
@@ -108,12 +110,14 @@ window.addEventListener("beforeunload", () => {
 ```
 
 The `beforeunload` event is not guaranteed to fire in all scenarios (mobile browsers, browser crashes, force close). This means:
+
 1. Interval timers may continue running in detached contexts
 2. Event listeners may accumulate if service worker is re-registered
 
 **Impact**: High - Memory leaks and potential duplicate update checks in long-running sessions.
 
 **Recommendation**: Use `pagehide` event which is more reliable on mobile, and also clear on service worker reinstall:
+
 ```typescript
 const cleanup = () => {
   clearInterval(periodicCheckInterval)
@@ -147,6 +151,7 @@ No throttling or debouncing is applied. If a user rapidly switches tabs, each vi
 **Impact**: Medium - Excessive network requests, potential rate limiting issues.
 
 **Recommendation**: Add a minimum interval between visibility-triggered checks:
+
 ```typescript
 let lastVisibilityCheck = 0
 const handleVisibilityChange = () => {
@@ -172,12 +177,12 @@ if ("caches" in window) {
     cacheNames.forEach((cacheName) => {
       if (cacheName.includes("vite") || cacheName.includes("workbox")) {
         logger.info(`Clearing cache: ${cacheName}`)
-        caches.delete(cacheName)  // Async, no await
+        caches.delete(cacheName) // Async, no await
       }
     })
   })
 }
-safeLocalStorage.setItem("force-reload-lazy", "true")  // Runs immediately
+safeLocalStorage.setItem("force-reload-lazy", "true") // Runs immediately
 ```
 
 The cache deletion is fire-and-forget. If the page reloads before caches are fully cleared, stale chunks may still be served from cache.
@@ -185,14 +190,15 @@ The cache deletion is fire-and-forget. If the page reloads before caches are ful
 **Impact**: Medium - Users may still see stale content after update in some scenarios.
 
 **Recommendation**: Await cache clearing or defer the reload flag:
+
 ```typescript
 if ("caches" in window) {
   try {
     const cacheNames = await caches.keys()
     await Promise.all(
       cacheNames
-        .filter(name => name.includes("vite") || name.includes("workbox"))
-        .map(name => caches.delete(name))
+        .filter((name) => name.includes("vite") || name.includes("workbox"))
+        .map((name) => caches.delete(name))
     )
   } catch (err) {
     logger.error("Failed to clear cache", err)
@@ -216,10 +222,10 @@ const handleOnline = () => {
   }
   isOnlineCheckInProgress = true
   checkForUpdatesWithRetry(registration, () => {
-    isOnlineCheckInProgress = false  // Only reset on error callback
+    isOnlineCheckInProgress = false // Only reset on error callback
   })
   setTimeout(() => {
-    isOnlineCheckInProgress = false  // Also reset after 30s
+    isOnlineCheckInProgress = false // Also reset after 30s
   }, 30000)
 }
 ```

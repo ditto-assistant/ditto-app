@@ -111,6 +111,7 @@ Effect @ line 151 runs, but state is already false
 The `isWaitingForResponse` state is controlled by TWO independent systems:
 
 #### Source 1: Local UI State Management
+
 ```typescript
 // line 361 - Set on submit
 setIsWaitingForResponse(true)
@@ -123,12 +124,13 @@ setIsWaitingForResponse(false)
 ```
 
 #### Source 2: Backend Polling Query + Sync Effect
+
 ```typescript
 // lines 141-147: Query definition
 const streamStatusQuery = useQuery(() => ({
   queryKey: ["stream-status", authUser()?.uid],
   queryFn: () => getStreamStatus(authUser()!.uid),
-  enabled: !!authUser()?.uid && !isWaitingForResponse(),  // <-- PROBLEMATIC
+  enabled: !!authUser()?.uid && !isWaitingForResponse(), // <-- PROBLEMATIC
   placeholderData: { isStreaming: false },
   staleTime: 0,
 }))
@@ -137,12 +139,12 @@ const streamStatusQuery = useQuery(() => ({
 createEffect(() => {
   const status = streamStatusQuery.data
   if (!status) return
-  if (streamStatusQuery.isPlaceholderData) return  // Guard against placeholder
+  if (streamStatusQuery.isPlaceholderData) return // Guard against placeholder
 
   if (status.isStreaming && !isWaitingForResponse()) {
-    setIsWaitingForResponse(true)   // Backend says streaming, sync local
+    setIsWaitingForResponse(true) // Backend says streaming, sync local
   } else if (!status.isStreaming && isWaitingForResponse()) {
-    setIsWaitingForResponse(false)  // Backend says NOT streaming, sync local
+    setIsWaitingForResponse(false) // Backend says NOT streaming, sync local
   }
 })
 ```
@@ -173,6 +175,7 @@ createEffect(() => {
 The root cause is **architectural**: the code uses a polling query to handle an **edge case** (page load/refresh recovery) but the query's lifecycle is tied to the **normal flow** (enabled when not waiting).
 
 ### The Query's Purpose (from comments):
+
 ```typescript
 // Check stream status using query with placeholder data (non-blocking)
 // Only enabled when NOT waiting - used to detect existing streams on page load/refresh
@@ -180,9 +183,11 @@ The root cause is **architectural**: the code uses a polling query to handle an 
 ```
 
 ### The Problem:
+
 The query is designed for **startup recovery** but it runs **every time** the user finishes a message exchange. This creates unnecessary complexity and potential race conditions.
 
 ### User's Suggestion Analysis:
+
 > "prompt/status should only be checked on app startup or window re-focus"
 
 This is the correct fix direction. The query should be a **one-time initialization check**, not a continuous sync mechanism.
@@ -191,17 +196,17 @@ This is the correct fix direction. The query should be a **one-time initializati
 
 ## State Definition Locations
 
-| Location | Line | Operation | Purpose |
-|----------|------|-----------|---------|
-| `ComposeContext.tsx` | 32 | `createSignal(false)` | Definition |
-| `SendMessage.tsx` | 361 | `setIsWaitingForResponse(true)` | Submit starts |
-| `SendMessage.tsx` | 187 | `setIsWaitingForResponse(false)` | User stops |
-| `SendMessage.tsx` | 528 | `setIsWaitingForResponse(false)` | Success |
-| `SendMessage.tsx` | 536 | `setIsWaitingForResponse(false)` | Payment error |
-| `SendMessage.tsx` | 591 | `setIsWaitingForResponse(false)` | Other errors |
-| `SendMessage.tsx` | 164 | `setIsWaitingForResponse(true)` | Query sync (PROBLEMATIC) |
-| `SendMessage.tsx` | 167 | `setIsWaitingForResponse(false)` | Query sync (PROBLEMATIC) |
-| `SendMessage.tsx` | 1065 | `isWaitingForResponse()` | UI read |
+| Location             | Line | Operation                        | Purpose                  |
+| -------------------- | ---- | -------------------------------- | ------------------------ |
+| `ComposeContext.tsx` | 32   | `createSignal(false)`            | Definition               |
+| `SendMessage.tsx`    | 361  | `setIsWaitingForResponse(true)`  | Submit starts            |
+| `SendMessage.tsx`    | 187  | `setIsWaitingForResponse(false)` | User stops               |
+| `SendMessage.tsx`    | 528  | `setIsWaitingForResponse(false)` | Success                  |
+| `SendMessage.tsx`    | 536  | `setIsWaitingForResponse(false)` | Payment error            |
+| `SendMessage.tsx`    | 591  | `setIsWaitingForResponse(false)` | Other errors             |
+| `SendMessage.tsx`    | 164  | `setIsWaitingForResponse(true)`  | Query sync (PROBLEMATIC) |
+| `SendMessage.tsx`    | 167  | `setIsWaitingForResponse(false)` | Query sync (PROBLEMATIC) |
+| `SendMessage.tsx`    | 1065 | `isWaitingForResponse()`         | UI read                  |
 
 ---
 
@@ -213,7 +218,8 @@ Make the query run only on component mount and window re-focus, not on every sta
 
 ```typescript
 // Add a "hasCheckedInitialStatus" flag
-const [hasCheckedInitialStatus, setHasCheckedInitialStatus] = createSignal(false)
+const [hasCheckedInitialStatus, setHasCheckedInitialStatus] =
+  createSignal(false)
 
 // Query only runs once on mount, not when isWaitingForResponse changes
 const streamStatusQuery = useQuery(() => ({
@@ -223,10 +229,10 @@ const streamStatusQuery = useQuery(() => ({
     setHasCheckedInitialStatus(true)
     return result
   },
-  enabled: !!authUser()?.uid && !hasCheckedInitialStatus(),  // Run only once
+  enabled: !!authUser()?.uid && !hasCheckedInitialStatus(), // Run only once
   placeholderData: { isStreaming: false },
-  staleTime: Infinity,  // Don't auto-refetch
-  refetchOnWindowFocus: true,  // But DO refetch on window focus
+  staleTime: Infinity, // Don't auto-refetch
+  refetchOnWindowFocus: true, // But DO refetch on window focus
   refetchOnMount: true,
 }))
 ```
@@ -259,11 +265,11 @@ onMount(async () => {
 
 ## Summary of State Coherence Issues
 
-| Issue | Severity | Location | Description |
-|-------|----------|----------|-------------|
-| Dual source of truth | HIGH | lines 141-180 | Query and local state both control `isWaitingForResponse` |
-| Query enabled condition | MEDIUM | line 144 | Query re-enables on every state change, not just startup |
-| Potential race window | LOW | lines 361-454 | Async file upload creates window where state could be corrupted |
+| Issue                   | Severity | Location      | Description                                                     |
+| ----------------------- | -------- | ------------- | --------------------------------------------------------------- |
+| Dual source of truth    | HIGH     | lines 141-180 | Query and local state both control `isWaitingForResponse`       |
+| Query enabled condition | MEDIUM   | line 144      | Query re-enables on every state change, not just startup        |
+| Potential race window   | LOW      | lines 361-454 | Async file upload creates window where state could be corrupted |
 
 ---
 
