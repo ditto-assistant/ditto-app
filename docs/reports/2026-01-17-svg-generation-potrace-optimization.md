@@ -47,13 +47,13 @@ Refactored the icon generation script from Node.js APIs to Bun's native primitiv
 
 Replaced Node.js imports with Bun's faster native APIs:
 
-| Node.js API | Bun Replacement |
-|-------------|-----------------|
-| `execSync` from `child_process` | `Bun.$` shell API (async) |
-| `fs.existsSync()` | `await Bun.file().exists()` |
-| `fs.mkdirSync()` | `await $\`mkdir -p ...\`` |
-| `path.join()` | Template literals |
-| `fileURLToPath` | Not needed in Bun |
+| Node.js API                     | Bun Replacement             |
+| ------------------------------- | --------------------------- |
+| `execSync` from `child_process` | `Bun.$` shell API (async)   |
+| `fs.existsSync()`               | `await Bun.file().exists()` |
+| `fs.mkdirSync()`                | `await $\`mkdir -p ...\``   |
+| `path.join()`                   | Template literals           |
+| `fileURLToPath`                 | Not needed in Bun           |
 
 ### Parallel Execution Strategy
 
@@ -70,31 +70,33 @@ await Promise.all([
   Promise.all([
     ffmpeg(originalDittoIcon, "16:16", `${roundIconsDir}/favicon-16x16.png`),
     ffmpeg(originalDittoIcon, "32:32", `${roundIconsDir}/favicon-32x32.png`),
-  ]).then(() =>
-    $`ffmpeg ... ${roundIconsDir}/favicon.ico -y`.quiet()
-  ),
+  ]).then(() => $`ffmpeg ... ${roundIconsDir}/favicon.ico -y`.quiet()),
 ])
 ```
 
 ### SVG Generation: png2svg vs Potrace
 
 **Problem with png2svg:**
+
 - Creates a `<rect>` element for every single pixel
 - Example output: `<rect fill="#072433" height="1px" width="1px" x="594" y="207" />`
 - Results in 12MB files that are functionally rasterized, not vector
 
 **Solution with Potrace:**
+
 - Industry-standard bitmap tracer (used by Inkscape, etc.)
 - Creates proper Bézier curve paths
 - Example output: `<path d="M0 5120 l0 -5120 5120 0 ..."/>`
 - Results in 16KB files with true vector graphics
 
 **Command pipeline:**
+
 ```bash
 ffmpeg -i input.png -pix_fmt gray -f image2pipe -vcodec ppm - | potrace -s - -o output.svg
 ```
 
 This pipeline:
+
 1. Uses ffmpeg to convert PNG to grayscale PPM format (streamed via pipe)
 2. Pipes to Potrace which traces the bitmap into SVG paths
 3. Outputs a clean, properly-vectorized SVG
@@ -118,17 +120,19 @@ This pipeline:
 
 ### Challenge 1: Bun Shell API Slower Than execSync
 
-**Problem**: Initial refactor using sequential `await $\`...\`` calls was slower than synchronous `execSync` due to shell interpreter overhead in each call.
+**Problem**: Initial refactor using sequential `await $\`...\``calls was slower than synchronous`execSync` due to shell interpreter overhead in each call.
 
 **Solution**: Wrapped all independent ffmpeg commands in `Promise.all()` to run them in parallel, leveraging all CPU cores. Commands with dependencies use `.then()` chaining within the same Promise.all block.
 
 **Result**:
+
 - Sequential: ~4-5s (100% CPU)
 - Parallel: 0.36s (718% CPU)
 
 ### Challenge 2: 12MB SVG Blocking Workbox Build
 
 **Problem**: Build failed with error:
+
 ```
 Assets exceeding the limit:
 - icons/clear/mask-icon.svg is 12.9 MB, and won't be precached.
@@ -137,6 +141,7 @@ Assets exceeding the limit:
 **Root Cause**: `png2svg` package creates pixel-by-pixel SVG traces, not proper vector graphics.
 
 **Solution**:
+
 1. Replaced `png2svg` with Potrace bitmap tracer
 2. Added `globIgnores: ["**/mask-icon.svg"]` to workbox config as safeguard
 3. Result: 16KB properly-vectorized SVG
@@ -153,13 +158,13 @@ Assets exceeding the limit:
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Use Potrace over png2svg | Potrace is the industry standard, produces proper vector paths |
-| Keep globIgnores in workbox | Safeguard in case SVG is regenerated with wrong tool |
-| Stream via pipe vs temp files | Avoids disk I/O, cleaner pipeline |
-| Parallel Promise.all vs sequential | 6x performance improvement |
-| TypeScript over JavaScript | Better type safety, Bun handles both equally well |
+| Decision                           | Rationale                                                      |
+| ---------------------------------- | -------------------------------------------------------------- |
+| Use Potrace over png2svg           | Potrace is the industry standard, produces proper vector paths |
+| Keep globIgnores in workbox        | Safeguard in case SVG is regenerated with wrong tool           |
+| Stream via pipe vs temp files      | Avoids disk I/O, cleaner pipeline                              |
+| Parallel Promise.all vs sequential | 6x performance improvement                                     |
+| TypeScript over JavaScript         | Better type safety, Bun handles both equally well              |
 
 [back to top](#table-of-contents)
 
@@ -178,11 +183,11 @@ Assets exceeding the limit:
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Bun API migration | Replace Node.js APIs with Bun equivalents | Working but slower |
-| 2 | Parallelization | Wrap in Promise.all() | 6x faster |
-| 3 | SVG fix | Replace png2svg with Potrace | 750x smaller SVG |
+| Iteration | Focus             | Changes                                   | Result             |
+| --------- | ----------------- | ----------------------------------------- | ------------------ |
+| 1         | Bun API migration | Replace Node.js APIs with Bun equivalents | Working but slower |
+| 2         | Parallelization   | Wrap in Promise.all()                     | 6x faster          |
+| 3         | SVG fix           | Replace png2svg with Potrace              | 750x smaller SVG   |
 
 [back to top](#table-of-contents)
 

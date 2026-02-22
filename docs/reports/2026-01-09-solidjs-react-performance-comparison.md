@@ -61,60 +61,61 @@ A comprehensive performance comparison was conducted between the SolidJS migrati
 
 #### Initial Load Metrics
 
-| Metric | SolidJS (PR) | React (Prod) | Difference |
-|--------|-------------|--------------|------------|
-| **FCP** | **332ms** | 576ms | **42% faster** |
-| **First Paint** | **332ms** | 576ms | **42% faster** |
-| **DOM Interactive** | 182ms | 188ms | ~same |
-| **DOM Content Loaded** | 277ms | 203ms | React faster |
-| **Load Complete** | 301ms | 258ms | React faster |
-| **TTFB** | 56ms | 52ms | ~same |
+| Metric                 | SolidJS (PR) | React (Prod) | Difference     |
+| ---------------------- | ------------ | ------------ | -------------- |
+| **FCP**                | **332ms**    | 576ms        | **42% faster** |
+| **First Paint**        | **332ms**    | 576ms        | **42% faster** |
+| **DOM Interactive**    | 182ms        | 188ms        | ~same          |
+| **DOM Content Loaded** | 277ms        | 203ms        | React faster   |
+| **Load Complete**      | 301ms        | 258ms        | React faster   |
+| **TTFB**               | 56ms         | 52ms         | ~same          |
 
 #### Memory Usage
 
-| Metric | SolidJS (PR) | React (Prod) | Difference |
-|--------|-------------|--------------|------------|
-| **Initial Memory** | **34 MB** | 67 MB | **49% less** |
-| **Post-Interaction** | **31 MB** | 43 MB | **28% less** |
+| Metric               | SolidJS (PR) | React (Prod) | Difference   |
+| -------------------- | ------------ | ------------ | ------------ |
+| **Initial Memory**   | **34 MB**    | 67 MB        | **49% less** |
+| **Post-Interaction** | **31 MB**    | 43 MB        | **28% less** |
 
 #### DOM & Resources
 
-| Metric | SolidJS (PR) | React (Prod) | Difference |
-|--------|-------------|--------------|------------|
-| **DOM Elements (initial)** | **995** | 1,384 | **28% fewer** |
-| **DOM Elements (after interaction)** | **1,037** | 1,426 | **27% fewer** |
-| **Script Count** | **4** | 24 | **83% fewer** |
-| **Total Resources** | **25** | 45 | **44% fewer** |
-| **Transfer Size** | **376 KB** | 683 KB | **45% smaller** |
-| **Long Tasks** | 0 | 0 | Tie |
+| Metric                               | SolidJS (PR) | React (Prod) | Difference      |
+| ------------------------------------ | ------------ | ------------ | --------------- |
+| **DOM Elements (initial)**           | **995**      | 1,384        | **28% fewer**   |
+| **DOM Elements (after interaction)** | **1,037**    | 1,426        | **27% fewer**   |
+| **Script Count**                     | **4**        | 24           | **83% fewer**   |
+| **Total Resources**                  | **25**       | 45           | **44% fewer**   |
+| **Transfer Size**                    | **376 KB**   | 683 KB       | **45% smaller** |
+| **Long Tasks**                       | 0            | 0            | Tie             |
 
 ### Deep Metrics Analysis
 
-| Metric | SolidJS (PR) | React (Prod) | Notes |
-|--------|-------------|--------------|-------|
-| **Layout Shifts (CLS)** | 0 | 0 | Both excellent |
-| **Long Animation Frames** | 1 | 2 | SolidJS better |
-| **Max DOM Depth** | 23 | 23 | Same |
-| **Total CSS Rules** | 881 | 823 | Similar |
-| **Total Script Duration** | **145ms** | 1,105ms | **7.6x faster** |
-| **Elements with Inline Style** | **13** | 55 | **76% fewer** |
-| **Button Count** | 107 | 92 | More in SolidJS |
+| Metric                         | SolidJS (PR) | React (Prod) | Notes           |
+| ------------------------------ | ------------ | ------------ | --------------- |
+| **Layout Shifts (CLS)**        | 0            | 0            | Both excellent  |
+| **Long Animation Frames**      | 1            | 2            | SolidJS better  |
+| **Max DOM Depth**              | 23           | 23           | Same            |
+| **Total CSS Rules**            | 881          | 823          | Similar         |
+| **Total Script Duration**      | **145ms**    | 1,105ms      | **7.6x faster** |
+| **Elements with Inline Style** | **13**       | 55           | **76% fewer**   |
+| **Button Count**               | 107          | 92           | More in SolidJS |
 
 ### Memory Stress Test (3 Interactions)
 
-| Interaction | SolidJS Memory | React Memory |
-|-------------|---------------|--------------|
-| Baseline | 32 MB | 38 MB |
-| After 1st message | 32 MB | 40 MB |
-| After 2nd message | 32 MB | 41 MB |
-| After 3rd message | 33 MB | 38 MB (GC) |
-| **Total Growth** | **+1 MB** | **+0 MB** (after GC) |
+| Interaction       | SolidJS Memory | React Memory         |
+| ----------------- | -------------- | -------------------- |
+| Baseline          | 32 MB          | 38 MB                |
+| After 1st message | 32 MB          | 40 MB                |
+| After 2nd message | 32 MB          | 41 MB                |
+| After 3rd message | 33 MB          | 38 MB (GC)           |
+| **Total Growth**  | **+1 MB**      | **+0 MB** (after GC) |
 
 Both apps show stable memory with no leaks. SolidJS maintains consistently lower baseline.
 
 ### Bundle Analysis
 
 **SolidJS (PR Build):**
+
 - `main-Oy8JkbJ9.js`: **1,335 KB** (single consolidated bundle)
 - `HomeScreen`: 65 KB
 - `TermsOfServiceDialog`: 6 KB
@@ -122,6 +123,7 @@ Both apps show stable memory with no leaks. SolidJS maintains consistently lower
 - **Total: ~1,412 KB**
 
 **React (Production):**
+
 - `main-CnYWAIjb.js`: 749 KB
 - `MarkdownRenderer`: 965 KB
 - `HomeScreen`: 90 KB
@@ -131,21 +133,21 @@ Both apps show stable memory with no leaks. SolidJS maintains consistently lower
 
 ### Accessibility Audit
 
-| Metric | SolidJS (PR) | React (Prod) |
-|--------|-------------|--------------|
-| Images without alt | 0 | 0 |
-| Buttons without label | 0 ✅ | 0 |
-| Inputs without label | 0 ✅ | 3 |
-| Links without href | 0 | 0 |
-| Has `<header>` | Yes | Yes |
-| Has `<main>` | Yes | No |
-| Has `<nav>` | Yes ✅ | No |
-| Has `<footer>` | Yes ✅ | No |
-| Has `<aside>` | Yes ✅ | No |
-| Heading count | 2 | 2 |
-| ARIA labels | 104+ | 109 |
-| ARIA hidden elements | 0 | 200 |
-| Role attributes | 19 | 21 |
+| Metric                | SolidJS (PR) | React (Prod) |
+| --------------------- | ------------ | ------------ |
+| Images without alt    | 0            | 0            |
+| Buttons without label | 0 ✅         | 0            |
+| Inputs without label  | 0 ✅         | 3            |
+| Links without href    | 0            | 0            |
+| Has `<header>`        | Yes          | Yes          |
+| Has `<main>`          | Yes          | No           |
+| Has `<nav>`           | Yes ✅       | No           |
+| Has `<footer>`        | Yes ✅       | No           |
+| Has `<aside>`         | Yes ✅       | No           |
+| Heading count         | 2            | 2            |
+| ARIA labels           | 104+         | 109          |
+| ARIA hidden elements  | 0            | 200          |
+| Role attributes       | 19           | 21           |
 
 **Status**: All accessibility issues have been fixed (2026-01-10).
 
@@ -153,30 +155,30 @@ Both apps show stable memory with no leaks. SolidJS maintains consistently lower
 
 #### Buttons - aria-labels added (5 total)
 
-| File | Description | aria-label |
-|------|-------------|------------|
-| `SendMessage.tsx` | Image clear button | `"Remove image"` |
-| `SendMessage.tsx` | PDF clear button | `"Remove document"` |
-| `SendMessage.tsx` | Audio clear button | `"Remove audio"` |
-| `MemoriesNetworkGraph.tsx` | Reset button | `"Reset to top subjects"` |
+| File                       | Description          | aria-label                                 |
+| -------------------------- | -------------------- | ------------------------------------------ |
+| `SendMessage.tsx`          | Image clear button   | `"Remove image"`                           |
+| `SendMessage.tsx`          | PDF clear button     | `"Remove document"`                        |
+| `SendMessage.tsx`          | Audio clear button   | `"Remove audio"`                           |
+| `MemoriesNetworkGraph.tsx` | Reset button         | `"Reset to top subjects"`                  |
 | `MemoriesNetworkGraph.tsx` | Search toggle button | Dynamic: `"Show search"` / `"Hide search"` |
 
 #### Inputs - aria-labels added (2 total)
 
-| File | Description | aria-label |
-|------|-------------|------------|
+| File                         | Description      | aria-label     |
+| ---------------------------- | ---------------- | -------------- |
 | `SubscriptionTabContent.tsx` | First Name input | `"First name"` |
-| `SubscriptionTabContent.tsx` | Last Name input | `"Last name"` |
+| `SubscriptionTabContent.tsx` | Last Name input  | `"Last name"`  |
 
 #### Semantic HTML - All elements now present
 
-| Element | Status | Location |
-|---------|--------|----------|
-| `<main>` | ✅ Present | `WidescreenLayout.tsx` |
-| `<header>` | ✅ Present | `TopBar.tsx` with `role="banner"` |
-| `<nav>` | ✅ Present | `TopBar.tsx` with `aria-label="Main navigation"` |
-| `<footer>` | ✅ Added | `WidescreenLayout.tsx` wrapping SendMessage |
-| `<aside>` | ✅ Added | `WidescreenLayout.tsx` for memory sidebar |
+| Element    | Status     | Location                                         |
+| ---------- | ---------- | ------------------------------------------------ |
+| `<main>`   | ✅ Present | `WidescreenLayout.tsx`                           |
+| `<header>` | ✅ Present | `TopBar.tsx` with `role="banner"`                |
+| `<nav>`    | ✅ Present | `TopBar.tsx` with `aria-label="Main navigation"` |
+| `<footer>` | ✅ Added   | `WidescreenLayout.tsx` wrapping SendMessage      |
+| `<aside>`  | ✅ Added   | `WidescreenLayout.tsx` for memory sidebar        |
 
 ### Mobile Accessibility Testing (iPhone SE - 375x667)
 
@@ -184,26 +186,26 @@ Both apps show stable memory with no leaks. SolidJS maintains consistently lower
 
 #### Touch Target Improvements
 
-| Component | Change | Result |
-|-----------|--------|--------|
-| Memory Sliders | Track: `h-1.5` → `h-3` (12px) | ✅ Easier to tap |
-| Memory Sliders | Thumb: `size-4` → `size-7` (28px) | ✅ Meets 44px touch target guideline |
-| Memory Sliders | Added `border-2` and `shadow-md` | ✅ Better visual affordance |
-| Memory Sliders | Added `aria-label` for each slider | ✅ Screen reader support |
+| Component      | Change                             | Result                               |
+| -------------- | ---------------------------------- | ------------------------------------ |
+| Memory Sliders | Track: `h-1.5` → `h-3` (12px)      | ✅ Easier to tap                     |
+| Memory Sliders | Thumb: `size-4` → `size-7` (28px)  | ✅ Meets 44px touch target guideline |
+| Memory Sliders | Added `border-2` and `shadow-md`   | ✅ Better visual affordance          |
+| Memory Sliders | Added `aria-label` for each slider | ✅ Screen reader support             |
 
 #### Mobile UI Testing Results
 
-| Feature | Status | Notes |
-|---------|--------|-------|
-| TopBar buttons (Memories, Personality, Settings) | ✅ Pass | All buttons accessible, tooltips work |
-| Memories modal | ✅ Pass | Opens, scrolls, Cards/Graph toggle works |
-| Settings modal | ✅ Pass | Tabs accessible, sliders usable |
-| Personality modal | ✅ Pass | Scrolls well, charts render correctly |
-| Message action buttons | ✅ Pass | Copy, Share, Delete, Play all work |
-| Attachment dropdown | ✅ Pass | Photo, PDF, Audio options accessible |
-| Message input | ✅ Pass | Text entry and send button work |
-| Chat scrolling | ✅ Pass | Smooth scroll, scroll-to-bottom button appears |
-| Modal close buttons | ✅ Pass | X buttons accessible on all modals |
+| Feature                                          | Status  | Notes                                          |
+| ------------------------------------------------ | ------- | ---------------------------------------------- |
+| TopBar buttons (Memories, Personality, Settings) | ✅ Pass | All buttons accessible, tooltips work          |
+| Memories modal                                   | ✅ Pass | Opens, scrolls, Cards/Graph toggle works       |
+| Settings modal                                   | ✅ Pass | Tabs accessible, sliders usable                |
+| Personality modal                                | ✅ Pass | Scrolls well, charts render correctly          |
+| Message action buttons                           | ✅ Pass | Copy, Share, Delete, Play all work             |
+| Attachment dropdown                              | ✅ Pass | Photo, PDF, Audio options accessible           |
+| Message input                                    | ✅ Pass | Text entry and send button work                |
+| Chat scrolling                                   | ✅ Pass | Smooth scroll, scroll-to-bottom button appears |
+| Modal close buttons                              | ✅ Pass | X buttons accessible on all modals             |
 
 #### No Issues Found
 
@@ -248,6 +250,7 @@ Mobile testing on iPhone SE viewport (375x667) revealed no accessibility issues.
 **Problem**: React patterns like prop destructuring and early returns break SolidJS reactivity.
 
 **Solution**: Rewrote components to:
+
 - Access props directly without destructuring
 - Use SolidJS-specific data fetching patterns
 - Understand that JSX in SolidJS builds a render graph (no early returns)
@@ -307,13 +310,13 @@ Mobile testing on iPhone SE viewport (375x667) revealed no accessibility issues.
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Initial metrics collection | Tabs hidden, FCP not recorded | Invalid FCP data |
-| 2 | Tab visibility fix | User kept tabs visible | Valid FCP: SolidJS 140ms |
-| 3 | Full comparison | Both tabs side-by-side, hard refresh | Complete metrics captured |
-| 4 | Stress testing | Multiple messages, memory tracking | Memory stability confirmed |
-| 5 | Deep analysis | Script duration, accessibility, DOM depth | Found 7.6x script speedup |
+| Iteration | Focus                      | Changes                                   | Result                     |
+| --------- | -------------------------- | ----------------------------------------- | -------------------------- |
+| 1         | Initial metrics collection | Tabs hidden, FCP not recorded             | Invalid FCP data           |
+| 2         | Tab visibility fix         | User kept tabs visible                    | Valid FCP: SolidJS 140ms   |
+| 3         | Full comparison            | Both tabs side-by-side, hard refresh      | Complete metrics captured  |
+| 4         | Stress testing             | Multiple messages, memory tracking        | Memory stability confirmed |
+| 5         | Deep analysis              | Script duration, accessibility, DOM depth | Found 7.6x script speedup  |
 
 ### Testing Coverage
 
@@ -370,16 +373,16 @@ Mobile testing on iPhone SE viewport (375x667) revealed no accessibility issues.
 
 ## Performance Summary
 
-| Category | Winner | Improvement |
-|----------|--------|-------------|
-| **FCP** | SolidJS | 42% faster |
-| **Memory** | SolidJS | 28-49% less |
-| **DOM Size** | SolidJS | 27-28% smaller |
-| **Bundle Size** | SolidJS | 45% smaller transfer |
-| **Script Count** | SolidJS | 83% fewer (consolidated) |
-| **Script Duration** | SolidJS | **7.6x faster** |
-| **Inline Styles** | SolidJS | 76% fewer |
-| **Mobile Heat** | SolidJS | Phone stays cool |
+| Category            | Winner  | Improvement              |
+| ------------------- | ------- | ------------------------ |
+| **FCP**             | SolidJS | 42% faster               |
+| **Memory**          | SolidJS | 28-49% less              |
+| **DOM Size**        | SolidJS | 27-28% smaller           |
+| **Bundle Size**     | SolidJS | 45% smaller transfer     |
+| **Script Count**    | SolidJS | 83% fewer (consolidated) |
+| **Script Duration** | SolidJS | **7.6x faster**          |
+| **Inline Styles**   | SolidJS | 76% fewer                |
+| **Mobile Heat**     | SolidJS | Phone stays cool         |
 
 **Verdict**: The SolidJS migration is ready for production pending the memory slider bug fix. All accessibility issues have been resolved.
 

@@ -30,6 +30,7 @@ None identified.
 **Error**: `TS2304: Cannot find name 'handleImageLoad'.`
 
 **Evidence**:
+
 ```typescript
 // Line 384 - in cleanup function
 img.removeEventListener("load", handleImageLoad)
@@ -50,6 +51,7 @@ img.removeEventListener("load", handleImageLoad)
 **Error**: `TS2552: Cannot find name '_userScrollingImageRef'. Did you mean '__userScrollingImageRef'?`
 
 **Evidence**:
+
 ```typescript
 // Line 79 - declaration with double underscore
 let __userScrollingImageRef = false
@@ -58,7 +60,7 @@ let __userScrollingImageRef = false
 __userScrollingImageRef = false
 
 // Lines 350, 354 - usage with single underscore (incorrect)
-_userScrollingImageRef = true  // Error
+_userScrollingImageRef = true // Error
 _userScrollingImageRef = false // Error
 ```
 
@@ -77,6 +79,7 @@ _userScrollingImageRef = false // Error
 **Error**: `TS2552: Cannot find name '_userScrollingKeyboardRef'. Did you mean '__userScrollingKeyboardRef'?`
 
 **Evidence**:
+
 ```typescript
 // Line 80 - declaration with double underscore
 let __userScrollingKeyboardRef = false
@@ -85,11 +88,11 @@ let __userScrollingKeyboardRef = false
 __userScrollingKeyboardRef = false
 
 // Lines 406, 410 - usage with single underscore (incorrect)
-_userScrollingKeyboardRef = true   // Error
-_userScrollingKeyboardRef = false  // Error
+_userScrollingKeyboardRef = true // Error
+_userScrollingKeyboardRef = false // Error
 
 // Line 423 - read with single underscore (incorrect)
-if (_userScrollingKeyboardRef) return  // Error
+if (_userScrollingKeyboardRef) return // Error
 ```
 
 **Impact**: TypeScript compilation failure. The keyboard scroll tracking logic is completely broken - it assigns to a non-existent variable and reads from a non-existent variable.
@@ -106,6 +109,7 @@ if (_userScrollingKeyboardRef) return  // Error
 **Lines**: 76, 84
 
 **Evidence**:
+
 ```typescript
 // Line 76 - setter kept, getter underscore-prefixed as "unused"
 const [_isUserMessageAnchored, setIsUserMessageAnchored] = createSignal(false)
@@ -119,6 +123,7 @@ let _persistentManualScrollDuringStreamRef = false
 **Impact**: Code maintainability. The underscore prefix convention is inconsistent, making it unclear which variables are intentionally unused vs accidentally misnamed.
 
 **Recommendation**: Establish a consistent convention:
+
 - Single underscore (`_`) for intentionally unused (TypeScript convention)
 - No underscore for internal refs
 - Document the convention in code comments
@@ -131,6 +136,7 @@ let _persistentManualScrollDuringStreamRef = false
 **Lines**: 389-396
 
 **Evidence**:
+
 ```typescript
 // Lines 375-388: First return statement inside the if block
 return () => {
@@ -162,6 +168,7 @@ return () => {
 **File**: `/Users/peyton/code/ditto/ditto-app/src/components/ChatFeed/types.ts`
 
 The type definitions file is well-organized with:
+
 - Clear `Ref<T>` type definition for SolidJS
 - Proper JSX imports
 - Comprehensive `CustomScrollToBottomProps` interface
@@ -173,14 +180,14 @@ No issues found in `types.ts` or `constants.ts`.
 
 ## Summary Table
 
-| ID | Severity | Description | Line(s) |
-|----|----------|-------------|---------|
-| H-001 | High | Undefined `handleImageLoad` in cleanup | 384 |
-| H-002 | High | `_userScrollingImageRef` vs `__userScrollingImageRef` | 350, 354 |
-| M-001 | Medium | `_userScrollingKeyboardRef` vs `__userScrollingKeyboardRef` | 406, 410, 423 |
-| L-001 | Low | Underscore prefix convention confusion | 76, 84 |
-| L-002 | Low | Duplicate/unreachable return statement | 389-396 |
-| I-001 | Info | Type definitions well-structured | types.ts |
+| ID    | Severity | Description                                                 | Line(s)       |
+| ----- | -------- | ----------------------------------------------------------- | ------------- |
+| H-001 | High     | Undefined `handleImageLoad` in cleanup                      | 384           |
+| H-002 | High     | `_userScrollingImageRef` vs `__userScrollingImageRef`       | 350, 354      |
+| M-001 | Medium   | `_userScrollingKeyboardRef` vs `__userScrollingKeyboardRef` | 406, 410, 423 |
+| L-001 | Low      | Underscore prefix convention confusion                      | 76, 84        |
+| L-002 | Low      | Duplicate/unreachable return statement                      | 389-396       |
+| I-001 | Info     | Type definitions well-structured                            | types.ts      |
 
 ---
 
@@ -194,6 +201,7 @@ bun tsc --noEmit
 ```
 
 Expected output:
+
 ```
 src/components/ChatFeed.tsx(350,9): error TS2552: Cannot find name '_userScrollingImageRef'. Did you mean '__userScrollingImageRef'?
 src/components/ChatFeed.tsx(354,11): error TS2552: Cannot find name '_userScrollingImageRef'. Did you mean '__userScrollingImageRef'?
@@ -209,6 +217,6 @@ src/components/ChatFeed.tsx(423,11): error TS2552: Cannot find name '_userScroll
 
 Types are the bedrock upon which reliable software is built. Six errors may seem minor, but each represents a crack in the foundation. The naming inconsistencies here (`_` vs `__`) suggest a refactoring was interrupted mid-stream. Complete the work - rename consistently, remove dead code, and the foundation will hold.
 
-*Precision in types yields precision in execution.*
+_Precision in types yields precision in execution._
 
 -- Forge

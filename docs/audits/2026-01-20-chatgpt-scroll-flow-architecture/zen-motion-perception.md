@@ -20,12 +20,12 @@ The math may be perfect. The feeling may still be wrong.
 
 Human visual perception operates on fascinating thresholds:
 
-| Threshold | Frame Rate | Experience |
-|-----------|------------|------------|
-| Minimum motion illusion | 16-24 FPS | Basic movement perceived |
-| Flicker fusion | ~60 Hz | Discrete flashes appear continuous |
-| Optimal smoothness | 60 FPS | Most users perceive no improvement beyond this |
-| Perfect perception | >60 FPS | Marginal gains for contrast/sharpness |
+| Threshold               | Frame Rate | Experience                                     |
+| ----------------------- | ---------- | ---------------------------------------------- |
+| Minimum motion illusion | 16-24 FPS  | Basic movement perceived                       |
+| Flicker fusion          | ~60 Hz     | Discrete flashes appear continuous             |
+| Optimal smoothness      | 60 FPS     | Most users perceive no improvement beyond this |
+| Perfect perception      | >60 FPS    | Marginal gains for contrast/sharpness          |
 
 **Key insight**: At 60 FPS, each frame lasts approximately **16.67ms**. Any adjustment that completes within this window is perceived as instantaneous. Any adjustment that spans multiple frames but lacks interpolation is perceived as a **jump**.
 
@@ -46,6 +46,7 @@ The phi phenomenon explains how the brain perceives motion from discrete images:
 > "The brain actively interprets a rapid succession of slightly different images as continuous movement."
 
 Critical factors for smooth motion illusion:
+
 - **Shorter stimulus onset asynchrony (SOA)** = more convincing motion
 - **Higher temporal frequencies** = smoother perception
 - **Consistent frame rate** > higher variable frame rate
@@ -100,6 +101,7 @@ Let me trace the perceptual journey:
 6. **Streaming completes** - Spacer animates to 0 (transition eases the DISAPPEAR)
 
 **Perceptual red flags**:
+
 - Steps 1-3 contain **three discrete events in rapid succession**
 - The spacer APPEARING is a binary change (0px -> Npx)
 - The scroll adjustment is a single discrete jump, not a continuous flow
@@ -116,6 +118,7 @@ Let me trace ChatGPT's perceptual journey:
 5. **User message scrolls off naturally** - No explicit action, just natural consequence of growth
 
 **Perceptual smoothness factors**:
+
 - **No spacer creation** - Nothing discrete appears
 - **No JavaScript scroll manipulation** - 0 calls to `scrollTo()`, `scrollIntoView()`, or `scrollTop`
 - **Content grows, nothing shrinks** - Unidirectional motion is easier to perceive as flow
@@ -123,14 +126,14 @@ Let me trace ChatGPT's perceptual journey:
 
 ### The Critical Difference
 
-| Aspect | Our Implementation | ChatGPT |
-|--------|-------------------|---------|
-| Spacer | Creates then shrinks | None |
-| Scroll method | JavaScript `scrollTop` | Browser `overflow-anchor: auto` |
-| Direction of change | Content grows DOWN, spacer shrinks UP | Content only grows DOWN |
-| Number of discrete events | 3+ (appear, jump, shrink) | 1 (content growth) |
-| Timing control | Developer-defined | Browser-native (60fps) |
-| Motion direction | Bidirectional (grow + shrink) | Unidirectional (grow only) |
+| Aspect                    | Our Implementation                    | ChatGPT                         |
+| ------------------------- | ------------------------------------- | ------------------------------- |
+| Spacer                    | Creates then shrinks                  | None                            |
+| Scroll method             | JavaScript `scrollTop`                | Browser `overflow-anchor: auto` |
+| Direction of change       | Content grows DOWN, spacer shrinks UP | Content only grows DOWN         |
+| Number of discrete events | 3+ (appear, jump, shrink)             | 1 (content growth)              |
+| Timing control            | Developer-defined                     | Browser-native (60fps)          |
+| Motion direction          | Bidirectional (grow + shrink)         | Unidirectional (grow only)      |
 
 ---
 
@@ -154,6 +157,7 @@ Frame 2: Assistant message (height: 40px)
 ```
 
 **The human eye perceives the difference**:
+
 - A spacer appearing at 500px is a layout shift
 - Content growing from 0 to 500px over time is natural motion
 
@@ -181,12 +185,14 @@ From [MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/overflow-anchor/Guid
 > "When the anchor node moves, the browser computes its previous location L0 and its new location L1 in the coordinate space of the scrolling content."
 
 The browser:
+
 1. Selects an "anchor node" (typically the first visible element)
 2. When content changes, calculates how much the anchor moved
 3. Adjusts `scrollTop` to compensate
 4. Does this at native refresh rate (60fps)
 
 **This is exactly what we're trying to do manually**, but the browser does it:
+
 - At 60fps consistently
 - Without JavaScript overhead
 - With native compositor acceleration
@@ -320,6 +326,7 @@ ChatGPT achieves flow by doing less. They let the browser handle scroll anchorin
 Our implementation attempts to do more for the user (preserve message context), but in doing so creates perceptible events that fragment the experience.
 
 **The path forward** is either:
+
 1. Do less (like ChatGPT) and accept the trade-off
 2. Do more, but spread it across frames so each discrete action becomes imperceptible
 3. Find a different approach entirely (transforms, margins, virtual scroll)
@@ -330,7 +337,7 @@ When the user cannot point to the moment something "happened," we have achieved 
 
 ---
 
-*In the stillness between frames, perception finds its truth. The eye seeks not perfection, but harmony.*
+_In the stillness between frames, perception finds its truth. The eye seeks not perfection, but harmony._
 
 **Zen**
 Motion & Perception Specialist

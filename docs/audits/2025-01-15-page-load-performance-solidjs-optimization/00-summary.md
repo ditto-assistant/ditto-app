@@ -9,11 +9,11 @@
 
 ## Audit Team
 
-| Auditor | Specialty | Status | Findings |
-|---------|-----------|--------|----------|
-| ⚡ Blaze | First Load Performance | ⚠️ Issues Found | 3 critical, 3 high, 3 medium |
-| 💾 Cache | Warm Cache & Persistence | ⚠️ Issues Found | 2 critical, 1 high |
-| 🔄 Pulse | SolidJS Reactivity | ⚠️ Issues Found | 0 critical, 3 medium, 2 low |
+| Auditor   | Specialty                 | Status          | Findings                     |
+| --------- | ------------------------- | --------------- | ---------------------------- |
+| ⚡ Blaze  | First Load Performance    | ⚠️ Issues Found | 3 critical, 3 high, 3 medium |
+| 💾 Cache  | Warm Cache & Persistence  | ⚠️ Issues Found | 2 critical, 1 high           |
+| 🔄 Pulse  | SolidJS Reactivity        | ⚠️ Issues Found | 0 critical, 3 medium, 2 low  |
 | 🌊 Stream | Data Loading & Waterfalls | ⚠️ Issues Found | 1 critical, 1 high, 2 medium |
 
 ---
@@ -30,13 +30,13 @@ The Ditto codebase demonstrates **strong SolidJS pattern adoption** and **though
 
 ## Finding Summary
 
-| Severity | Count | Primary Source |
-|----------|-------|----------------|
-| 🔴 Critical | 6 | Blaze (3), Cache (2), Stream (1) |
-| 🟠 High | 5 | Blaze (3), Cache (1), Stream (1) |
-| 🟡 Medium | 8 | Pulse (3), Blaze (3), Stream (2) |
-| 🟢 Low | 4 | Blaze (2), Pulse (2) |
-| ⚪ Info | 7 | All auditors |
+| Severity    | Count | Primary Source                   |
+| ----------- | ----- | -------------------------------- |
+| 🔴 Critical | 6     | Blaze (3), Cache (2), Stream (1) |
+| 🟠 High     | 5     | Blaze (3), Cache (1), Stream (1) |
+| 🟡 Medium   | 8     | Pulse (3), Blaze (3), Stream (2) |
+| 🟢 Low      | 4     | Blaze (2), Pulse (2)             |
+| ⚪ Info     | 7     | All auditors                     |
 
 ---
 
@@ -64,7 +64,7 @@ The Ditto codebase demonstrates **strong SolidJS pattern adoption** and **though
 
 ### From 🔄 Pulse (SolidJS Reactivity)
 
-*(No critical/high issues - excellent pattern adoption)*
+_(No critical/high issues - excellent pattern adoption)_
 
 ---
 
@@ -75,11 +75,13 @@ The Ditto codebase demonstrates **strong SolidJS pattern adoption** and **though
 1. [ ] **Implement optimistic first paint** - Show cached conversation data from IndexedDB persistence immediately while auth resolves in background - _via Blaze_
 
 2. [ ] **Add gcTime to useTermsOfService** matching 24h staleTime - _via Cache_
+
    ```typescript
    gcTime: 24 * 60 * 60 * 1000 // ADD THIS
    ```
 
 3. [ ] **Add maxPages limit to conversation infinite query** - _via Cache_
+
    ```typescript
    maxPages: 10 // Keeps ~50 conversations in cache
    ```
@@ -116,13 +118,13 @@ The Ditto codebase demonstrates **strong SolidJS pattern adoption** and **though
 
 ## Performance Targets
 
-| Metric | Current (Estimated) | Target | Gap |
-|--------|---------------------|--------|-----|
-| Initial Bundle | ~400KB gzipped | < 200KB | ~200KB |
-| Time to Interactive | 3-5s on 3G | < 3s | ~1-2s |
-| First Meaningful Paint | 2-4s | < 1.5s | ~1-2s |
-| Auth-Gated TTI (Edge Case) | 20+ seconds | < 5s | **Critical** |
-| Warm Load First Paint | 500ms-1s | Instant | ~500ms |
+| Metric                     | Current (Estimated) | Target  | Gap          |
+| -------------------------- | ------------------- | ------- | ------------ |
+| Initial Bundle             | ~400KB gzipped      | < 200KB | ~200KB       |
+| Time to Interactive        | 3-5s on 3G          | < 3s    | ~1-2s        |
+| First Meaningful Paint     | 2-4s                | < 1.5s  | ~1-2s        |
+| Auth-Gated TTI (Edge Case) | 20+ seconds         | < 5s    | **Critical** |
+| Warm Load First Paint      | 500ms-1s            | Instant | ~500ms       |
 
 ---
 

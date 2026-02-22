@@ -39,6 +39,7 @@ If no prompt provided, suggest audit types: Security, Architecture, Dependencies
 ## Phase 1: Initialize
 
 ### Create Folder Structure
+
 ```bash
 mkdir -p docs/audits/YYYY-MM-DD-[audit-name]/wave-1
 mkdir -p docs/audits/YYYY-MM-DD-[audit-name]/wave-2
@@ -48,10 +49,10 @@ mkdir -p docs/audits/YYYY-MM-DD-[audit-name]/wave-2
 
 **Default: 2 Waves**
 
-| Wave | Purpose | Agents |
-|------|---------|--------|
-| Wave 1 | Deep research, raw findings | 3-6 |
-| Wave 2 | Synthesis, prioritization | 1-2 |
+| Wave   | Purpose                     | Agents |
+| ------ | --------------------------- | ------ |
+| Wave 1 | Deep research, raw findings | 3-6    |
+| Wave 2 | Synthesis, prioritization   | 1-2    |
 
 Add more waves for: complex comparisons, challenging assumptions, large scope.
 
@@ -145,6 +146,7 @@ Your synthesis is the Lead Auditor's primary input.
 **Read ONLY Wave 2 reports. Do NOT read Wave 1.**
 
 Create `00-summary.md`:
+
 - Audit Team (Wave 1 + Wave 2 tables)
 - Executive Summary (from Wave 2)
 - Priority Findings
@@ -156,6 +158,7 @@ Create `00-summary.md`:
 ## Phase 5: Chat Response
 
 Brief summary to user:
+
 - Status (✅/⚠️/🚨)
 - Wave structure (N research + N synthesis agents)
 - Top 2-3 priority issues
@@ -183,6 +186,7 @@ Brief summary to user:
 ## Adding More Waves
 
 For complex audits:
+
 - **Wave 3 Correction**: Challenge Wave 2 assumptions
 - **Wave 3 Cross-Synthesis**: Combine multiple Wave 2 perspectives
 - **Wave N**: Each wave reads previous wave only

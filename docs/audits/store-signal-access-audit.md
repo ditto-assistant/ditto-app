@@ -35,6 +35,7 @@ The Ditto codebase demonstrates **strong SolidJS practices overall**. The identi
 **Problem:** Creates getter inside `For` loop for each item. While reactivity is maintained (called in JSX), the pattern is verbose.
 
 **Recommended Fix:**
+
 ```typescript
 {(provider) => (
   <button
@@ -63,6 +64,7 @@ The Ditto codebase demonstrates **strong SolidJS practices overall**. The identi
 **Problem:** Unnecessary indirection for simple signal comparison.
 
 **Recommended Fix:**
+
 ```typescript
 class={cn(price === amount() && "bg-gradient-to-r...")}
 ```
@@ -104,10 +106,14 @@ const loading = () =>
 **Problem:** `subjects()` called repeatedly; `loading()` triggers double access.
 
 **Recommended Fix:**
+
 ```typescript
-const subjects = createMemo(() => searchResults() ?? topSubjectsQuery.subjects())
-const loading = createMemo(() =>
-  topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)
+const subjects = createMemo(
+  () => searchResults() ?? topSubjectsQuery.subjects()
+)
+const loading = createMemo(
+  () =>
+    topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)
 )
 ```
 
@@ -116,6 +122,7 @@ const loading = createMemo(() =>
 ## Good Patterns Found
 
 ### Pattern 1: Correct createStore Usage
+
 **File:** `src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx`
 **Lines:** 80-86
 
@@ -133,6 +140,7 @@ const toggleCard = (index: number) => {
 ---
 
 ### Pattern 2: Proper Getter Pattern
+
 **File:** `src/components/ReadAloudButton.tsx`
 **Lines:** 38-48
 
@@ -151,6 +159,7 @@ const isThisAudioPlaying = () =>
 ---
 
 ### Pattern 3: Excellent createMemo Usage
+
 **File:** `src/components/modals/MemoriesDashboardContent.tsx`
 **Lines:** 99-134
 
@@ -165,22 +174,24 @@ const networkState = createMemo(() => {
 
 ## Summary Table
 
-| Pattern | Count | Status | Files |
-|---------|-------|--------|-------|
-| Helper getters wrapping simple prop access | 2 | ANTI-PATTERN | ModelFilters.tsx, TokenModal.tsx |
-| Helper functions with signal access | 3 | CAUTION | SubjectsManagementView.tsx, ModelList.tsx, TermsOfServiceDialog.tsx |
-| Correct createStore usage | 1 | GOOD | PersonalityAssessmentOverlay.tsx |
-| Proper getter patterns | 8+ | GOOD | ReadAloudButton.tsx, ModelDetails.tsx, MemoryCard.tsx |
+| Pattern                                    | Count | Status       | Files                                                               |
+| ------------------------------------------ | ----- | ------------ | ------------------------------------------------------------------- |
+| Helper getters wrapping simple prop access | 2     | ANTI-PATTERN | ModelFilters.tsx, TokenModal.tsx                                    |
+| Helper functions with signal access        | 3     | CAUTION      | SubjectsManagementView.tsx, ModelList.tsx, TermsOfServiceDialog.tsx |
+| Correct createStore usage                  | 1     | GOOD         | PersonalityAssessmentOverlay.tsx                                    |
+| Proper getter patterns                     | 8+    | GOOD         | ReadAloudButton.tsx, ModelDetails.tsx, MemoryCard.tsx               |
 
 ---
 
 ## Recommended Actions
 
 ### Priority 1
+
 - **ModelFilters.tsx** - Replace helper getter with direct expression
 - **TokenModal.tsx** - Inline the signal comparison
 
 ### Priority 2
+
 - **SubjectsManagementView.tsx** - Wrap derived signals in `createMemo`
 
 ---
@@ -188,6 +199,7 @@ const networkState = createMemo(() => {
 ## Conclusion
 
 The codebase shows good understanding of:
+
 - createMemo for derived state
 - createStore for fine-grained reactivity
 - Signal access in reactive contexts

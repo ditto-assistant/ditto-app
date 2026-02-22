@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "import", "react"],
+  "env": {
+    "browser": true,
+    "es2024": true
+  },
+  "categories": {},
+  "rules": {
+    "no-unused-vars": "warn",
+    "react/jsx-no-target-blank": "error",
+    "react/jsx-no-comment-textnodes": "error",
+    "react/jsx-no-duplicate-props": "error",
+    "typescript/no-extra-non-null-assertion": "error",
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/no-unsafe-declaration-merging": "error",
+    "typescript/no-namespace": "error",
+    "typescript/prefer-as-const": "error",
+    "typescript/prefer-namespace-keyword": "error",
+    "typescript/ban-ts-comment": "error",
+    "import/no-commonjs": "error"
+  },
+  "ignorePatterns": [
+    "**/functions/**",
+    "**/websocket-server/**",
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/dev-dist/**",
+    "**/build/**",
+    "**/coverage/**",
+    "**/*.d.ts",
+    "**/vite.config.ts"
+  ]
+}

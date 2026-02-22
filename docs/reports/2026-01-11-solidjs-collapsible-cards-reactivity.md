@@ -49,27 +49,38 @@ This report is particularly valuable for future reference when implementing simi
 The implementation went through several iterations before finding the correct approach:
 
 #### Attempt 1: createSignal with Set (Failed)
+
 ```typescript
 // BROKEN: Sets don't work well with SolidJS fine-grained reactivity
 const [expandedCards, setExpandedCards] = createSignal<Set<string>>(new Set())
 ```
+
 **Result**: All cards expanded together
 
 #### Attempt 2: createSignal with Record (Failed)
+
 ```typescript
 // BROKEN: Signal updates trigger all subscribers regardless of key
-const [expandedCards, setExpandedCards] = createSignal<Record<string, boolean>>({})
+const [expandedCards, setExpandedCards] = createSignal<Record<string, boolean>>(
+  {}
+)
 ```
+
 **Result**: All cards expanded together
 
 #### Attempt 3: createStore with Record (Failed)
+
 ```typescript
 // BROKEN: Using assessment_id as key - but API returned duplicate/missing IDs
-const [expandedCards, setExpandedCards] = createStore<Record<string, boolean>>({})
+const [expandedCards, setExpandedCards] = createStore<Record<string, boolean>>(
+  {}
+)
 ```
+
 **Result**: All cards expanded together (due to duplicate keys from API data)
 
 #### Attempt 4: createStore with boolean[] (Success)
+
 ```typescript
 // WORKING: Array with numeric index ensures unique keys
 const [expandedCards, setExpandedCards] = createStore<boolean[]>([])
@@ -78,6 +89,7 @@ const toggleCard = (index: number) => {
   setExpandedCards(index, (prev) => !prev)
 }
 ```
+
 **Result**: Each card expands/collapses independently
 
 ### UI Structure
@@ -90,21 +102,19 @@ The card structure uses a button wrapper for the header (accessibility) and CSS 
     <Card>
       {/* Header - clickable to toggle */}
       <button onClick={() => toggleCard(index())}>
-        <CardHeader>
-          {/* Title, description, chevron icon */}
-        </CardHeader>
+        <CardHeader>{/* Title, description, chevron icon */}</CardHeader>
       </button>
 
       {/* Collapsible Content with CSS Grid animation */}
-      <div class={cn(
-        "grid transition-all duration-300",
-        expandedCards[index()]
-          ? "grid-rows-[1fr] opacity-100"
-          : "grid-rows-[0fr] opacity-0"
-      )}>
-        <div class="overflow-hidden">
-          {/* Card content */}
-        </div>
+      <div
+        class={cn(
+          "grid transition-all duration-300",
+          expandedCards[index()]
+            ? "grid-rows-[1fr] opacity-100"
+            : "grid-rows-[0fr] opacity-0"
+        )}
+      >
+        <div class="overflow-hidden">{/* Card content */}</div>
       </div>
     </Card>
   )}
@@ -127,6 +137,7 @@ The card structure uses a button wrapper for the header (accessibility) and CSS 
   - [`testing.md`](../../.claude/skills/solidjs-patterns/testing.md) - Testing guide
 
 ### Key Imports
+
 ```typescript
 import { createStore } from "solid-js/store"
 ```
@@ -207,14 +218,14 @@ import { createStore } from "solid-js/store"
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Set-based state | `createSignal<Set<string>>` | All cards expand together |
-| 2 | Record-based state | `createSignal<Record<string, boolean>>` | All cards expand together |
-| 3 | createStore with Record | `createStore<Record<string, boolean>>` | All cards expand together (duplicate keys) |
-| 4 | createStore with produce | Added `produce()` for immutable updates | Still broken |
-| 5 | Array index keys | Changed to `createStore<boolean[]>` with `index()` | Working correctly |
-| 6 | Code cleanup | Removed `String()` conversions, simplified types | Clean implementation |
+| Iteration | Focus                    | Changes                                            | Result                                     |
+| --------- | ------------------------ | -------------------------------------------------- | ------------------------------------------ |
+| 1         | Set-based state          | `createSignal<Set<string>>`                        | All cards expand together                  |
+| 2         | Record-based state       | `createSignal<Record<string, boolean>>`            | All cards expand together                  |
+| 3         | createStore with Record  | `createStore<Record<string, boolean>>`             | All cards expand together (duplicate keys) |
+| 4         | createStore with produce | Added `produce()` for immutable updates            | Still broken                               |
+| 5         | Array index keys         | Changed to `createStore<boolean[]>` with `index()` | Working correctly                          |
+| 6         | Code cleanup             | Removed `String()` conversions, simplified types   | Clean implementation                       |
 
 [back to top](#table-of-contents)
 
@@ -223,6 +234,7 @@ import { createStore } from "solid-js/store"
 ## Next Steps
 
 ### Completed
+
 - Collapsible cards working with independent state
 - All cards start collapsed by default
 - Toggle only expands/collapses (doesn't navigate)
@@ -233,6 +245,7 @@ import { createStore } from "solid-js/store"
 ### Codebase Audit Results
 
 Searched for similar reactivity issues across the codebase. Findings:
+
 - **SeedMemoriesDisplay.tsx**: Uses `Set<string>` but correctly creates new Sets (immutable pattern) ✅
 - **useMemorySync.tsx**: Uses `Map` but correctly creates new Maps (immutable pattern) ✅
 - **SendMessage.tsx, MemoriesNetworkGraph.tsx**: Use `.push()` on local arrays being built, not on signal values ✅
@@ -240,6 +253,7 @@ Searched for similar reactivity issues across the codebase. Findings:
 No additional fixes required - existing code follows correct immutable patterns.
 
 ### Future Considerations
+
 - When API is fixed, consider whether to switch back to `assessment_id` as keys
 - Could add "Expand All" / "Collapse All" functionality
 - Animation timing could be adjusted for user preference

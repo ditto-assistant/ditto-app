@@ -51,6 +51,7 @@ The solution simplified the camera modal by removing the complex lens selector e
 The camera modal was rewritten from scratch to fix stability issues:
 
 **Before (Broken):**
+
 - Complex camera categorization system parsing device labels
 - Lens selector UI with 0.5x, 1x, 2x buttons
 - Race condition: checked `isLoadingDevices()` but didn't wait for device enumeration
@@ -58,6 +59,7 @@ The camera modal was rewritten from scratch to fix stability issues:
 - Multiple signals for `activeCameraGroup` and `activeBackLens`
 
 **After (Fixed):**
+
 - Simple `facingMode` constraint ("user" | "environment")
 - Direct `navigator.mediaDevices.getUserMedia()` call with async/await
 - Pinch-to-zoom with CSS transform scaling
@@ -106,8 +108,14 @@ const handleSnap = () => {
 
   context.drawImage(
     videoRef,
-    offsetX, offsetY, visibleWidth, visibleHeight,
-    0, 0, visibleWidth, visibleHeight
+    offsetX,
+    offsetY,
+    visibleWidth,
+    visibleHeight,
+    0,
+    0,
+    visibleWidth,
+    visibleHeight
   )
 }
 ```
@@ -175,14 +183,14 @@ Removed redundant `stopPropagation()` and `preventDefault()` calls from camera a
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Remove multi-camera lens selector | Complexity wasn't worth the benefit; unreliable label parsing, race conditions |
-| Use digital zoom instead of camera switching | Works on all devices, simpler implementation, better UX |
-| Zoom range 1x-5x | Balances usability with image quality; beyond 5x becomes too pixelated |
-| Default Button type to "button" | Prevents accidental form submissions; submit buttons explicitly set `type="submit"` |
-| Keep useCameraAvailability hook | Still provides `hasMultipleCameras` for flip button visibility; categorization kept for potential future use |
-| Persist camera facing preference | Users typically prefer one camera (usually back); saves preference to localStorage |
+| Decision                                     | Rationale                                                                                                    |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Remove multi-camera lens selector            | Complexity wasn't worth the benefit; unreliable label parsing, race conditions                               |
+| Use digital zoom instead of camera switching | Works on all devices, simpler implementation, better UX                                                      |
+| Zoom range 1x-5x                             | Balances usability with image quality; beyond 5x becomes too pixelated                                       |
+| Default Button type to "button"              | Prevents accidental form submissions; submit buttons explicitly set `type="submit"`                          |
+| Keep useCameraAvailability hook              | Still provides `hasMultipleCameras` for flip button visibility; categorization kept for potential future use |
+| Persist camera facing preference             | Users typically prefer one camera (usually back); saves preference to localStorage                           |
 
 [back to top](#table-of-contents)
 
@@ -199,11 +207,11 @@ Removed redundant `stopPropagation()` and `preventDefault()` calls from camera a
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Multi-camera lens selector | Added camera categorization, lens buttons | Broken: black screen, duplicate buttons |
-| 2 | Bug investigation | Analyzed race conditions, label parsing issues | Root causes identified |
-| 3 | Simplification | Removed lens selector, added pinch-to-zoom | Clean implementation |
+| Iteration | Focus                      | Changes                                        | Result                                  |
+| --------- | -------------------------- | ---------------------------------------------- | --------------------------------------- |
+| 1         | Multi-camera lens selector | Added camera categorization, lens buttons      | Broken: black screen, duplicate buttons |
+| 2         | Bug investigation          | Analyzed race conditions, label parsing issues | Root causes identified                  |
+| 3         | Simplification             | Removed lens selector, added pinch-to-zoom     | Clean implementation                    |
 
 ### Testing Coverage
 
@@ -219,15 +227,15 @@ Removed redundant `stopPropagation()` and `preventDefault()` calls from camera a
 
 After testing the implementation, the following feedback was collected:
 
-| Question | Response |
-|----------|----------|
-| Camera stability on iOS/Android? | Resolved - works well, pinch-to-zoom feels good |
-| Zoom range (1x-5x)? | Good range |
-| Zoom indicator timing (1.5s)? | Good, though users will need to discover pinch gesture on their own |
-| Flip button hidden on single camera? | Correct behavior |
-| Button propagation fixed? | **NO** - Camera button still propagated! Attachment button was fine. Also need ESC key to close on desktop |
-| Remember zoom level? | No - reset is correct behavior |
-| Additional features? | Flash toggle would be cool - front camera flashes screen white, back camera uses actual flash |
+| Question                             | Response                                                                                                   |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Camera stability on iOS/Android?     | Resolved - works well, pinch-to-zoom feels good                                                            |
+| Zoom range (1x-5x)?                  | Good range                                                                                                 |
+| Zoom indicator timing (1.5s)?        | Good, though users will need to discover pinch gesture on their own                                        |
+| Flip button hidden on single camera? | Correct behavior                                                                                           |
+| Button propagation fixed?            | **NO** - Camera button still propagated! Attachment button was fine. Also need ESC key to close on desktop |
+| Remember zoom level?                 | No - reset is correct behavior                                                                             |
+| Additional features?                 | Flash toggle would be cool - front camera flashes screen white, back camera uses actual flash              |
 
 ### Issues Fixed After Feedback
 
@@ -246,11 +254,13 @@ The following items should be addressed in the next session:
 ### 1. Flash Toggle Feature
 
 **Requirements:**
+
 - Add flash button to camera controls
 - **Front camera**: Flash screen white briefly before capture (simulates flash)
 - **Back camera**: Use device's actual flash/torch via MediaTrack capabilities
 
 **Implementation approach:**
+
 ```typescript
 // Check if torch is available
 const videoTrack = stream.getVideoTracks()[0]

@@ -35,9 +35,9 @@ auth.onAuthStateChanged((user) => {
 
 ```typescript
 // Ensure tab is visible before measuring
-if (document.visibilityState === 'visible') {
-  const paintEntries = performance.getEntriesByType('paint')
-  const fcp = paintEntries.find(e => e.name === 'first-contentful-paint')
+if (document.visibilityState === "visible") {
+  const paintEntries = performance.getEntriesByType("paint")
+  const fcp = paintEntries.find((e) => e.name === "first-contentful-paint")
   console.log(`[PERF] FCP: ${fcp?.startTime.toFixed(1)}ms`)
 }
 ```
@@ -57,6 +57,7 @@ console.log(`[PERF] Memory delta: ${delta}MB`)
 ## Script Duration Analysis
 
 Use Performance Timeline in DevTools:
+
 1. Open Performance tab
 2. Record page load
 3. Look at "Scripting" time in summary

@@ -43,6 +43,7 @@ const preferences = useQuery(() => ({
 **Impact**: ~200-500ms delay depending on network conditions. The model preferences query cannot start until the user query completes, even though they could theoretically fetch in parallel with proper data transformation.
 
 **Sequence Diagram**:
+
 ```
 Time ->
 Auth Complete -----> useUser() starts -----> useUser() complete -----> modelPreferences starts -----> modelPreferences complete
@@ -85,6 +86,7 @@ queryClient.prefetchQuery({ queryKey: ["subscriptionTiers"], ... })
 ```
 
 **Impact**: First page of conversations (~5 messages) must wait until:
+
 1. Auth completes
 2. ConversationProvider mounts
 3. useInfiniteQuery fires
@@ -127,6 +129,7 @@ queryClient.prefetchInfiniteQuery({
 ```
 
 And in HomeScreen.tsx (lines 129-143):
+
 ```typescript
 <Suspense
   fallback={<div class="w-full h-20 bg-background/80 backdrop-blur-md border-t border-border" />}
@@ -213,7 +216,7 @@ export function useToken() {
 **Observation**: This is a separate query from auth state, which is fine. However, `getToken` is called directly in `useConversationHistory.tsx` (line 108) during the query function:
 
 ```typescript
-const tok = await getToken()  // From useAuth, not useToken
+const tok = await getToken() // From useAuth, not useToken
 ```
 
 This is correct - they're using the synchronous auth hook method, not the cached query. No issue here, just noting the dual patterns exist.
@@ -239,7 +242,7 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
     }
   })
 
-  return props.children  // Children render immediately!
+  return props.children // Children render immediately!
 }
 ```
 
@@ -252,6 +255,7 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
 **File**: `/Users/peyton/code/ditto/ditto-app/src/lib/queryClient.ts`
 
 The IndexedDB persistence is properly configured with:
+
 - 1 hour cache time matching gc time
 - Cache buster for invalidation on deploy
 - Graceful degradation if IndexedDB unavailable
@@ -305,13 +309,13 @@ if ("requestIdleCallback" in window) {
 
 ## Waterfall Summary
 
-| Query Chain | Current State | Recommendation |
-|-------------|---------------|----------------|
-| Auth -> User -> ModelPreferences | Sequential waterfall | Prefetch preferences, or compute from user data |
-| Auth -> Conversations | Sequential (component mount delay) | Prefetch first page after auth |
-| Auth -> StreamStatus | Sequential (component mount delay) | Consider prefetch for returning users |
-| Auth -> User | Parallel (prefetched) | Good |
-| Auth -> SubscriptionTiers | Parallel (prefetched) | Good |
+| Query Chain                      | Current State                      | Recommendation                                  |
+| -------------------------------- | ---------------------------------- | ----------------------------------------------- |
+| Auth -> User -> ModelPreferences | Sequential waterfall               | Prefetch preferences, or compute from user data |
+| Auth -> Conversations            | Sequential (component mount delay) | Prefetch first page after auth                  |
+| Auth -> StreamStatus             | Sequential (component mount delay) | Consider prefetch for returning users           |
+| Auth -> User                     | Parallel (prefetched)              | Good                                            |
+| Auth -> SubscriptionTiers        | Parallel (prefetched)              | Good                                            |
 
 ---
 

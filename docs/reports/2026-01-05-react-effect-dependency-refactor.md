@@ -43,11 +43,20 @@ Fixed an infinite loop bug in `MemoriesNetworkGraph.tsx` caused by a biome lint 
 ### The Problem
 
 The biome lint fix expanded the dependency array for the network building effect from:
+
 ```js
-[shouldRebuildNetwork, handleNodeClick, fitAllNodes, isMobile, onRootNodeClick, effectiveTheme]
+;[
+  shouldRebuildNetwork,
+  handleNodeClick,
+  fitAllNodes,
+  isMobile,
+  onRootNodeClick,
+  effectiveTheme,
+]
 ```
 
 To include many data values:
+
 ```js
 [shouldRebuildNetwork, handleNodeClick, fitAllNodes, isMobile, isReady,
  memories.forEach, memories.length, networkStats.keySubjects, networkStats.totalMemories,
@@ -55,6 +64,7 @@ To include many data values:
 ```
 
 Values like `networkStats.*` and `isReady` change when the network finishes rendering, causing:
+
 1. Effect runs -> builds network
 2. Network renders -> `isReady` becomes true, `networkStats` updates
 3. Effect re-runs (deps changed) -> rebuilds network
@@ -73,17 +83,28 @@ const buildDataRef = useRef({
   networkStats,
   theme,
 })
-buildDataRef.current = { memories, rootNodeConfig, pairDetails, networkStats, theme }
+buildDataRef.current = {
+  memories,
+  rootNodeConfig,
+  pairDetails,
+  networkStats,
+  theme,
+}
 
 // Effect reads from ref instead of depending on data values
 useEffect(() => {
-  if (!shouldRebuildNetwork || !containerRef.current || initializationRef.current) {
+  if (
+    !shouldRebuildNetwork ||
+    !containerRef.current ||
+    initializationRef.current
+  ) {
     return
   }
 
   const buildNetwork = () => {
     // Read current data from ref
-    const { memories, rootNodeConfig, pairDetails, networkStats, theme } = buildDataRef.current
+    const { memories, rootNodeConfig, pairDetails, networkStats, theme } =
+      buildDataRef.current
     // ... rest of function
   }
 
@@ -92,6 +113,7 @@ useEffect(() => {
 ```
 
 **Why this works:**
+
 - `shouldRebuildNetwork` is already designed to detect when data changes (via hashing)
 - Refs update synchronously before effects run, so values are always current
 - Dependencies are now exhaustive and semantically correct
@@ -113,9 +135,10 @@ useEffect(() => {
 
 ### Challenge 1: Infinite Loop from Lint Auto-Fix
 
-**Problem**: Biome's `useExhaustiveDependencies` rule auto-fixed the dependency array to include all used values, but some values (`networkStats`, `isReady`) update as a *result* of the effect running, causing infinite re-renders.
+**Problem**: Biome's `useExhaustiveDependencies` rule auto-fixed the dependency array to include all used values, but some values (`networkStats`, `isReady`) update as a _result_ of the effect running, causing infinite re-renders.
 
 **Solution**: Implemented the ref pattern where:
+
 1. A ref holds current data values
 2. The ref is updated synchronously on every render
 3. The effect reads from the ref instead of closing over the values
@@ -127,11 +150,11 @@ useEffect(() => {
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Use ref pattern instead of biome-ignore | Cleaner, follows React best practices, no lint suppression needed |
-| Keep `isReady` in deps | It's used in ResizeObserver callback and won't cause infinite loop (guarded by `shouldRebuildNetwork`) |
-| Remove `effectiveTheme` from deps | Theme is now read from ref inside buildNetwork |
+| Decision                                | Rationale                                                                                              |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Use ref pattern instead of biome-ignore | Cleaner, follows React best practices, no lint suppression needed                                      |
+| Keep `isReady` in deps                  | It's used in ResizeObserver callback and won't cause infinite loop (guarded by `shouldRebuildNetwork`) |
+| Remove `effectiveTheme` from deps       | Theme is now read from ref inside buildNetwork                                                         |
 
 [back to top](#table-of-contents)
 
@@ -160,9 +183,10 @@ Found **5 other locations** with suppressed exhaustive-deps warnings that could 
 **Assessment**: **Medium priority**. These effects manage complex scroll state with multiple refs. The comment "Refs are intentionally omitted to prevent infinite re-renders" suggests similar issues. Could benefit from a `scrollDataRef` pattern to hold current scroll-related values.
 
 **Refactor approach**:
+
 ```tsx
-const scrollDataRef = useRef({ isScrolledToBottom, /* other scroll state */ })
-scrollDataRef.current = { isScrolledToBottom, /* ... */ }
+const scrollDataRef = useRef({ isScrolledToBottom /* other scroll state */ })
+scrollDataRef.current = { isScrolledToBottom /* ... */ }
 ```
 
 ### 2. CameraModal.tsx - Camera Lifecycle (1 instance)
@@ -194,7 +218,9 @@ scrollDataRef.current = { isScrolledToBottom, /* ... */ }
 
 ```tsx
 return useMemo(() => {
-  const dataHash = JSON.stringify({ /* ... */ })
+  const dataHash = JSON.stringify({
+    /* ... */
+  })
   if (lastDataRef.current !== dataHash) {
     lastDataRef.current = dataHash
     return true
@@ -208,13 +234,13 @@ return useMemo(() => {
 
 ### Priority Matrix
 
-| File | Location | Priority | Risk | Effort |
-|------|----------|----------|------|--------|
-| ChatFeed.tsx | L307 | Medium | Medium (scroll bugs) | High |
-| ChatFeed.tsx | L401 | Medium | Medium (keyboard handling) | Medium |
-| ChatFeed.tsx | L736 | Medium | Low (streaming cleanup) | Medium |
-| CameraModal.tsx | L155 | Low | Low | Low |
-| MemoriesNetworkGraph.tsx | L285 | Low | None (intentional) | N/A |
+| File                     | Location | Priority | Risk                       | Effort |
+| ------------------------ | -------- | -------- | -------------------------- | ------ |
+| ChatFeed.tsx             | L307     | Medium   | Medium (scroll bugs)       | High   |
+| ChatFeed.tsx             | L401     | Medium   | Medium (keyboard handling) | Medium |
+| ChatFeed.tsx             | L736     | Medium   | Low (streaming cleanup)    | Medium |
+| CameraModal.tsx          | L155     | Low      | Low                        | Low    |
+| MemoriesNetworkGraph.tsx | L285     | Low      | None (intentional)         | N/A    |
 
 ### Recommended Actions
 

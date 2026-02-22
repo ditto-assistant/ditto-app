@@ -5,6 +5,7 @@ Guide to unit testing SolidJS components and hooks with vitest.
 ## Setup
 
 The project uses:
+
 - `vitest` - Test runner
 - `@solidjs/testing-library` - Component testing utilities
 - `vite-plugin-solid` - Ensures browser build of solid-js is used
@@ -21,13 +22,13 @@ import { describe, expect, it } from "vitest"
 describe("Collapsible State", () => {
   function createCollapsibleState() {
     const [expanded, setExpanded] = createStore<boolean[]>([])
-    const toggle = (index: number) => setExpanded(index, prev => !prev)
+    const toggle = (index: number) => setExpanded(index, (prev) => !prev)
     return { expanded, toggle }
   }
 
   it("toggles items independently", () => {
     // createRoot provides a reactive context for testing
-    createRoot(dispose => {
+    createRoot((dispose) => {
       const { expanded, toggle } = createCollapsibleState()
 
       expect(expanded[0]).toBe(undefined) // or false
@@ -36,12 +37,12 @@ describe("Collapsible State", () => {
       expect(expanded[0]).toBe(true)
 
       toggle(1)
-      expect(expanded[0]).toBe(true)  // unchanged
+      expect(expanded[0]).toBe(true) // unchanged
       expect(expanded[1]).toBe(true)
 
       toggle(0)
       expect(expanded[0]).toBe(false) // toggled back
-      expect(expanded[1]).toBe(true)  // unchanged
+      expect(expanded[1]).toBe(true) // unchanged
 
       dispose() // Clean up reactive context
     })
@@ -101,16 +102,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const { mocks } = vi.hoisted(() => ({
   mocks: {
     fetchUser: vi.fn(() => Promise.resolve({ id: "1", name: "Test" })),
-    useAuth: vi.fn(() => ({ user: () => ({ uid: "test-123" }) }))
-  }
+    useAuth: vi.fn(() => ({ user: () => ({ uid: "test-123" }) })),
+  },
 }))
 
 vi.mock("@/api/users", () => ({
-  fetchUser: mocks.fetchUser
+  fetchUser: mocks.fetchUser,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: mocks.useAuth
+  useAuth: mocks.useAuth,
 }))
 
 describe("UserProfile", () => {
@@ -151,7 +152,7 @@ Effects run synchronously in SolidJS during the first render:
 import { createRoot, createSignal, createEffect } from "solid-js"
 
 it("effect runs on signal change", () => {
-  createRoot(dispose => {
+  createRoot((dispose) => {
     const [count, setCount] = createSignal(0)
     const effectCalls: number[] = []
 

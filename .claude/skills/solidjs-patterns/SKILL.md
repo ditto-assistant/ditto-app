@@ -33,17 +33,17 @@ SolidJS uses **fine-grained reactivity** - only the exact DOM nodes that depend 
 
 ## Quick Reference: When to Use What
 
-| Use Case | Primitive | Example |
-|----------|-----------|---------|
-| Single value | `createSignal<T>` | `createSignal<boolean>(false)` |
-| Object with few properties | `createSignal<T>` | `createSignal({ x: 0, y: 0 })` |
-| List where items change individually | `createStore<T[]>` | `createStore<boolean[]>([])` |
-| Complex nested state | `createStore<T>` | `createStore({ users: [], settings: {} })` |
-| Derived/computed value | `createMemo` | `createMemo(() => items().length)` |
-| Large list with single selection | `createSelector` | `createSelector(selectedId)` |
-| Timing-sensitive blocking flags | `createSignal` | Never use plain refs for this! |
-| Deferred expensive computation | `createDeferred` | `createDeferred(searchTerm)` |
-| External subscriptions (browser APIs) | `from` | `from((set) => { ... return cleanup })` |
+| Use Case                              | Primitive          | Example                                    |
+| ------------------------------------- | ------------------ | ------------------------------------------ |
+| Single value                          | `createSignal<T>`  | `createSignal<boolean>(false)`             |
+| Object with few properties            | `createSignal<T>`  | `createSignal({ x: 0, y: 0 })`             |
+| List where items change individually  | `createStore<T[]>` | `createStore<boolean[]>([])`               |
+| Complex nested state                  | `createStore<T>`   | `createStore({ users: [], settings: {} })` |
+| Derived/computed value                | `createMemo`       | `createMemo(() => items().length)`         |
+| Large list with single selection      | `createSelector`   | `createSelector(selectedId)`               |
+| Timing-sensitive blocking flags       | `createSignal`     | Never use plain refs for this!             |
+| Deferred expensive computation        | `createDeferred`   | `createDeferred(searchTerm)`               |
+| External subscriptions (browser APIs) | `from`             | `from((set) => { ... return cleanup })`    |
 
 ## Common Gotchas
 

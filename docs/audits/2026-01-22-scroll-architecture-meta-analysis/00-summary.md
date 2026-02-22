@@ -8,16 +8,16 @@
 
 ## Reports Generated
 
-| Report | Purpose |
-|--------|---------|
-| `chronicle-alpha-commits-1-200.md` | Most recent commits (Jan 7-22, 2026) |
-| `chronicle-beta-commits-201-400.md` | March 2025 - January 2026 commits |
-| `chronicle-gamma-commits-401-600.md` | February - March 2025 commits |
-| `chronicle-delta-commits-601-800.md` | November 2024 - February 2025 commits |
-| `chronicle-epsilon-commits-801-end.md` | October - November 2024 commits |
-| `archivist-existing-docs-analysis.md` | Analysis of 54 existing scroll documents |
-| `flux-solidjs-scroll-patterns.md` | SolidJS-specific scroll patterns |
-| `cartographer-current-implementation.md` | Verified current implementation |
+| Report                                   | Purpose                                  |
+| ---------------------------------------- | ---------------------------------------- |
+| `chronicle-alpha-commits-1-200.md`       | Most recent commits (Jan 7-22, 2026)     |
+| `chronicle-beta-commits-201-400.md`      | March 2025 - January 2026 commits        |
+| `chronicle-gamma-commits-401-600.md`     | February - March 2025 commits            |
+| `chronicle-delta-commits-601-800.md`     | November 2024 - February 2025 commits    |
+| `chronicle-epsilon-commits-801-end.md`   | October - November 2024 commits          |
+| `archivist-existing-docs-analysis.md`    | Analysis of 54 existing scroll documents |
+| `flux-solidjs-scroll-patterns.md`        | SolidJS-specific scroll patterns         |
+| `cartographer-current-implementation.md` | Verified current implementation          |
 
 ---
 
@@ -26,9 +26,11 @@
 ### The `overflow-anchor` Contradiction
 
 The Omar memo (`reports/2026-01-22-peyton-heyditto-chagpt-style-scrolling-to-omar.md`) states:
+
 > "We enable `overflow-anchor: auto`"
 
 **ACTUAL CSS (verified):**
+
 ```css
 /* ChatFeed.css:114 */
 overflow-anchor: none; /* Disabled - prevents fighting with JS scroll during boot/streaming */
@@ -42,14 +44,14 @@ overflow-anchor: none; /* Disabled - prevents fighting with JS scroll during boo
 
 ### Core Design
 
-| Feature | Implementation |
-|---------|----------------|
-| Layout | `flex-direction: column` (NOT column-reverse) |
-| Messages Order | Reversed in JS: `messages().slice().reverse()` |
-| Scroll Anchoring | **DISABLED** (`overflow-anchor: none`) |
-| Autoscroll | **NONE** during streaming - browser handles naturally |
-| Gesture Buffer | Monotonic (add once, never remove) |
-| Slide-Up Scroll | Single JS scroll on message send |
+| Feature          | Implementation                                        |
+| ---------------- | ----------------------------------------------------- |
+| Layout           | `flex-direction: column` (NOT column-reverse)         |
+| Messages Order   | Reversed in JS: `messages().slice().reverse()`        |
+| Scroll Anchoring | **DISABLED** (`overflow-anchor: none`)                |
+| Autoscroll       | **NONE** during streaming - browser handles naturally |
+| Gesture Buffer   | Monotonic (add once, never remove)                    |
+| Slide-Up Scroll  | Single JS scroll on message send                      |
 
 ### Key Files
 
@@ -107,6 +109,7 @@ Jan 22: FINAL PIVOT - Standard column, no autoscroll, monotonic buffer
 ## Safari Compatibility Note
 
 The Jan 20 audit correctly notes:
+
 > "Safari has NO support for `overflow-anchor` (~20% of users affected)"
 
 Since we now have `overflow-anchor: none` (disabled), this is moot - we're not relying on browser scroll anchoring anyway. The current architecture should work identically on Safari.
@@ -124,15 +127,18 @@ Since we now have `overflow-anchor: none` (disabled), this is moot - we're not r
 ## Recommendations for Omar
 
 ### Immediate
+
 1. Fix the `overflow-anchor` claim in the memo before sending
 2. Review the slide-up scroll behavior (80px sliver, not 16px)
 
 ### For UX Improvements
+
 - Scroll preservation during pagination is implemented
 - Cross-device stream detection works via 4-second polling
 - Gesture buffer provides swipe affordance above sticky input
 
 ### For Further Investigation
+
 - Desktop sidebar/scroll coordination issues (Jan 18 audit)
 - TopBar brain button bypasses scroll preservation
 
@@ -148,4 +154,4 @@ Since we now have `overflow-anchor: none` (disabled), this is moot - we're not r
 
 ---
 
-*Meta-analysis complete. 8 reports generated, 1 critical documentation error identified and ready to fix.*
+_Meta-analysis complete. 8 reports generated, 1 critical documentation error identified and ready to fix._

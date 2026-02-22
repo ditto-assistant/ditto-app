@@ -16,6 +16,7 @@ This range covers foundational work on the chat feed system before the major Sol
 **Title:** "removed chatfeed token streaming and tuned up styling for small screens"
 
 **Key Changes:**
+
 - Moved `handleStreamUpdate` from inline useEffect to `useCallback` pattern
 - Added `requestAnimationFrame` wrapper for scroll handling to avoid state update conflicts
 - Changed `scrollToBottomOfFeed` to use `requestAnimationFrame` for smoother behavior
@@ -23,20 +24,25 @@ This range covers foundational work on the chat feed system before the major Sol
 - Implemented scroll-near-bottom detection before auto-scrolling
 
 **Scroll Logic Pattern:**
+
 ```javascript
 requestAnimationFrame(() => {
   if (bottomRef.current) {
-    const feedElement = feedRef.current;
-    const isNearBottom = feedElement.scrollHeight - feedElement.scrollTop - feedElement.clientHeight < 100;
+    const feedElement = feedRef.current
+    const isNearBottom =
+      feedElement.scrollHeight -
+        feedElement.scrollTop -
+        feedElement.clientHeight <
+      100
     if (isNearBottom) {
       bottomRef.current.scrollIntoView({
         behavior: "auto",
         block: "end",
         inline: "nearest",
-      });
+      })
     }
   }
-});
+})
 ```
 
 **Decision:** Conditional auto-scroll only when user is within 100px of bottom.
@@ -49,12 +55,14 @@ requestAnimationFrame(() => {
 **Title:** "improved behavior for mobile users and fixed image padding to bubble text"
 
 **Key Changes:**
+
 - Changed touch-action from `pan-y` to `manipulation` for chat bubbles
 - Removed transitions during touch interactions to prevent scroll jank
 - Reduced action overlay sizing for mobile (12em width instead of 18em)
 - Removed `touch-action: none` from action overlay
 
 **Mobile Touch Pattern:**
+
 ```css
 @media (pointer: coarse) {
   .chat-bubble {
@@ -76,6 +84,7 @@ requestAnimationFrame(() => {
 **Title:** "improved text selection for mobile by allowing text selection menu to appear"
 
 **Changes:**
+
 - Enhanced touch handling in ChatFeed
 - Better coordination between selection and scroll behaviors
 
@@ -87,6 +96,7 @@ requestAnimationFrame(() => {
 **Title:** "299 extremely long messages get cutoff"
 
 **Key CSS Changes:**
+
 - Removed `max-height: 80vh` constraint from chat bubbles
 - Added comprehensive word-break properties:
   - `overflow-wrap: break-word`
@@ -106,11 +116,13 @@ requestAnimationFrame(() => {
 **Title:** "fixed broken markdown and large space sizing"
 
 **CSS Additions:**
+
 ```css
 .chat-bubble p {
   margin: 0.5em 0;
 }
-.chat-bubble ul, .chat-bubble ol {
+.chat-bubble ul,
+.chat-bubble ol {
   padding-left: 1.2em;
   margin: 0;
 }
@@ -131,6 +143,7 @@ requestAnimationFrame(() => {
 **Title:** "CSS cleanup"
 
 **Key Changes:**
+
 - Introduced `@import '../styles/variables.css'` to ChatFeed
 - Replaced hardcoded colors with CSS variables
 - Standardized transition timings with `var(--transition-normal)`
@@ -141,21 +154,25 @@ requestAnimationFrame(() => {
 ## Major Architectural Patterns Identified
 
 ### 1. React-Era Scroll Strategy
+
 - Used `bottomRef` with `scrollIntoView()` as primary scroll mechanism
 - Conditional scrolling based on proximity to bottom (100px threshold)
 - `requestAnimationFrame` for scroll operations to avoid layout thrashing
 
 ### 2. Streaming Text Updates
+
 - Debounced updates (50ms) to prevent excessive re-renders
 - Separate effect for streaming text updates vs scroll handling
 - Event-driven architecture with `responseStreamUpdate` custom events
 
 ### 3. Mobile Touch Handling
+
 - `touch-action: manipulation` for smooth scrolling
 - Disabled transitions during active touch to prevent jank
 - Pointer coarse media queries for touch device detection
 
 ### 4. Content Flow
+
 - Removed fixed height constraints (`max-height: 80vh` removed)
 - Flexible width with proper word-breaking
 - CSS-based spacing for markdown content
@@ -163,16 +180,19 @@ requestAnimationFrame(() => {
 ## Notable Patterns and Decisions
 
 ### Scroll Philosophy
+
 1. **Non-intrusive auto-scroll:** Only scroll automatically if user is already near bottom
 2. **Frame-aligned scrolling:** Use `requestAnimationFrame` to batch scroll operations
 3. **Smooth vs instant:** Used `behavior: "auto"` (instant) for streaming, with option for `"smooth"`
 
 ### State Management
+
 1. **Streaming isolation:** Streaming state separated from conversation state
 2. **Debounced updates:** 50ms debounce on streaming text to prevent excessive renders
 3. **Cleanup on unmount:** Explicit `reset()` call when component unmounts
 
 ### CSS Evolution
+
 1. **Progressive removal of `!important`:** Moving toward cleaner specificity
 2. **CSS variables adoption:** Theming infrastructure being built
 3. **Mobile-first touch handling:** Explicit handling for coarse pointer devices
@@ -196,4 +216,4 @@ Based on this analysis, when migrating to SolidJS:
 
 ---
 
-*Chronicle-Delta Analysis Complete*
+_Chronicle-Delta Analysis Complete_

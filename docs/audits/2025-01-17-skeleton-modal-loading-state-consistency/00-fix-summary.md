@@ -26,6 +26,7 @@ Based on user feedback on the attempted fix:
 **Before**: Skeleton had mismatched structure (separate search bar + button, subject chips, simple memory cards)
 
 **After**: Skeleton now matches SubjectsManagementView layout:
+
 - Search bar with internal icon (single div)
 - Stats bar with subject count and memory count
 - Subject cards with title, description, and metadata layout
@@ -36,11 +37,13 @@ Based on user feedback on the attempted fix:
 **File**: `src/components/modals/MemoriesDashboard/SubjectsManagementView.tsx`
 
 **Changes**:
+
 - **Removed duplicate header section**: Eliminated the "Memory Subjects" header with its own brain icon (lines 263-274)
 - **Merged info into stats bar**: The subject count ("Top X subjects") is now combined with the memory count in the stats bar
 - The modal title "Neural Memory Network" now serves as the primary header, avoiding redundancy
 
 **New header structure**:
+
 ```
 Modal Header:  [Brain] Neural Memory Network
 Stats Bar:     Top 15 subjects | 1,234 total memories
@@ -56,21 +59,21 @@ Stats Bar:     Top 15 subjects | 1,234 total memories
 
 ## Verification
 
-| Check | Status |
-|-------|--------|
-| Lint | ✅ Passed |
+| Check | Status    |
+| ----- | --------- |
+| Lint  | ✅ Passed |
 | Build | ✅ Passed |
 
 ---
 
 ## Summary
 
-| Issue | Status | Notes |
-|-------|--------|-------|
-| Layout shift | ✅ Fixed | Skeleton structure now matches actual content |
-| Duplicate brain icons | ✅ Fixed | Removed from subheader, kept in modal header only |
-| Redundant header | ✅ Fixed | Merged into streamlined stats bar |
-| Settings icon | ✅ Already Consistent | No changes needed |
+| Issue                 | Status                | Notes                                             |
+| --------------------- | --------------------- | ------------------------------------------------- |
+| Layout shift          | ✅ Fixed              | Skeleton structure now matches actual content     |
+| Duplicate brain icons | ✅ Fixed              | Removed from subheader, kept in modal header only |
+| Redundant header      | ✅ Fixed              | Merged into streamlined stats bar                 |
+| Settings icon         | ✅ Already Consistent | No changes needed                                 |
 
 ---
 

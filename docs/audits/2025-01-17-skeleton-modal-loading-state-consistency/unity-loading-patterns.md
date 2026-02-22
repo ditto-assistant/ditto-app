@@ -13,11 +13,11 @@ The modal loading state implementation shows a fragmented approach with **three 
 
 ### Key Findings
 
-| Pattern Type | Count | Modals Using It |
-|-------------|-------|-----------------|
-| LazyShow + Dedicated Skeleton | 5 | Settings, Memories, Personality, ImageViewer, MemoryNetwork |
-| Direct Render (no chunk skeleton) | 3 | MemoryNodeModal, TokenModal, WhatsNew |
-| Internal Loading via Show/Match | 4 | PersonalityAssessment, MemoriesDashboardContent, MemoryNetwork, TokenModal |
+| Pattern Type                      | Count | Modals Using It                                                            |
+| --------------------------------- | ----- | -------------------------------------------------------------------------- |
+| LazyShow + Dedicated Skeleton     | 5     | Settings, Memories, Personality, ImageViewer, MemoryNetwork                |
+| Direct Render (no chunk skeleton) | 3     | MemoryNodeModal, TokenModal, WhatsNew                                      |
+| Internal Loading via Show/Match   | 4     | PersonalityAssessment, MemoriesDashboardContent, MemoryNetwork, TokenModal |
 
 ---
 
@@ -28,6 +28,7 @@ The modal loading state implementation shows a fragmented approach with **three 
 #### 1.1 Modals Using `LazyShow` with Dedicated Skeletons (GOOD)
 
 **Files:**
+
 - `/src/App.tsx` (lines 132-214) - Modal registry with LazyShow pattern
 - `/src/components/modals/skeletons/SettingsSkeleton.tsx`
 - `/src/components/modals/skeletons/MemoriesSkeleton.tsx`
@@ -35,28 +36,30 @@ The modal loading state implementation shows a fragmented approach with **three 
 
 These modals correctly use the `LazyShow` component to show skeleton placeholders during JavaScript chunk loading:
 
-| Modal | Skeleton Component | Animation Used |
-|-------|-------------------|----------------|
-| Settings | SettingsSkeleton | `animate-skeleton-pulse` (2s) |
-| Memories | MemoriesSkeleton | `animate-skeleton-pulse` (2s) |
-| PersonalityAssessments | PersonalitySkeleton | `animate-skeleton-pulse` (2s) |
-| ImageViewer | Inline skeleton | `animate-[pulse_2s_ease-in-out_infinite]` |
-| MemoryNetwork | Inline skeleton | `animate-[pulse_2s_ease-in-out_infinite]` |
+| Modal                  | Skeleton Component  | Animation Used                            |
+| ---------------------- | ------------------- | ----------------------------------------- |
+| Settings               | SettingsSkeleton    | `animate-skeleton-pulse` (2s)             |
+| Memories               | MemoriesSkeleton    | `animate-skeleton-pulse` (2s)             |
+| PersonalityAssessments | PersonalitySkeleton | `animate-skeleton-pulse` (2s)             |
+| ImageViewer            | Inline skeleton     | `animate-[pulse_2s_ease-in-out_infinite]` |
+| MemoryNetwork          | Inline skeleton     | `animate-[pulse_2s_ease-in-out_infinite]` |
 
 **Inconsistency Found (Medium Severity):**
+
 - ImageViewer and MemoryNetwork use **inline Tailwind animation syntax** (`animate-[pulse_2s_ease-in-out_infinite]`)
 - Other skeletons use the **Tailwind config custom class** (`animate-skeleton-pulse`)
 - Both achieve the same 2s pulse, but inconsistent syntax makes maintenance harder
 
 #### 1.2 Modals WITHOUT Chunk Loading Skeletons (POTENTIAL ISSUE)
 
-| Modal | Registration | Issue |
-|-------|-------------|-------|
+| Modal           | Registration     | Issue                        |
+| --------------- | ---------------- | ---------------------------- |
 | MemoryNodeModal | Direct component | No lazy loading, no skeleton |
-| TokenModal | Direct component | No lazy loading, no skeleton |
-| WhatsNew | Direct component | No lazy loading, no skeleton |
+| TokenModal      | Direct component | No lazy loading, no skeleton |
+| WhatsNew        | Direct component | No lazy loading, no skeleton |
 
 **Analysis:**
+
 - These are smaller components that may not benefit from code splitting
 - However, if they grow or have async dependencies, they lack skeleton infrastructure
 - **Severity: Low** - Currently acceptable but not future-proof
@@ -116,10 +119,15 @@ This is where the major inconsistencies exist.
       <div class="relative">
         <Brain class="h-16 w-16 text-primary neural-pulse" />
         <div class="absolute inset-0 rounded-full border-2 border-primary/30 animate-ping" />
-        <div class="absolute inset-0 rounded-full border-2 border-secondary/20 animate-ping" style={{ "animation-delay": "0.5s" }} />
+        <div
+          class="absolute inset-0 rounded-full border-2 border-secondary/20 animate-ping"
+          style={{ "animation-delay": "0.5s" }}
+        />
       </div>
       <div class="space-y-2">
-        <h3 class="text-xl font-semibold text-foreground neural-glow">Initializing Memory Network</h3>
+        <h3 class="text-xl font-semibold text-foreground neural-glow">
+          Initializing Memory Network
+        </h3>
         <p class="text-muted-foreground">Loading your memory subjects...</p>
         <div class="neural-connection" />
       </div>
@@ -167,13 +175,14 @@ This is where the major inconsistencies exist.
 
 ### 3. Spinner Component Inventory
 
-| Component | File | Animation Type | Use Cases |
-|-----------|------|---------------|-----------|
-| `Spinner` | `/src/components/ui/Spinner.tsx` | Border rotation (animate-spin) | PersonalityAssessment |
-| `LoadingSpinner` | `/src/components/ui/loading/LoadingSpinner.tsx` | 4-ring CSS animation | MemoryNetwork, MemoriesDashboard, TokenModal |
-| `Loader2` (lucide) | inline | animate-spin class | MemoriesDashboard search overlay |
+| Component          | File                                            | Animation Type                 | Use Cases                                    |
+| ------------------ | ----------------------------------------------- | ------------------------------ | -------------------------------------------- |
+| `Spinner`          | `/src/components/ui/Spinner.tsx`                | Border rotation (animate-spin) | PersonalityAssessment                        |
+| `LoadingSpinner`   | `/src/components/ui/loading/LoadingSpinner.tsx` | 4-ring CSS animation           | MemoryNetwork, MemoriesDashboard, TokenModal |
+| `Loader2` (lucide) | inline                                          | animate-spin class             | MemoriesDashboard search overlay             |
 
 **Inconsistency (High Severity):**
+
 - Three different spinner implementations for the same purpose
 - `Spinner` and `Loader2 + animate-spin` are visually similar but separate implementations
 - `LoadingSpinner` has a completely different visual style (4 concentric rings)
@@ -182,12 +191,12 @@ This is where the major inconsistencies exist.
 
 ### 4. Animation Timing Comparison
 
-| Animation | Duration | Easing | Used In |
-|-----------|----------|--------|---------|
-| skeleton-pulse | 2s | ease-in-out | Skeleton components |
-| animate-spin | 1s | linear (implicit) | Spinner, Loader2 |
-| animate-ping | 1s | cubic-bezier(0, 0, 0.2, 1) | MemoriesDashboard rings |
-| LoadingSpinner rings | Custom CSS | Custom | LoadingSpinner |
+| Animation            | Duration   | Easing                     | Used In                 |
+| -------------------- | ---------- | -------------------------- | ----------------------- |
+| skeleton-pulse       | 2s         | ease-in-out                | Skeleton components     |
+| animate-spin         | 1s         | linear (implicit)          | Spinner, Loader2        |
+| animate-ping         | 1s         | cubic-bezier(0, 0, 0.2, 1) | MemoriesDashboard rings |
+| LoadingSpinner rings | Custom CSS | Custom                     | LoadingSpinner          |
 
 ---
 
@@ -210,8 +219,8 @@ LoadingState (wrapper)
 // New: /src/components/ui/loading/ModalContentLoading.tsx
 interface ModalContentLoadingProps {
   message?: string
-  icon?: JSX.Element  // Optional themed icon
-  size?: 'sm' | 'md' | 'lg'
+  icon?: JSX.Element // Optional themed icon
+  size?: "sm" | "md" | "lg"
 }
 ```
 
@@ -220,16 +229,19 @@ interface ModalContentLoadingProps {
 Replace inline animation syntax with the Tailwind config class:
 
 **Before (ImageViewerSkeletonModal):**
+
 ```tsx
 <div class="...animate-[pulse_2s_ease-in-out_infinite]" />
 ```
 
 **After:**
+
 ```tsx
 <div class="...animate-skeleton-pulse" />
 ```
 
 **Files to update:**
+
 - `/src/App.tsx` (ImageViewerSkeletonModal, lines 86-96)
 - `/src/App.tsx` (MemoryNetworkSkeletonModal, lines 102-130)
 
@@ -237,21 +249,23 @@ Replace inline animation syntax with the Tailwind config class:
 
 Decide on ONE spinner style and use it consistently:
 
-| Recommendation | Rationale |
-|----------------|-----------|
-| Keep `LoadingSpinner` | More visually distinctive, brand-aligned |
-| Deprecate `Spinner` | Redundant with Loader2 icon |
-| Use Loader2 only for button states | Matches iconography system |
+| Recommendation                     | Rationale                                |
+| ---------------------------------- | ---------------------------------------- |
+| Keep `LoadingSpinner`              | More visually distinctive, brand-aligned |
+| Deprecate `Spinner`                | Redundant with Loader2 icon              |
+| Use Loader2 only for button states | Matches iconography system               |
 
 ### Priority 4: Add Lazy Loading to Remaining Modals (Low)
 
 Consider adding `LazyShow` wrapper for:
+
 - `TokenModal` - If payment integrations grow
 - `WhatsNew` - If version components increase
 
 ### Priority 5: Document Loading State Guidelines (Low)
 
 Create a loading state style guide specifying:
+
 - When to use skeleton vs spinner
 - Standard animation timings
 - Message text patterns
@@ -261,16 +275,16 @@ Create a loading state style guide specifying:
 
 ## Summary Table
 
-| Modal | Chunk Skeleton | Internal Loading | Pattern Match | Issues |
-|-------|---------------|------------------|---------------|--------|
-| Settings | SettingsSkeleton | N/A (tabs handle it) | Good | - |
-| Memories | MemoriesSkeleton | LoadingSpinner + Brain | Partial | Custom neural styling |
-| PersonalityAssessments | PersonalitySkeleton | Spinner + Switch/Match | Good | Different spinner |
-| ImageViewer | Inline skeleton | N/A | Good | Inline animation syntax |
-| MemoryNetwork | Inline skeleton | LoadingSpinner + Show | Good | Inline animation syntax |
-| MemoryNodeModal | None | Show fallback only | Acceptable | No lazy loading |
-| TokenModal | None | LoadingSpinner | Acceptable | No lazy loading |
-| WhatsNew | None | Show fallback | Acceptable | No lazy loading |
+| Modal                  | Chunk Skeleton      | Internal Loading       | Pattern Match | Issues                  |
+| ---------------------- | ------------------- | ---------------------- | ------------- | ----------------------- |
+| Settings               | SettingsSkeleton    | N/A (tabs handle it)   | Good          | -                       |
+| Memories               | MemoriesSkeleton    | LoadingSpinner + Brain | Partial       | Custom neural styling   |
+| PersonalityAssessments | PersonalitySkeleton | Spinner + Switch/Match | Good          | Different spinner       |
+| ImageViewer            | Inline skeleton     | N/A                    | Good          | Inline animation syntax |
+| MemoryNetwork          | Inline skeleton     | LoadingSpinner + Show  | Good          | Inline animation syntax |
+| MemoryNodeModal        | None                | Show fallback only     | Acceptable    | No lazy loading         |
+| TokenModal             | None                | LoadingSpinner         | Acceptable    | No lazy loading         |
+| WhatsNew               | None                | Show fallback          | Acceptable    | No lazy loading         |
 
 ---
 
@@ -286,4 +300,4 @@ Create a loading state style guide specifying:
 
 ---
 
-*Report generated by Unity - Cross-Modal Loading State Pattern Auditor*
+_Report generated by Unity - Cross-Modal Loading State Pattern Auditor_

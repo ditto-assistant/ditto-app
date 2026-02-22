@@ -150,9 +150,7 @@ const modalRegistry: ModalRegistry = {
     component: () => (
       <LazyShow
         load={() =>
-          import(
-            "@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay"
-          )
+          import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
         }
         fallback={
           <Modal
@@ -176,9 +174,7 @@ const modalRegistry: ModalRegistry = {
     component: () => (
       <LazyShow
         load={() =>
-          import(
-            "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
-          )
+          import("@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay")
         }
         fallback={<PersonalitySkeletonModal />}
       >

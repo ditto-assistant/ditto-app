@@ -57,6 +57,7 @@ The **build is blocked** by missing rehype packages that are in `package.json` b
 **Issue**: `bun install` / `bun add` commands are hanging during "Resolving dependencies" step.
 
 **Impact**: Build fails with:
+
 ```
 [vite]: Rollup failed to resolve import "rehype-class-names" from "src/components/MarkdownRenderer.tsx"
 ```
@@ -80,6 +81,7 @@ bun add rehype-sanitize@^6.0.0
 ```
 
 Once installed, verify with:
+
 ```bash
 ls node_modules/ | grep rehype
 # Should show: rehype-class-names, rehype-raw, rehype-sanitize
@@ -92,22 +94,23 @@ bun run build
 
 ### Component API Changes
 
-| React/Radix Pattern | SolidJS/Kobalte Pattern |
-|---------------------|------------------------|
-| `Primitive.Root` | `Primitive` |
-| `Primitive.Close` | `Primitive.CloseButton` |
-| `asChild + Slot` | `as` prop + `Polymorphic` |
-| `className` | `class` |
-| `data-[state=open]` | `data-[expanded]` |
-| `data-[state=checked]` | `data-[checked]` |
-| `data-[state=active]` | `data-[selected]` |
-| `signal.value` | `signal()` |
-| `useCallback(fn, [deps])` | `fn` (no wrapper) |
-| `React.ReactNode` | `JSX.Element` |
+| React/Radix Pattern       | SolidJS/Kobalte Pattern   |
+| ------------------------- | ------------------------- |
+| `Primitive.Root`          | `Primitive`               |
+| `Primitive.Close`         | `Primitive.CloseButton`   |
+| `asChild + Slot`          | `as` prop + `Polymorphic` |
+| `className`               | `class`                   |
+| `data-[state=open]`       | `data-[expanded]`         |
+| `data-[state=checked]`    | `data-[checked]`          |
+| `data-[state=active]`     | `data-[selected]`         |
+| `signal.value`            | `signal()`                |
+| `useCallback(fn, [deps])` | `fn` (no wrapper)         |
+| `React.ReactNode`         | `JSX.Element`             |
 
 ### Files Converted
 
 **UI Components** (21 files):
+
 - src/components/ui/accordion.tsx
 - src/components/ui/avatar.tsx
 - src/components/ui/badge.tsx
@@ -131,6 +134,7 @@ bun run build
 - src/components/subscription/SubscriptionToggle.tsx
 
 **Markdown & Hooks** (6 files):
+
 - src/components/MarkdownRenderer.tsx
 - src/hooks/useMemoryDeletion.jsx
 - src/hooks/useMemorySync.tsx
@@ -139,7 +143,8 @@ bun run build
 - src/components/ui/slider.tsx
 
 **Import Path Fixes** (10+ files):
-- All files using createMemory* hooks
+
+- All files using createMemory\* hooks
 
 ## Next Steps
 

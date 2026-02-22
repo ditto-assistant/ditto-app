@@ -9,11 +9,11 @@
 
 ## Audit Team
 
-| Auditor | Specialty | Status | Findings |
-|---------|-----------|--------|----------|
-| 🌊 Cascade | Data Flow & Hook Placement | ✅ Clear | 0 critical, 0 high |
-| 💫 Ripple | Suspense & Async Patterns | ⚠️ Info | 0 critical, 1 high (intentional) |
-| 📱 Pixel | Mobile & Responsive Optimization | ✅ Clear | 0 critical, 0 high |
+| Auditor    | Specialty                        | Status   | Findings                         |
+| ---------- | -------------------------------- | -------- | -------------------------------- |
+| 🌊 Cascade | Data Flow & Hook Placement       | ✅ Clear | 0 critical, 0 high               |
+| 💫 Ripple  | Suspense & Async Patterns        | ⚠️ Info  | 0 critical, 1 high (intentional) |
+| 📱 Pixel   | Mobile & Responsive Optimization | ✅ Clear | 0 critical, 0 high               |
 
 ---
 
@@ -27,13 +27,13 @@ The recent fix in commit `f79413ac` successfully addressed the primary mobile wa
 
 ## Finding Summary
 
-| Severity | Count | Primary Source |
-|----------|-------|----------------|
-| 🔴 Critical | 0 | - |
-| 🟠 High | 1 | Ripple (intentional pattern) |
-| 🟡 Medium | 1 | Ripple (theme flash, mitigated) |
-| 🟢 Low | 2 | Pixel (minor useMediaQuery overhead) |
-| ⚪ Info | 6 | All auditors |
+| Severity    | Count | Primary Source                       |
+| ----------- | ----- | ------------------------------------ |
+| 🔴 Critical | 0     | -                                    |
+| 🟠 High     | 1     | Ripple (intentional pattern)         |
+| 🟡 Medium   | 1     | Ripple (theme flash, mitigated)      |
+| 🟢 Low      | 2     | Pixel (minor useMediaQuery overhead) |
+| ⚪ Info     | 6     | All auditors                         |
 
 ---
 
@@ -42,6 +42,7 @@ The recent fix in commit `f79413ac` successfully addressed the primary mobile wa
 ### From Ripple (Suspense & Async Patterns)
 
 **High (Intentional)**: `useModelPreferences` waterfall on `useUser`
+
 - Location: `src/hooks/useModelPreferences.tsx:93`
 - The `modelPreferences` query waits for `userQuery` to complete before executing
 - This is **intentional** - preferences derive from user data, so must wait
@@ -50,6 +51,7 @@ The recent fix in commit `f79413ac` successfully addressed the primary mobile wa
 ### From Pixel (Mobile & Responsive Optimization)
 
 **Low**: TopBar `useMediaQuery` on mobile
+
 - Location: `src/components/TopBar.tsx:23`
 - Creates one matchMedia listener on mobile just to show/hide chevron
 - Impact negligible, no action needed
@@ -63,11 +65,12 @@ The commit `f79413ac` established the correct pattern for desktop-only data fetc
 ```tsx
 // LayoutSelector.tsx - conditionally renders layouts
 <Show when={isWidescreen()} fallback={<MobileLayout />}>
-  <DesktopLayout />  {/* useSubjectGraph called INSIDE here */}
+  <DesktopLayout /> {/* useSubjectGraph called INSIDE here */}
 </Show>
 ```
 
 This ensures:
+
 - ✅ Desktop-only hooks never execute on mobile
 - ✅ Mobile devices don't wait for data they'll never display
 - ✅ Clean separation of concerns
@@ -77,9 +80,11 @@ This ensures:
 ## Consolidated Recommendations
 
 ### Immediate Actions (None Required)
+
 The codebase is in good shape after the recent fix.
 
 ### Future Prevention
+
 1. [ ] **Document the LayoutSelector pattern** - Add guidelines for future developers
 2. [ ] **Consider prefetching user data** - Could eliminate the intentional waterfall in `useModelPreferences`
 3. [ ] **Continue using this pattern** - Any new desktop-only features with data fetching should place hooks inside `DesktopLayout`

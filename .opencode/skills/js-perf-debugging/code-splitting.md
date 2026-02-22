@@ -21,6 +21,7 @@ function LazyShow<T extends Component>(props: {
 ```
 
 **Key Benefits**:
+
 - Skeleton renders synchronously (no JS chunk needed)
 - Chunk loads in parallel with skeleton display
 - **Critical**: Only chunk load shows skeleton, not internal data fetches
@@ -110,6 +111,7 @@ onMount(() => prefetchModals())
 ```
 
 **Benefits**:
+
 - Uses browser idle time
 - Modal access feels instant when prefetch completes
 - Better than hover-based prefetch (works on mobile)
@@ -141,18 +143,19 @@ const SettingsSkeleton = () => (
 **After**: 591 KB main bundle (56% reduction)
 
 Targeted approach:
+
 - Lazy load heavy modals: Settings, Memories, Personality, MemoryNetwork, ImageViewer
 - Keep synchronous: ComposeModal (frequently used), TokenModal (small)
 - **Critical discovery**: vis-network (558 KB) was included even after lazy loading Settings because MemoryNetwork imported it synchronously
 
 ## What to Lazy Load
 
-| Component | Size | Lazy Load? |
-|-----------|------|------------|
-| Heavy visualization (vis-network) | 558KB | Yes |
-| Feature-rich modals | 50-100KB | Yes |
-| Frequently used modals | Small | No (keep sync) |
-| Core layout components | Any | No |
+| Component                         | Size     | Lazy Load?     |
+| --------------------------------- | -------- | -------------- |
+| Heavy visualization (vis-network) | 558KB    | Yes            |
+| Feature-rich modals               | 50-100KB | Yes            |
+| Frequently used modals            | Small    | No (keep sync) |
+| Core layout components            | Any      | No             |
 
 ## Avoiding Skeleton Flash
 

@@ -27,6 +27,7 @@ This report documents a comprehensive dead code cleanup effort for the ditto-app
 **After**: 0 warnings (clean knip output)
 
 The cleanup involved:
+
 - Deleting truly dead functions
 - Unexporting internal-only functions (keeping them private)
 - Unexporting dead types
@@ -55,23 +56,25 @@ The cleanup involved:
 
 ### Phase 1: Delete Dead Functions
 
-| File | Function Deleted | Reason |
-|------|------------------|--------|
-| `src/api/modelServices.ts` | `getImageModel` | Superseded by paginated `getImageModels` |
-| `src/lib/time.ts` | `SUPPORTED_CONTENT_TYPES` | Never imported anywhere |
-| `src/lib/brand-icons.tsx` | `SiGithub`, `SiInstagram`, `SiYoutube` | Never imported anywhere |
+| File                       | Function Deleted                       | Reason                                   |
+| -------------------------- | -------------------------------------- | ---------------------------------------- |
+| `src/api/modelServices.ts` | `getImageModel`                        | Superseded by paginated `getImageModels` |
+| `src/lib/time.ts`          | `SUPPORTED_CONTENT_TYPES`              | Never imported anywhere                  |
+| `src/lib/brand-icons.tsx`  | `SiGithub`, `SiInstagram`, `SiYoutube` | Never imported anywhere                  |
 
 ### Phase 1b: APP_VERSION Consolidation
 
 Replaced direct `package.json` imports with the existing `APP_VERSION` constant from `deviceId.ts`:
 
 **Before** (fetch.ts):
+
 ```typescript
 import packageJson from "../../package.json"
 headers.set("X-App-Version", packageJson.version)
 ```
 
 **After**:
+
 ```typescript
 import { APP_VERSION } from "./deviceId"
 headers.set("X-App-Version", APP_VERSION)
@@ -83,35 +86,35 @@ Same pattern applied to `SubscriptionTabContent.tsx`.
 
 These functions are used internally but were incorrectly exported as public API:
 
-| File | Function | Used By |
-|------|----------|---------|
-| `src/api/personalitySync.ts` | `getPersonalityRateLimit` | `getPersonalityLastSync` (same file) |
-| `src/api/sync.ts` | `getSyncStatus` | `getSyncStatusBatch` (same file) |
-| `src/api/userContent.ts` | `createPresignedUpload` | `uploadImage` (same file) |
-| `src/api/userContent.ts` | `deleteConversation` | `deleteConversationComplete` (same file) |
-| `src/api/userContent.ts` | `deleteMemoryPairFromKG` | `deleteConversationComplete` (same file) |
-| `src/hooks/useLazyLoadErrorHandler.tsx` | `useErrorBoundaryContext` | Never used |
+| File                                    | Function                  | Used By                                  |
+| --------------------------------------- | ------------------------- | ---------------------------------------- |
+| `src/api/personalitySync.ts`            | `getPersonalityRateLimit` | `getPersonalityLastSync` (same file)     |
+| `src/api/sync.ts`                       | `getSyncStatus`           | `getSyncStatusBatch` (same file)         |
+| `src/api/userContent.ts`                | `createPresignedUpload`   | `uploadImage` (same file)                |
+| `src/api/userContent.ts`                | `deleteConversation`      | `deleteConversationComplete` (same file) |
+| `src/api/userContent.ts`                | `deleteMemoryPairFromKG`  | `deleteConversationComplete` (same file) |
+| `src/hooks/useLazyLoadErrorHandler.tsx` | `useErrorBoundaryContext` | Never used                               |
 
 ### Phase 3: Unexport Dead Types
 
 Unexported types that were never imported externally:
 
-| File | Types Unexported |
-|------|------------------|
-| `src/api/getMemories.ts` | `CreateImageResult`, `ParamsLongTermMemoriesV2`, `ParamsShortTermMemoriesV2`, `GetMemoriesV2Request`, `MemoriesV2Response` |
-| `src/api/memories.ts` | `ContentTypeV2`, `ToolCallData`, `ToolCallResponse`, `CreateImageResult` |
-| `src/api/appPreferences.ts` | `WhatsNewPreferences` |
-| `src/api/getUser.ts` | `UserPreferences` |
-| `src/api/kg.ts` | `GetTopSubjectsResponse` |
-| `src/api/readAloud.ts` | `ReadAloudJSONResponse` |
-| `src/api/userDrafts.ts` | `UserDraftRequest` |
-| `src/lib/memoryEvents.ts` | `MemoryEventName`, `MEMORY_UPDATED`, `dispatchMemoryEvent`, `onMemoryEvent` |
-| `src/hooks/useCameraAvailability.tsx` | `CameraType`, `CategorizedCamera`, `CategorizedCameras` |
-| `src/hooks/usePersonalitySyncStatus.tsx` | `PersonalityJobStatus`, `PersonalityLastSync` (removed re-exports) |
-| `src/types/common.ts` | `FetchHook`, `WhatsNewFeature`, `WhatsNewSection`, `Pair`, `PairSearchResult`, `PairRecentResult` |
-| `src/components/ChatFeed/types.ts` | `ScrollState`, `ScrollRefs`, `MessageMenuProps`, `ConversationHookResult`, `MotionPreferences` |
-| `src/components/modals/LazyModal.tsx` | `LazyModalProps` |
-| `src/components/WhatsNew/versions/VersionTemplate.tsx` | `FeatureType`, `FeatureIcon`, `FeatureItem` |
+| File                                                   | Types Unexported                                                                                                           |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `src/api/getMemories.ts`                               | `CreateImageResult`, `ParamsLongTermMemoriesV2`, `ParamsShortTermMemoriesV2`, `GetMemoriesV2Request`, `MemoriesV2Response` |
+| `src/api/memories.ts`                                  | `ContentTypeV2`, `ToolCallData`, `ToolCallResponse`, `CreateImageResult`                                                   |
+| `src/api/appPreferences.ts`                            | `WhatsNewPreferences`                                                                                                      |
+| `src/api/getUser.ts`                                   | `UserPreferences`                                                                                                          |
+| `src/api/kg.ts`                                        | `GetTopSubjectsResponse`                                                                                                   |
+| `src/api/readAloud.ts`                                 | `ReadAloudJSONResponse`                                                                                                    |
+| `src/api/userDrafts.ts`                                | `UserDraftRequest`                                                                                                         |
+| `src/lib/memoryEvents.ts`                              | `MemoryEventName`, `MEMORY_UPDATED`, `dispatchMemoryEvent`, `onMemoryEvent`                                                |
+| `src/hooks/useCameraAvailability.tsx`                  | `CameraType`, `CategorizedCamera`, `CategorizedCameras`                                                                    |
+| `src/hooks/usePersonalitySyncStatus.tsx`               | `PersonalityJobStatus`, `PersonalityLastSync` (removed re-exports)                                                         |
+| `src/types/common.ts`                                  | `FetchHook`, `WhatsNewFeature`, `WhatsNewSection`, `Pair`, `PairSearchResult`, `PairRecentResult`                          |
+| `src/components/ChatFeed/types.ts`                     | `ScrollState`, `ScrollRefs`, `MessageMenuProps`, `ConversationHookResult`, `MotionPreferences`                             |
+| `src/components/modals/LazyModal.tsx`                  | `LazyModalProps`                                                                                                           |
+| `src/components/WhatsNew/versions/VersionTemplate.tsx` | `FeatureType`, `FeatureIcon`, `FeatureItem`                                                                                |
 
 ### Knip Configuration Updates
 
@@ -192,6 +195,7 @@ Fixed the knip CI job that was failing due to missing dependencies:
 **Problem**: Initial exploration incorrectly identified several functions as "dead" when they were actually used internally within the same file.
 
 **Solution**:
+
 - Carefully grep'd for usages before deleting
 - Changed approach from DELETE to UNEXPORT for internal-only functions
 - Examples: `getPersonalityRateLimit` (used by `getPersonalityLastSync`), `createPresignedUpload` (used by `uploadImage`)
@@ -201,6 +205,7 @@ Fixed the knip CI job that was failing due to missing dependencies:
 **Problem**: Knip flagged many exports as unused that are actually loaded via lazy imports, dynamic imports, or Solid's createResource.
 
 **Solution**:
+
 - Verified each flagged export by grepping for actual usage
 - Used `/** @public */` JSDoc tags to mark intentionally exported items
 - This approach is preferred over adding files to knip.json ignore list because:
@@ -259,14 +264,14 @@ Fixed the knip CI job that was failing due to missing dependencies:
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Delete dead functions | Removed getImageModel, SUPPORTED_CONTENT_TYPES, unused icons | Build passes |
-| 2 | APP_VERSION consolidation | Updated fetch.ts and SubscriptionTabContent.tsx | Build passes |
-| 3 | Unexport internal functions | 6 functions unexported across 4 files | Build passes |
-| 4 | Unexport dead types | ~40 types unexported across 16 files | Typecheck failed |
-| 5 | Fix CreateImageResultSchema | Re-exported schema needed by MessagePartsRenderer | All passes |
-| 6 | Knip config | Added false positives to ignore list | Knip clean |
+| Iteration | Focus                       | Changes                                                      | Result           |
+| --------- | --------------------------- | ------------------------------------------------------------ | ---------------- |
+| 1         | Delete dead functions       | Removed getImageModel, SUPPORTED_CONTENT_TYPES, unused icons | Build passes     |
+| 2         | APP_VERSION consolidation   | Updated fetch.ts and SubscriptionTabContent.tsx              | Build passes     |
+| 3         | Unexport internal functions | 6 functions unexported across 4 files                        | Build passes     |
+| 4         | Unexport dead types         | ~40 types unexported across 16 files                         | Typecheck failed |
+| 5         | Fix CreateImageResultSchema | Re-exported schema needed by MessagePartsRenderer            | All passes       |
+| 6         | Knip config                 | Added false positives to ignore list                         | Knip clean       |
 
 ### Coverage Summary
 
@@ -292,6 +297,7 @@ Fixed the knip CI job that was failing due to missing dependencies:
 ### CSS Cleanup
 
 CSS analysis has been completed separately. See [CSS Cleanup Analysis](./2026-01-11-css-cleanup-analysis.md) for:
+
 - ~200 lines of unused TableView styles to remove
 - Undefined CSS variables to define
 - Duplicate minimap styles to consolidate
@@ -300,12 +306,12 @@ CSS analysis has been completed separately. See [CSS Cleanup Analysis](./2026-01
 
 Based on research, these tools could complement the current stack (knip, biome, tsgo):
 
-| Tool | Purpose | Value |
-|------|---------|-------|
-| [DeepScan](https://deepscan.io/) | Semantic analysis, runtime issue detection | Catches null refs, forgotten awaits, logic bugs |
-| [Snyk Code](https://snyk.io/) | Security-focused static analysis | Vulnerability detection in editor |
-| [SonarQube](https://www.sonarqube.org/) | Quality gates, technical debt tracking | Enterprise-grade code quality |
-| [Semgrep](https://semgrep.dev/) | Custom rule-based analysis | Catch project-specific patterns |
+| Tool                                    | Purpose                                    | Value                                           |
+| --------------------------------------- | ------------------------------------------ | ----------------------------------------------- |
+| [DeepScan](https://deepscan.io/)        | Semantic analysis, runtime issue detection | Catches null refs, forgotten awaits, logic bugs |
+| [Snyk Code](https://snyk.io/)           | Security-focused static analysis           | Vulnerability detection in editor               |
+| [SonarQube](https://www.sonarqube.org/) | Quality gates, technical debt tracking     | Enterprise-grade code quality                   |
+| [Semgrep](https://semgrep.dev/)         | Custom rule-based analysis                 | Catch project-specific patterns                 |
 
 **Recommendation**: Start with DeepScan for deeper JS/TS analysis beyond linting.
 

@@ -5,11 +5,13 @@ Automated UI tests using [Maestro](https://maestro.mobile.dev/) for testing the 
 ## Prerequisites
 
 1. **Maestro CLI installed**:
+
    ```bash
    curl -fsSL "https://get.maestro.mobile.dev" | bash
    ```
 
 2. **iOS Simulator running**:
+
    ```bash
    # List available simulators
    xcrun simctl list devices
@@ -30,16 +32,19 @@ Automated UI tests using [Maestro](https://maestro.mobile.dev/) for testing the 
 ## Running Tests
 
 ### Run all tests
+
 ```bash
 maestro test .maestro/flows/
 ```
 
 ### Run specific test
+
 ```bash
 maestro test .maestro/flows/smoke-test.yaml
 ```
 
 ### Run tests by tag
+
 ```bash
 # Smoke tests only
 maestro test .maestro/flows/ --include-tags smoke
@@ -49,32 +54,36 @@ maestro test .maestro/flows/ --include-tags scroll
 ```
 
 ### Run with custom URL (for staging/production)
+
 ```bash
 APP_URL="https://staging.heyditto.com" maestro test .maestro/flows/smoke-test.yaml
 ```
 
 ## Test Flows
 
-| Flow | Description | Tags |
-|------|-------------|------|
-| `smoke-test.yaml` | Quick sanity check that app loads | smoke |
-| `chatfeed-scroll.yaml` | Tests ChatFeed scrolling behavior | scroll, smoke |
-| `keyboard-scroll.yaml` | Tests scrolling with keyboard open/closed | keyboard, scroll |
-| `personality-modal.yaml` | Tests Personality modal and "Explore More" button | ui, modal |
+| Flow                     | Description                                       | Tags             |
+| ------------------------ | ------------------------------------------------- | ---------------- |
+| `smoke-test.yaml`        | Quick sanity check that app loads                 | smoke            |
+| `chatfeed-scroll.yaml`   | Tests ChatFeed scrolling behavior                 | scroll, smoke    |
+| `keyboard-scroll.yaml`   | Tests scrolling with keyboard open/closed         | keyboard, scroll |
+| `personality-modal.yaml` | Tests Personality modal and "Explore More" button | ui, modal        |
 
 ## Debugging
 
 ### Interactive mode (step through test)
+
 ```bash
 maestro test .maestro/flows/smoke-test.yaml --debug-output ./debug
 ```
 
 ### Studio (visual editor)
+
 ```bash
 maestro studio
 ```
 
 ### View screenshots
+
 Screenshots are saved to `~/.maestro/tests/` after each run.
 
 ## Writing New Tests
@@ -85,13 +94,13 @@ Screenshots are saved to `~/.maestro/tests/` after each run.
 4. Test locally before committing
 
 ### Example flow structure:
+
 ```yaml
 appId: com.apple.mobilesafari
 tags:
   - my-tag
 
 ---
-
 - launchApp:
     appId: com.apple.mobilesafari
 
@@ -111,11 +120,13 @@ tags:
 ## CI Integration
 
 For CI, you'll need:
+
 1. A deployed URL (staging) instead of localhost
 2. macOS runner with Xcode installed
 3. iOS Simulator available
 
 Example GitHub Actions step:
+
 ```yaml
 - name: Run Maestro tests
   env:

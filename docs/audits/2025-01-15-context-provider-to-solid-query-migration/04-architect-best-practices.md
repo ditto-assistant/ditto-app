@@ -27,6 +27,7 @@ The "provider tree query anti-pattern" refers to putting queries in context prov
 5. **Bundle Bloat**: Providers are often loaded in App.tsx, inflating the initial bundle
 
 **Anti-Pattern Example**:
+
 ```typescript
 // PROBLEMATIC: Query in provider that may not be needed
 export function SearchServicesProvider(props: { children: JSX.Element }) {
@@ -74,6 +75,7 @@ Providers with queries ARE the right choice when:
 **Principle**: A query should be called by the component that actually needs its data, or a custom hook created specifically for that component's needs.
 
 **Colocation Example** (from current codebase):
+
 ```typescript
 // GOOD: Query in the hook, component uses it
 function useSearchMemoriesWithDetails(searchQuery: Accessor<string>) {
@@ -212,6 +214,7 @@ export const useMemoryCount = () => {
 ```
 
 **Why This Works**:
+
 - Getters are functions that execute when accessed, not static values
 - Each access to `count` calls the getter, which reads `query.data` reactively
 - SolidJS tracks the getter function as a dependency, ensuring updates
@@ -222,8 +225,8 @@ export const useMemoryCount = () => {
 ```typescript
 // PROBLEMATIC: Destructured values break reactivity
 const contextValue = {
-  count: query.data?.count ?? 0,  // Static snapshot!
-  loading: query.isLoading,        // Static snapshot!
+  count: query.data?.count ?? 0, // Static snapshot!
+  loading: query.isLoading, // Static snapshot!
 }
 
 // Consumer sees:
@@ -262,6 +265,7 @@ function ProfileCard(props: { userId: Accessor<string> }) {
 ```
 
 **Why This Works**:
+
 - Query lives close to consumption
 - No unnecessary initialization
 - Automatic deduplication (solid-query handles it)
@@ -325,6 +329,7 @@ function useSearchResults(query: Accessor<string>) {
 ```
 
 **Benefits**:
+
 - Encapsulates query details
 - Forces consistent API shape across hooks
 - Easy to refactor query keys or endpoints later
@@ -347,6 +352,7 @@ get count() {
 **Is This the Right Pattern?** YES - With Caveats
 
 **Why It's Excellent**:
+
 1. **Reactivity Preservation**: Each getter execution reads `query.data` reactively
 2. **Type Safety**: Return type is clear at call site
 3. **Encapsulation**: Implementation details (fallbacks, transformations) hidden
@@ -369,14 +375,20 @@ const memoizedCount = createMemo(() => query.data?.count ?? 0)
 ```typescript
 // MIXED PATTERN - inconsistent reactivity
 return {
-  get count() { return query.data?.count ?? 0 },  // Reactive
-  isLoading: query.isLoading,  // Static at creation!
+  get count() {
+    return query.data?.count ?? 0
+  }, // Reactive
+  isLoading: query.isLoading, // Static at creation!
 }
 
 // CONSISTENT - all reactive
 return {
-  get count() { return query.data?.count ?? 0 },
-  get isLoading() { return query.isLoading },
+  get count() {
+    return query.data?.count ?? 0
+  },
+  get isLoading() {
+    return query.isLoading
+  },
 }
 ```
 
@@ -396,12 +408,14 @@ get count() {
 Use accessor functions (`.count()`) or direct returns when:
 
 1. **Property Access Is Infrequent**: If read once per component lifecycle:
+
 ```typescript
 // Fine to return static value
 const initialLoadDone = !!query.data
 ```
 
 2. **Complex Transformation**: Use `createMemo` instead:
+
 ```typescript
 // Inefficient - recalculates on every access
 get filtered() {

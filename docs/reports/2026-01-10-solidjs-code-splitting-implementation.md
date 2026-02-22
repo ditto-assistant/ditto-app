@@ -48,22 +48,22 @@ Background prefetching was added to ensure modal chunks are loaded during idle t
 
 ### Bundle Size Comparison
 
-| Metric | Before | After | Improvement |
-|--------|--------|-------|-------------|
-| **Main bundle** | 1,335 KB | 591 KB | **56% smaller** |
-| **vis-network** | In main | Separate 558 KB chunk | **Deferred** |
-| **Total JS chunks** | 4 | 10 | More granular loading |
-| **Gzip main** | ~400 KB | 182 KB | **55% smaller** |
+| Metric              | Before   | After                 | Improvement           |
+| ------------------- | -------- | --------------------- | --------------------- |
+| **Main bundle**     | 1,335 KB | 591 KB                | **56% smaller**       |
+| **vis-network**     | In main  | Separate 558 KB chunk | **Deferred**          |
+| **Total JS chunks** | 4        | 10                    | More granular loading |
+| **Gzip main**       | ~400 KB  | 182 KB                | **55% smaller**       |
 
 ### New Lazy-Loaded Chunks
 
-| Chunk | Size | Contents |
-|-------|------|----------|
-| `MemoryNetwork-CO3BnWEU.js` | 558 KB | vis-network, vis-data, graph rendering |
-| `PersonalityAssessmentOverlay-CAK94Uyt.js` | 47 KB | Personality assessment UI |
-| `MemoriesDashboardContent-Bn24vWEV.js` | 26 KB | Memory dashboard logic |
-| `ImageViewer-C6DBMvmm.js` | 8 KB | Media viewer component |
-| `MemoryNetwork-Zoq68ZdP.js` | 2 KB | Modal wrapper |
+| Chunk                                      | Size   | Contents                               |
+| ------------------------------------------ | ------ | -------------------------------------- |
+| `MemoryNetwork-CO3BnWEU.js`                | 558 KB | vis-network, vis-data, graph rendering |
+| `PersonalityAssessmentOverlay-CAK94Uyt.js` | 47 KB  | Personality assessment UI              |
+| `MemoriesDashboardContent-Bn24vWEV.js`     | 26 KB  | Memory dashboard logic                 |
+| `ImageViewer-C6DBMvmm.js`                  | 8 KB   | Media viewer component                 |
+| `MemoryNetwork-Zoq68ZdP.js`                | 2 KB   | Modal wrapper                          |
 
 ### Lazy Loading Implementation
 
@@ -85,7 +85,8 @@ const MemoriesDashboardOverlay = lazy(
 )
 const MemoryNetwork = lazy(() => import("@/components/modals/MemoryNetwork"))
 const PersonalityAssessmentOverlay = lazy(
-  () => import("@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay")
+  () =>
+    import("@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay")
 )
 ```
 
@@ -141,7 +142,8 @@ TopBar buttons show a loading spinner when opening lazy-loaded modals:
 const lazyModalImports: Partial<Record<ModalId, () => Promise<unknown>>> = {
   settings: () => import("@/components/modals/Settings"),
   memories: () => import("@/components/modals/MemoriesDashboard/..."),
-  personalityAssessments: () => import("@/components/modals/PersonalityAssessments/..."),
+  personalityAssessments: () =>
+    import("@/components/modals/PersonalityAssessments/..."),
 }
 
 // In button click handler:
@@ -149,7 +151,11 @@ const handleClick = async () => {
   const lazyImport = lazyModalImports[props.modalId]
   if (lazyImport) {
     setIsLoading(true)
-    try { await lazyImport() } finally { setIsLoading(false) }
+    try {
+      await lazyImport()
+    } finally {
+      setIsLoading(false)
+    }
   }
   modal.createOpenHandler(props.modalId)()
 }
@@ -240,11 +246,11 @@ This provides visual feedback if user clicks before prefetch completes, while be
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Initial lazy loading | Converted 4 modals to lazy() | Main: 1,335 KB → 1,156 KB (13% reduction) |
-| 2 | vis-network isolation | Added MemoryNetwork to lazy modals | Main: 1,156 KB → 591 KB (56% total reduction) |
-| 3 | UX improvements | Added button loading states, reduced prefetch delay | Better feedback for users |
+| Iteration | Focus                 | Changes                                             | Result                                        |
+| --------- | --------------------- | --------------------------------------------------- | --------------------------------------------- |
+| 1         | Initial lazy loading  | Converted 4 modals to lazy()                        | Main: 1,335 KB → 1,156 KB (13% reduction)     |
+| 2         | vis-network isolation | Added MemoryNetwork to lazy modals                  | Main: 1,156 KB → 591 KB (56% total reduction) |
+| 3         | UX improvements       | Added button loading states, reduced prefetch delay | Better feedback for users                     |
 
 ### Testing Coverage
 

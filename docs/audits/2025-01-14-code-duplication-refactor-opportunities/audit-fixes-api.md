@@ -8,17 +8,17 @@
 
 ## Summary Table
 
-| Finding | Files Affected | LOC Reduction | Effort | Priority |
-|---------|----------------|---------------|--------|----------|
-| Duplicate ErrorPaymentRequired | 2 | ~5 | Low | P0 |
-| Duplicate formatTimestamp | 2 | ~15 | Low | P0 |
-| 401 Error Handling Pattern | 15+ files | ~60 | Medium | P1 |
-| Error Response Handling | 15+ files | ~100 | Medium | P1 |
-| Zod Validation Error Handling | 12+ files | ~50 | Low | P1 |
-| Catch Block Error Handling | 20+ files | ~80 | Low | P1 |
-| Model Schema Duplication | 2 | ~80 | Low | P2 |
-| Memory/ContentV2 Types | 2 | ~70 | Low | P2 |
-| **Total** | **20 files** | **~460 lines** | | |
+| Finding                        | Files Affected | LOC Reduction  | Effort | Priority |
+| ------------------------------ | -------------- | -------------- | ------ | -------- |
+| Duplicate ErrorPaymentRequired | 2              | ~5             | Low    | P0       |
+| Duplicate formatTimestamp      | 2              | ~15            | Low    | P0       |
+| 401 Error Handling Pattern     | 15+ files      | ~60            | Medium | P1       |
+| Error Response Handling        | 15+ files      | ~100           | Medium | P1       |
+| Zod Validation Error Handling  | 12+ files      | ~50            | Low    | P1       |
+| Catch Block Error Handling     | 20+ files      | ~80            | Low    | P1       |
+| Model Schema Duplication       | 2              | ~80            | Low    | P2       |
+| Memory/ContentV2 Types         | 2              | ~70            | Low    | P2       |
+| **Total**                      | **20 files**   | **~460 lines** |        |          |
 
 ---
 
@@ -90,7 +90,9 @@ export async function buildErrorResponse(
   action: string
 ): Promise<Error> {
   const errorText = await response.text()
-  return new Error(`Failed to ${action}: HTTP ${response.status} - ${errorText}`)
+  return new Error(
+    `Failed to ${action}: HTTP ${response.status} - ${errorText}`
+  )
 }
 
 /**
@@ -107,7 +109,10 @@ export function validateResponse<T>(
 ): T | Error {
   const result = schema.safeParse(data)
   if (!result.success) {
-    console.error(`Validation error${context ? ` (${context})` : ""}:`, result.error)
+    console.error(
+      `Validation error${context ? ` (${context})` : ""}:`,
+      result.error
+    )
     return new Error(API_ERRORS.INVALID_RESPONSE)
   }
   return result.data
@@ -127,7 +132,9 @@ export function validateResponseAsResult<T>(
   const result = schema.safeParse(data)
   if (!result.success) {
     console.error("Zod validation error:", result.error.flatten())
-    return { err: `${context}: Invalid data received. Error: ${result.error.message}` }
+    return {
+      err: `${context}: Invalid data received. Error: ${result.error.message}`,
+    }
   }
   return { ok: result.data }
 }
@@ -147,13 +154,17 @@ export function handleCatchError(error: unknown, context: string): Error {
  * @param error - The caught error
  * @param context - Context for error message (function name)
  */
-export function handleCatchErrorAsResult<T>(error: unknown, context: string): Result<T> {
+export function handleCatchErrorAsResult<T>(
+  error: unknown,
+  context: string
+): Result<T> {
   console.error("Fetch error:", error)
   return { err: `${context}: Network error: ${error}` }
 }
 ```
 
 **Verification**:
+
 - [ ] File created at correct location
 - [ ] All imports resolve correctly
 - [ ] TypeScript compiles without errors
@@ -171,6 +182,7 @@ export function handleCatchErrorAsResult<T>(error: unknown, context: string): Re
 **File**: `/Users/peyton/code/ditto/ditto-app/src/api/userPreferences.ts`
 
 **Current Code** (line 11-12):
+
 ```typescript
 // Special error for payment required
 export const ErrorPaymentRequired = new Error("Payment required")
@@ -183,6 +195,7 @@ import { ErrorPaymentRequired } from "@/types/errors"
 ```
 
 **Verification**:
+
 - [ ] Remove the duplicate definition (lines 11-12)
 - [ ] Add import at top of file
 - [ ] Run `bun lint` - no errors
@@ -193,11 +206,13 @@ import { ErrorPaymentRequired } from "@/types/errors"
 #### 2.2 Extract formatTimestamp to lib/time.ts
 
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/kg.ts` (lines 315-322)
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts` (lines 170-177)
 - `/Users/peyton/code/ditto/ditto-app/src/lib/time.ts` (add new function)
 
 **Add to lib/time.ts**:
+
 ```typescript
 /**
  * Format a timestamp string for display
@@ -214,14 +229,17 @@ export function formatTimestamp(timestamp: string | null): string {
 ```
 
 **Update kg.ts**:
+
 - Remove lines 314-322 (the local formatTimestamp function)
 - Add import: `import { formatTimestamp } from "@/lib/time"`
 
 **Update memories.ts**:
+
 - Remove lines 169-177 (the local formatTimestamp function)
 - Add import: `import { formatTimestamp } from "@/lib/time"`
 
 **Verification**:
+
 - [ ] Function added to lib/time.ts
 - [ ] Both kg.ts and memories.ts import from lib/time.ts
 - [ ] Local definitions removed from both files
@@ -243,6 +261,7 @@ export function formatTimestamp(timestamp: string | null): string {
 **Approach**: Keep definitions in `memories.ts` (more complete with Zod schema), update `getMemories.ts` to re-export.
 
 **Update getMemories.ts** - Replace type definitions with:
+
 ```typescript
 // Re-export shared types from memories.ts
 export {
@@ -260,6 +279,7 @@ export type { ToolCallData, ToolCallResponse } from "./memories"
 **Note**: The `memories.ts` file uses interface syntax while keeping them non-exported. Update memories.ts to export the types:
 
 **Update memories.ts** - Add exports:
+
 ```typescript
 export interface ToolCallData {
   id: string
@@ -277,6 +297,7 @@ export type ContentTypeV2 = StoredContentType
 ```
 
 **Verification**:
+
 - [ ] Types exported from memories.ts
 - [ ] getMemories.ts re-exports from memories.ts
 - [ ] All files importing from getMemories.ts still work
@@ -287,6 +308,7 @@ export type ContentTypeV2 = StoredContentType
 #### 3.2 Consolidate Model Schema Definitions
 
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/services.ts` (lines 17-55)
 - `/Users/peyton/code/ditto/ditto-app/src/api/modelServices.ts` (lines 8-62)
 
@@ -345,14 +367,17 @@ export type LLMModel = z.infer<typeof LLMModelSchema>
 ```
 
 **Update services.ts**:
+
 - Remove lines 17-58 (schema definitions)
 - Add import: `import { LLMModelSchema, ImageModelSchema, LLMModel, ImageModel } from "./schemas/model"`
 
 **Update modelServices.ts**:
+
 - Remove lines 8-65 (schema definitions)
 - Add import: `import { LLMModelSchema, ImageModelSchema, LLMModel } from "./schemas/model"`
 
 **Verification**:
+
 - [ ] New schemas/model.ts file created
 - [ ] Both services.ts and modelServices.ts import from schemas/model.ts
 - [ ] Run `bun lint` and `bun run build`
@@ -372,6 +397,7 @@ This is the largest work package. Each sub-task updates one or more files to use
 These files return `Result<T>` and should use `checkAuthError`, `validateResponseAsResult`, and `handleCatchErrorAsResult`.
 
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/subscriptions.ts`
 - `/Users/peyton/code/ditto/ditto-app/src/api/services.ts`
 - `/Users/peyton/code/ditto/ditto-app/src/api/modelServices.ts`
@@ -380,6 +406,7 @@ These files return `Result<T>` and should use `checkAuthError`, `validateRespons
 - `/Users/peyton/code/ditto/ditto-app/src/api/getUser.ts`
 
 **Pattern to Replace**:
+
 ```typescript
 // BEFORE
 if (response.status === 401) {
@@ -392,6 +419,7 @@ if (authError) return authError
 ```
 
 **Catch Block Pattern**:
+
 ```typescript
 // BEFORE
 } catch (error) {
@@ -412,6 +440,7 @@ if (authError) return authError
 These files return `Promise<T | Error>` and should use `checkAuthErrorAsError`, `checkPaymentError`, `buildErrorResponse`, `validateResponse`, and `handleCatchError`.
 
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/userPreferences.ts`
 - `/Users/peyton/code/ditto/ditto-app/src/api/getSingleMemory.ts`
 - `/Users/peyton/code/ditto/ditto-app/src/api/bucket.ts`
@@ -507,6 +536,7 @@ export async function updateUserPreferences(
 ```
 
 **Verification per file**:
+
 - [ ] Import api-helpers functions
 - [ ] Replace 401 check with checkAuthErrorAsError
 - [ ] Replace 402 check with checkPaymentError (if applicable)
@@ -519,12 +549,12 @@ export async function updateUserPreferences(
 
 ## Recommended Worker Assignment
 
-| Worker | Work Package | Files |
-|--------|--------------|-------|
-| Worker 1 | WP-1, WP-2 | api-helpers.ts, userPreferences.ts, kg.ts, memories.ts, time.ts |
-| Worker 2 | WP-3 | getMemories.ts, services.ts, modelServices.ts, schemas/model.ts |
-| Worker 3 | WP-4.1 | subscriptions.ts, services.ts, modelServices.ts, kg.ts |
-| Worker 4 | WP-4.2 (part 1) | bucket.ts, createUser.ts, tos.ts, updateUserName.ts |
+| Worker   | Work Package    | Files                                                                |
+| -------- | --------------- | -------------------------------------------------------------------- |
+| Worker 1 | WP-1, WP-2      | api-helpers.ts, userPreferences.ts, kg.ts, memories.ts, time.ts      |
+| Worker 2 | WP-3            | getMemories.ts, services.ts, modelServices.ts, schemas/model.ts      |
+| Worker 3 | WP-4.1          | subscriptions.ts, services.ts, modelServices.ts, kg.ts               |
+| Worker 4 | WP-4.2 (part 1) | bucket.ts, createUser.ts, tos.ts, updateUserName.ts                  |
 | Worker 5 | WP-4.2 (part 2) | appPreferences.ts, userDrafts.ts, userContent.ts, personalitySync.ts |
 
 **Recommended Total Workers**: 3-5
@@ -559,10 +589,10 @@ export async function updateUserPreferences(
 
 ## Risk Assessment
 
-| Risk | Mitigation |
-|------|------------|
-| Breaking changes to exports | Search for all imports before removing/moving exports |
-| Type incompatibility after consolidation | Ensure consolidated types match both original definitions |
+| Risk                                        | Mitigation                                                    |
+| ------------------------------------------- | ------------------------------------------------------------- |
+| Breaking changes to exports                 | Search for all imports before removing/moving exports         |
+| Type incompatibility after consolidation    | Ensure consolidated types match both original definitions     |
 | Helper functions don't cover all edge cases | Review each file's specific error handling before refactoring |
 
 ---

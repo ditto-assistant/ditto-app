@@ -83,7 +83,7 @@ useQuery({
 
 // Solid Query: arrow function wrapper
 createQuery(() => ({
-  queryKey: ["user", userId()],  // userId is a signal
+  queryKey: ["user", userId()], // userId is a signal
   queryFn: () => fetchUser(userId()),
 }))
 ```
@@ -379,7 +379,7 @@ function Dashboard() {
   const statsQuery = createQuery(() => ({
     queryKey: ["stats"],
     queryFn: fetchStats,
-    enabled: !!usersQuery.data,  // Unnecessary dependency!
+    enabled: !!usersQuery.data, // Unnecessary dependency!
   }))
 }
 ```
@@ -455,13 +455,15 @@ const showSalesPitch = createMemo(
 ```typescript
 // ✅ CORRECT: Guard .data access with .isLoading check
 const showSalesPitch = createMemo(
-  () => paymentError() ||
+  () =>
+    paymentError() ||
     (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
 )
 // When loading, returns safe default (false) without accessing .data -> NO SUSPENSION
 ```
 
 **The Pattern**: Always check `.isLoading` before accessing `.data`:
+
 ```typescript
 // For boolean decisions
 query.isLoading ? defaultValue : query.data?.someProperty
@@ -475,6 +477,7 @@ query.isLoading ? defaultValue : query.data?.someProperty
 **Alternative approaches**:
 
 1. **Inner Suspense boundaries** - isolate suspension to specific components:
+
 ```typescript
 function App() {
   return (
@@ -491,6 +494,7 @@ function App() {
 ```
 
 2. **Switch/Match for explicit state handling**:
+
 ```typescript
 function SendMessage() {
   const userQuery = createQuery(/* ... */)
@@ -517,7 +521,7 @@ and keeps the UI responsive without needing extra Suspense boundaries.
 // ❌ WRONG: Query key doesn't include reactive dependency
 function UserPosts(props: { userId: Accessor<string> }) {
   const query = createQuery(() => ({
-    queryKey: ["posts"],  // Missing userId - always fetches same cache!
+    queryKey: ["posts"], // Missing userId - always fetches same cache!
     queryFn: () => fetchPosts(props.userId()),
   }))
 }
@@ -527,7 +531,7 @@ function UserPosts(props: { userId: Accessor<string> }) {
 // ✅ CORRECT: Query key includes all dependencies
 function UserPosts(props: { userId: Accessor<string> }) {
   const query = createQuery(() => ({
-    queryKey: ["posts", props.userId()],  // Cache is per-user
+    queryKey: ["posts", props.userId()], // Cache is per-user
     queryFn: () => fetchPosts(props.userId()),
   }))
 }
@@ -564,14 +568,14 @@ createEffect(() => {
 
 ## Quick Reference
 
-| React Query | Solid Query |
-|-------------|-------------|
-| `useQuery({...})` | `createQuery(() => ({...}))` |
+| React Query                      | Solid Query                                  |
+| -------------------------------- | -------------------------------------------- |
+| `useQuery({...})`                | `createQuery(() => ({...}))`                 |
 | `const { data } = useQuery(...)` | `const query = createQuery(...); query.data` |
-| `useMutation({...})` | `createMutation(() => ({...}))` |
-| `useInfiniteQuery({...})` | `createInfiniteQuery(() => ({...}))` |
-| `suspense: true` option | Wrap in `<Suspense>` |
-| `notifyOnChangeProps` | Not needed - automatic |
+| `useMutation({...})`             | `createMutation(() => ({...}))`              |
+| `useInfiniteQuery({...})`        | `createInfiniteQuery(() => ({...}))`         |
+| `suspense: true` option          | Wrap in `<Suspense>`                         |
+| `notifyOnChangeProps`            | Not needed - automatic                       |
 
 ## See Also
 

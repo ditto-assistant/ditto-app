@@ -23,6 +23,7 @@ ChatFeed.css contains **219 lines** of CSS with several classes that are no long
 The `.loading-indicator` (lines 173-188) and `.loading-spinner` (lines 190-198) classes are defined in ChatFeed.css but are **never used** in ChatFeed.tsx.
 
 **Evidence from ChatFeed.tsx**:
+
 - The loading state now uses `<MessageSkeleton />` component (line 913)
 - The typing indicator uses `<TypingIndicator />` component (line 1133)
 - Neither of these components reference the `.loading-indicator` or `.loading-spinner` classes from ChatFeed.css
@@ -120,6 +121,7 @@ The actual scrolling container is `.messages-scroll-view` (inside `CustomScrollT
 **Impact**: Confusing documentation
 
 Line 148 contains a cryptic comment:
+
 ```css
 /* We're using a different approach to fix iOS avatar clicking issues */
 ```
@@ -134,19 +136,19 @@ This comment doesn't explain what the "different approach" is or reference where
 
 The following classes are actively used and should be **preserved**:
 
-| Class | Used In | Line in CSS |
-|-------|---------|-------------|
-| `.chat-feed-container` | ChatFeed.tsx:907 | 4 |
-| `.messages-container` | ChatFeed.tsx:926 | 44 |
-| `.messages-scroll-view` | ChatFeed.tsx:927, scroll-preservation.ts, ios.css | 139 |
-| `.custom-scroll-view` | ChatFeed.tsx:635 (fallback) | 140 |
-| `.follow-button` | ChatFeed.tsx:649 | 60 |
-| `.follow-button.streaming-interrupted` | ChatFeed.tsx:651 | 120 |
-| `.message-pair` | ChatFeed.tsx:975, 1088, 1131, MemoryNetwork.css, WidescreenLayout.css | 166 |
-| `.empty-chat-message` | ChatFeed.tsx:918 | 200 |
-| `@keyframes pulse-attention` | Used by `.streaming-interrupted` | 126 |
-| `.widescreen-chat-content .messages-container` | DesktopLayout.tsx:499 applies parent class | 55 |
-| `.widescreen-chat-content .messages-container .follow-button` | Same context | 104 |
+| Class                                                         | Used In                                                               | Line in CSS |
+| ------------------------------------------------------------- | --------------------------------------------------------------------- | ----------- |
+| `.chat-feed-container`                                        | ChatFeed.tsx:907                                                      | 4           |
+| `.messages-container`                                         | ChatFeed.tsx:926                                                      | 44          |
+| `.messages-scroll-view`                                       | ChatFeed.tsx:927, scroll-preservation.ts, ios.css                     | 139         |
+| `.custom-scroll-view`                                         | ChatFeed.tsx:635 (fallback)                                           | 140         |
+| `.follow-button`                                              | ChatFeed.tsx:649                                                      | 60          |
+| `.follow-button.streaming-interrupted`                        | ChatFeed.tsx:651                                                      | 120         |
+| `.message-pair`                                               | ChatFeed.tsx:975, 1088, 1131, MemoryNetwork.css, WidescreenLayout.css | 166         |
+| `.empty-chat-message`                                         | ChatFeed.tsx:918                                                      | 200         |
+| `@keyframes pulse-attention`                                  | Used by `.streaming-interrupted`                                      | 126         |
+| `.widescreen-chat-content .messages-container`                | DesktopLayout.tsx:499 applies parent class                            | 55          |
+| `.widescreen-chat-content .messages-container .follow-button` | Same context                                                          | 104         |
 
 ---
 
@@ -167,12 +169,12 @@ This appears to be leftover from removed auto-scroll-on-image-load functionality
 
 ## Summary of Recommended Removals
 
-| Lines | Description | Savings |
-|-------|-------------|---------|
-| 31-42 | Scrollbar styles for non-scrolling container | 12 lines |
-| 148 | Orphaned comment | 1 line |
+| Lines   | Description                                        | Savings  |
+| ------- | -------------------------------------------------- | -------- |
+| 31-42   | Scrollbar styles for non-scrolling container       | 12 lines |
+| 148     | Orphaned comment                                   | 1 line   |
 | 173-198 | Unused `.loading-indicator` and `.loading-spinner` | 26 lines |
-| 214-218 | Duplicate `@keyframes spin` | 5 lines |
+| 214-218 | Duplicate `@keyframes spin`                        | 5 lines  |
 
 **Total**: 44 lines of dead CSS to remove (20% of file)
 
@@ -186,7 +188,7 @@ The good news? The core scroll-related styles (`.follow-button`, `.messages-scro
 
 ---
 
-*Signed with ruthless efficiency,*
+_Signed with ruthless efficiency,_
 **Prism**
 
-*"If it's not rendering, it's not staying."*
+_"If it's not rendering, it's not staying."_

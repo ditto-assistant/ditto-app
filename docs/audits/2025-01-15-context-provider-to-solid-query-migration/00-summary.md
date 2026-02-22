@@ -9,12 +9,12 @@
 
 ## Audit Team
 
-| Auditor | Specialty | Status | Key Finding |
-|---------|-----------|--------|----------|
-| Lens | UI State Pattern Analysis | Well-Designed | All 7 UI providers are correctly designed - none are solid-query candidates |
-| Query | Data Fetching Providers | Anti-Patterns Found | 3 providers are thin wrappers that should be converted to hooks |
-| Sentinel | External Integrations | Improvement Opportunities | 1 provider (MemoryNetwork) is solid-query candidate, 2 should remain as-is |
-| Architect | Best Practices | Strategic Guidance | Decision framework for provider vs direct query |
+| Auditor   | Specialty                 | Status                    | Key Finding                                                                 |
+| --------- | ------------------------- | ------------------------- | --------------------------------------------------------------------------- |
+| Lens      | UI State Pattern Analysis | Well-Designed             | All 7 UI providers are correctly designed - none are solid-query candidates |
+| Query     | Data Fetching Providers   | Anti-Patterns Found       | 3 providers are thin wrappers that should be converted to hooks             |
+| Sentinel  | External Integrations     | Improvement Opportunities | 1 provider (MemoryNetwork) is solid-query candidate, 2 should remain as-is  |
+| Architect | Best Practices            | Strategic Guidance        | Decision framework for provider vs direct query                             |
 
 ---
 
@@ -32,12 +32,12 @@ This audit analyzed the 15+ context providers in the App.tsx provider stack to d
 
 ## Finding Summary
 
-| Severity | Count | Source |
-|----------|-------|--------|
-| Critical Anti-Pattern | 3 | Query - ServicesProvider, PromptStorageProvider, MemoryCountProvider |
-| Should Refactor | 2 | Query - ModelPreferencesProvider, ConversationProvider |
-| Improvement Opportunity | 1 | Sentinel - MemoryNetworkProvider |
-| Well-Designed | 10 | Lens (all 7 UI), Sentinel (Auth, Theme), Query (Conversation structure) |
+| Severity                | Count | Source                                                                  |
+| ----------------------- | ----- | ----------------------------------------------------------------------- |
+| Critical Anti-Pattern   | 3     | Query - ServicesProvider, PromptStorageProvider, MemoryCountProvider    |
+| Should Refactor         | 2     | Query - ModelPreferencesProvider, ConversationProvider                  |
+| Improvement Opportunity | 1     | Sentinel - MemoryNetworkProvider                                        |
+| Well-Designed           | 10    | Lens (all 7 UI), Sentinel (Auth, Theme), Query (Conversation structure) |
 
 ---
 
@@ -87,37 +87,37 @@ This audit analyzed the 15+ context providers in the App.tsx provider stack to d
 
 ### Keep as Context Providers (No Migration)
 
-| Provider | Reason |
-|----------|--------|
-| AuthProvider | Firebase subscription - event-driven, not request/response |
-| ThemeProvider | Hybrid (browser API + query) - already uses useUser() |
-| ImageViewerProvider | UI state coordination for modal display |
-| FontSizeProvider | UI state + localStorage + CSS side-effects |
-| ConfirmationDialogProvider | Renders Dialog UI in provider |
-| ModalProvider | Complex modal registry + z-index coordination |
-| ComposeProvider | Message state + callback registration |
-| MemoryNodeViewerProvider | Memory node viewer state (dual pattern) |
-| ReadAloudProvider | Audio element lifecycle management |
+| Provider                   | Reason                                                     |
+| -------------------------- | ---------------------------------------------------------- |
+| AuthProvider               | Firebase subscription - event-driven, not request/response |
+| ThemeProvider              | Hybrid (browser API + query) - already uses useUser()      |
+| ImageViewerProvider        | UI state coordination for modal display                    |
+| FontSizeProvider           | UI state + localStorage + CSS side-effects                 |
+| ConfirmationDialogProvider | Renders Dialog UI in provider                              |
+| ModalProvider              | Complex modal registry + z-index coordination              |
+| ComposeProvider            | Message state + callback registration                      |
+| MemoryNodeViewerProvider   | Memory node viewer state (dual pattern)                    |
+| ReadAloudProvider          | Audio element lifecycle management                         |
 
 ### Convert to Hooks (Remove Provider)
 
-| Provider | New Hook | Consumers |
-|----------|----------|-----------|
-| ServicesProvider | `usePromptModelsQuery()` | ModelList, ModelSwitchModal |
-| PromptStorageProvider | `usePromptDraftStorage()` | ComposeModal, SendMessage |
-| MemoryCountProvider | `useMemoryCountQuery()` | MemoriesDashboard, SubjectsManagementView |
+| Provider              | New Hook                  | Consumers                                 |
+| --------------------- | ------------------------- | ----------------------------------------- |
+| ServicesProvider      | `usePromptModelsQuery()`  | ModelList, ModelSwitchModal               |
+| PromptStorageProvider | `usePromptDraftStorage()` | ComposeModal, SendMessage                 |
+| MemoryCountProvider   | `useMemoryCountQuery()`   | MemoriesDashboard, SubjectsManagementView |
 
 ### Keep Provider But Move Lower
 
-| Provider | Target Location |
-|----------|----------------|
+| Provider                 | Target Location                                      |
+| ------------------------ | ---------------------------------------------------- |
 | ModelPreferencesProvider | Wrap Settings, ModelSwitchModal, MemoryControlsModal |
-| ConversationProvider | Wrap ChatFeed + related screens only |
+| ConversationProvider     | Wrap ChatFeed + related screens only                 |
 
 ### Convert Fetches to Solid-Query
 
-| Provider | Change |
-|----------|--------|
+| Provider              | Change                                                    |
+| --------------------- | --------------------------------------------------------- |
 | MemoryNetworkProvider | Convert manual fetches to `useQuery` with `enabled` flags |
 
 ---
@@ -167,12 +167,14 @@ This audit analyzed the 15+ context providers in the App.tsx provider stack to d
 ## Decision Framework (Quick Reference)
 
 **Use Provider when ALL are true:**
+
 - 3+ unrelated components need the data
 - Query is expensive/rate-limited
 - Real-time invalidation needed across tree
 - Global dependency (auth) required
 
 **Use Direct Hook when ANY are true:**
+
 - Only 1-2 components need data
 - Component-specific parameters (search terms, IDs)
 - Component may not even render (conditional)
@@ -182,12 +184,12 @@ This audit analyzed the 15+ context providers in the App.tsx provider stack to d
 
 ## Expected Outcomes
 
-| Metric | Current | After Phase 1 | After Phase 2 |
-|--------|---------|---------------|---------------|
-| Root-level query providers | 5 | 2 | 0-1 |
-| Queries executing at startup | 5 | 2 | 0-1 |
-| App startup waterfall risk | High | Medium | Low |
-| Developer friction | High | Medium | Low |
+| Metric                       | Current | After Phase 1 | After Phase 2 |
+| ---------------------------- | ------- | ------------- | ------------- |
+| Root-level query providers   | 5       | 2             | 0-1           |
+| Queries executing at startup | 5       | 2             | 0-1           |
+| App startup waterfall risk   | High    | Medium        | Low           |
+| Developer friction           | High    | Medium        | Low           |
 
 ---
 
@@ -205,22 +207,24 @@ This audit analyzed the 15+ context providers in the App.tsx provider stack to d
 
 **SendMessage.tsx** currently fetches two data dependencies before calling `prompt()`:
 
-| Data | Source | Current Flow |
-|------|--------|--------------|
-| **Top Subjects** | `createMemoryStats()` → `useTopSubjects()` | Frontend fetches, formats, passes to API |
-| **Personality Summary** | `usePersonalityAssessments()` | Frontend fetches, formats, passes to API |
+| Data                    | Source                                     | Current Flow                             |
+| ----------------------- | ------------------------------------------ | ---------------------------------------- |
+| **Top Subjects**        | `createMemoryStats()` → `useTopSubjects()` | Frontend fetches, formats, passes to API |
+| **Personality Summary** | `usePersonalityAssessments()`              | Frontend fetches, formats, passes to API |
 
 **Problem**: These create client-side queries that must complete before the prompt can be sent.
 
 **Solution**: Backend should fetch these internally using the `userID` already in the request. See [detailed analysis](./05-stateless-frontend-backend-upgrade.md).
 
 **Backend Changes Required**:
+
 1. Add internal fetch for top subjects (KG query)
 2. Add internal fetch for personality assessments
 3. Port formatting functions (`stringifyTopSubjects`, `formatPersonalitySummary`) to Go
 4. Remove `personalitySummary` and `memoryStats` from API request
 
 **Frontend Changes After Backend Update**:
+
 1. Remove `createMemoryStats()` call from SendMessage.tsx
 2. Remove `usePersonalityAssessments()` call from SendMessage.tsx
 3. Simplify `prompt()` call - just send input

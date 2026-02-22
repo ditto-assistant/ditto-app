@@ -24,6 +24,7 @@
 This debugging session focused on fixing a **mobile pagination scroll regression** in the HeyDitto chat app. When users click "Load older messages", the scroll position should be preserved so they see the same content after loading. Instead, the view was jumping unexpectedly.
 
 Investigation revealed multiple issues:
+
 1. **Component remounting** during pagination caused local variables to reset
 2. **SolidJS effect ordering** made it difficult to block scroll-to-bottom during pagination
 3. **Firebase module re-initialization** happening 3-4 times per page load (unexpected behavior)
@@ -108,8 +109,10 @@ createEffect(() => {
         const scrollContainer = messagesScrollViewRef.current
         if (scrollContainer && paginationScrollCapture.isPending) {
           const newScrollHeight = scrollContainer.scrollHeight
-          const heightDifference = newScrollHeight - paginationScrollCapture.scrollHeight
-          const newScrollTop = paginationScrollCapture.scrollTop + heightDifference
+          const heightDifference =
+            newScrollHeight - paginationScrollCapture.scrollHeight
+          const newScrollTop =
+            paginationScrollCapture.scrollTop + heightDifference
           scrollContainer.scrollTop = newScrollTop
           // Reset module state
           paginationScrollCapture.isPending = false
@@ -120,7 +123,9 @@ createEffect(() => {
         })
       })
     })
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }
 })
 ```
@@ -165,6 +170,7 @@ createEffect(() => {
 **Problem**: Console showed `[PERF] Firebase initializeApp` running 3-4 times per page load. Module-level code should only execute once.
 
 **Solution**: **Still investigating**. Firebase init is in the main bundle at module level. Possible causes:
+
 - Service Worker intercepting and re-evaluating scripts
 - Multiple entry points loading the same code
 - Something causing full page re-render at root level
@@ -175,13 +181,13 @@ createEffect(() => {
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Use module-level state instead of refs | Refs reset on remount; module state persists |
-| Keep debug logs for now | Still debugging remount root cause |
-| Use `let` for module-level counter | Not reactive state, just for logging |
-| Double `requestAnimationFrame` for restore | Ensures DOM has updated before measuring |
-| Switch to dev mode for next session | Faster iteration than production builds |
+| Decision                                   | Rationale                                    |
+| ------------------------------------------ | -------------------------------------------- |
+| Use module-level state instead of refs     | Refs reset on remount; module state persists |
+| Keep debug logs for now                    | Still debugging remount root cause           |
+| Use `let` for module-level counter         | Not reactive state, just for logging         |
+| Double `requestAnimationFrame` for restore | Ensures DOM has updated before measuring     |
+| Switch to dev mode for next session        | Faster iteration than production builds      |
 
 [back to top](#table-of-contents)
 
@@ -200,12 +206,12 @@ createEffect(() => {
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Initial diagnosis | Identified remount during pagination | Found local state was resetting |
-| 2 | Module-level state | Added `paginationScrollCapture` object | Fixed undefined variable references |
-| 3 | Mount tracking | Added `chatFeedMountCount` logging | Build not deployed, rebuilding |
-| 4 | Firebase investigation | Analyzed console logs | Found Firebase re-init 3-4x per load |
+| Iteration | Focus                  | Changes                                | Result                               |
+| --------- | ---------------------- | -------------------------------------- | ------------------------------------ |
+| 1         | Initial diagnosis      | Identified remount during pagination   | Found local state was resetting      |
+| 2         | Module-level state     | Added `paginationScrollCapture` object | Fixed undefined variable references  |
+| 3         | Mount tracking         | Added `chatFeedMountCount` logging     | Build not deployed, rebuilding       |
+| 4         | Firebase investigation | Analyzed console logs                  | Found Firebase re-init 3-4x per load |
 
 ### Testing Gaps
 
@@ -221,11 +227,11 @@ createEffect(() => {
 
 This scroll preservation issue is part of a **recurring pattern** in the codebase. Related reports:
 
-| Report | Relevance |
-|--------|-----------|
+| Report                                                                                                          | Relevance                                                                                               |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | [Skeleton, Suspense & Code Splitting Architecture](2026-01-11-skeleton-suspense-code-splitting-architecture.md) | Documents LazyShow pattern to avoid Suspense issues; notes "Parent suspense can hide unrelated content" |
-| [Blocking Queries Hot Path Optimization](2026-01-11-blocking-queries-hot-path-optimization.md) | Identified Suspense triggering from createResource; solution was `initialValue: undefined` |
-| [Sidebar Animation Scroll Preservation](2026-01-10-sidebar-animation-scroll-preservation.md) | Similar scroll preservation issue using ratio-based restoration |
+| [Blocking Queries Hot Path Optimization](2026-01-11-blocking-queries-hot-path-optimization.md)                  | Identified Suspense triggering from createResource; solution was `initialValue: undefined`              |
+| [Sidebar Animation Scroll Preservation](2026-01-10-sidebar-animation-scroll-preservation.md)                    | Similar scroll preservation issue using ratio-based restoration                                         |
 
 ### Known Broader Issue: Suspense Bubbling
 

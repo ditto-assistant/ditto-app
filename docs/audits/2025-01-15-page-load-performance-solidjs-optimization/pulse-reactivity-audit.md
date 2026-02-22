@@ -109,7 +109,9 @@ const toggleNodeExpansion = (pairID: string) => {
 ```typescript
 import { createStore } from "solid-js/store"
 
-const [expandedNodes, setExpandedNodes] = createStore<Record<string, boolean>>({})
+const [expandedNodes, setExpandedNodes] = createStore<Record<string, boolean>>(
+  {}
+)
 
 const toggleNodeExpansion = (pairID: string) => {
   setExpandedNodes(pairID, (prev) => !prev)
@@ -222,6 +224,7 @@ const FeatureItem = (props: Feature) => (
 - **Excellent `<For>` Usage**: The critical `ChatFeed.tsx` component correctly uses `<For each={reversedMessages()}>` (line 1165) instead of `.map()` for message rendering. This prevents mass remounts during pagination - exactly what the skill guide warns about.
 
 - **Proper Memo Usage**: `reversedMessages` is correctly wrapped in `createMemo()` (line 834) to prevent unnecessary array recreation:
+
   ```typescript
   const reversedMessages = createMemo(() => {
     return [...messages()].reverse()
@@ -231,11 +234,9 @@ const FeatureItem = (props: Feature) => (
 - **Widespread `<Show>` Adoption**: Found 152 uses of `<Show>` across 46 files vs only 2 instances of JSX `&&` conditionals. The codebase strongly prefers the SolidJS-native approach.
 
 - **Proper `mergeProps` Usage**: `ChatMessage.tsx` correctly uses `mergeProps` for default props (line 42):
+
   ```typescript
-  const props = mergeProps(
-    { isOptimistic: false, hideActions: {} },
-    rawProps
-  )
+  const props = mergeProps({ isOptimistic: false, hideActions: {} }, rawProps)
   ```
 
 - **Extensive `splitProps` Usage**: Found in 15 UI component files, showing proper separation of local vs forwarded props.
@@ -243,6 +244,7 @@ const FeatureItem = (props: Feature) => (
 - **Thorough Effect Cleanup**: Found 55 files using `onCleanup`, and event listeners are consistently cleaned up (35+ instances of `removeEventListener` paired with their `addEventListener` calls).
 
 - **Correct Accessor Patterns in MessagePartsRenderer**: Functions like `getToolCallOpen()`, `getImageOpen()`, `getReasoningOpen()` are defined as getters to maintain reactivity when accessing signal state:
+
   ```typescript
   const getToolCallOpen = () =>
     collapsedStates()[toolCallKey] !== undefined

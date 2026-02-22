@@ -41,7 +41,7 @@ Currently, the app has **one Suspense boundary** wrapping the entire authenticat
 <Suspense fallback={<AppSkeleton />}>
   <AuthenticatedRoute>
     <Layout>
-      <HomeScreen />  {/* Contains ChatFeed, SendMessage, Sidebar, etc. */}
+      <HomeScreen /> {/* Contains ChatFeed, SendMessage, Sidebar, etc. */}
     </Layout>
   </AuthenticatedRoute>
 </Suspense>
@@ -64,6 +64,7 @@ Currently, the app has **one Suspense boundary** wrapping the entire authenticat
 ### Evidence
 
 From debugging sessions (2026-01-12):
+
 - Firebase `initializeApp` logged 3-4 times per page load
 - ChatFeed remounted 4 times during single pagination operation
 - Queries "lower in the tree" causing full app suspend
@@ -80,17 +81,19 @@ Each major feature area should have its own Suspense boundary:
 
 ```tsx
 // Target architecture (conceptual)
-<AuthProvider>  {/* No Suspense - always renders */}
-  <AppShell>    {/* Static shell - headers, nav, layout */}
+<AuthProvider>
+  {" "}
+  {/* No Suspense - always renders */}
+  <AppShell>
+    {" "}
+    {/* Static shell - headers, nav, layout */}
     <Suspense fallback={<SidebarSkeleton />}>
       <Sidebar />
     </Suspense>
-
     <Suspense fallback={<ChatSkeleton />}>
       <ChatFeed />
     </Suspense>
-
-    <SendMessage />  {/* No Suspense - always renders, handles own loading */}
+    <SendMessage /> {/* No Suspense - always renders, handles own loading */}
   </AppShell>
 </AuthProvider>
 ```
@@ -112,13 +115,13 @@ Each major feature area should have its own Suspense boundary:
 
 In SolidJS, these primitives can trigger Suspense:
 
-| Primitive | Triggers Suspense? | How to Prevent |
-|-----------|-------------------|----------------|
-| `createResource()` | Yes, by default | Add `initialValue` option |
-| `createResource(() => fetch())` | Yes | Add `initialValue: undefined` |
-| `lazy(() => import())` | Yes | Use `LazyShow` pattern instead |
-| `createAsync()` | Yes | Not commonly used |
-| TanStack Query hooks | No (by default) | N/A - must explicitly enable |
+| Primitive                       | Triggers Suspense? | How to Prevent                 |
+| ------------------------------- | ------------------ | ------------------------------ |
+| `createResource()`              | Yes, by default    | Add `initialValue` option      |
+| `createResource(() => fetch())` | Yes                | Add `initialValue: undefined`  |
+| `lazy(() => import())`          | Yes                | Use `LazyShow` pattern instead |
+| `createAsync()`                 | Yes                | Not commonly used              |
+| TanStack Query hooks            | No (by default)    | N/A - must explicitly enable   |
 
 ### Suspense Bubbling
 
@@ -178,8 +181,10 @@ Keep static UI (headers, navigation, layout) outside all Suspense boundaries:
 ```tsx
 // GOOD - Shell always visible
 <div class="app-layout">
-  <Header />  {/* Always visible */}
-  <nav>       {/* Always visible */}
+  <Header /> {/* Always visible */}
+  <nav>
+    {" "}
+    {/* Always visible */}
     <NavLinks />
   </nav>
   <main>
@@ -266,7 +271,7 @@ const [token] = createResource(() => getAuthToken())
 
 // SOLUTION: Provide initial value
 const [token] = createResource(() => getAuthToken(), {
-  initialValue: undefined
+  initialValue: undefined,
 })
 ```
 
@@ -275,14 +280,14 @@ const [token] = createResource(() => getAuthToken(), {
 ```tsx
 // PROBLEM: Suspends (if enabled globally)
 const query = createQuery(() => ({
-  queryKey: ['data'],
+  queryKey: ["data"],
   queryFn: fetchData,
-  suspense: true,  // DON'T DO THIS
+  suspense: true, // DON'T DO THIS
 }))
 
 // SOLUTION: Let component handle loading
 const query = createQuery(() => ({
-  queryKey: ['data'],
+  queryKey: ["data"],
   queryFn: fetchData,
   // No suspense - use query.isLoading instead
 }))
@@ -315,9 +320,9 @@ const query = createQuery(() => ({
 ```tsx
 // PROBLEM: Can suspend during cleanup
 createEffect(() => {
-  const data = resource()  // Reads resource - fine
+  const data = resource() // Reads resource - fine
   onCleanup(() => {
-    saveData(data)  // If this suspends, problems
+    saveData(data) // If this suspends, problems
   })
 })
 
@@ -339,11 +344,13 @@ createEffect(() => {
 ### Step 1: Audit Current Suspense
 
 Find all Suspense boundaries:
+
 ```bash
 grep -r "<Suspense" src/
 ```
 
 Find all createResource calls:
+
 ```bash
 grep -r "createResource" src/
 ```
@@ -351,12 +358,14 @@ grep -r "createResource" src/
 ### Step 2: Add initialValue to Resources
 
 For each `createResource`, determine if it should suspend:
+
 - **Should suspend**: Initial page load where skeleton is appropriate
 - **Should NOT suspend**: Background refresh, pagination, non-critical data
 
 ### Step 3: Add Granular Boundaries
 
 For each major feature area:
+
 1. Identify what data it needs
 2. Wrap in its own Suspense with appropriate skeleton
 3. Test that suspending here doesn't affect siblings
@@ -364,6 +373,7 @@ For each major feature area:
 ### Step 4: Test Isolation
 
 For each boundary, verify:
+
 - [ ] Suspending doesn't affect sibling components
 - [ ] Scroll position preserved in siblings
 - [ ] Parent state preserved
@@ -401,7 +411,7 @@ Test Suspense behavior with artificial delays:
 
 ```tsx
 const [data] = createResource(async () => {
-  await new Promise(r => setTimeout(r, 2000))  // 2 second delay
+  await new Promise((r) => setTimeout(r, 2000)) // 2 second delay
   return fetchData()
 })
 ```
@@ -409,11 +419,13 @@ const [data] = createResource(async () => {
 ### Dev Mode Debugging
 
 Run in dev mode for better error messages:
+
 ```bash
 bun run start
 ```
 
 Watch for:
+
 - Multiple `[PERF] Firebase` logs (indicates module re-execution)
 - Multiple mount logs for same component
 - Unexpected skeleton flashes

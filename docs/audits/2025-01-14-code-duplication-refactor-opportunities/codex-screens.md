@@ -22,12 +22,14 @@ This SolidJS codebase does not have a dedicated `src/screens/` directory. Instea
 #### 1. Skeleton Animation Pattern Duplication
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/skeletons/MemoriesSkeleton.tsx:12`
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/skeletons/PersonalitySkeleton.tsx:13`
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/skeletons/SettingsSkeleton.tsx:46`
 - `/Users/peyton/code/ditto/ditto-app/src/App.tsx:97-136`
 
 **Duplicated Code**:
+
 ```tsx
 // Pattern repeated 30+ times across skeleton files:
 <div class="h-10 flex-1 bg-muted/60 rounded-lg animate-[pulse_2s_ease-in-out_infinite]" />
@@ -36,6 +38,7 @@ This SolidJS codebase does not have a dedicated `src/screens/` directory. Instea
 ```
 
 **Refactor Suggestion**: Create a `SkeletonBox` primitive component:
+
 ```tsx
 // src/components/ui/SkeletonBox.tsx
 interface SkeletonBoxProps {
@@ -65,10 +68,12 @@ export function SkeletonBox(props: SkeletonBoxProps) {
 #### 2. AppSkeleton and MessageSkeleton Chat Bubble Duplication
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/skeletons/AppSkeleton.tsx:73-86`
 - `/Users/peyton/code/ditto/ditto-app/src/components/skeletons/MessageSkeleton.tsx:10-38`
 
 **Duplicated Code**:
+
 ```tsx
 // Both files have identical message bubble skeleton structure:
 <div class="flex flex-col gap-4 ...">
@@ -88,6 +93,7 @@ export function SkeletonBox(props: SkeletonBoxProps) {
 ```
 
 **Refactor Suggestion**: Have `AppSkeleton` import and use `MessageSkeleton` instead of duplicating:
+
 ```tsx
 // In AppSkeleton.tsx, replace ChatFeedSkeleton with:
 import MessageSkeleton from "./MessageSkeleton"
@@ -106,6 +112,7 @@ const ChatFeedSkeleton: Component = () => (
 #### 3. LazyShow Pattern Duplicated in App.tsx (Already Partially Addressed)
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/App.tsx:146-158` (LazyShow definition)
 - `/Users/peyton/code/ditto/ditto-app/src/App.tsx:163-215` (used 5 times)
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/LazyModal.tsx` (similar pattern exists)
@@ -113,6 +120,7 @@ const ChatFeedSkeleton: Component = () => (
 **Observation**: The `LazyShow` helper in App.tsx and `LazyModal` component share similar lazy-loading logic but aren't consolidated. However, `LazyModal` wraps in a Modal while `LazyShow` is more generic.
 
 **Duplicated Pattern**:
+
 ```tsx
 // App.tsx uses this pattern 5 times:
 <LazyShow
@@ -124,6 +132,7 @@ const ChatFeedSkeleton: Component = () => (
 ```
 
 **Refactor Suggestion**: Extract `LazyShow` to a shared utility (it's already inline but not exported). The current inline approach works but could be exported for use elsewhere:
+
 ```tsx
 // src/lib/LazyShow.tsx - export for reuse
 export function LazyShow<T extends Component>(props: {
@@ -142,12 +151,14 @@ export function LazyShow<T extends Component>(props: {
 #### 4. Loading State Spinner Inconsistency
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx:764` (custom CSS spinner)
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx:794` (custom CSS spinner)
 - `/Users/peyton/code/ditto/ditto-app/src/components/ui/loading/LoadingSpinner.tsx` (dedicated component exists)
 - Multiple files using `Loader2` from lucide-solid (16+ usages)
 
 **Duplicated Code**:
+
 ```tsx
 // PersonalityAssessmentOverlay uses inline spinner:
 <div class="w-12 h-12 border-4 border-muted border-t-primary rounded-full animate-spin"></div>
@@ -158,6 +169,7 @@ export function LazyShow<T extends Component>(props: {
 ```
 
 **Refactor Suggestion**: Standardize on one spinner approach. Either:
+
 1. Use `Loader2` from lucide-solid everywhere for consistency
 2. Or create a small `Spinner` component that wraps the border-based spinner
 
@@ -166,10 +178,12 @@ export function LazyShow<T extends Component>(props: {
 export function Spinner(props: { size?: "sm" | "md" | "lg" }) {
   const sizeMap = { sm: "w-4 h-4", md: "w-8 h-8", lg: "w-12 h-12" }
   return (
-    <div class={cn(
-      sizeMap[props.size || "md"],
-      "border-4 border-muted border-t-primary rounded-full animate-spin"
-    )} />
+    <div
+      class={cn(
+        sizeMap[props.size || "md"],
+        "border-4 border-muted border-t-primary rounded-full animate-spin"
+      )}
+    />
   )
 }
 ```
@@ -181,10 +195,12 @@ export function Spinner(props: { size?: "sm" | "md" | "lg" }) {
 #### 5. Error State UI Pattern
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx:805-822`
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/MemoriesDashboardContent.tsx:324-344`
 
 **Duplicated Pattern**:
+
 ```tsx
 // Both use similar error state structure:
 <div class="flex flex-col items-center justify-center ...">
@@ -198,6 +214,7 @@ export function Spinner(props: { size?: "sm" | "md" | "lg" }) {
 ```
 
 **Refactor Suggestion**: Create an `ErrorState` component:
+
 ```tsx
 // src/components/ui/ErrorState.tsx
 interface ErrorStateProps {
@@ -235,6 +252,7 @@ export function ErrorState(props: ErrorStateProps) {
 #### 6. Date Formatting Functions
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx:208-227`
 
 **Observation**: `formatDate` and `formatLastSyncTime` functions are defined inline. These could potentially be extracted to a shared utility if used elsewhere.
@@ -243,8 +261,11 @@ export function ErrorState(props: ErrorStateProps) {
 const formatDate = (dateString: string | null) => {
   if (!dateString) return "Unknown"
   return new Date(dateString).toLocaleDateString("en-US", {
-    year: "numeric", month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
   })
 }
 ```
@@ -283,14 +304,14 @@ const formatDate = (dateString: string | null) => {
 
 ## Summary Statistics
 
-| Category | Count |
-|----------|-------|
-| Files Analyzed | 15+ |
-| Duplication Patterns Found | 6 |
-| High Priority Items | 3 |
-| Medium Priority Items | 2 |
-| Low Priority Items | 1 |
-| Estimated Refactor Effort | 2-4 hours |
+| Category                   | Count     |
+| -------------------------- | --------- |
+| Files Analyzed             | 15+       |
+| Duplication Patterns Found | 6         |
+| High Priority Items        | 3         |
+| Medium Priority Items      | 2         |
+| Low Priority Items         | 1         |
+| Estimated Refactor Effort  | 2-4 hours |
 
 ---
 

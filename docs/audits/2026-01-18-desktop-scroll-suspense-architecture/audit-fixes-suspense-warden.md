@@ -9,10 +9,10 @@
 ## Summary
 
 | Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| High | 1 | 1 | ~5 |
-| Medium | 1 | 1 | ~20 |
-| Low | 1 | 1 | ~15 |
+| -------- | -------- | ----- | ---------------- |
+| High     | 1        | 1     | ~5               |
+| Medium   | 1        | 1     | ~20              |
+| Low      | 1        | 1     | ~15              |
 
 **Total Files**: 3
 **Total Est. LOC**: ~40
@@ -26,6 +26,7 @@
 
 **Assigned To**: Worker-1
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/SubjectsManagementView.tsx` (~5 LOC changes)
 
 **Fixes**:
@@ -35,6 +36,7 @@
 **Location**: `SubjectsManagementView.tsx:70-72`
 
 **Current Code**:
+
 ```typescript
 const subjects = createMemo(
   () => searchResults() ?? topSubjectsQuery.subjects()
@@ -55,12 +57,14 @@ const subjects = createMemo(() => {
 ```
 
 **Rationale**:
+
 - Matches the guard pattern documented at DesktopLayout.tsx lines 117-136
 - Makes the component self-documenting and resilient
 - Prevents potential issues if the outer Suspense boundary is ever removed or moved
 - No behavioral change - just defensive programming
 
 **Verification**:
+
 1. Open the app on desktop (widescreen mode)
 2. Click the brain icon in TopBar to open the sidebar
 3. Verify the Subjects view loads without showing the AppSkeleton
@@ -73,6 +77,7 @@ const subjects = createMemo(() => {
 
 **Assigned To**: Worker-1
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/CLAUDE.md` (~20 LOC changes)
 
 **Fixes**:
@@ -85,19 +90,20 @@ const subjects = createMemo(() => {
 
 **Fix**: Add a "Query Hooks Requiring Guards" subsection:
 
-```markdown
+````markdown
 ### Hooks Requiring isLoading Guards
 
 The following hooks return query objects. When accessing `.data` or derived accessors in `createMemo`, always guard with `.isLoading` to prevent unintended Suspense:
 
-| Hook | Returns | Guard Pattern |
-|------|---------|---------------|
-| `useSubjectGraph` | `{ data, isLoading, error }` | `if (result.isLoading) return []` |
-| `useTopSubjects` | `{ subjects(), isLoading(), ... }` | `if (query.isLoading()) return []` |
-| `useMemorySearch` | Query with data | `if (query.isLoading) return fallback` |
-| `useDittoQuery` | Standard query | `if (query.isLoading) return fallback` |
+| Hook              | Returns                            | Guard Pattern                          |
+| ----------------- | ---------------------------------- | -------------------------------------- |
+| `useSubjectGraph` | `{ data, isLoading, error }`       | `if (result.isLoading) return []`      |
+| `useTopSubjects`  | `{ subjects(), isLoading(), ... }` | `if (query.isLoading()) return []`     |
+| `useMemorySearch` | Query with data                    | `if (query.isLoading) return fallback` |
+| `useDittoQuery`   | Standard query                     | `if (query.isLoading) return fallback` |
 
 **Example from DesktopLayout.tsx (lines 117-136)**:
+
 ```typescript
 // Guard .data access with .isLoading check to prevent Suspense from
 // blocking the entire layout
@@ -108,13 +114,16 @@ const graphMemories = createMemo((): Memory[] => {
   return data.memories
 })
 ```
+````
 
 **Testing Query Guard Patterns**:
+
 1. Remove the guard temporarily
 2. Verify the outer Suspense boundary triggers (shows loading skeleton)
 3. Add the guard back
 4. Verify content renders immediately with graceful empty state during load
-```
+
+````
 
 **Verification**:
 1. Read the updated CLAUDE.md
@@ -158,15 +167,17 @@ createEffect(() => {
     })
   }
 })
-```
+````
 
 **Rationale**:
+
 - Eliminates loading state when first opening sidebar on desktop
 - `prefetchQuery` runs in background, doesn't block render
 - Only runs for widescreen users who will see the graph
 - Query key matches `useSubjectGraph` so data is already cached
 
 **Verification**:
+
 1. Clear browser cache/local storage
 2. Load the app on desktop
 3. Open the sidebar to Graph view
@@ -189,10 +200,12 @@ The fixes have no code dependencies on each other.
 ## Verification Checklist
 
 ### Pre-Implementation
+
 - [ ] Read current SubjectsManagementView.tsx code
 - [ ] Understand the useTopSubjects return type
 
 ### Package 1 (High Priority)
+
 - [ ] Add isLoading guard to subjects() memo
 - [ ] Test subjects view loads correctly
 - [ ] Test search functionality still works
@@ -200,16 +213,19 @@ The fixes have no code dependencies on each other.
 - [ ] Verify no regression in editing subjects
 
 ### Package 2 (Medium Priority)
+
 - [ ] Add hooks table to CLAUDE.md
 - [ ] Verify example code is accurate
 - [ ] Format markdown correctly
 
 ### Package 3 (Low Priority - Optional)
+
 - [ ] Add prefetch in HomeScreen
 - [ ] Test graph loads faster
 - [ ] Verify no console errors
 
 ### Final Verification
+
 - [ ] Lint passes: `bun lint`
 - [ ] Build succeeds: `bun run build`
 - [ ] Manual testing on desktop layout
@@ -219,11 +235,11 @@ The fixes have no code dependencies on each other.
 
 ## Risk Assessment
 
-| Package | Risk Level | Rollback Strategy |
-|---------|------------|-------------------|
-| 1 | Very Low | Remove the guard condition |
-| 2 | None | Documentation only |
-| 3 | Low | Remove the prefetch effect |
+| Package | Risk Level | Rollback Strategy          |
+| ------- | ---------- | -------------------------- |
+| 1       | Very Low   | Remove the guard condition |
+| 2       | None       | Documentation only         |
+| 3       | Low        | Remove the prefetch effect |
 
 ---
 
@@ -236,17 +252,17 @@ The fixes have no code dependencies on each other.
 **Replace lines 68-76**:
 
 ```typescript
-  // Derive subjects: use search results if searching, else use query data
-  // Guard isLoading to prevent unintentional Suspense triggers
-  // (matches pattern from DesktopLayout.tsx lines 117-136)
-  const subjects = createMemo(() => {
-    if (topSubjectsQuery.isLoading() && !searchResults()) return []
-    return searchResults() ?? topSubjectsQuery.subjects()
-  })
-  const loading = createMemo(
-    () =>
-      topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)
-  )
+// Derive subjects: use search results if searching, else use query data
+// Guard isLoading to prevent unintentional Suspense triggers
+// (matches pattern from DesktopLayout.tsx lines 117-136)
+const subjects = createMemo(() => {
+  if (topSubjectsQuery.isLoading() && !searchResults()) return []
+  return searchResults() ?? topSubjectsQuery.subjects()
+})
+const loading = createMemo(
+  () =>
+    topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)
+)
 ```
 
 ---
@@ -263,11 +279,11 @@ _Plan created by Planner-SuspenseWarden_
 
 ### Finding Status
 
-| Finding | Severity | Status | Notes |
-|---------|----------|--------|-------|
-| Unguarded Query Access in SubjectsManagementView | High | ✅ Fixed | isLoading guard added at lines 71-74 with proper comment explaining pattern origin |
-| CLAUDE.md Documentation | Medium | ✅ Fixed | New "Hooks Requiring isLoading Guards" section added at lines 92-113 with table and example |
-| Graph Data Prefetching | Low | ⏭️ Skipped | Marked as optional/low priority in plan, not implemented |
+| Finding                                          | Severity | Status     | Notes                                                                                       |
+| ------------------------------------------------ | -------- | ---------- | ------------------------------------------------------------------------------------------- |
+| Unguarded Query Access in SubjectsManagementView | High     | ✅ Fixed   | isLoading guard added at lines 71-74 with proper comment explaining pattern origin          |
+| CLAUDE.md Documentation                          | Medium   | ✅ Fixed   | New "Hooks Requiring isLoading Guards" section added at lines 92-113 with table and example |
+| Graph Data Prefetching                           | Low      | ⏭️ Skipped | Marked as optional/low priority in plan, not implemented                                    |
 
 ### Implementation Verification
 
@@ -276,21 +292,23 @@ _Plan created by Planner-SuspenseWarden_
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/SubjectsManagementView.tsx`
 
 **Implemented Code (lines 68-78)**:
+
 ```typescript
-  // Derive subjects: use search results if searching, else use query data
-  // Guard isLoading to prevent unintentional Suspense triggers
-  // (matches pattern from DesktopLayout.tsx lines 117-136)
-  const subjects = createMemo(() => {
-    if (topSubjectsQuery.isLoading() && !searchResults()) return []
-    return searchResults() ?? topSubjectsQuery.subjects()
-  })
-  const loading = createMemo(
-    () =>
-      topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)
-  )
+// Derive subjects: use search results if searching, else use query data
+// Guard isLoading to prevent unintentional Suspense triggers
+// (matches pattern from DesktopLayout.tsx lines 117-136)
+const subjects = createMemo(() => {
+  if (topSubjectsQuery.isLoading() && !searchResults()) return []
+  return searchResults() ?? topSubjectsQuery.subjects()
+})
+const loading = createMemo(
+  () =>
+    topSubjectsQuery.isLoading() || (isSearching() && subjects().length === 0)
+)
 ```
 
 **Assessment**: The fix matches the plan exactly. The guard pattern now:
+
 - Returns empty array when loading AND no search results exist (prevents Suspense trigger)
 - Preserves search results if they exist during loading (correct fallback behavior)
 - Includes clear comment documenting the pattern origin
@@ -300,6 +318,7 @@ _Plan created by Planner-SuspenseWarden_
 **Location**: `/Users/peyton/code/ditto/ditto-app/CLAUDE.md`
 
 **Implemented Section (lines 92-113)**:
+
 - Added "Hooks Requiring isLoading Guards" subsection
 - Includes table with 4 hooks: `useSubjectGraph`, `useTopSubjects`, `useMemorySearch`, `useDittoQuery`
 - Shows guard pattern for each hook
@@ -341,6 +360,7 @@ Checked 266 files in 27ms. No fixes applied.
 ### Summary
 
 All Suspense-Warden fixes were correctly implemented:
+
 - The SubjectsManagementView now follows the same defensive guard pattern as DesktopLayout
 - CLAUDE.md now documents which hooks require isLoading guards
 - The optional prefetching optimization was correctly skipped as low priority

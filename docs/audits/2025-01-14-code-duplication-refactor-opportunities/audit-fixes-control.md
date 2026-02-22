@@ -8,15 +8,15 @@
 
 ## Summary Table
 
-| # | Finding | Files Affected | Estimated LOC Reduction | Priority |
-|---|---------|----------------|------------------------|----------|
-| 1 | Duplicated Memory/Content type definitions | 2 | ~70 lines | High |
-| 2 | Duplicated formatTimestamp helper | 2 | ~15 lines | High |
-| 3 | Duplicated Zod PairDetails schema | 2 | ~30 lines | High |
-| 4 | Duplicated GraphSubject schema | 2 | ~10 lines | Medium |
-| 5 | Identical infinite query pagination logic | 1 (internal) | ~30 lines | Medium |
-| 6 | Repeated API error handling pattern | 10+ | ~150+ lines | Low (deferred) |
-| 7 | Context provider boilerplate | 8+ | ~40 lines | Low (deferred) |
+| #   | Finding                                    | Files Affected | Estimated LOC Reduction | Priority       |
+| --- | ------------------------------------------ | -------------- | ----------------------- | -------------- |
+| 1   | Duplicated Memory/Content type definitions | 2              | ~70 lines               | High           |
+| 2   | Duplicated formatTimestamp helper          | 2              | ~15 lines               | High           |
+| 3   | Duplicated Zod PairDetails schema          | 2              | ~30 lines               | High           |
+| 4   | Duplicated GraphSubject schema             | 2              | ~10 lines               | Medium         |
+| 5   | Identical infinite query pagination logic  | 1 (internal)   | ~30 lines               | Medium         |
+| 6   | Repeated API error handling pattern        | 10+            | ~150+ lines             | Low (deferred) |
+| 7   | Context provider boilerplate               | 8+             | ~40 lines               | Low (deferred) |
 
 **Total Estimated LOC Reduction**: ~155 lines (immediate) + ~190 lines (deferred)
 
@@ -31,10 +31,12 @@
 #### Fix 1.1: Create shared memory types file
 
 **Current Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/getMemories.ts` (lines 1-60)
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts` (lines 1-71)
 
 **Duplicated Code** (identical in both files):
+
 ```typescript
 type ContentTypeV2 = StoredContentType
 
@@ -84,6 +86,7 @@ export interface Memory {
 ```
 
 **Fix Approach**:
+
 1. Create new file: `/Users/peyton/code/ditto/ditto-app/src/types/memory.ts`
 2. Move all shared types to the new file:
    - `ContentTypeV2` (type alias)
@@ -103,6 +106,7 @@ export interface Memory {
    - Keep MemorySchema as it's specific to this file
 
 **Verification Steps**:
+
 ```bash
 # Type check
 bun run build
@@ -124,10 +128,12 @@ bun lint
 #### Fix 2.1: Consolidate formatTimestamp to src/lib/time.ts
 
 **Current Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts` (lines 169-177)
 - `/Users/peyton/code/ditto/ditto-app/src/api/kg.ts` (lines 314-322)
 
 **Duplicated Code** (identical in both files):
+
 ```typescript
 function formatTimestamp(timestamp: string | null): string {
   if (!timestamp) return ""
@@ -140,6 +146,7 @@ function formatTimestamp(timestamp: string | null): string {
 ```
 
 **Fix Approach**:
+
 1. Add function to existing file: `/Users/peyton/code/ditto/ditto-app/src/lib/time.ts`
 2. Export the function:
    ```typescript
@@ -164,6 +171,7 @@ function formatTimestamp(timestamp: string | null): string {
    - Add import: `import { formatTimestamp } from "@/lib/time"`
 
 **Verification Steps**:
+
 ```bash
 # Type check
 bun run build
@@ -184,6 +192,7 @@ bun lint
 #### Fix 3.1: Consolidate PairSubject and PairDetails schemas
 
 **Current Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts` (lines 160-194) - `SearchWithDetailsPairSubjectSchema`, `SearchWithDetailsPairSchema`
 - `/Users/peyton/code/ditto/ditto-app/src/api/kg.ts` (lines 305-341) - `PairSubjectSchema`, `ComprehensivePairDetailsItemSchema`
 
@@ -191,8 +200,10 @@ bun lint
 Both files define nearly identical schemas for pair subjects and pair details with the same transform logic.
 
 **Fix Approach**:
+
 1. Create new file: `/Users/peyton/code/ditto/ditto-app/src/types/pairDetails.ts`
 2. Move shared schemas:
+
    ```typescript
    import { z } from "zod"
    import { formatTimestamp } from "@/lib/time"
@@ -225,6 +236,7 @@ Both files define nearly identical schemas for pair subjects and pair details wi
      }))
    export type PairDetails = z.infer<typeof PairDetailsSchema>
    ```
+
 3. Update `memories.ts`:
    - Remove lines 160-194 (local schemas)
    - Add import: `import { PairSubjectSchema, PairDetailsSchema, PairDetails } from "@/types/pairDetails"`
@@ -236,12 +248,14 @@ Both files define nearly identical schemas for pair subjects and pair details wi
    - Update usages to use shared types
 
 **Note**: The schemas have minor differences:
+
 - `memories.ts` uses default title "Memory"
 - `kg.ts` uses default title "Memory Pair"
 
 The shared schema will use "Memory" as the default. If different defaults are needed, a factory function can be added later.
 
 **Verification Steps**:
+
 ```bash
 # Type check
 bun run build
@@ -256,10 +270,12 @@ bun lint
 #### Fix 3.2: Consolidate GraphSubject schema
 
 **Current Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts` (lines 292-298)
 - `/Users/peyton/code/ditto/ditto-app/src/api/kg.ts` (lines 366-372)
 
 **Duplicated Code** (identical in both files):
+
 ```typescript
 const GraphSubjectSchema = z.object({
   id: z.string(),
@@ -270,6 +286,7 @@ export type GraphSubject = z.infer<typeof GraphSubjectSchema>
 ```
 
 **Fix Approach**:
+
 1. Add to existing file: `/Users/peyton/code/ditto/ditto-app/src/types/common.ts`
 2. Add schema and type:
    ```typescript
@@ -289,6 +306,7 @@ export type GraphSubject = z.infer<typeof GraphSubjectSchema>
    - Add to existing import: `import { GraphSubjectSchema, GraphSubject, ... } from "@/types/common"`
 
 **Verification Steps**:
+
 ```bash
 # Type check
 bun run build
@@ -309,9 +327,11 @@ bun lint
 #### Fix 4.1: Create paginated query factory
 
 **Current Location**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useServices.tsx` (lines 17-76)
 
 **Current Code** (two nearly identical functions):
+
 ```typescript
 function usePromptModelsQuery(userId: () => string | undefined) {
   return useInfiniteQuery(() => ({
@@ -340,7 +360,9 @@ function useImageModelsQuery(userId: () => string | undefined) {
 ```
 
 **Fix Approach**:
+
 1. Create factory function in `/Users/peyton/code/ditto/ditto-app/src/hooks/useServices.tsx`:
+
    ```typescript
    import { Result } from "@/types/common"
 
@@ -379,7 +401,9 @@ function useImageModelsQuery(userId: () => string | undefined) {
      }))
    }
    ```
+
 2. Replace the two query functions:
+
    ```typescript
    function usePromptModelsQuery(userId: () => string | undefined) {
      return createPaginatedModelQuery("promptModels", getPromptModels, userId)
@@ -391,6 +415,7 @@ function useImageModelsQuery(userId: () => string | undefined) {
    ```
 
 **Verification Steps**:
+
 ```bash
 # Type check
 bun run build
@@ -409,6 +434,7 @@ bun lint
 **Goal**: Create a generic `fetchAndValidate<T>` helper to reduce API boilerplate.
 
 **Current Pattern** (appears 15+ times across API files):
+
 ```typescript
 try {
   const response = await fetchWithDittoHeaders(...)
@@ -427,6 +453,7 @@ try {
 ```
 
 **Recommendation**: Defer this refactor as it:
+
 1. Touches 15+ files with potential for regressions
 2. Some API functions have special error handling (403, 400, etc.)
 3. Better suited for a dedicated API cleanup sprint
@@ -440,6 +467,7 @@ try {
 **Goal**: Create a context factory utility to reduce provider boilerplate.
 
 **Current Pattern** (appears 8+ times):
+
 ```typescript
 const SomeContext = createContext<SomeContextType | undefined>(undefined)
 
@@ -453,6 +481,7 @@ export function useSomeContext() {
 ```
 
 **Recommendation**: Defer this refactor as:
+
 1. The boilerplate is small (~6 lines per context)
 2. SolidJS contexts have specific patterns that differ slightly from React
 3. Some contexts use `null` vs `undefined` as initial value
@@ -464,16 +493,17 @@ export function useSomeContext() {
 
 ## Recommended Worker Allocation
 
-| Work Package | Complexity | Recommended Workers |
-|--------------|------------|-------------------|
-| WP1: Memory Type Consolidation | Medium | 1 |
-| WP2: Utility Functions | Low | 1 |
-| WP3: Shared Zod Schemas | Medium | 1 |
-| WP4: Infinite Query Factory | Low | 1 |
+| Work Package                   | Complexity | Recommended Workers |
+| ------------------------------ | ---------- | ------------------- |
+| WP1: Memory Type Consolidation | Medium     | 1                   |
+| WP2: Utility Functions         | Low        | 1                   |
+| WP3: Shared Zod Schemas        | Medium     | 1                   |
+| WP4: Infinite Query Factory    | Low        | 1                   |
 
 **Total Recommended Workers**: 1-2 workers (WP1-WP4 can be done sequentially by 1 worker, or split across 2 workers)
 
 **Execution Order**:
+
 1. WP2 first (creates dependency for WP3)
 2. WP1 (no dependencies)
 3. WP3 (depends on WP2)
@@ -484,6 +514,7 @@ export function useSomeContext() {
 ## Cross-Audit Dependencies
 
 This audit has overlapping findings with:
+
 - **API Audit**: The API error handling pattern (Finding #6) should be coordinated with API audit fixes
 - **Hooks Audit**: The infinite query factory (WP4) may duplicate efforts in hooks audit
 
@@ -493,16 +524,16 @@ This audit has overlapping findings with:
 
 ## File Creation Summary
 
-| New File | Purpose |
-|----------|---------|
-| `src/types/memory.ts` | Shared Memory, ContentV2, ToolCallData types |
-| `src/types/pairDetails.ts` | Shared PairSubject, PairDetails schemas |
+| New File                   | Purpose                                      |
+| -------------------------- | -------------------------------------------- |
+| `src/types/memory.ts`      | Shared Memory, ContentV2, ToolCallData types |
+| `src/types/pairDetails.ts` | Shared PairSubject, PairDetails schemas      |
 
-| Modified File | Changes |
-|---------------|---------|
-| `src/lib/time.ts` | Add formatTimestamp function |
-| `src/types/common.ts` | Add GraphSubjectSchema |
-| `src/api/getMemories.ts` | Import from src/types/memory.ts |
-| `src/api/memories.ts` | Import from src/types/memory.ts, src/types/pairDetails.ts, src/lib/time.ts |
-| `src/api/kg.ts` | Import from src/types/pairDetails.ts, src/types/common.ts, src/lib/time.ts |
-| `src/hooks/useServices.tsx` | Add factory function, refactor query hooks |
+| Modified File               | Changes                                                                    |
+| --------------------------- | -------------------------------------------------------------------------- |
+| `src/lib/time.ts`           | Add formatTimestamp function                                               |
+| `src/types/common.ts`       | Add GraphSubjectSchema                                                     |
+| `src/api/getMemories.ts`    | Import from src/types/memory.ts                                            |
+| `src/api/memories.ts`       | Import from src/types/memory.ts, src/types/pairDetails.ts, src/lib/time.ts |
+| `src/api/kg.ts`             | Import from src/types/pairDetails.ts, src/types/common.ts, src/lib/time.ts |
+| `src/hooks/useServices.tsx` | Add factory function, refactor query hooks                                 |

@@ -9,9 +9,9 @@
 ## Summary
 
 | Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| Moderate | 1 | 1 | ~80 |
-| Low | 0 | 0 | 0 |
+| -------- | -------- | ----- | ---------------- |
+| Moderate | 1        | 1     | ~80              |
+| Low      | 0        | 0     | 0                |
 
 **Total Files**: 1
 **Total Est. LOC**: ~80
@@ -25,6 +25,7 @@
 
 **Assigned To**: Worker-1
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/MemoriesNetworkGraph.tsx` (~80 LOC changes)
 
 **Fixes**:
@@ -34,6 +35,7 @@
 **Location**: `MemoriesNetworkGraph.tsx:162-178`
 
 **Current Code**:
+
 ```typescript
 const [selectedNodeForModal, setSelectedNodeForModal] = createSignal<{
   memory: Memory | null
@@ -55,6 +57,7 @@ const [previousNodeStats, setPreviousNodeStats] = createSignal<{
 ```
 
 **Issue**: Multiple related signals manage modal/selection state. This creates:
+
 1. Coordination overhead (see cleanup effects at lines 407-435)
 2. Potential for impossible states (multiple modals open simultaneously)
 3. Difficulty reasoning about current modal state
@@ -103,9 +106,10 @@ setModalState({
   type: "chat",
   memory,
   position,
-  previousMemory: modalState.type === "memory"
-    ? { memory: modalState.memory, position: modalState.position }
-    : undefined,
+  previousMemory:
+    modalState.type === "memory"
+      ? { memory: modalState.memory, position: modalState.position }
+      : undefined,
   isAnimatingBack: false,
 })
 
@@ -149,6 +153,7 @@ modalState.type === "chat" ? modalState.previousMemory : undefined
 **Cleanup effects simplification**:
 
 Lines 407-435 can be simplified because:
+
 - The discriminated union ensures only one modal type is active at a time
 - No need for separate cleanup of multiple signals
 - Animation state is scoped to the chat modal type
@@ -156,11 +161,7 @@ Lines 407-435 can be simplified because:
 ```typescript
 // Before (lines 407-415):
 createEffect(() => {
-  if (
-    !showChatMessage() &&
-    !selectedNodeForModal() &&
-    !selectedKeySubject()
-  ) {
+  if (!showChatMessage() && !selectedNodeForModal() && !selectedKeySubject()) {
     setIsAnimatingBack(false)
   }
 })
@@ -201,6 +202,7 @@ createEffect(() => {
 ```
 
 **Verification**:
+
 1. Test memory node click opens memory modal
 2. Test key subject click opens subject modal
 3. Test "View Chat" from memory modal opens chat with back button
@@ -225,12 +227,14 @@ None - this is a self-contained refactor within a single file.
 **Risk Level**: Low-Medium
 
 **Rationale**:
+
 - The change is a refactor, not a bug fix - current code works correctly
 - The discriminated union pattern is well-established in TypeScript
 - All modal state transitions are tested through existing UI interactions
 - No external API changes
 
 **Mitigation**:
+
 - Test all modal flows thoroughly after implementation
 - Keep the change atomic - don't mix with other refactors
 
@@ -241,6 +245,7 @@ None - this is a self-contained refactor within a single file.
 1. **Import `createStore`**: Add to the import from `solid-js/store`
 
 2. **Type guards for JSX**: The discriminated union allows TypeScript to narrow types automatically:
+
    ```typescript
    <Show when={modalState.type === "memory"}>
      {/* modalState is narrowed to memory type here */}
@@ -249,11 +254,13 @@ None - this is a self-contained refactor within a single file.
    ```
 
 3. **Consider helper functions**: For complex state transitions like the chat modal opening with previous state, a helper function can improve readability:
+
    ```typescript
    const openChatFromMemory = (memory: Memory) => {
-     const prev = modalState.type === "memory"
-       ? { memory: modalState.memory, position: modalState.position }
-       : undefined
+     const prev =
+       modalState.type === "memory"
+         ? { memory: modalState.memory, position: modalState.position }
+         : undefined
      setModalState({
        type: "chat",
        memory,
@@ -266,7 +273,9 @@ None - this is a self-contained refactor within a single file.
 
 4. **Alternative approach**: If the team prefers to keep signals for simplicity, an incremental improvement would be to add a single `activeModal` signal that acts as a discriminator:
    ```typescript
-   const [activeModal, setActiveModal] = createSignal<"none" | "memory" | "subject" | "chat">("none")
+   const [activeModal, setActiveModal] = createSignal<
+     "none" | "memory" | "subject" | "chat"
+   >("none")
    ```
    This would at least prevent impossible states while keeping the existing signals.
 
@@ -321,14 +330,15 @@ _Plan created by Planner-ReactiveGamma_
    - The original 3 separate cleanup effects (lines 407-435 in the old code) have been reduced to 2 simple effects
 
 **Additional Observations**:
+
 - The `createStore` import was properly added at line 27
 - Type assertions are used in JSX when accessing modal state properties (e.g., lines 1547-1553), which is necessary because SolidJS's `<Show>` doesn't narrow the store type like it does with signals
 - The back button animation transition (lines 1776-1803) properly preserves and restores the previous memory state
 
 ### Summary
 
-| Finding | Status | Notes |
-|---------|--------|-------|
+| Finding                          | Status   | Notes                                                            |
+| -------------------------------- | -------- | ---------------------------------------------------------------- |
 | Multiple Selection State Signals | ✅ Fixed | All 5 signals consolidated into single discriminated union store |
 
 **Overall Assessment**: The fix has been fully implemented according to the plan. The discriminated union pattern prevents impossible states (multiple modals open simultaneously), simplifies cleanup logic, and improves type safety. The implementation follows all recommended patterns from the fix plan.

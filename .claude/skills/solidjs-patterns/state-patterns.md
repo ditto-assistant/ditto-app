@@ -176,7 +176,7 @@ const [filter, setFilter] = createSignal("")
 
 // Derived state - automatically updates when items or filter changes
 const filteredItems = createMemo(() =>
-  items().filter(item =>
+  items().filter((item) =>
     item.name.toLowerCase().includes(filter().toLowerCase())
   )
 )

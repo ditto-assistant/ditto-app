@@ -22,44 +22,49 @@ After analyzing the Solid-Query usage patterns in SendMessage.tsx, I found that 
 Let me trace the exact sequence of events:
 
 #### Step 1: User Clicks Send (line 1070)
+
 ```tsx
 <Button onClick={() => handleSubmit()}>
 ```
 
 #### Step 2: handleSubmit Sets Local State (line 361)
+
 ```tsx
-setIsWaitingForResponse(true)  // isWaitingForResponse() NOW returns true
+setIsWaitingForResponse(true) // isWaitingForResponse() NOW returns true
 ```
 
 #### Step 3: Query Reacts to State Change
 
 The query configuration:
+
 ```tsx
 const streamStatusQuery = useQuery(() => ({
   queryKey: ["stream-status", authUser()?.uid],
   queryFn: () => getStreamStatus(authUser()!.uid),
-  enabled: !!authUser()?.uid && !isWaitingForResponse(),  // NOW: enabled = false
+  enabled: !!authUser()?.uid && !isWaitingForResponse(), // NOW: enabled = false
   placeholderData: { isStreaming: false },
   staleTime: 0,
 }))
 ```
 
 When `isWaitingForResponse()` becomes `true`:
+
 - `enabled` becomes `false`
 - Query transitions to disabled state
 - **Critical**: When disabled, Solid-Query **preserves** the last fetched data
 - `isPlaceholderData` becomes `true` if no real data was ever fetched, OR stays `false` if data exists in cache
 
 #### Step 4: Effect Evaluates (lines 151-180)
+
 ```tsx
 createEffect(() => {
   const status = streamStatusQuery.data
-  if (!status) return                              // Guard 1: No data
-  if (streamStatusQuery.isPlaceholderData) return  // Guard 2: Placeholder data
+  if (!status) return // Guard 1: No data
+  if (streamStatusQuery.isPlaceholderData) return // Guard 2: Placeholder data
 
   // This code is UNREACHABLE when query is disabled with only placeholder data
   if (!status.isStreaming && isWaitingForResponse()) {
-    setIsWaitingForResponse(false)  // WOULD reset state - but guard prevents this
+    setIsWaitingForResponse(false) // WOULD reset state - but guard prevents this
   }
 })
 ```
@@ -68,16 +73,17 @@ createEffect(() => {
 
 I analyzed the query lifecycle:
 
-| State | `enabled` | `data` | `isPlaceholderData` | Effect runs? |
-|-------|-----------|--------|---------------------|--------------|
-| Before send (no prior fetch) | `true` | `{ isStreaming: false }` | `true` | No - guard at line 158 |
-| Before send (cached data) | `true` | `{ isStreaming: X }` | `false` | Yes - syncs state |
-| After send | `false` | Previous value | `true` if was placeholder, `false` if cached | Depends on cache |
-| Streaming complete | `false` (waiting=true) | Previous value | Same as above | Same |
+| State                        | `enabled`              | `data`                   | `isPlaceholderData`                          | Effect runs?           |
+| ---------------------------- | ---------------------- | ------------------------ | -------------------------------------------- | ---------------------- |
+| Before send (no prior fetch) | `true`                 | `{ isStreaming: false }` | `true`                                       | No - guard at line 158 |
+| Before send (cached data)    | `true`                 | `{ isStreaming: X }`     | `false`                                      | Yes - syncs state      |
+| After send                   | `false`                | Previous value           | `true` if was placeholder, `false` if cached | Depends on cache       |
+| Streaming complete           | `false` (waiting=true) | Previous value           | Same as above                                | Same                   |
 
 ### Key Insight: The Query Layer is NOT Resetting State
 
 The guard at line 158 (`if (streamStatusQuery.isPlaceholderData) return`) correctly prevents the effect from running when:
+
 1. The query is disabled (which sets isPlaceholderData to true for placeholder-only scenarios)
 2. No real backend data has been fetched yet
 
@@ -86,10 +92,12 @@ The guard at line 158 (`if (streamStatusQuery.isPlaceholderData) return`) correc
 ### Edge Case: Previously Cached Data
 
 If the user has previously loaded the app and the query fetched real data:
+
 - `streamStatusQuery.data` = `{ isStreaming: false }` (from a prior fetch when streaming wasn't active)
 - `isPlaceholderData` = `false` (because we have real cached data)
 
 When user sends a new message:
+
 1. `setIsWaitingForResponse(true)` is called
 2. Query becomes disabled (`enabled: false`)
 3. Effect runs because `isPlaceholderData` is still `false` (cached data exists)
@@ -121,10 +129,12 @@ The bug occurs in this specific scenario:
 ### Why This Wasn't Caught
 
 The `isPlaceholderData` guard only works when:
+
 - No prior fetch has occurred (fresh app load)
 - The cached data has been invalidated
 
 It does NOT protect against:
+
 - Previously cached "not streaming" responses
 - Stale data from prior sessions
 
@@ -144,11 +154,13 @@ It does NOT protect against:
 ```
 
 The effect does not account for the query being **disabled**. When disabled:
+
 - The query stops fetching
 - But the **cached data persists**
 - The effect still runs if `isPlaceholderData = false`
 
 The condition checks:
+
 - `!status.isStreaming` - True (from stale cache)
 - `isWaitingForResponse()` - True (just set by handleSubmit)
 
@@ -182,7 +194,7 @@ createEffect(() => {
 ```tsx
 createEffect(() => {
   const queryEnabled = !!authUser()?.uid && !isWaitingForResponse()
-  if (!queryEnabled) return  // Skip when query would be disabled
+  if (!queryEnabled) return // Skip when query would be disabled
 
   const status = streamStatusQuery.data
   if (!status) return
@@ -203,7 +215,8 @@ createEffect(() => {
   if (streamStatusQuery.isPlaceholderData) return
 
   // Only sync when query just completed a fresh fetch
-  if (streamStatusQuery.fetchStatus !== 'idle' || streamStatusQuery.isFetching) return
+  if (streamStatusQuery.fetchStatus !== "idle" || streamStatusQuery.isFetching)
+    return
 
   // ... rest of effect
 })
@@ -261,10 +274,12 @@ createEffect(() => {
 Wait - this reveals the actual intended logic vs. the bug:
 
 **Intended behavior**:
+
 - Effect should ONLY sync `isStreaming: true` FROM backend TO local state
 - Effect should NEVER reset local state based on `isStreaming: false`
 
 **Current bug**:
+
 - Effect resets local state when it sees `isStreaming: false` in cache
 
 **Simplest fix - remove the problematic branch entirely**:
@@ -289,12 +304,12 @@ createEffect(() => {
 
 ## Summary
 
-| Item | Finding |
-|------|---------|
-| Root Cause | Effect at lines 165-167 resets `isWaitingForResponse` when it sees stale cached data (`isStreaming: false`) |
-| Why It Happens | `isPlaceholderData` is `false` when real cached data exists from prior fetches |
-| When It Occurs | User sends message after app has been open (query has cached data) |
-| Fix | Remove the else branch that resets state, or add guard when `isWaitingForResponse()` is true |
+| Item           | Finding                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| Root Cause     | Effect at lines 165-167 resets `isWaitingForResponse` when it sees stale cached data (`isStreaming: false`) |
+| Why It Happens | `isPlaceholderData` is `false` when real cached data exists from prior fetches                              |
+| When It Occurs | User sends message after app has been open (query has cached data)                                          |
+| Fix            | Remove the else branch that resets state, or add guard when `isWaitingForResponse()` is true                |
 
 ---
 

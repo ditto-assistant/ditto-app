@@ -8,7 +8,6 @@ env:
   DITTO_TEST_PASSWORD: djedjegordon
 
 ---
-
 # Wait for page to load
 - waitForAnimationToEnd
 

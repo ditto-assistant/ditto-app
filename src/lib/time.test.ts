@@ -318,15 +318,16 @@ describe("time utilities", () => {
     })
 
     it("should handle year boundaries", () => {
-      const newYearsEve = "2023-12-31T23:59:59.000Z"
-      const newYearsDay = "2024-01-01T00:00:00.000Z"
+      // Use midday UTC so the date doesn't roll back in western timezones
+      const newYearsEve = "2023-12-31T12:00:00.000Z"
+      const newYearsDay = "2024-01-01T12:00:00.000Z"
 
       expect(formatDateTime(newYearsEve)).toMatch(/2023/)
       expect(formatDateTime(newYearsDay)).toMatch(/2024/)
     })
 
     it("should handle very old dates", () => {
-      const oldDate = "1970-01-01T00:00:00.000Z"
+      const oldDate = "1970-01-01T12:00:00.000Z"
       expect(formatTimestamp(oldDate)).toBeTruthy()
       expect(formatDateTime(oldDate)).toMatch(/1970/)
     })

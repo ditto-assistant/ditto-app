@@ -167,7 +167,7 @@ const renderedContent = createMemo(() => {
 // ✅ Memoize filtered/sorted lists
 const sortedItems = createMemo(() =>
   items()
-    .filter(item => item.active)
+    .filter((item) => item.active)
     .sort((a, b) => a.name.localeCompare(b.name))
 )
 
@@ -189,11 +189,11 @@ bun run build -- --analyze
 
 ### Common Bundle Bloat Sources
 
-| Library | Size | Alternative |
-|---------|------|-------------|
-| moment.js | ~300KB | date-fns (~30KB) or dayjs (~7KB) |
-| lodash (full) | ~70KB | lodash-es with tree shaking |
-| markdown-it + plugins | ~50KB+ | Consider lazy loading |
+| Library               | Size   | Alternative                      |
+| --------------------- | ------ | -------------------------------- |
+| moment.js             | ~300KB | date-fns (~30KB) or dayjs (~7KB) |
+| lodash (full)         | ~70KB  | lodash-es with tree shaking      |
+| markdown-it + plugins | ~50KB+ | Consider lazy loading            |
 
 ## Performance Metrics
 

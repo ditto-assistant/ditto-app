@@ -4,9 +4,9 @@
  * Usage: bun scripts/run-tool.ts <tool-name> [args...]
  *
  * Examples:
- *   bun scripts/run-tool.ts biome check
- *   bun scripts/run-tool.ts depcheck
- *   bun scripts/run-tool.ts ts-prune
+ *   bun scripts/run-tool.ts oxlint
+ *   bun scripts/run-tool.ts oxfmt --check
+ *   bun scripts/run-tool.ts knip
  */
 
 import { $ } from "bun"
@@ -15,7 +15,8 @@ import { join } from "path"
 
 // Map of tool names to their package names in package.json
 const TOOL_PACKAGES: Record<string, string> = {
-  biome: "@biomejs/biome",
+  oxlint: "oxlint",
+  oxfmt: "oxfmt",
   knip: "knip",
 }
 

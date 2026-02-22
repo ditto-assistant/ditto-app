@@ -22,11 +22,13 @@ The frontend components contain several clear patterns of code duplication that 
 #### 1. Memory Fetching Logic Duplication
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/chat-message/MemoryResultCard.tsx:29-56`
 - `/Users/peyton/code/ditto/ditto-app/src/components/chat-message/SeedMemoriesDisplay.tsx:167-199`
 - `/Users/peyton/code/ditto/ditto-app/src/components/MarkdownRenderer.tsx:102-138`
 
 **Duplicated Code Pattern**:
+
 ```typescript
 // All three files import these:
 import { fetchSingleMemory } from "@/api/getSingleMemory"
@@ -50,13 +52,15 @@ const handleViewMemory = async (pairID: string) => {
       setPendingMemory(memoryResult.ok)
     }
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : "Failed to load memory"
+    const errorMessage =
+      error instanceof Error ? error.message : "Failed to load memory"
     toast.error(errorMessage)
   }
 }
 ```
 
 **Refactor Suggestion**: Create a custom hook `useMemoryViewer` in `/src/hooks/` that encapsulates:
+
 - Auth check
 - Loading state management
 - Error handling pattern
@@ -69,11 +73,13 @@ const handleViewMemory = async (pairID: string) => {
 #### 2. Vendor Icon Utility Duplication
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/model-preferences/ModelCard.tsx:32-55`
 - `/Users/peyton/code/ditto/ditto-app/src/components/model-preferences/ModelRow.tsx:23-42`
 - `/Users/peyton/code/ditto/ditto-app/src/components/model-preferences/SelectedModel.tsx:10-26`
 
 **Duplicated Code**:
+
 ```typescript
 // VENDOR_COLORS appears in ModelCard.tsx and ModelRow.tsx:
 const VENDOR_COLORS: Record<Vendor, string> = {
@@ -98,6 +104,7 @@ const getVendorIcon = (vendor: Vendor, className?: string) => {
 ```
 
 **Refactor Suggestion**: Create `/src/components/model-preferences/vendor-utils.tsx` (or `/src/lib/vendor-utils.tsx`) containing:
+
 - `VENDOR_COLORS` constant
 - `getVendorIcon(vendor, className?)` function
 
@@ -108,11 +115,13 @@ const getVendorIcon = (vendor: Vendor, className?: string) => {
 #### 3. formatTime Utility Duplication
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/AudioControlsOverlay.tsx:20-25`
 - `/Users/peyton/code/ditto/ditto-app/src/components/chat-message/MessagePartsRenderer.tsx:113-117`
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/ImageViewer.tsx:140-143`
 
 **Duplicated Code**:
+
 ```typescript
 const formatTime = (seconds: number): string => {
   const mins = Math.floor(seconds / 60)
@@ -122,6 +131,7 @@ const formatTime = (seconds: number): string => {
 ```
 
 **Refactor Suggestion**: Move to `/src/lib/time-utils.ts` and export:
+
 ```typescript
 export const formatTime = (seconds: number): string => {
   if (!isFinite(seconds) || isNaN(seconds)) return "0:00"
@@ -138,6 +148,7 @@ export const formatTime = (seconds: number): string => {
 #### 4. Skeleton Pulse Animation Repetition
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/skeletons/MemoriesSkeleton.tsx` (18 occurrences)
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/skeletons/SettingsSkeleton.tsx` (18 occurrences)
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/skeletons/PersonalitySkeleton.tsx` (25 occurrences)
@@ -146,12 +157,14 @@ export const formatTime = (seconds: number): string => {
 **Total**: 67 occurrences of `bg-muted/60 animate-[pulse_2s_ease-in-out_infinite]`
 
 **Duplicated Pattern**:
+
 ```tsx
 <div class="h-4 w-32 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
 ```
 
 **Refactor Suggestion**:
 Option A: Create a Tailwind custom class in `tailwind.config.js`:
+
 ```js
 theme: {
   extend: {
@@ -161,12 +174,19 @@ theme: {
   }
 }
 ```
+
 Then use: `class="bg-muted/60 animate-skeleton-pulse"`
 
 Option B: Create a `<SkeletonBox />` component:
+
 ```tsx
 const SkeletonBox = ({ class: className }: { class?: string }) => (
-  <div class={cn("bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]", className)} />
+  <div
+    class={cn(
+      "bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]",
+      className
+    )}
+  />
 )
 ```
 
@@ -179,10 +199,12 @@ const SkeletonBox = ({ class: className }: { class?: string }) => (
 #### 5. Collapsible Tool Result Pattern Duplication
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/chat-message/MessagePartsRenderer.tsx`
   - Lines 253, 361, 429, 490 (4 identical wrapper structures)
 
 **Duplicated Pattern**:
+
 ```tsx
 <Collapsible open={getOpen()} onOpenChange={(isOpen) => setOpenState(key, isOpen)}>
   <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
@@ -201,6 +223,7 @@ const SkeletonBox = ({ class: className }: { class?: string }) => (
 ```
 
 **Refactor Suggestion**: Create a `<CollapsibleResultCard>` component:
+
 ```tsx
 interface CollapsibleResultCardProps {
   isOpen: boolean
@@ -208,7 +231,7 @@ interface CollapsibleResultCardProps {
   icon: Component
   title: string
   subtitle?: string
-  colorScheme: 'green' | 'blue' | 'muted'
+  colorScheme: "green" | "blue" | "muted"
   children: JSXElement
 }
 ```
@@ -220,20 +243,26 @@ interface CollapsibleResultCardProps {
 #### 6. Error Message Pattern Duplication
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/chat-message/MemoryResultCard.tsx:52`
 - `/Users/peyton/code/ditto/ditto-app/src/components/chat-message/SeedMemoriesDisplay.tsx:190`
 - `/Users/peyton/code/ditto/ditto-app/src/components/WidescreenLayout.tsx:170`
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/MemoriesDashboardContent.tsx:190`
 
 **Duplicated Pattern**:
+
 ```typescript
-const errorMessage = error instanceof Error ? error.message : "Failed to load memory"
+const errorMessage =
+  error instanceof Error ? error.message : "Failed to load memory"
 ```
 
 **Refactor Suggestion**: Create utility in `/src/lib/error-utils.ts`:
+
 ```typescript
-export const getErrorMessage = (error: unknown, fallback = "An error occurred"): string =>
-  error instanceof Error ? error.message : fallback
+export const getErrorMessage = (
+  error: unknown,
+  fallback = "An error occurred"
+): string => (error instanceof Error ? error.message : fallback)
 ```
 
 **Effort**: Low - Simple utility function
@@ -243,19 +272,25 @@ export const getErrorMessage = (error: unknown, fallback = "An error occurred"):
 #### 7. Skeleton Message Bubbles Duplication
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/skeletons/MessageSkeleton.tsx:10-37`
 - `/Users/peyton/code/ditto/ditto-app/src/components/skeletons/AppSkeleton.tsx:72-86`
 
 **Duplicated Code**:
+
 ```tsx
-{/* User message skeleton - right aligned */}
-<div class="flex justify-end">
+{
+  /* User message skeleton - right aligned */
+}
+;<div class="flex justify-end">
   <div class="max-w-[70%]">
     <div class="h-12 w-48 rounded-2xl bg-muted/40 animate-pulse" />
   </div>
 </div>
-{/* Assistant message skeleton - left aligned */}
-<div class="flex justify-start">
+{
+  /* Assistant message skeleton - left aligned */
+}
+;<div class="flex justify-start">
   <div class="max-w-[70%]">
     <div class="h-24 w-64 rounded-2xl bg-muted/40 animate-pulse" />
   </div>
@@ -281,15 +316,15 @@ export const getErrorMessage = (error: unknown, fallback = "An error occurred"):
 
 ## Summary Statistics
 
-| Pattern | Files Affected | Total Occurrences | Effort |
-|---------|---------------|-------------------|--------|
-| Memory fetching logic | 3 | 3 | Low |
-| Vendor icon utility | 3 | 6 | Low |
-| formatTime utility | 3 | 3 | Low |
-| Skeleton pulse animation | 4 | 67 | Low |
-| Collapsible result card | 1 | 4+ | Medium |
-| Error message pattern | 4 | 4 | Low |
-| Message skeleton bubbles | 2 | 2 | Low |
+| Pattern                  | Files Affected | Total Occurrences | Effort |
+| ------------------------ | -------------- | ----------------- | ------ |
+| Memory fetching logic    | 3              | 3                 | Low    |
+| Vendor icon utility      | 3              | 6                 | Low    |
+| formatTime utility       | 3              | 3                 | Low    |
+| Skeleton pulse animation | 4              | 67                | Low    |
+| Collapsible result card  | 1              | 4+                | Medium |
+| Error message pattern    | 4              | 4                 | Low    |
+| Message skeleton bubbles | 2              | 2                 | Low    |
 
 ---
 

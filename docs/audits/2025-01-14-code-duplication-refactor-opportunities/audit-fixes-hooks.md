@@ -9,15 +9,15 @@
 
 ## Summary Table
 
-| Finding | Files Affected | Estimated LOC Saved | Priority | Complexity |
-|---------|---------------|---------------------|----------|------------|
-| Identical pagination logic | 1 (useServices.tsx) | ~28 lines | High | Low |
-| Duplicated media query pattern | 2 (useReducedMotion.tsx, useMediaQuery.tsx) | ~40 lines | High | Low |
-| Repeated query result wrapper | 4 (useSubjectGraph.ts, useMemoriesSearch.ts) | ~20 lines | Medium | Low |
-| Auto-fetch next page pattern | 1 (useAllServices.tsx) | ~6 lines | Low | Low |
-| Context provider boilerplate | 12+ hooks | ~36 lines | Medium | Low |
-| Query error handling pattern | 8 hooks | ~24 lines | Medium | Low |
-| Cache time constants | 4 hooks | ~8 lines | Low | Low |
+| Finding                        | Files Affected                               | Estimated LOC Saved | Priority | Complexity |
+| ------------------------------ | -------------------------------------------- | ------------------- | -------- | ---------- |
+| Identical pagination logic     | 1 (useServices.tsx)                          | ~28 lines           | High     | Low        |
+| Duplicated media query pattern | 2 (useReducedMotion.tsx, useMediaQuery.tsx)  | ~40 lines           | High     | Low        |
+| Repeated query result wrapper  | 4 (useSubjectGraph.ts, useMemoriesSearch.ts) | ~20 lines           | Medium   | Low        |
+| Auto-fetch next page pattern   | 1 (useAllServices.tsx)                       | ~6 lines            | Low      | Low        |
+| Context provider boilerplate   | 12+ hooks                                    | ~36 lines           | Medium   | Low        |
+| Query error handling pattern   | 8 hooks                                      | ~24 lines           | Medium   | Low        |
+| Cache time constants           | 4 hooks                                      | ~8 lines            | Low      | Low        |
 
 **Total Estimated LOC Saved**: ~162 lines
 **Recommended Workers**: 2
@@ -29,6 +29,7 @@
 **Assigned to**: Worker 1
 **Estimated Time**: 30-45 minutes
 **Files to Create/Modify**:
+
 - Create: `/Users/peyton/code/ditto/ditto-app/src/hooks/utils/queryHelpers.ts`
 - Modify: `/Users/peyton/code/ditto/ditto-app/src/hooks/useServices.tsx`
 - Modify: `/Users/peyton/code/ditto/ditto-app/src/hooks/useAllServices.tsx`
@@ -39,7 +40,10 @@
 
 ```typescript
 import { createMemo } from "solid-js"
-import { CreateInfiniteQueryResult, useInfiniteQuery } from "@tanstack/solid-query"
+import {
+  CreateInfiniteQueryResult,
+  useInfiniteQuery,
+} from "@tanstack/solid-query"
 import { PageParams } from "@/api/services"
 
 /**
@@ -139,6 +143,7 @@ export function useAutoFetchAllPages<TData, TError>(
 **File**: `/Users/peyton/code/ditto/ditto-app/src/hooks/useServices.tsx`
 
 **Current Code (lines 17-76)**:
+
 ```typescript
 function usePromptModelsQuery(userId: () => string | undefined) {
   return useInfiniteQuery(() => ({
@@ -176,6 +181,7 @@ function useImageModelsQuery(userId: () => string | undefined) {
 ```
 
 **Replace with (lines 1-46 should become)**:
+
 ```typescript
 import { createContext, useContext } from "solid-js"
 import { getImageModels, getPromptModels } from "@/api/services"
@@ -210,6 +216,7 @@ function useImageModelsQuery(userId: () => string | undefined) {
 **File**: `/Users/peyton/code/ditto/ditto-app/src/hooks/useAllServices.tsx`
 
 **Current Code (lines 143-154)**:
+
 ```typescript
 // Automatically fetch all pages when more are available
 createMemo(() => {
@@ -226,6 +233,7 @@ createMemo(() => {
 ```
 
 **Replace with**:
+
 ```typescript
 import { useAutoFetchAllPages } from "@/hooks/utils/queryHelpers"
 
@@ -237,6 +245,7 @@ useAutoFetchAllPages(imageModels)
 ```
 
 ### Verification Steps for Work Package 1
+
 1. Run `bun run build` - should compile without errors
 2. Run `bun lint` - should pass linting
 3. Verify services still load in the app (prompt models and image models)
@@ -249,6 +258,7 @@ useAutoFetchAllPages(imageModels)
 **Assigned to**: Worker 2
 **Estimated Time**: 30-45 minutes
 **Files to Create/Modify**:
+
 - Modify: `/Users/peyton/code/ditto/ditto-app/src/hooks/useReducedMotion.tsx`
 - Create: `/Users/peyton/code/ditto/ditto-app/src/hooks/utils/createContextHook.ts`
 - Create: `/Users/peyton/code/ditto/ditto-app/src/constants/cache.ts`
@@ -258,6 +268,7 @@ useAutoFetchAllPages(imageModels)
 **File**: `/Users/peyton/code/ditto/ditto-app/src/hooks/useReducedMotion.tsx`
 
 **Current Code (63 lines)**:
+
 ```typescript
 import { createEffect, createSignal, onCleanup } from "solid-js"
 
@@ -272,6 +283,7 @@ export function useReducedMotion(): () => boolean {
 ```
 
 **Replace entire file with**:
+
 ```typescript
 import { useMediaQuery } from "./useMediaQuery"
 
@@ -351,7 +363,8 @@ export const CACHE_DURATIONS = {
   ONE_DAY: 1000 * 60 * 60 * 24,
 } as const
 
-export type CacheDuration = (typeof CACHE_DURATIONS)[keyof typeof CACHE_DURATIONS]
+export type CacheDuration =
+  (typeof CACHE_DURATIONS)[keyof typeof CACHE_DURATIONS]
 ```
 
 ### Task 2.4: Update Hooks to Use Cache Constants (Example Migration)
@@ -359,11 +372,13 @@ export type CacheDuration = (typeof CACHE_DURATIONS)[keyof typeof CACHE_DURATION
 **File**: `/Users/peyton/code/ditto/ditto-app/src/hooks/useMemoryCount.tsx`
 
 **Current (line 10)**:
+
 ```typescript
 const ONE_HOUR_MS = 1000 * 60 * 60
 ```
 
 **Replace with**:
+
 ```typescript
 import { CACHE_DURATIONS } from "@/constants/cache"
 
@@ -375,11 +390,13 @@ import { CACHE_DURATIONS } from "@/constants/cache"
 **File**: `/Users/peyton/code/ditto/ditto-app/src/hooks/useTopSubjects.ts`
 
 **Current (line 6)**:
+
 ```typescript
 const ONE_HOUR_MS = 1000 * 60 * 60
 ```
 
 **Replace with import and update usages (lines 69-70)**:
+
 ```typescript
 import { CACHE_DURATIONS } from "@/constants/cache"
 
@@ -389,6 +406,7 @@ import { CACHE_DURATIONS } from "@/constants/cache"
 **File**: `/Users/peyton/code/ditto/ditto-app/src/hooks/useMemoriesSearch.ts`
 
 **Current (line 24)**:
+
 ```typescript
 const ONE_HOUR_MS = 1000 * 60 * 60
 ```
@@ -398,6 +416,7 @@ const ONE_HOUR_MS = 1000 * 60 * 60
 **File**: `/Users/peyton/code/ditto/ditto-app/src/hooks/useSubjectGraph.ts`
 
 **Current (line 24)**:
+
 ```typescript
 const TEN_MINUTES_MS = 1000 * 60 * 10
 ```
@@ -405,6 +424,7 @@ const TEN_MINUTES_MS = 1000 * 60 * 10
 **Replace with import and update usages (lines 60-61, 119-120, 176-177)**.
 
 ### Verification Steps for Work Package 2
+
 1. Run `bun run build` - should compile without errors
 2. Run `bun lint` - should pass linting
 3. Test reduced motion preference:
@@ -419,16 +439,21 @@ const TEN_MINUTES_MS = 1000 * 60 * 10
 The following items are lower priority and can be addressed in future work:
 
 ### Query Result Wrapper Pattern
+
 The pattern of wrapping query results with getters is used in 4+ locations. While a utility could be created, the slight variations in each usage (some include refetch, some include additional methods) make a one-size-fits-all solution complex. Consider:
+
 - Creating a `createQueryResultWrapper` utility in a future sprint
 - Applying incrementally to new hooks
 
 **Affected files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useSubjectGraph.ts` (3 instances)
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useMemoriesSearch.ts` (1 instance)
 
 ### Context Provider Pattern Migration
+
 The `createContextHook` utility has been created but not applied to all 12+ hooks. Apply incrementally as hooks are touched for other reasons. Hooks using the pattern:
+
 - useAuth.tsx (line 26-32)
 - useServices.tsx (line 101-107)
 - useModal.tsx (line 212-219)
@@ -443,7 +468,9 @@ The `createContextHook` utility has been created but not applied to all 12+ hook
 - useConversationHistory.tsx (line 756-764)
 
 ### Query Error Handling Pattern
+
 The `unwrapResult` utility has been created. Apply to the following hooks in future updates:
+
 - useServices.tsx (lines 27-29, 57-59)
 - useTopSubjects.ts (lines 55-57)
 - useMemoriesSearch.ts (lines 75-77)

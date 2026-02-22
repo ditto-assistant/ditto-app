@@ -9,11 +9,11 @@
 ## Summary
 
 | Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| Critical | 3 | 4 | ~120 |
-| High | 3 | 4 | ~60 |
-| Medium | 1 | 1 | ~5 |
-| Low | 2 | - | (out of scope) |
+| -------- | -------- | ----- | ---------------- |
+| Critical | 3        | 4     | ~120             |
+| High     | 3        | 4     | ~60              |
+| Medium   | 1        | 1     | ~5               |
+| Low      | 2        | -     | (out of scope)   |
 
 **Total Files**: 7
 **Total Est. LOC**: ~185
@@ -28,6 +28,7 @@
 **Assigned To**: Worker-1
 **Estimated Time**: 2-3 hours
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/lib/firebase.ts` (~30 LOC changes)
 - `/Users/peyton/code/ditto/ditto-app/src/index.jsx` (~15 LOC changes)
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useConversationHistory.tsx` (~40 LOC changes)
@@ -39,9 +40,10 @@
 **Location**: `src/index.jsx:1-2` and `src/lib/firebase.ts:1-10`
 
 **Current Code**:
+
 ```jsx
 // index.jsx
-import "./lib/firebase"  // Blocking import
+import "./lib/firebase" // Blocking import
 import { render } from "solid-js/web"
 ```
 
@@ -56,6 +58,7 @@ export const auth = getAuth(app)
 ```
 
 **Fix**:
+
 ```jsx
 // index.jsx - Remove blocking import, Firebase will initialize lazily
 import { render } from "solid-js/web"
@@ -109,11 +112,12 @@ export const auth = new Proxy({} as Auth, {
       return undefined
     }
     return (authInstance as any)[prop]
-  }
+  },
 })
 ```
 
 **Verification**:
+
 - Check console for "Firebase auth accessed before initialization" warnings
 - Measure time to first paint before/after with Lighthouse
 - Firebase SDK should appear in a separate chunk in build output
@@ -125,6 +129,7 @@ export const auth = new Proxy({} as Auth, {
 **Location**: `src/hooks/useConversationHistory.tsx:105-137`
 
 **Current Code**:
+
 ```typescript
 const query = useInfiniteQuery<ConversationResponse>(() => ({
   queryKey: conversationKeys.list(user()?.uid ?? ""),
@@ -132,12 +137,13 @@ const query = useInfiniteQuery<ConversationResponse>(() => ({
     const tok = await getToken()
     // ... fetches from /api/v2/users/${userId}/conversations
   },
-  enabled: !!user()?.uid,  // Waits for auth!
+  enabled: !!user()?.uid, // Waits for auth!
   staleTime: 5 * 60 * 1000,
 }))
 ```
 
 **Fix**:
+
 ```typescript
 const query = useInfiniteQuery<ConversationResponse>(() => ({
   queryKey: conversationKeys.list(user()?.uid ?? ""),
@@ -172,6 +178,7 @@ const messages = createMemo(() => {
 ```
 
 **Verification**:
+
 - First paint should show cached conversations immediately
 - Network waterfall should show conversation fetch happening in parallel with auth
 - No skeleton should appear if cached data exists
@@ -183,6 +190,7 @@ const messages = createMemo(() => {
 **Assigned To**: Worker-2
 **Estimated Time**: 2-3 hours
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/App.tsx` (~40 LOC changes)
 - `/Users/peyton/code/ditto/ditto-app/src/components/SendMessage.tsx` (~15 LOC changes)
 
@@ -193,6 +201,7 @@ const messages = createMemo(() => {
 **Location**: `src/App.tsx:283-353`
 
 **Current Code**:
+
 ```tsx
 <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
   <AuthProvider>                              // Level 1
@@ -252,9 +261,13 @@ export const IndependentProviders: Component<{
 ```
 
 Then update App.tsx:
+
 ```tsx
 // App.tsx - Flatter provider tree
-<PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
+<PersistQueryClientProvider
+  client={queryClient}
+  persistOptions={persistOptions}
+>
   <IndependentProviders modalRegistry={modalRegistry}>
     <AuthProvider>
       <ConversationProvider>
@@ -275,6 +288,7 @@ Then update App.tsx:
 ```
 
 **Verification**:
+
 - Profile provider initialization time in React DevTools
 - Verify auth-dependent providers still receive auth context
 - No functional changes to provider behavior
@@ -286,17 +300,19 @@ Then update App.tsx:
 **Location**: `src/components/SendMessage.tsx:142-148`
 
 **Current Code**:
+
 ```typescript
 const streamStatusQuery = useQuery(() => ({
   queryKey: ["stream-status", authUser()?.uid],
   queryFn: () => getStreamStatus(authUser()!.uid),
   enabled: !!authUser()?.uid && !isWaitingForResponse(),
   placeholderData: { isStreaming: false },
-  staleTime: 0,  // Always refetch!
+  staleTime: 0, // Always refetch!
 }))
 ```
 
 **Fix**:
+
 ```typescript
 const streamStatusQuery = useQuery(() => ({
   queryKey: ["stream-status", authUser()?.uid],
@@ -321,6 +337,7 @@ onMount(() => {
 ```
 
 **Verification**:
+
 - Network tab should NOT show stream-status request in first 2 seconds
 - Stream status should still work correctly after initial load completes
 
@@ -331,6 +348,7 @@ onMount(() => {
 **Assigned To**: Worker-3
 **Estimated Time**: 1-2 hours
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/index.html` (~40 LOC changes)
 - `/Users/peyton/code/ditto/ditto-app/src/lib/prefetchModals.ts` (~5 LOC changes)
 - `/Users/peyton/code/ditto/ditto-app/src/styles/global.css` (verify only)
@@ -360,17 +378,18 @@ Split into critical and non-critical portions:
 
   // Critical: Error handler reference (actual handler loaded async)
   window.chunkLoadErrorCount = 0
-  window.lazyLoadErrorHandler = function(e) {
+  window.lazyLoadErrorHandler = function (e) {
     window._pendingErrors = window._pendingErrors || []
     window._pendingErrors.push(e)
   }
-  window.addEventListener("error", function(event) {
+  window.addEventListener("error", function (event) {
     if (event.error) window.lazyLoadErrorHandler(event.error)
   })
 </script>
 ```
 
 Create new file `src/lib/errorHandler.ts`:
+
 ```typescript
 // Non-critical error handling - loaded async after main bundle
 export function initErrorHandler() {
@@ -431,6 +450,7 @@ export function checkBrowserCompatibility() {
 ```
 
 Load in App.tsx using requestIdleCallback:
+
 ```typescript
 // App.tsx - Load non-critical handlers after initial paint
 onMount(() => {
@@ -445,6 +465,7 @@ onMount(() => {
 ```
 
 **Verification**:
+
 - HTML parse time should decrease by ~50ms
 - Error handling should still work correctly
 - PWA detection must still work on first paint
@@ -456,6 +477,7 @@ onMount(() => {
 **Location**: `src/styles/global.css:1-5`
 
 **Current Code**:
+
 ```css
 @import "tailwindcss";
 @import "./variables.css";
@@ -466,6 +488,7 @@ onMount(() => {
 
 **Verification**:
 Check Vite build output to confirm these are bundled at build time:
+
 ```bash
 bun run build
 # Check output for CSS bundling
@@ -473,6 +496,7 @@ ls -la dist/assets/*.css
 ```
 
 **Action**: If CSS is being loaded sequentially in production:
+
 - Configure Vite to inline critical CSS
 - Or use `vite-plugin-css-injected-by-js` for better chunking
 
@@ -485,15 +509,17 @@ ls -la dist/assets/*.css
 **Location**: `src/lib/prefetchModals.ts:20-25`
 
 **Current Code**:
+
 ```typescript
 if ("requestIdleCallback" in window) {
   requestIdleCallback(prefetch)
 } else {
-  setTimeout(prefetch, 100)  // Only 100ms fallback
+  setTimeout(prefetch, 100) // Only 100ms fallback
 }
 ```
 
 **Fix**:
+
 ```typescript
 if ("requestIdleCallback" in window) {
   requestIdleCallback(prefetch)
@@ -505,6 +531,7 @@ if ("requestIdleCallback" in window) {
 ```
 
 **Verification**:
+
 - Test on Safari (iOS and macOS)
 - Modal chunks should not appear in network waterfall during critical path
 - Modals should still load quickly when user clicks to open them
@@ -522,6 +549,7 @@ graph TD
 ```
 
 **Order of Operations**:
+
 1. Package 1.1 (Firebase) must be completed first - other fixes depend on auth pattern
 2. Package 2.1 (Providers) can proceed in parallel with Package 3
 3. Package 1.2 (Conversation Query) should follow Package 1.1
@@ -532,14 +560,14 @@ graph TD
 
 ## Risk Assessment
 
-| Fix | Risk Level | Mitigation |
-|-----|------------|------------|
-| Firebase Lazy Init | HIGH | Test auth flow thoroughly, check for race conditions |
-| Provider Tree | LOW | Pure refactoring, no logic changes |
-| Conversation Query | MEDIUM | Test cached vs fresh data scenarios |
-| Stream Status Query | LOW | Non-critical feature, graceful degradation |
-| Inline Script | MEDIUM | Error handling must still work |
-| prefetchModals | LOW | Only affects Safari users, non-critical timing |
+| Fix                 | Risk Level | Mitigation                                           |
+| ------------------- | ---------- | ---------------------------------------------------- |
+| Firebase Lazy Init  | HIGH       | Test auth flow thoroughly, check for race conditions |
+| Provider Tree       | LOW        | Pure refactoring, no logic changes                   |
+| Conversation Query  | MEDIUM     | Test cached vs fresh data scenarios                  |
+| Stream Status Query | LOW        | Non-critical feature, graceful degradation           |
+| Inline Script       | MEDIUM     | Error handling must still work                       |
+| prefetchModals      | LOW        | Only affects Safari users, non-critical timing       |
 
 ---
 
@@ -557,11 +585,13 @@ The following findings are documented but NOT included in this fix plan:
 ## Verification Checklist
 
 ### Pre-Implementation
+
 - [ ] Create performance baseline with Lighthouse
 - [ ] Record network waterfall with Chrome DevTools
 - [ ] Document current Time to Interactive (TTI)
 
 ### Post-Implementation
+
 - [ ] All critical fixes implemented
 - [ ] All high fixes implemented
 - [ ] Tests pass: `bun run lint`
@@ -572,6 +602,7 @@ The following findings are documented but NOT included in this fix plan:
 - [ ] Stream status detection works after initial load
 
 ### Performance Verification
+
 - [ ] Firebase SDK appears in separate chunk
 - [ ] First paint occurs before auth resolves
 - [ ] Cached conversations show immediately
@@ -614,19 +645,20 @@ _"Every millisecond counts. These fixes target the critical path - the differenc
 
 ### Finding Status
 
-| Finding | Severity | Status | Notes |
-|---------|----------|--------|-------|
-| #1: Firebase SDK Loaded Synchronously | 🔴 Critical | ⏸️ Deferred | Intentionally not implemented - HIGH RISK, requires thorough auth flow testing |
-| #2: Provider Nesting Waterfall | 🔴 Critical | ⏸️ Deferred | Intentionally not implemented - requires architectural review |
-| #3: Conversation History Blocks First Paint | 🔴 Critical | ✅ Fixed | Verified: `placeholderData: (previousData) => previousData`, `refetchOnMount: false`, `refetchOnWindowFocus: false` at lines 139-141 |
-| #4: SendMessage Stream Status Query | 🟠 High | ✅ Fixed | Verified: `isInitialLoad` signal at line 142, deferred with 2s timer at lines 143-146, `staleTime: 5000` at line 157, `refetchOnMount: false` at line 158 |
-| #5: Large Inline Script in index.html | 🟠 High | ⏸️ Deferred | Intentionally not implemented - MEDIUM risk, error handling must still work |
-| #6: CSS Import Chain | 🟠 High | ℹ️ Verified | Vite handles bundling - no changes needed |
-| #7: prefetchModals Safari Fallback | 🟡 Medium | ✅ Fixed | Verified: Safari fallback changed from 100ms to 1500ms at line 24, with explanatory comment |
+| Finding                                     | Severity    | Status      | Notes                                                                                                                                                     |
+| ------------------------------------------- | ----------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #1: Firebase SDK Loaded Synchronously       | 🔴 Critical | ⏸️ Deferred | Intentionally not implemented - HIGH RISK, requires thorough auth flow testing                                                                            |
+| #2: Provider Nesting Waterfall              | 🔴 Critical | ⏸️ Deferred | Intentionally not implemented - requires architectural review                                                                                             |
+| #3: Conversation History Blocks First Paint | 🔴 Critical | ✅ Fixed    | Verified: `placeholderData: (previousData) => previousData`, `refetchOnMount: false`, `refetchOnWindowFocus: false` at lines 139-141                      |
+| #4: SendMessage Stream Status Query         | 🟠 High     | ✅ Fixed    | Verified: `isInitialLoad` signal at line 142, deferred with 2s timer at lines 143-146, `staleTime: 5000` at line 157, `refetchOnMount: false` at line 158 |
+| #5: Large Inline Script in index.html       | 🟠 High     | ⏸️ Deferred | Intentionally not implemented - MEDIUM risk, error handling must still work                                                                               |
+| #6: CSS Import Chain                        | 🟠 High     | ℹ️ Verified | Vite handles bundling - no changes needed                                                                                                                 |
+| #7: prefetchModals Safari Fallback          | 🟡 Medium   | ✅ Fixed    | Verified: Safari fallback changed from 100ms to 1500ms at line 24, with explanatory comment                                                               |
 
 ### Verification Details
 
 #### Finding #3: Conversation History Query Optimization
+
 **File**: `/Users/peyton/code/ditto/ditto-app/src/hooks/useConversationHistory.tsx`
 **Lines**: 138-142
 
@@ -640,6 +672,7 @@ refetchOnWindowFocus: false,
 **Assessment**: All three recommended options implemented. Cached conversation data will now display immediately on mount without triggering a refetch, allowing for instant first paint when persisted data exists.
 
 #### Finding #4: SendMessage Stream Status Query Deferral
+
 **File**: `/Users/peyton/code/ditto/ditto-app/src/components/SendMessage.tsx`
 **Lines**: 140-159
 
@@ -660,12 +693,14 @@ refetchOnMount: false,
 ```
 
 **Assessment**: All four recommended changes implemented:
+
 1. ✅ `isInitialLoad` signal created
 2. ✅ Query deferred by 2 seconds via `enabled` condition
 3. ✅ `staleTime: 5000` added (was `staleTime: 0`)
 4. ✅ `refetchOnMount: false` added
 
 #### Finding #7: prefetchModals Safari Fallback
+
 **File**: `/Users/peyton/code/ditto/ditto-app/src/lib/prefetchModals.ts`
 **Lines**: 20-25
 
@@ -682,10 +717,10 @@ if ("requestIdleCallback" in window) {
 
 ### Verification Tests Run
 
-| Test | Result | Output |
-|------|--------|--------|
-| Lint: `bun lint` | ✅ PASS | `Checked 268 files in 35ms. No fixes applied.` |
-| Build: `bun run build` | ✅ PASS | `✓ built in 5.63s` - 73 precache entries |
+| Test                   | Result  | Output                                         |
+| ---------------------- | ------- | ---------------------------------------------- |
+| Lint: `bun lint`       | ✅ PASS | `Checked 268 files in 35ms. No fixes applied.` |
+| Build: `bun run build` | ✅ PASS | `✓ built in 5.63s` - 73 precache entries       |
 
 ### Remaining Items (Intentionally Deferred)
 
@@ -716,17 +751,18 @@ The following items were intentionally NOT implemented due to risk assessment:
 ### Regressions Detected
 
 None detected. All existing functionality preserved:
+
 - Query caching behavior unchanged (staleTime preserved at 5 minutes for conversation history)
 - Stream status detection still works after initial 2-second delay
 - Modal prefetching still functional, just delayed on Safari
 
 ### Performance Impact Summary
 
-| Optimization | Estimated Savings |
-|--------------|-------------------|
-| Conversation query non-blocking | 200-500ms (no skeleton during auth) |
-| Stream status query deferral | 50-150ms (removed from initial waterfall) |
-| Safari modal prefetch delay | Prevents resource contention during critical path |
+| Optimization                    | Estimated Savings                                 |
+| ------------------------------- | ------------------------------------------------- |
+| Conversation query non-blocking | 200-500ms (no skeleton during auth)               |
+| Stream status query deferral    | 50-150ms (removed from initial waterfall)         |
+| Safari modal prefetch delay     | Prevents resource contention during critical path |
 
 **Total estimated improvement**: 250-650ms on initial load (excluding deferred Firebase changes which could add another 200-500ms)
 

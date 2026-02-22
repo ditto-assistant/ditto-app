@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 80,
+  "tabWidth": 2,
+  "useTabs": false,
+  "semi": false,
+  "singleQuote": false,
+  "trailingComma": "es5",
+  "arrowParens": "always",
+  "ignorePatterns": [
+    "**/functions/**",
+    "**/websocket-server/**",
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/dev-dist/**",
+    "**/build/**",
+    "**/coverage/**"
+  ]
+}

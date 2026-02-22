@@ -48,11 +48,13 @@ The work involved consolidating duplicate API calls, removing blocking Suspense 
 ### Authentication Token Resource Refactor
 
 The `useAuthToken` hook was creating a new `createResource` on every call, leading to:
+
 - Multiple resource instances fetching the same token
 - No deduplication across callers
 - Potential Suspense triggers due to missing `initialValue`
 
 **Solution**: Lifted the token resource into `AuthProvider` context:
+
 - Single resource instance for the entire app
 - Added `initialValue: undefined` to prevent Suspense during loading
 - Simplified `useAuthToken()` to just read from context
@@ -111,11 +113,11 @@ The `useAuthToken` hook was creating a new `createResource` on every call, leadi
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
+| Decision                                  | Rationale                                                                                                                                                |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Lift token to AuthProvider vs Solid Query | Firebase's `getIdToken()` already handles caching/refresh internally, so adding another query layer was unnecessary. Auth token belongs with auth logic. |
-| Use `initialValue: undefined` | This is the correct SolidJS pattern to prevent Suspense while still allowing the resource to load data reactively. |
-| Keep `getToken` async function | Preserved for backwards compatibility with code that needs to get a fresh token on-demand. |
+| Use `initialValue: undefined`             | This is the correct SolidJS pattern to prevent Suspense while still allowing the resource to load data reactively.                                       |
+| Keep `getToken` async function            | Preserved for backwards compatibility with code that needs to get a fresh token on-demand.                                                               |
 
 [back to top](#table-of-contents)
 
@@ -132,6 +134,7 @@ The `useAuthToken` hook was creating a new `createResource` on every call, leadi
 ### Network Request Verification
 
 After fix, hard refresh showed:
+
 - `kg/subjects/top?limit=15` - **1 call** (was 3)
 - `prompt/status` - 1 call (non-blocking)
 - `memories/search-with-details` - 1 call
@@ -139,12 +142,12 @@ After fix, hard refresh showed:
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 (prev session) | Subjects consolidation | Created useTopSubjects hook | 3 → 1 API calls |
-| 2 (prev session) | Suspense removal | Removed sidebar Suspense boundary | Faster render |
-| 3 (prev session) | prompt/status | Added placeholderData | Non-blocking |
-| 4 (this session) | useAuthToken | Lifted to AuthProvider | Single instance |
+| Iteration        | Focus                  | Changes                           | Result          |
+| ---------------- | ---------------------- | --------------------------------- | --------------- |
+| 1 (prev session) | Subjects consolidation | Created useTopSubjects hook       | 3 → 1 API calls |
+| 2 (prev session) | Suspense removal       | Removed sidebar Suspense boundary | Faster render   |
+| 3 (prev session) | prompt/status          | Added placeholderData             | Non-blocking    |
+| 4 (this session) | useAuthToken           | Lifted to AuthProvider            | Single instance |
 
 [back to top](#table-of-contents)
 

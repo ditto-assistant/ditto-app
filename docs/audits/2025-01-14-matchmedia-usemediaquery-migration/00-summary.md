@@ -9,8 +9,8 @@
 
 ## Audit Team
 
-| Auditor | Specialty | Status | Findings |
-|---------|-----------|--------|----------|
+| Auditor  | Specialty     | Status          | Findings          |
+| -------- | ------------- | --------------- | ----------------- |
 | 🔍 Scout | Pattern Usage | ⚠️ Issues Found | 2 critical, 1 low |
 
 ---
@@ -25,12 +25,12 @@ Searched the entire `ditto-app/src` codebase and found **6 instances** of `windo
 
 ## Finding Summary
 
-| Severity | Count | Primary Source |
-|----------|-------|----------------|
-| 🔴 Critical | 2 | Scout |
-| 🟡 Medium | 0 | - |
-| 🟢 Low | 1 | Scout |
-| ⚪ Info | 3 | Scout |
+| Severity    | Count | Primary Source |
+| ----------- | ----- | -------------- |
+| 🔴 Critical | 2     | Scout          |
+| 🟡 Medium   | 0     | -              |
+| 🟢 Low      | 1     | Scout          |
+| ⚪ Info     | 3     | Scout          |
 
 ---
 
@@ -47,10 +47,12 @@ Searched the entire `ditto-app/src` codebase and found **6 instances** of `windo
 ## Consolidated Recommendations
 
 ### Immediate Actions (Critical)
+
 1. [ ] Migrate `MemoriesNetworkGraph.tsx` to use `useMediaQuery("(max-width: 768px)")` - _via Scout_
 2. [ ] Fix `useMemoryNetwork.tsx` - either migrate to reactive pattern or correct the misleading comment - _via Scout_
 
 ### No Action Required
+
 - `platform.ts` - One-time PWA detection, correctly cached
 - `useMediaQuery.tsx` - This IS the hook implementation
 - `useMediaQuery.test.tsx` - Test infrastructure

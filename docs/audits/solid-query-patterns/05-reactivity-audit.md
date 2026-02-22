@@ -1,6 +1,6 @@
 # Reactivity Audit - Signal Singh
 
-*Namaste, fellow developers. I am Signal Singh, and I have walked through your codebase with the careful eye of one who understands the sacred dance of signals and accessors. SolidJS reactivity is a beautiful thing when honored properly, but like a delicate instrument, it requires mindful handling.*
+_Namaste, fellow developers. I am Signal Singh, and I have walked through your codebase with the careful eye of one who understands the sacred dance of signals and accessors. SolidJS reactivity is a beautiful thing when honored properly, but like a delicate instrument, it requires mindful handling._
 
 ## Summary
 
@@ -33,10 +33,13 @@ return {
 **The Pain:** When `currentVersion()` is called at return time, it captures the current value and loses reactivity. Any component consuming this will never see updates.
 
 **The Fix:**
+
 ```tsx
 return {
   openWhatsNew,
-  get currentVersion() { return currentVersion() }, // Preserve reactivity
+  get currentVersion() {
+    return currentVersion()
+  }, // Preserve reactivity
 }
 // Or use an accessor pattern:
 // currentVersion: () => currentVersion()
@@ -93,7 +96,7 @@ setTheme: (newTheme: Theme) => {
 
 ```tsx
 const lastSyncStatus = createMemo((): LastSyncStatus | null => {
-  const lastSyncData = lastSyncQuery.data  // Accessing inside createMemo - GOOD!
+  const lastSyncData = lastSyncQuery.data // Accessing inside createMemo - GOOD!
   const jobStatusData = jobStatusQuery.data // Accessing inside createMemo - GOOD!
   // ...
 })
@@ -173,6 +176,7 @@ return {
 ```
 
 **Files using this pattern:**
+
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useSubjectGraph.ts`
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useMemoriesSearch.ts`
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useTermsOfService.ts`
@@ -211,8 +215,8 @@ export function useLLMModelDetails(modelId: Accessor<Model | undefined>) {
 
 // From useTopSubjectsMemories in useMemoriesSearch.ts
 export function useTopSubjectsMemories(
-  subjectsAccessor: () => SubjectForMemories[],  // Accessor pattern!
-  fallbackPromptAccessor: () => string | undefined  // Accessor pattern!
+  subjectsAccessor: () => SubjectForMemories[], // Accessor pattern!
+  fallbackPromptAccessor: () => string | undefined // Accessor pattern!
 )
 ```
 
@@ -254,6 +258,7 @@ const contextValue: MemoryCountContextValue = {
 ### The Sacred Rule of SolidJS Reactivity
 
 In SolidJS, reactivity only works within **reactive contexts**:
+
 - JSX expressions (`{query.data}`)
 - `createMemo()` bodies
 - `createEffect()` bodies
@@ -318,6 +323,6 @@ function useMyData() {
 
 ---
 
-*May your signals flow freely and your accessors never go stale. The path of fine-grained reactivity is rewarding for those who walk it mindfully.*
+_May your signals flow freely and your accessors never go stale. The path of fine-grained reactivity is rewarding for those who walk it mindfully._
 
-*- Signal Singh*
+_- Signal Singh_

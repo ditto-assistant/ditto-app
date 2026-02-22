@@ -35,6 +35,7 @@ The Ditto SolidJS codebase **demonstrates excellent adherence to conditional ren
 The codebase consistently uses `<Show>` for conditional rendering.
 
 **Example from ChatFeed.tsx:**
+
 ```typescript
 <Show when={message.input && message.input.length > 0}>
   <ChatMessage
@@ -46,6 +47,7 @@ The codebase consistently uses `<Show>` for conditional rendering.
 ```
 
 **Example from CheckoutForm.tsx (nested Show):**
+
 ```typescript
 <Show when={!isLoading()} fallback={<Loading />}>
   <Show when={error()}>
@@ -60,6 +62,7 @@ The codebase consistently uses `<Show>` for conditional rendering.
 ### 2. Switch/Match for Discriminated Unions - EXCELLENT
 
 **Example from VersionTemplate.tsx:**
+
 ```typescript
 <Switch>
   <Match when={status() === "loading"}>
@@ -79,6 +82,7 @@ The codebase consistently uses `<Show>` for conditional rendering.
 ### 3. LazyShow Pattern Implementation - EXCELLENT
 
 **Example from App.tsx:**
+
 ```typescript
 // Custom LazyShow pattern for lazy-loaded components
 <Show when={isReady()}>
@@ -99,6 +103,7 @@ The codebase consistently uses `<Show>` for conditional rendering.
 All hooks (`createSignal`, `createEffect`, `createResource`) are called at the top level of components.
 
 **Correct pattern observed:**
+
 ```typescript
 function UserProfile(props) {
   // Hooks always at top level
@@ -129,6 +134,7 @@ function UserProfile(props) {
 When Suspense is used, it wraps `lazy()` components appropriately without problematic nesting with Show.
 
 **Example from App.tsx (router configuration):**
+
 ```typescript
 const Home = lazy(() => import("./screens/Home"))
 const Settings = lazy(() => import("./screens/Settings"))
@@ -146,18 +152,23 @@ const Settings = lazy(() => import("./screens/Settings"))
 ## Architecture Observations
 
 ### 1. LazyShow Pattern
+
 The team implemented a custom `LazyShow` component that properly combines `createResource` with `Show` for async chunk loading with skeletons.
 
 ### 2. Modal System
+
 Uses a registry-based approach with proper lazy loading through `LazyModal` wrapper.
 
 ### 3. Context Providers
+
 All context providers properly structure state and avoid reactive pitfalls.
 
 ### 4. Custom Hooks
+
 Hooks like `useAuth`, `useConversationHistory`, `useModal` follow SolidJS patterns correctly.
 
 ### 5. Scroll Management
+
 ChatFeed demonstrates sophisticated scroll behavior using refs and signals without violating reactivity rules.
 
 ---

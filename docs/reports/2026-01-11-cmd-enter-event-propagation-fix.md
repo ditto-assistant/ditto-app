@@ -55,27 +55,30 @@ Fixed multiple related issues in the Memory Subjects sidebar:
 ### ComposeModal.tsx - Primary Fix
 
 The global window listener was modified to:
+
 1. Only register when `isOpen()` is true (using SolidJS reactive effect)
 2. Check `document.activeElement === textAreaRef` before triggering submit
 
 **Before:**
+
 ```typescript
 createEffect(() => {
   const handleKeyDown = (e: KeyboardEvent) => {
     if (!isMobile && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault()
       if (message().trim()) {
-        handleSubmit()  // Fires even when modal is closed!
+        handleSubmit() // Fires even when modal is closed!
         closeComposeModal()
       }
     }
   }
-  window.addEventListener("keydown", handleKeyDown)  // Always listening!
+  window.addEventListener("keydown", handleKeyDown) // Always listening!
   onCleanup(() => window.removeEventListener("keydown", handleKeyDown))
 })
 ```
 
 **After:**
+
 ```typescript
 createEffect(() => {
   if (!isOpen()) return // Only listen when modal is open
@@ -123,6 +126,7 @@ const updateSubjectLocally = (updatedSubject: Subject) => {
 ```
 
 Save functions now use the API response:
+
 ```typescript
 if (result.ok) {
   toast.success("Subject renamed successfully!")
@@ -148,21 +152,18 @@ const updateSubjectInCache = (
   const uid = user()?.uid
   if (!uid) return
 
-  queryClient.setQueryData(
-    ["top-subjects", uid],
-    (oldData) => {
-      if (!oldData) return oldData
-      return {
-        ...oldData,
-        pages: oldData.pages.map((page) => ({
-          ...page,
-          results: page.results.map((subject) =>
-            subject.id === subjectId ? { ...subject, ...updates } : subject
-          ),
-        })),
-      }
+  queryClient.setQueryData(["top-subjects", uid], (oldData) => {
+    if (!oldData) return oldData
+    return {
+      ...oldData,
+      pages: oldData.pages.map((page) => ({
+        ...page,
+        results: page.results.map((subject) =>
+          subject.id === subjectId ? { ...subject, ...updates } : subject
+        ),
+      })),
     }
-  )
+  })
 }
 ```
 
@@ -173,6 +174,7 @@ This handles the nested pages structure of an infinite query, updating the corre
 Changed the query key from using subject **texts** (which change on rename) to subject **IDs** (which are stable):
 
 **Before:**
+
 ```typescript
 topSubjectsMemories: (
   userID: string,
@@ -189,6 +191,7 @@ topSubjectsMemories: (
 ```
 
 **After:**
+
 ```typescript
 // Use subject IDs for cache key stability (IDs don't change when subjects are renamed)
 topSubjectsMemories: (
@@ -206,6 +209,7 @@ topSubjectsMemories: (
 ```
 
 The hook signature changed to accept subjects with both ID and text:
+
 ```typescript
 interface SubjectForMemories {
   id: string
@@ -299,18 +303,18 @@ const topSubjectsResult = useTopSubjectsMemories(
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Gate listener on `isOpen()` | Prevents the listener from firing when the modal is closed, which is the primary source of the bug |
-| Add `activeElement` check | Extra safety to ensure the shortcut only fires when focus is explicitly on the modal's textarea |
-| Add `stopPropagation()` to sidebar handlers | Defense-in-depth pattern prevents events from bubbling to any other listeners |
-| Also add `preventDefault()` to sidebar handlers | Ensures default browser behavior doesn't interfere with custom handling |
-| Use `setQueryData` instead of `refetch()` | Instant UI updates without extra network requests; better UX and performance |
-| Add `updateSubjectInCache` to hook | Encapsulates cache update logic, keeps query key management centralized |
-| Update search results signal too | Ensures UI consistency when editing subjects while in search mode |
-| Use API response for cache updates | Ensures data consistency - the API returns the authoritative updated subject |
-| Use subject IDs for query key | IDs are stable (never change), so renaming doesn't invalidate cache |
-| Keep texts for API call | The search API needs the actual text to search, not the IDs |
+| Decision                                        | Rationale                                                                                          |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Gate listener on `isOpen()`                     | Prevents the listener from firing when the modal is closed, which is the primary source of the bug |
+| Add `activeElement` check                       | Extra safety to ensure the shortcut only fires when focus is explicitly on the modal's textarea    |
+| Add `stopPropagation()` to sidebar handlers     | Defense-in-depth pattern prevents events from bubbling to any other listeners                      |
+| Also add `preventDefault()` to sidebar handlers | Ensures default browser behavior doesn't interfere with custom handling                            |
+| Use `setQueryData` instead of `refetch()`       | Instant UI updates without extra network requests; better UX and performance                       |
+| Add `updateSubjectInCache` to hook              | Encapsulates cache update logic, keeps query key management centralized                            |
+| Update search results signal too                | Ensures UI consistency when editing subjects while in search mode                                  |
+| Use API response for cache updates              | Ensures data consistency - the API returns the authoritative updated subject                       |
+| Use subject IDs for query key                   | IDs are stable (never change), so renaming doesn't invalidate cache                                |
+| Keep texts for API call                         | The search API needs the actual text to search, not the IDs                                        |
 
 [back to top](#table-of-contents)
 
@@ -368,12 +372,12 @@ Manual verification checklist:
 
 ### Iteration Cycles
 
-| Iteration | Focus                  | Changes             | Result    |
-| --------- | ---------------------- | ------------------- | --------- |
-| 1         | Event propagation fix | Gated ComposeModal listener on `isOpen()` and `activeElement`, added `stopPropagation()` to sidebar handlers | Event leak fixed ✅ |
-| 2         | Cache optimization | Added `updateSubjectInCache` to hook, replaced `refetch()` with `setQueryData` | Instant UI updates ✅ |
-| 3         | Search results update | Added `updateSubjectLocally` helper to update both cache and search results signal | Search mode editing fixed ✅ |
-| 4         | Query key stability | Changed `topSubjectsMemories` key to use IDs instead of texts | 5-second refetch eliminated ✅ |
+| Iteration | Focus                 | Changes                                                                                                      | Result                         |
+| --------- | --------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| 1         | Event propagation fix | Gated ComposeModal listener on `isOpen()` and `activeElement`, added `stopPropagation()` to sidebar handlers | Event leak fixed ✅            |
+| 2         | Cache optimization    | Added `updateSubjectInCache` to hook, replaced `refetch()` with `setQueryData`                               | Instant UI updates ✅          |
+| 3         | Search results update | Added `updateSubjectLocally` helper to update both cache and search results signal                           | Search mode editing fixed ✅   |
+| 4         | Query key stability   | Changed `topSubjectsMemories` key to use IDs instead of texts                                                | 5-second refetch eliminated ✅ |
 
 ### Linting & Type Check Results
 

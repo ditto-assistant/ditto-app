@@ -78,12 +78,14 @@ themeColorMeta.setAttribute(
 ### PWA Manifest (`vite.config.ts`)
 
 Updated manifest configuration:
+
 - Changed `theme_color` from `#000000` to `#121212` (matches dark mode)
 - Added `background_color: "#ffffff"` for PWA splash screen consistency
 
 ### SendMessage Component Structure
 
 Restructured the component to use a wrapper div pattern:
+
 - Outer div: Contains gradient background (extends to screen edge)
 - Inner div: Contains safe area padding (pushes content above home indicator)
 
@@ -129,14 +131,14 @@ Restructured the component to use a wrapper div pattern:
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Use `#ffffff` for light mode theme-color | Matches the gradient's base color (`rgba(255, 255, 255, 1)`) rather than an arbitrary off-white |
-| Keep `#121212` for dark mode | Already working correctly; maintains consistency |
-| Add `background-attachment: fixed` | Keeps background stationary relative to viewport, ensuring coverage of safe area during scroll |
-| Use `min-height: calc(100% + env(safe-area-inset-top))` | Established technique from iOS PWA best practices to extend background into safe area |
-| Add `background_color` to manifest | Ensures PWA splash screen uses consistent colors; affects fresh installs |
-| Keep SendMessage restructuring | Though not the primary fix, the wrapper pattern is cleaner and may help in edge cases |
+| Decision                                                | Rationale                                                                                       |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Use `#ffffff` for light mode theme-color                | Matches the gradient's base color (`rgba(255, 255, 255, 1)`) rather than an arbitrary off-white |
+| Keep `#121212` for dark mode                            | Already working correctly; maintains consistency                                                |
+| Add `background-attachment: fixed`                      | Keeps background stationary relative to viewport, ensuring coverage of safe area during scroll  |
+| Use `min-height: calc(100% + env(safe-area-inset-top))` | Established technique from iOS PWA best practices to extend background into safe area           |
+| Add `background_color` to manifest                      | Ensures PWA splash screen uses consistent colors; affects fresh installs                        |
+| Keep SendMessage restructuring                          | Though not the primary fix, the wrapper pattern is cleaner and may help in edge cases           |
 
 [back to top](#table-of-contents)
 
@@ -158,11 +160,11 @@ Restructured the component to use a wrapper div pattern:
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Component-level fix | Restructured SendMessage.tsx wrapper/padding | Did not fix - safe area controlled by OS |
-| 2 | Research | Web search for iOS PWA safe area control | Identified root cause and solution approach |
-| 3 | Document-level fix | CSS min-height + background-attachment, theme-color, manifest | ✅ Fixed - verified on device |
+| Iteration | Focus               | Changes                                                       | Result                                      |
+| --------- | ------------------- | ------------------------------------------------------------- | ------------------------------------------- |
+| 1         | Component-level fix | Restructured SendMessage.tsx wrapper/padding                  | Did not fix - safe area controlled by OS    |
+| 2         | Research            | Web search for iOS PWA safe area control                      | Identified root cause and solution approach |
+| 3         | Document-level fix  | CSS min-height + background-attachment, theme-color, manifest | ✅ Fixed - verified on device               |
 
 ### Testing Coverage
 

@@ -11,9 +11,7 @@ export function prefetchModals() {
     import("@/components/modals/ImageViewer")
     // Prefetch content component for MemoriesDashboard (uses LazyModal pattern)
     import("@/components/modals/MemoriesDashboard/MemoriesDashboardContent")
-    import(
-      "@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay"
-    )
+    import("@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay")
   }
 
   if ("requestIdleCallback" in window) {

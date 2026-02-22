@@ -9,7 +9,6 @@ tags:
   - scroll
 
 ---
-
 - launchApp:
     appId: com.apple.mobilesafari
 

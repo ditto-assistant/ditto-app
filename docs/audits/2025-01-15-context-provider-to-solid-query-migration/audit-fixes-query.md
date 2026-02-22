@@ -9,9 +9,9 @@
 ## Summary
 
 | Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| HIGH | 3 | 8 | ~180 |
-| MEDIUM | 2 | 3 | ~80 |
+| -------- | -------- | ----- | ---------------- |
+| HIGH     | 3        | 8     | ~180             |
+| MEDIUM   | 2        | 3     | ~80              |
 
 **Total Files**: 11 unique files
 **Total Est. LOC**: ~260
@@ -26,6 +26,7 @@
 **Assigned To**: Worker-1
 **Estimated Time**: 2-3 hours
 **Files**:
+
 - `src/hooks/useServices.tsx` (~20 LOC changes)
 - `src/hooks/useAllServices.tsx` (~15 LOC changes)
 - `src/hooks/useMemoryCount.tsx` (~30 LOC changes)
@@ -46,6 +47,7 @@
 **Location**: `src/hooks/useServices.tsx` (lines 1-47)
 
 **Current Code**:
+
 ```typescript
 // src/hooks/useServices.tsx
 function usePromptModelsQuery(userId: () => string | undefined) {
@@ -77,6 +79,7 @@ export function useServices() {
 ```
 
 **Fix**:
+
 ```typescript
 // src/hooks/useServices.tsx - Export hook directly, delete provider
 import { getPromptModels } from "@/api/services"
@@ -90,7 +93,11 @@ import { createPaginatedQuery } from "@/hooks/utils/queryHelpers"
  */
 export function usePromptModelsQuery() {
   const { user } = useAuth()
-  return createPaginatedQuery("promptModels", getPromptModels, () => user()?.uid)
+  return createPaginatedQuery(
+    "promptModels",
+    getPromptModels,
+    () => user()?.uid
+  )
 }
 
 // Re-export type for consumers
@@ -102,6 +109,7 @@ export type PromptModelsQuery = ReturnType<typeof usePromptModelsQuery>
 **Consumer Updates Required**:
 
 **File**: `src/hooks/useAllServices.tsx` (line 77)
+
 ```typescript
 // Before
 import { useServices } from "./useServices"
@@ -113,6 +121,7 @@ const promptModels = usePromptModelsQuery()
 ```
 
 **File**: `src/App.tsx` (lines 38, 301, 357)
+
 ```typescript
 // Before
 import { ServicesProvider } from "@/hooks/useServices"
@@ -127,6 +136,7 @@ import { ServicesProvider } from "@/hooks/useServices"
 ```
 
 **Verification**:
+
 1. Run `bun run build` - should compile without errors
 2. Open ModelSwitchModal - models should load
 3. Check Network tab - query should only fire when modal opens, not on app startup
@@ -142,6 +152,7 @@ import { ServicesProvider } from "@/hooks/useServices"
 **Location**: `src/hooks/useMemoryCount.tsx` (lines 1-95)
 
 **Current Code**:
+
 ```typescript
 const MemoryCountContext = createContext<MemoryCountContextValue | undefined>(undefined)
 
@@ -193,11 +204,15 @@ export function MemoryCountProvider(props: MemoryCountProviderProps) {
 ```
 
 **Fix**:
+
 ```typescript
 // src/hooks/useMemoryCount.tsx - Convert to hook
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createEffect, onCleanup } from "solid-js"
-import { ConversationCountResponse, getConversationCount } from "@/api/userContent"
+import {
+  ConversationCountResponse,
+  getConversationCount,
+} from "@/api/userContent"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { useAuth } from "./useAuth"
 
@@ -261,7 +276,9 @@ export function useMemoryCount(): MemoryCountData {
       return query.error?.message ?? null
     },
     refetch: () =>
-      queryClient.invalidateQueries({ queryKey: ["memory-count", user()?.uid] }),
+      queryClient.invalidateQueries({
+        queryKey: ["memory-count", user()?.uid],
+      }),
   }
 }
 
@@ -273,6 +290,7 @@ export const createMemoryCount = useMemoryCount
 **Consumer Updates Required**:
 
 **File**: `src/components/modals/MemoriesDashboard/MemoriesDashboardContent.tsx` (lines 22, 47)
+
 ```typescript
 // Before
 import { createMemoryCount } from "@/hooks/useMemoryCount"
@@ -284,6 +302,7 @@ const { count: totalMemoryCount } = useMemoryCount()
 ```
 
 **File**: `src/components/modals/MemoriesDashboard/SubjectsManagementView.tsx` (lines 31, 66)
+
 ```typescript
 // Before
 import { createMemoryCount } from "@/hooks/useMemoryCount"
@@ -295,6 +314,7 @@ const { count: totalMemoryCount } = useMemoryCount()
 ```
 
 **File**: `src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx` (lines 44, 72-73)
+
 ```typescript
 // Before
 import { createMemoryCount } from "@/hooks/useMemoryCount"
@@ -306,6 +326,7 @@ const { count: messageCount, loading: memoryCountLoading } = useMemoryCount()
 ```
 
 **File**: `src/App.tsx` (lines 28, 293, 365)
+
 ```typescript
 // Before
 import { MemoryCountProvider } from "@/hooks/useMemoryCount"
@@ -320,6 +341,7 @@ import { MemoryCountProvider } from "@/hooks/useMemoryCount"
 ```
 
 **Verification**:
+
 1. Run `bun run build` - should compile without errors
 2. Open Memories Dashboard - count should display
 3. Check Network tab - `memory-count` query should only fire when dashboard opens
@@ -332,6 +354,7 @@ import { MemoryCountProvider } from "@/hooks/useMemoryCount"
 **Assigned To**: Worker-2
 **Estimated Time**: 1.5-2 hours
 **Files**:
+
 - `src/hooks/usePromptStorage.tsx` (~25 LOC changes)
 - `src/contexts/ComposeContext.tsx` (~10 LOC changes)
 - `src/App.tsx` (~5 LOC changes - remove provider)
@@ -348,6 +371,7 @@ import { MemoryCountProvider } from "@/hooks/useMemoryCount"
 **Location**: `src/hooks/usePromptStorage.tsx` (lines 1-95)
 
 **Current Code**:
+
 ```typescript
 const PromptStorageContext = createContext<PromptStorageContextType | undefined>(undefined)
 
@@ -374,6 +398,7 @@ function usePromptStorageData(): PromptStorageContextType {
 ```
 
 **Fix**:
+
 ```typescript
 // src/hooks/usePromptStorage.tsx - Export hook directly
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
@@ -455,6 +480,7 @@ export function usePromptStorage(): PromptStorageData {
 **Consumer Updates Required**:
 
 **File**: `src/contexts/ComposeContext.tsx` (lines 10, 30)
+
 ```typescript
 // Before
 import { usePromptStorage } from "@/hooks/usePromptStorage"
@@ -466,6 +492,7 @@ const promptStorage = usePromptStorage()
 ```
 
 **File**: `src/App.tsx` (lines 36, 302, 356)
+
 ```typescript
 // Before
 import { PromptStorageProvider } from "@/hooks/usePromptStorage"
@@ -485,6 +512,7 @@ import { PromptStorageProvider } from "@/hooks/usePromptStorage"
 **Note**: ComposeContext.tsx already calls `usePromptStorage()` inside the provider function. After removing the PromptStorageProvider wrapper from App.tsx, this will still work because `usePromptStorage()` no longer requires a context provider - it's a standalone hook.
 
 **Verification**:
+
 1. Run `bun run build` - should compile without errors
 2. Type in compose input - draft should auto-save (check Network tab for API calls)
 3. Refresh page - draft should restore
@@ -497,6 +525,7 @@ import { PromptStorageProvider } from "@/hooks/usePromptStorage"
 **Assigned To**: Worker-2 (after Package 2)
 **Estimated Time**: 1-1.5 hours
 **Files**:
+
 - `src/App.tsx` (~30 LOC changes)
 
 **Fixes**:
@@ -511,6 +540,7 @@ import { PromptStorageProvider } from "@/hooks/usePromptStorage"
 **Location**: `src/App.tsx` (lines 294, 364)
 
 **Current Code**:
+
 ```typescript
 // App.tsx - Current provider tree (simplified)
 <AuthProvider>
@@ -534,6 +564,7 @@ import { PromptStorageProvider } from "@/hooks/usePromptStorage"
 ```
 
 **Analysis of ModelPreferencesProvider Consumers**:
+
 1. `SendMessage.tsx` - Uses `preferences.preferences?.mainModel` for model selection
 2. `ModelSwitchModal.tsx` - Uses `modelPrefs.preferences?.mainModel` and `updatePreferences`
 3. `SelectedModel.tsx` - Displays current model
@@ -543,6 +574,7 @@ import { PromptStorageProvider } from "@/hooks/usePromptStorage"
 **Decision**: SendMessage is rendered on the main chat screen which loads immediately after auth. Therefore, ModelPreferencesProvider should stay relatively high in the tree but can move below providers that aren't needed for the main chat experience.
 
 **Fix**:
+
 ```typescript
 // App.tsx - After Phase 1 fixes (Services, MemoryCount, PromptStorage removed)
 // ModelPreferencesProvider moves below ImageViewerProvider (not needed for initial render)
@@ -570,10 +602,12 @@ import { PromptStorageProvider } from "@/hooks/usePromptStorage"
 ```
 
 **Alternative (Future Phase)**: If we determine SendMessage doesn't actually need preferences on initial render (only when user interacts), we could:
+
 1. Make preferences query lazy-loaded on first interaction
 2. Move ModelPreferencesProvider to only wrap modal content
 
 **Verification**:
+
 1. Run `bun run build` - should compile without errors
 2. App should load normally
 3. Model switching should still work in SendMessage and ModelSwitchModal
@@ -597,6 +631,7 @@ Phase 2 (After Phase 1):
 ```
 
 **Rationale**:
+
 - Phase 1 fixes are independent and can be done in parallel
 - Phase 2 fix depends on Phase 1 because the provider tree needs to be simplified first
 - Worker-1 handles the more complex hook conversions (Services has useAllServices dependency)
@@ -607,6 +642,7 @@ Phase 2 (After Phase 1):
 ## App.tsx Provider Tree - Before vs After
 
 ### Before (Current State)
+
 ```typescript
 <PersistQueryClientProvider>
   <AuthProvider>
@@ -638,6 +674,7 @@ Phase 2 (After Phase 1):
 ```
 
 ### After (Target State)
+
 ```typescript
 <PersistQueryClientProvider>
   <AuthProvider>
@@ -663,6 +700,7 @@ Phase 2 (After Phase 1):
 ```
 
 **Removed Providers** (converted to direct hooks):
+
 - `MemoryCountProvider` - consumers call `useMemoryCount()` directly
 - `ServicesProvider` - consumers call `usePromptModelsQuery()` directly
 - `PromptStorageProvider` - ComposeProvider calls `usePromptStorage()` directly
@@ -672,6 +710,7 @@ Phase 2 (After Phase 1):
 ## Verification Checklist
 
 ### Phase 1 Verification
+
 - [ ] `bun run build` succeeds
 - [ ] `bun lint` passes
 - [ ] App loads without console errors
@@ -681,12 +720,14 @@ Phase 2 (After Phase 1):
 - [ ] Query devtools shows queries only fire when components mount
 
 ### Phase 2 Verification
+
 - [ ] `bun run build` succeeds
 - [ ] Model preferences work in SendMessage
 - [ ] ModelSwitchModal switches models correctly
 - [ ] MemoryControlsModal updates preferences
 
 ### Performance Verification
+
 - [ ] Network tab: `promptModels` query only fires when model UI opens
 - [ ] Network tab: `memory-count` query only fires when dashboard/personality opens
 - [ ] Network tab: `promptStorage` query only fires when compose is active
@@ -696,14 +737,15 @@ Phase 2 (After Phase 1):
 
 ## Risk Assessment
 
-| Fix | Risk Level | Mitigation |
-|-----|------------|------------|
-| Fix 1.1 (Services) | Low | Hook API identical to context usage |
-| Fix 1.2 (MemoryCount) | Low | Hook API identical, alias for backward compat |
-| Fix 2.1 (PromptStorage) | Low | ComposeContext already calls hook internally |
-| Fix 3.1 (ModelPrefs) | Medium | Test all model selection flows thoroughly |
+| Fix                     | Risk Level | Mitigation                                    |
+| ----------------------- | ---------- | --------------------------------------------- |
+| Fix 1.1 (Services)      | Low        | Hook API identical to context usage           |
+| Fix 1.2 (MemoryCount)   | Low        | Hook API identical, alias for backward compat |
+| Fix 2.1 (PromptStorage) | Low        | ComposeContext already calls hook internally  |
+| Fix 3.1 (ModelPrefs)    | Medium     | Test all model selection flows thoroughly     |
 
 **Rollback Strategy**: Each fix is atomic. If any fix causes issues:
+
 1. Revert the specific hook file changes
 2. Restore the provider in App.tsx
 3. No cascading failures expected due to isolated changes
@@ -722,12 +764,12 @@ _Plan created by Planner-Query_
 
 ### Finding Status
 
-| Finding | Severity | Status | Notes |
-|---------|----------|--------|-------|
-| Fix 1.1: ServicesProvider → Hook | HIGH | ✅ Fixed | Provider removed, `usePromptModelsQuery()` exported directly |
-| Fix 1.2: MemoryCountProvider → Hook | HIGH | ✅ Fixed | Provider removed, `useMemoryCount()` hook works standalone |
-| Fix 2.1: PromptStorageProvider → Hook | HIGH | ✅ Fixed | Provider removed, hook called directly in ComposeContext |
-| Fix 3.1: ModelPreferencesProvider repositioning | MEDIUM | ⚠️ Partial | Provider still exists but was not moved lower in tree |
+| Finding                                         | Severity | Status     | Notes                                                        |
+| ----------------------------------------------- | -------- | ---------- | ------------------------------------------------------------ |
+| Fix 1.1: ServicesProvider → Hook                | HIGH     | ✅ Fixed   | Provider removed, `usePromptModelsQuery()` exported directly |
+| Fix 1.2: MemoryCountProvider → Hook             | HIGH     | ✅ Fixed   | Provider removed, `useMemoryCount()` hook works standalone   |
+| Fix 2.1: PromptStorageProvider → Hook           | HIGH     | ✅ Fixed   | Provider removed, hook called directly in ComposeContext     |
+| Fix 3.1: ModelPreferencesProvider repositioning | MEDIUM   | ⚠️ Partial | Provider still exists but was not moved lower in tree        |
 
 ### Detailed Verification
 
@@ -740,6 +782,7 @@ _Plan created by Planner-Query_
 - Type export `PromptModelsQuery` added for consumers
 
 **Consumer Update**: `/Users/peyton/code/ditto/ditto-app/src/hooks/useAllServices.tsx`
+
 - Line 4: Correctly imports `usePromptModelsQuery` from `./useServices`
 - Line 77: Calls `usePromptModelsQuery()` directly (not via context)
 
@@ -756,6 +799,7 @@ _Plan created by Planner-Query_
 - Backward compatibility alias added: `export const createMemoryCount = useMemoryCount`
 
 **Consumer Updates**:
+
 - `MemoriesDashboardContent.tsx` line 22: Uses `useMemoryCount` ✅
 - `SubjectsManagementView.tsx` line 31: Uses `useMemoryCount` ✅
 - `PersonalityAssessmentOverlay.tsx` line 44: Uses `useMemoryCount` ✅
@@ -773,6 +817,7 @@ _Plan created by Planner-Query_
 - Query and mutation configuration intact
 
 **Consumer Update**: `/Users/peyton/code/ditto/ditto-app/src/contexts/ComposeContext.tsx`
+
 - Line 10: Imports `usePromptStorage` from hook
 - Line 30: Calls `usePromptStorage()` directly inside `ComposeProvider`
 - Reactivity preserved (line 29 comment: "Don't destructure promptData - access via object to maintain getter reactivity")
@@ -784,6 +829,7 @@ _Plan created by Planner-Query_
 **Status**: Provider still exists but was NOT moved lower in the component tree as specified in the fix plan.
 
 **Current Position** (App.tsx lines 289-352):
+
 ```
 AuthProvider
   └── ModelPreferencesProvider  ← Still high in tree
@@ -793,6 +839,7 @@ AuthProvider
 ```
 
 **Expected Position** (per fix plan):
+
 ```
 AuthProvider
   └── ImageViewerProvider
@@ -806,10 +853,10 @@ This fix was marked MEDIUM priority and designated for Phase 2. The HIGH priorit
 
 ### Test Results
 
-| Test | Result | Notes |
-|------|--------|-------|
-| Lint (`bun lint`) | ✅ PASS | 24 warnings (pre-existing unused variables, unrelated to changes) |
-| Build (`bun run build`) | ✅ PASS | Built in 6.96s, all chunks generated successfully |
+| Test                    | Result  | Notes                                                             |
+| ----------------------- | ------- | ----------------------------------------------------------------- |
+| Lint (`bun lint`)       | ✅ PASS | 24 warnings (pre-existing unused variables, unrelated to changes) |
+| Build (`bun run build`) | ✅ PASS | Built in 6.96s, all chunks generated successfully                 |
 
 ### SolidJS Reactivity Verification
 
@@ -830,12 +877,14 @@ All converted hooks properly preserve SolidJS reactivity patterns:
 ### Summary
 
 Phase 1 (HIGH priority) fixes are fully complete:
+
 - 3 providers successfully converted to standalone hooks
 - All consumer components updated to use new hook APIs
 - Getters pattern correctly preserves SolidJS reactivity
 - Lint and build pass without errors
 
 Phase 2 (MEDIUM priority) fix remains:
+
 - ModelPreferencesProvider repositioning not yet implemented
 
 ---

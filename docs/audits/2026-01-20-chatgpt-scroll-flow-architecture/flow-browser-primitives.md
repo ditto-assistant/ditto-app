@@ -22,16 +22,16 @@ The `overflow-anchor` property controls the browser's **scroll anchoring** behav
 
 ```css
 .scroll-container {
-  overflow-anchor: auto;  /* Default - browser selects anchor automatically */
+  overflow-anchor: auto; /* Default - browser selects anchor automatically */
 }
 
 .dynamic-content {
-  overflow-anchor: none;  /* Exclude from anchor selection */
+  overflow-anchor: none; /* Exclude from anchor selection */
 }
 
 .anchor-element {
-  overflow-anchor: auto;  /* Force as potential anchor */
-  height: 1px;            /* Must have non-zero size */
+  overflow-anchor: auto; /* Force as potential anchor */
+  height: 1px; /* Must have non-zero size */
 }
 ```
 
@@ -44,6 +44,7 @@ The browser walks the DOM within a scrollable area to identify an anchor node, p
 3. **Deep, visible elements** near the viewport's top edge
 
 An element is **excluded** from anchor selection if:
+
 - `display: none`
 - `position: fixed`
 - `position: absolute` with ancestor containing block outside scroller
@@ -51,10 +52,10 @@ An element is **excluded** from anchor selection if:
 
 ### Content Growth Scenarios
 
-| Content Location | Effect on Scroll Position |
-|------------------|---------------------------|
-| **Above anchor** | No adjustment (anchor stays in place) |
-| **Below anchor** | Anchor shifts down, scroll adjusts by `y1 - y0` |
+| Content Location  | Effect on Scroll Position                        |
+| ----------------- | ------------------------------------------------ |
+| **Above anchor**  | No adjustment (anchor stays in place)            |
+| **Below anchor**  | Anchor shifts down, scroll adjusts by `y1 - y0`  |
 | **Inside anchor** | Position preserved if anchor itself doesn't move |
 
 **Critical insight**: When content grows BELOW the anchor point, the browser compensates by adjusting `scrollTop` to keep the anchor at the same viewport position. This is the **opposite** of what we want for streaming - we want the user to see new content flow upward.
@@ -62,6 +63,7 @@ An element is **excluded** from anchor selection if:
 ### Suppression Triggers (SANACLAP)
 
 Scroll anchoring is suppressed when these properties change on anchor or ancestors:
+
 - Position: `top`, `left`, `right`, `bottom`
 - Spacing: `margin`, `padding`
 - Sizing: `width`, `height`, `min-*`, `max-*`
@@ -71,11 +73,11 @@ This means JavaScript animations or dynamic sizing can accidentally disable anch
 
 ### Browser Support
 
-| Browser | Support |
-|---------|---------|
-| Chrome | 2017+ |
-| Firefox | 2019+ |
-| Edge | 2020+ |
+| Browser    | Support           |
+| ---------- | ----------------- |
+| Chrome     | 2017+             |
+| Firefox    | 2019+             |
+| Edge       | 2020+             |
 | **Safari** | **NOT SUPPORTED** |
 
 ---
@@ -113,8 +115,9 @@ The most common CSS-only approach exploits scroll anchoring by:
 **Problem**: This only works when the user is ALREADY scrolled to the bottom. If the user scrolls up, they lose the anchor and new content doesn't pull them down.
 
 **Limitation**: Requires the page to be scrolled at least once initially. Force with:
+
 ```javascript
-document.scrollingElement.scroll(0, 1);
+document.scrollingElement.scroll(0, 1)
 ```
 
 ---
@@ -135,6 +138,7 @@ This is the most powerful CSS-only technique for chat interfaces:
 ```
 
 **How it works**: By reversing the column direction, the browser visually starts from the bottom. The "main start" becomes the bottom of the container, so:
+
 - New content appears at the bottom naturally
 - Scroll position naturally "sticks" to bottom
 - No JavaScript needed for basic auto-scroll
@@ -146,7 +150,7 @@ Flex items default to `min-height: content`, which can break scrolling:
 ```css
 /* Required on EVERY flex parent up to the scroll container */
 .flex-parent {
-  min-height: 0;  /* Allow shrinking below content height */
+  min-height: 0; /* Allow shrinking below content height */
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -165,23 +169,24 @@ Without this, the flex container expands to fit content instead of constraining 
 
 **The DOM order problem**: `column-reverse` creates a disconnect between visual and DOM order:
 
-| Aspect | Normal Order | `column-reverse` |
-|--------|--------------|------------------|
-| Visual (bottom) | Latest message | Latest message |
-| DOM (first) | Oldest message | **Latest message** |
-| Screen reader | Reads oldest first | **Reads latest first** |
-| Tab order | Oldest first | **Latest first** |
+| Aspect          | Normal Order       | `column-reverse`       |
+| --------------- | ------------------ | ---------------------- |
+| Visual (bottom) | Latest message     | Latest message         |
+| DOM (first)     | Oldest message     | **Latest message**     |
+| Screen reader   | Reads oldest first | **Reads latest first** |
+| Tab order       | Oldest first       | **Latest first**       |
 
 This can confuse assistive technology users. Future CSS `reading-order` property may solve this.
 
 **Required a11y additions**:
+
 ```html
 <div
   class="chat-container"
   tabindex="0"
   role="region"
   aria-label="Chat messages"
->
+></div>
 ```
 
 ---
@@ -215,6 +220,7 @@ This can confuse assistive technology users. Future CSS `reading-order` property
 **Option B: Anchor sentinel pattern**
 
 Place a sentinel at the bottom and anchor to it:
+
 - Works when user is at bottom
 - Breaks when user scrolls up (loses anchor)
 - Still requires JS to re-anchor after user interaction
@@ -227,7 +233,7 @@ Place a sentinel at the bottom and anchor to it:
 }
 
 .spacer {
-  flex-grow: 1;  /* Pushes messages up */
+  flex-grow: 1; /* Pushes messages up */
 }
 ```
 
@@ -242,6 +248,7 @@ As messages grow, the spacer shrinks, but this doesn't create visible motion - i
 3. The illusion of motion from text appearing
 
 **CSS alone cannot create the smooth "giving way" animation** - that requires either:
+
 - CSS transitions on transforms (not layout)
 - JavaScript-driven smooth scroll adjustments
 - Content streaming rate creating perceived motion
@@ -254,38 +261,38 @@ As messages grow, the spacer shrinks, but this doesn't create visible motion - i
 
 Every token added during streaming triggers **reflow** (layout recalculation):
 
-| Operation | Cost | Triggers |
-|-----------|------|----------|
-| Text content change | Reflow | Height recalculation |
-| `scrollTop` read | Forced reflow | Layout must be current |
-| `scrollTop` write | Scroll only | No reflow |
+| Operation                 | Cost          | Triggers               |
+| ------------------------- | ------------- | ---------------------- |
+| Text content change       | Reflow        | Height recalculation   |
+| `scrollTop` read          | Forced reflow | Layout must be current |
+| `scrollTop` write         | Scroll only   | No reflow              |
 | `getBoundingClientRect()` | Forced reflow | Layout must be current |
-| Transform change | Repaint only | GPU compositing |
+| Transform change          | Repaint only  | GPU compositing        |
 
 ### Layout Thrashing
 
 ```javascript
 // BAD: Forces multiple reflows
 for (const token of tokens) {
-  element.textContent += token;
-  console.log(element.offsetHeight);  // Forces reflow!
-  container.scrollTop = container.scrollHeight;  // Another read
+  element.textContent += token
+  console.log(element.offsetHeight) // Forces reflow!
+  container.scrollTop = container.scrollHeight // Another read
 }
 
 // GOOD: Batch reads and writes
 for (const token of tokens) {
-  element.textContent += token;
+  element.textContent += token
 }
 requestAnimationFrame(() => {
-  container.scrollTop = container.scrollHeight;
-});
+  container.scrollTop = container.scrollHeight
+})
 ```
 
 ### The `will-change` Property
 
 ```css
 .message {
-  will-change: transform;  /* Hint to browser for GPU compositing */
+  will-change: transform; /* Hint to browser for GPU compositing */
 }
 ```
 
@@ -308,15 +315,17 @@ Instead of adjusting `scrollTop`, animate via transforms:
 
 ```javascript
 // Instead of scrollTop
-wrapper.style.transform = `translateY(-${newContentHeight}px)`;
+wrapper.style.transform = `translateY(-${newContentHeight}px)`
 ```
 
 **Advantages**:
+
 - GPU-accelerated (repaint only, no reflow)
 - Can be smoothly animated
 - Doesn't interact with scroll anchoring
 
 **Disadvantages**:
+
 - Doesn't integrate with native scroll (no inertia, no overscroll)
 - Complicates scroll position tracking
 - May break scroll-related accessibility features
@@ -373,6 +382,7 @@ When user scrolls up, disable the anchor. Re-enable when they return to bottom.
 ### Option 3: Minimal JS with CSS Assistance
 
 Keep current architecture but:
+
 1. Use `overflow-anchor: none` on streaming message
 2. Use `overflow-anchor: auto` on the message above (anchor point)
 3. Let browser handle position preservation
@@ -381,6 +391,7 @@ Keep current architecture but:
 ### Option 4: Transform-based Animation Layer
 
 For the "smooth giving way" effect specifically:
+
 1. Use CSS transforms for the visual motion
 2. Sync transform offset with actual scroll position periodically
 3. Hybrid approach: transforms for smoothness, scroll for native features
@@ -402,13 +413,13 @@ The "smoothness" isn't from a special scroll technique - it's from the **streami
 
 ## 10. Summary Table
 
-| Mechanism | JS Required | Safari Support | Smooth Motion | Accessibility |
-|-----------|-------------|----------------|---------------|---------------|
-| `overflow-anchor: auto` | Minimal | No | No (discrete) | Good |
-| `flex-direction: column-reverse` | None | Yes | No (discrete) | Requires care |
-| Anchor sentinel | Initial scroll | No | No | Good |
-| Transform animation | Yes | Yes | Yes | Moderate |
-| Manual scroll management | Yes | Yes | Optional | Good |
+| Mechanism                        | JS Required    | Safari Support | Smooth Motion | Accessibility |
+| -------------------------------- | -------------- | -------------- | ------------- | ------------- |
+| `overflow-anchor: auto`          | Minimal        | No             | No (discrete) | Good          |
+| `flex-direction: column-reverse` | None           | Yes            | No (discrete) | Requires care |
+| Anchor sentinel                  | Initial scroll | No             | No            | Good          |
+| Transform animation              | Yes            | Yes            | Yes           | Moderate      |
+| Manual scroll management         | Yes            | Yes            | Optional      | Good          |
 
 ---
 
@@ -425,8 +436,8 @@ The "smoothness" isn't from a special scroll technique - it's from the **streami
 
 ---
 
-*Signed,*
+_Signed,_
 
 **Flow** (Browser Scroll Primitives Specialist)
 
-*I flow with the browser, not against it. The smoothest scroll is the one the browser handles natively. But when native isn't enough, we work WITH the rendering pipeline - transforms for animation, layout for structure, and JS only when the browser can't see what we need.*
+_I flow with the browser, not against it. The smoothest scroll is the one the browser handles natively. But when native isn't enough, we work WITH the rendering pipeline - transforms for animation, layout for structure, and JS only when the browser can't see what we need._

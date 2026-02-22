@@ -19,6 +19,7 @@ The codebase has **9 files with anti-patterns** where props are destructured in 
 ### Critical Issues (Direct Destructuring in Parameters)
 
 #### 1. badge.tsx - Lines 30-36
+
 **Severity:** High
 
 ```typescript
@@ -27,14 +28,19 @@ function Badge({
   variant,
   as,
   ...props
-}: ComponentProps<"span"> & VariantProps<typeof badgeVariants> & { as?: Component<any> })
+}: ComponentProps<"span"> &
+  VariantProps<typeof badgeVariants> & { as?: Component<any> })
 ```
 
 **Problem:** Destructures `className`, `variant`, and `as` directly, breaking reactivity.
 
 **Fix:**
+
 ```typescript
-function Badge(props: ComponentProps<"span"> & VariantProps<typeof badgeVariants> & { as?: Component<any> }) {
+function Badge(
+  props: ComponentProps<"span"> &
+    VariantProps<typeof badgeVariants> & { as?: Component<any> }
+) {
   const [local, rest] = splitProps(props, ["class", "variant", "as"])
   // Use local.class, local.variant, local.as
 }
@@ -43,9 +49,11 @@ function Badge(props: ComponentProps<"span"> & VariantProps<typeof badgeVariants
 ---
 
 #### 2. dialog.tsx - Lines 12-126
+
 **Severity:** High
 
 Multiple functions with destructuring:
+
 - `DialogTrigger` (Line 12)
 - `DialogPortal` (Line 18)
 - `DialogClose` (Line 24)
@@ -54,7 +62,10 @@ Multiple functions with destructuring:
 - `DialogDescription` (Line 126)
 
 ```typescript
-function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrimitive.Overlay>)
+function DialogOverlay({
+  className,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Overlay>)
 ```
 
 **Fix:** Use `splitProps()` for all className extractions.
@@ -62,6 +73,7 @@ function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrim
 ---
 
 #### 3. popover.tsx - Lines 20-35
+
 **Severity:** Medium
 
 ```typescript
@@ -77,11 +89,17 @@ function PopoverContent({
 ---
 
 #### 4. scroll-area.tsx - Lines 5-34
+
 **Severity:** High
 
 Two functions with destructuring:
+
 ```typescript
-function ScrollArea({ class: className, children, ...props }: ComponentProps<"div">)
+function ScrollArea({
+  class: className,
+  children,
+  ...props
+}: ComponentProps<"div">)
 function ScrollBar({ class: className, orientation = "vertical", ...props })
 ```
 
@@ -90,6 +108,7 @@ function ScrollBar({ class: className, orientation = "vertical", ...props })
 ---
 
 #### 5. avatar.tsx - Lines 26-52
+
 **Severity:** Medium
 
 ```typescript
@@ -102,6 +121,7 @@ function AvatarFallback({ class: className, ...props })
 ---
 
 #### 6. separator.tsx - Lines 5-19
+
 **Severity:** High
 
 ```typescript
@@ -117,6 +137,7 @@ function Separator({
 ---
 
 #### 7. skeleton.tsx - Line 4
+
 **Severity:** High
 
 ```typescript
@@ -145,6 +166,7 @@ These files correctly implement props handling:
 ## Recommended Fixes by Priority
 
 ### Priority 1 (Core UI components)
+
 - `badge.tsx` - Used in many components
 - `dialog.tsx` - Core modal component
 - `scroll-area.tsx` - Affects scrolling behavior
@@ -152,6 +174,7 @@ These files correctly implement props handling:
 - `skeleton.tsx` - Loading states
 
 ### Priority 2 (Less frequently used)
+
 - `avatar.tsx` - User profile pictures
 - `popover.tsx` - Tooltips and popovers
 

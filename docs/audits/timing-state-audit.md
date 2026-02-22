@@ -31,6 +31,7 @@ setTimeout(() => {
 **Problem:** No state tracking for whether refetch is still needed.
 
 **Recommended Fix:**
+
 ```typescript
 const [shouldRefetch, setShouldRefetch] = createSignal(false)
 createEffect(() => {
@@ -100,6 +101,7 @@ const handleImageClick = (src: string) => {
 **Problem:** Relying on arbitrary 10ms delay for state propagation.
 
 **Recommended Fix:** Use `createEffect` to respond to state changes:
+
 ```typescript
 const handleImageClick = (src: string) => {
   setMediaUrl(src)
@@ -162,6 +164,7 @@ const hideConfirmationDialog = () => {
 **Problem:** Config state captured by setTimeout; rapid calls queue multiple timeouts.
 
 **Recommended Fix:**
+
 ```typescript
 const [isAnimating, setIsAnimating] = createSignal(false)
 
@@ -190,7 +193,10 @@ createEffect(() => {
 **Severity:** CRITICAL
 
 ```typescript
-const showMemoryNode = (node: Memory, deleteCallback?: (node: Memory) => void) => {
+const showMemoryNode = (
+  node: Memory,
+  deleteCallback?: (node: Memory) => void
+) => {
   if (!isModalActuallyOpen && currentNodeData?.id === node.id) {
     context.setNodeData(null)
     // Force a microtask delay to ensure SolidJS processes the null state
@@ -225,7 +231,7 @@ const showMemoryNode = (node: Memory, deleteCallback?: (node: Memory) => void) =
 const timeout = setTimeout(() => {
   scrollContainer.scrollTo({
     top: scrollContainer.scrollHeight,
-    behavior: effectiveBehavior,  // Captured at scheduling time
+    behavior: effectiveBehavior, // Captured at scheduling time
   })
 }, delay)
 ```
@@ -291,32 +297,35 @@ setOptimisticMessage((prev) => {
 
 ## Summary Table
 
-| File | Issue | Severity | Pattern |
-|------|-------|----------|---------|
+| File                       | Issue                             | Severity | Pattern    |
+| -------------------------- | --------------------------------- | -------- | ---------- |
 | useConversationHistory.tsx | setTimeout without state tracking | CRITICAL | setTimeout |
-| useWhatsNew.tsx | Closure capture in setTimeout | CRITICAL | setTimeout |
-| useImageViewerHandler.ts | Arbitrary delay for state | CRITICAL | setTimeout |
-| useCameraAvailability.tsx | setTimeout(0) workarounds | CRITICAL | setTimeout |
-| useConfirmationDialog.tsx | Animation state capture | CRITICAL | setTimeout |
-| useMemoryNodeViewer.tsx | Promise closure capture | CRITICAL | Promise |
-| ChatFeed.tsx | Scroll behavior capture | MEDIUM | setTimeout |
-| SendMessage.tsx | Async refetch timing | MEDIUM | Promise |
+| useWhatsNew.tsx            | Closure capture in setTimeout     | CRITICAL | setTimeout |
+| useImageViewerHandler.ts   | Arbitrary delay for state         | CRITICAL | setTimeout |
+| useCameraAvailability.tsx  | setTimeout(0) workarounds         | CRITICAL | setTimeout |
+| useConfirmationDialog.tsx  | Animation state capture           | CRITICAL | setTimeout |
+| useMemoryNodeViewer.tsx    | Promise closure capture           | CRITICAL | Promise    |
+| ChatFeed.tsx               | Scroll behavior capture           | MEDIUM   | setTimeout |
+| SendMessage.tsx            | Async refetch timing              | MEDIUM   | Promise    |
 
 ---
 
 ## Recommendations
 
 ### Priority 1 (Fix Immediately)
+
 1. **useImageViewerHandler.ts** - Replace setTimeout with createEffect
 2. **useMemoryNodeViewer.tsx** - Replace Promise.then with signals
 3. **useWhatsNew.tsx** - Refactor setTimeout with proper signal tracking
 
 ### Priority 2 (Fix Soon)
+
 4. **useCameraAvailability.tsx** - Remove setTimeout(0) workarounds
 5. **useConfirmationDialog.tsx** - Use signals for animation state
 6. **useConversationHistory.tsx** - Add state tracking for refetch
 
 ### Priority 3 (Refactor)
+
 7. **ChatFeed.tsx** - Make scroll behavior reactive to accessibility settings
 8. **SendMessage.tsx** - Use signals for stream completion state
 
@@ -325,6 +334,7 @@ setOptimisticMessage((prev) => {
 ## Testing Strategy
 
 For each fix, test:
+
 1. **Rapid state changes** - Call function multiple times quickly
 2. **Slow device simulation** - Increase delays to verify timing-independence
 3. **User preference changes** - Toggle settings mid-operation

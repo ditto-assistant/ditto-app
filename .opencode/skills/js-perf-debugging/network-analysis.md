@@ -12,6 +12,7 @@
 ## Identifying Duplicates
 
 Example network trace showing problem:
+
 ```
 Request 1: /api/subjects?limit=15  (useMemoryStats)
 Request 2: /api/subjects?limit=20  (SubjectsView)
@@ -20,6 +21,7 @@ Request 4: /api/related             (waterfall - waits for #2)
 ```
 
 After fix:
+
 ```
 Request 1: /api/subjects?limit=15  (shared hook)
 Request 2: /api/related            (parallel, not waterfall)
@@ -33,13 +35,13 @@ Request 2: /api/related            (parallel, not waterfall)
 // Hook A
 const stats = useQuery(() => ({
   queryKey: ["subjects", 15],
-  queryFn: () => fetchSubjects(15)
+  queryFn: () => fetchSubjects(15),
 }))
 
 // Hook B (different component)
 const list = useQuery(() => ({
   queryKey: ["subjects", 20],
-  queryFn: () => fetchSubjects(20)
+  queryFn: () => fetchSubjects(20),
 }))
 ```
 
@@ -56,7 +58,7 @@ export function useTopSubjects() {
 
   return {
     // All data for list views
-    allSubjects: () => query.data?.pages.flatMap(p => p.results) ?? [],
+    allSubjects: () => query.data?.pages.flatMap((p) => p.results) ?? [],
     // First page for stats/AI context
     topSubjects: () => query.data?.pages[0]?.results ?? [],
     // Pagination controls
@@ -103,7 +105,7 @@ const posts = await fetchPosts(user.id)
 // Both start immediately
 const [user, posts] = await Promise.all([
   fetchUser(),
-  fetchPosts(userId) // If we know userId already
+  fetchPosts(userId), // If we know userId already
 ])
 ```
 
@@ -143,18 +145,19 @@ queryClient.invalidateQueries({ queryKey: ["subjects"] })
 // Update cache directly (instant UI)
 queryClient.setQueryData(["subjects", userId], (oldData) => ({
   ...oldData,
-  pages: oldData.pages.map(page => ({
+  pages: oldData.pages.map((page) => ({
     ...page,
-    results: page.results.map(item =>
+    results: page.results.map((item) =>
       item.id === updatedId ? { ...item, ...updates } : item
-    )
-  }))
+    ),
+  })),
 }))
 ```
 
 ## Verification
 
 After optimization:
+
 - [ ] Each endpoint called only once
 - [ ] No waterfall chains (requests start in parallel)
 - [ ] Cache updates don't trigger unnecessary refetches

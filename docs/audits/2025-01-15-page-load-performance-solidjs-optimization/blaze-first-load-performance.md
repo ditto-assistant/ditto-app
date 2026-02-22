@@ -43,6 +43,7 @@ export const auth = getAuth(app)
 **Impact**: Firebase SDK (~100-150KB) is loaded and initialized synchronously before any UI renders. The `initializeApp` and `getAuth` calls are synchronous, but Firebase's auth state resolution (including IndexedDB access for persistence) can block for 20+ seconds in edge cases.
 
 **Evidence**: The code comment in `App.tsx` (line 42-44) confirms this is a known issue:
+
 ```typescript
 // Defer service worker registration to avoid blocking Firebase auth
 // Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
@@ -58,19 +59,46 @@ export const auth = getAuth(app)
 **File**: `/Users/peyton/code/ditto/ditto-app/src/App.tsx` (lines 283-353)
 
 ```tsx
-<PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
-  <AuthProvider>                              // Level 1 - waits for auth
-    <ImageViewerProvider>                     // Level 2
-      <ThemeProvider>                         // Level 3
-        <FontSizeProvider>                    // Level 4
-          <ConfirmationDialogProvider>        // Level 5
-            <MemoryNetworkProvider>           // Level 6
-              <ConversationProvider>          // Level 7 - starts fetching
-                <ComposeProvider>             // Level 8
-                  <ReadAloudProvider>         // Level 9
-                    <MemoryNodeViewerProvider> // Level 10
-                      <ModalProvider>         // Level 11
-                        <AppErrorBoundary>    // Level 12
+<PersistQueryClientProvider
+  client={queryClient}
+  persistOptions={persistOptions}
+>
+  <AuthProvider>
+    {" "}
+    // Level 1 - waits for auth
+    <ImageViewerProvider>
+      {" "}
+      // Level 2
+      <ThemeProvider>
+        {" "}
+        // Level 3
+        <FontSizeProvider>
+          {" "}
+          // Level 4
+          <ConfirmationDialogProvider>
+            {" "}
+            // Level 5
+            <MemoryNetworkProvider>
+              {" "}
+              // Level 6
+              <ConversationProvider>
+                {" "}
+                // Level 7 - starts fetching
+                <ComposeProvider>
+                  {" "}
+                  // Level 8
+                  <ReadAloudProvider>
+                    {" "}
+                    // Level 9
+                    <MemoryNodeViewerProvider>
+                      {" "}
+                      // Level 10
+                      <ModalProvider>
+                        {" "}
+                        // Level 11
+                        <AppErrorBoundary>
+                          {" "}
+                          // Level 12
                           <Router>...</Router>
                         </AppErrorBoundary>
                       </ModalProvider>
@@ -88,6 +116,7 @@ export const auth = getAuth(app)
 ```
 
 **Impact**: Each provider initializes sequentially. Providers dependent on auth (like `ConversationProvider`) must wait for the full auth resolution before they can even start fetching data. This creates a waterfall:
+
 1. Firebase init + auth state resolution
 2. Provider initialization cascade
 3. Route resolution
@@ -109,7 +138,7 @@ const query = useInfiniteQuery<ConversationResponse>(() => ({
     const tok = await getToken()
     // ... fetches from /api/v2/users/${userId}/conversations
   },
-  enabled: !!user()?.uid,  // Waits for auth!
+  enabled: !!user()?.uid, // Waits for auth!
   staleTime: 5 * 60 * 1000,
 }))
 ```
@@ -118,7 +147,9 @@ const query = useInfiniteQuery<ConversationResponse>(() => ({
 
 ```tsx
 <Switch>
-  <Match when={isLoading()}>  // Shows MessageSkeleton during auth + fetch
+  <Match when={isLoading()}>
+    {" "}
+    // Shows MessageSkeleton during auth + fetch
     <div class="flex-1 flex flex-col">
       <MessageSkeleton />
     </div>
@@ -128,6 +159,7 @@ const query = useInfiniteQuery<ConversationResponse>(() => ({
 ```
 
 **Impact**: Users see a skeleton UI until:
+
 1. Firebase auth resolves (unpredictable, 500ms-20s)
 2. Auth token is obtained
 3. Conversation API call completes (200-500ms RTT)
@@ -150,7 +182,7 @@ const streamStatusQuery = useQuery(() => ({
   queryFn: () => getStreamStatus(authUser()!.uid),
   enabled: !!authUser()?.uid && !isWaitingForResponse(),
   placeholderData: { isStreaming: false },
-  staleTime: 0,  // Always refetch!
+  staleTime: 0, // Always refetch!
 }))
 ```
 
@@ -165,6 +197,7 @@ const streamStatusQuery = useQuery(() => ({
 **File**: `/Users/peyton/code/ditto/ditto-app/index.html` (lines 53-250)
 
 The HTML file contains ~200 lines of inline JavaScript for:
+
 - PWA detection
 - Chunk load error handling
 - Service worker cleanup
@@ -204,7 +237,7 @@ The HTML file contains ~200 lines of inline JavaScript for:
 if ("requestIdleCallback" in window) {
   requestIdleCallback(prefetch)
 } else {
-  setTimeout(prefetch, 100)  // Only 100ms fallback
+  setTimeout(prefetch, 100) // Only 100ms fallback
 }
 ```
 
@@ -341,12 +374,12 @@ if (typeof window !== "undefined") {
 
 Based on the SolidJS performance patterns reference:
 
-| Metric | Current (Estimated) | Target | Gap |
-|--------|---------------------|--------|-----|
-| Initial Bundle | ~400KB gzipped | < 200KB | ~200KB |
-| Time to Interactive | 3-5s on 3G | < 3s | ~1-2s |
-| First Meaningful Paint | 2-4s | < 1.5s | ~1-2s |
-| Auth-Gated TTI | 20+ seconds (edge case) | < 5s | Critical |
+| Metric                 | Current (Estimated)     | Target  | Gap      |
+| ---------------------- | ----------------------- | ------- | -------- |
+| Initial Bundle         | ~400KB gzipped          | < 200KB | ~200KB   |
+| Time to Interactive    | 3-5s on 3G              | < 3s    | ~1-2s    |
+| First Meaningful Paint | 2-4s                    | < 1.5s  | ~1-2s    |
+| Auth-Gated TTI         | 20+ seconds (edge case) | < 5s    | Critical |
 
 ---
 

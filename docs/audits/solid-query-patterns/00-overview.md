@@ -16,13 +16,13 @@ Solid Query (@tanstack/solid-query) requires different patterns than React Query
 
 ### Critical Differences from React Query
 
-| Aspect | React Query | Solid Query |
-|--------|-------------|-------------|
-| **Result Access** | Destructure freely | Never destructure - use query object |
-| **Reactivity** | Component re-renders | Fine-grained property tracking |
-| **Suspense** | Opt-in via config | Native integration |
-| **Options** | Plain object | Function returning object |
-| **Optimization** | `notifyOnChangeProps` | Automatic - not needed |
+| Aspect            | React Query           | Solid Query                          |
+| ----------------- | --------------------- | ------------------------------------ |
+| **Result Access** | Destructure freely    | Never destructure - use query object |
+| **Reactivity**    | Component re-renders  | Fine-grained property tracking       |
+| **Suspense**      | Opt-in via config     | Native integration                   |
+| **Options**       | Plain object          | Function returning object            |
+| **Optimization**  | `notifyOnChangeProps` | Automatic - not needed               |
 
 ### Risk Areas
 

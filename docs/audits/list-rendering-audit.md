@@ -25,6 +25,7 @@
 All rendering uses `<For>` component. No `.map()` used for JSX rendering.
 
 **Example from ChatFeed.tsx (lines 1152-1199):**
+
 ```typescript
 <For each={reversedMessages()}>
   {(message) => (
@@ -48,6 +49,7 @@ All rendering uses `<For>` component. No `.map()` used for JSX rendering.
 All array transformations properly memoized.
 
 **Example from ChatFeed.tsx (lines 831-835):**
+
 ```typescript
 // Memoize reversed messages to prevent recreating array on every render
 // This is critical for SolidJS <For> to track items by reference
@@ -61,6 +63,7 @@ const reversedMessages = createMemo(() => {
 ### 3. Sorting Pattern - EXCELLENT
 
 **Example from ModelList.tsx (lines 46-77):**
+
 ```typescript
 const sortedModels = createMemo(() => {
   if (!sortBy()) return props.models
@@ -80,6 +83,7 @@ const sortedModels = createMemo(() => {
 All `<For>` components properly key items by unique identifiers, not indices.
 
 **Example from Modal.tsx (lines 427-459):**
+
 ```typescript
 <For each={tabs}>
   {(tab) => (
@@ -91,6 +95,7 @@ All `<For>` components properly key items by unique identifiers, not indices.
 ```
 
 **Example from SeedMemoriesDisplay.tsx (lines 107-119):**
+
 ```typescript
 <For each={nodeData().children}>
   {(childID) => (
@@ -107,6 +112,7 @@ All `<For>` components properly key items by unique identifiers, not indices.
 ### 5. Filtering Pattern - EXCELLENT
 
 **Example from MessagePartsRenderer.tsx (lines 47-52):**
+
 ```typescript
 const imageParts = createMemo(() =>
   props.parts.filter((p) => p.type === "image")
@@ -120,16 +126,16 @@ const nonImageParts = createMemo(() =>
 
 ## Key Components Reviewed
 
-| Component | Pattern | Status |
-|-----------|---------|--------|
-| ChatFeed.tsx | Memoized `reversedMessages()`, `<For>` | CORRECT |
-| ModelList.tsx | Memoized `sortedModels()`, multiple `<For>` | CORRECT |
-| ModelSwitchModal.tsx | Sorted models, `<For>` renders | CORRECT |
-| SeedMemoriesDisplay.tsx | Recursive `<For>` with `<MemoryNode>` | CORRECT |
-| ImageCarousel.tsx | `<For>` with image index tracking | CORRECT |
-| Modal.tsx | Multiple `<For>` for tabs | CORRECT |
-| MemoriesDashboardContent.tsx | Memoized arrays, proper filtering | CORRECT |
-| BigFivePentagon.tsx | `<For>` for dimension labels | CORRECT |
+| Component                    | Pattern                                     | Status  |
+| ---------------------------- | ------------------------------------------- | ------- |
+| ChatFeed.tsx                 | Memoized `reversedMessages()`, `<For>`      | CORRECT |
+| ModelList.tsx                | Memoized `sortedModels()`, multiple `<For>` | CORRECT |
+| ModelSwitchModal.tsx         | Sorted models, `<For>` renders              | CORRECT |
+| SeedMemoriesDisplay.tsx      | Recursive `<For>` with `<MemoryNode>`       | CORRECT |
+| ImageCarousel.tsx            | `<For>` with image index tracking           | CORRECT |
+| Modal.tsx                    | Multiple `<For>` for tabs                   | CORRECT |
+| MemoriesDashboardContent.tsx | Memoized arrays, proper filtering           | CORRECT |
+| BigFivePentagon.tsx          | `<For>` for dimension labels                | CORRECT |
 
 ---
 

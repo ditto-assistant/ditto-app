@@ -23,6 +23,7 @@
 This report documents a live reverse-engineering comparison between ChatGPT's scroll architecture and Ditto's current implementation (uncommitted changes on `claude/react-to-solidjs-migration-kAo2L` branch).
 
 **Critical Finding**: Ditto's scroll anchoring is **not working as expected**. When a user sends a message:
+
 - **ChatGPT**: Automatically scrolls to show new content, user message scrolls off top
 - **Ditto**: No scroll occurs, scrollTop stays fixed, new message appears below viewport
 
@@ -36,28 +37,29 @@ The implementation relies on `overflow-anchor: auto` but is missing the scroll-t
 
 ### Test 1: Send Long User Message
 
-| Metric | ChatGPT | Ditto |
-|--------|---------|-------|
-| Pre-send scrollTop | 6204 | 6586 |
-| Post-send scrollTop | 7262 (changed) | 6586 (unchanged!) |
-| Scroll events fired | 28 | 0 |
-| scrollTo() calls | 0 | 0 |
-| scrollIntoView() calls | 0 | 0 |
+| Metric                          | ChatGPT                                     | Ditto               |
+| ------------------------------- | ------------------------------------------- | ------------------- |
+| Pre-send scrollTop              | 6204                                        | 6586                |
+| Post-send scrollTop             | 7262 (changed)                              | 6586 (unchanged!)   |
+| Scroll events fired             | 28                                          | 0                   |
+| scrollTo() calls                | 0                                           | 0                   |
+| scrollIntoView() calls          | 0                                           | 0                   |
 | User message visible after send | Partially (scrolls off as response streams) | No (below viewport) |
 
 ### Test 2: Scroll API Interception
 
 Both ChatGPT and Ditto show **0 JavaScript scroll API calls**. However:
+
 - **ChatGPT**: Browser's CSS scroll anchoring automatically adjusts scrollTop during streaming
 - **Ditto**: No automatic scroll adjustment occurs
 
 ### Test 3: User Message Visibility During Streaming
 
-| Timing | ChatGPT | Ditto |
-|--------|---------|-------|
-| Just sent | Fully visible | Below viewport (not visible) |
-| During streaming | Scrolls off top | N/A (no scrolling) |
-| After completion | 0% visible | Still below viewport |
+| Timing           | ChatGPT         | Ditto                        |
+| ---------------- | --------------- | ---------------------------- |
+| Just sent        | Fully visible   | Below viewport (not visible) |
+| During streaming | Scrolls off top | N/A (no scrolling)           |
+| After completion | 0% visible      | Still below viewport         |
 
 [back to top](#table-of-contents)
 
@@ -111,13 +113,13 @@ div.widescreen-layout (FIXED FULL VIEWPORT)
 
 ### Key Structural Differences
 
-| Aspect | ChatGPT | Ditto |
-|--------|---------|-------|
-| Composer position | `sticky bottom-0` | `static` |
-| Layout approach | Sticky composer inside scroll | Flex column with fixed footer |
-| 1px anchor elements | Yes (top & bottom) | No |
-| Message list padding | `pb-25` (100px) | `padding-bottom: 100px` (CSS) |
-| Composer overlap | `-mb-28px` on messages | No overlap |
+| Aspect               | ChatGPT                       | Ditto                         |
+| -------------------- | ----------------------------- | ----------------------------- |
+| Composer position    | `sticky bottom-0`             | `static`                      |
+| Layout approach      | Sticky composer inside scroll | Flex column with fixed footer |
+| 1px anchor elements  | Yes (top & bottom)            | No                            |
+| Message list padding | `pb-25` (100px)               | `padding-bottom: 100px` (CSS) |
+| Composer overlap     | `-mb-28px` on messages        | No overlap                    |
 
 [back to top](#table-of-contents)
 
@@ -127,21 +129,21 @@ div.widescreen-layout (FIXED FULL VIEWPORT)
 
 ### Scroll Container Properties
 
-| Property | ChatGPT | Ditto |
-|----------|---------|-------|
-| `overflow-y` | `auto` | `auto` |
-| `overflow-anchor` | `auto` | `auto` |
-| `scroll-behavior` | `auto` | `auto` |
-| `scroll-snap-type` | `none` | `none` |
-| `display` | `flex` | `block` |
-| `flex-direction` | `column` | N/A |
+| Property           | ChatGPT  | Ditto   |
+| ------------------ | -------- | ------- |
+| `overflow-y`       | `auto`   | `auto`  |
+| `overflow-anchor`  | `auto`   | `auto`  |
+| `scroll-behavior`  | `auto`   | `auto`  |
+| `scroll-snap-type` | `none`   | `none`  |
+| `display`          | `flex`   | `block` |
+| `flex-direction`   | `column` | N/A     |
 
 ### Composer/Input Positioning
 
-| Property | ChatGPT | Ditto |
-|----------|---------|-------|
-| `position` | `sticky` | `static` |
-| `bottom` | `0` | `auto` |
+| Property               | ChatGPT                 | Ditto                       |
+| ---------------------- | ----------------------- | --------------------------- |
+| `position`             | `sticky`                | `static`                    |
+| `bottom`               | `0`                     | `auto`                      |
 | Container relationship | Inside scroll container | Sibling to scroll container |
 
 [back to top](#table-of-contents)
@@ -192,6 +194,7 @@ createEffect(() => {
 **Root Cause**: `CustomScrollToBottom` doesn't react to `hasOptimisticMessages` prop changes.
 
 **Evidence**:
+
 - Pre-send scrollTop: 6586
 - Post-send scrollTop: 6586 (unchanged)
 - 0 scroll events fired
@@ -203,6 +206,7 @@ createEffect(() => {
 **Impact**: Can't use the ChatGPT-style architecture where composer stays at bottom while content scrolls.
 
 **ChatGPT approach**:
+
 ```css
 .composer {
   position: sticky;
@@ -211,9 +215,10 @@ createEffect(() => {
 ```
 
 **Ditto current approach**:
+
 ```css
 footer {
-  position: static;  /* Lives in flex column outside scroll container */
+  position: static; /* Lives in flex column outside scroll container */
 }
 ```
 
@@ -222,6 +227,7 @@ footer {
 **Problem**: ChatGPT has invisible 1px anchor elements at top and bottom of the message list. Ditto doesn't have these.
 
 **ChatGPT**:
+
 ```html
 <div class="pointer-events-none h-px w-px absolute top-0"></div>
 <!-- messages -->
@@ -273,11 +279,13 @@ createEffect(() => {
 ```
 
 **Pros**:
+
 - Matches ChatGPT's proven architecture
 - Browser handles scroll anchoring automatically
 - No JavaScript scroll manipulation needed
 
 **Cons**:
+
 - Larger refactor
 - Need to handle infinite scroll differently (LoadMoreButton at top)
 
@@ -332,14 +340,14 @@ Keep current flex layout but add proper scroll-to-bottom behavior:
 ### Children of Scroll Container
 
 ```javascript
-[
-  { class: "flex items-center justify-center py-3", height: 60 },  // LoadMoreButton
+;[
+  { class: "flex items-center justify-center py-3", height: 60 }, // LoadMoreButton
   { class: "message-pair", height: 434 },
   { class: "message-pair", height: 1984 },
   { class: "message-pair", height: 2127 },
   { class: "message-pair", height: 1621 },
   { class: "message-pair", height: 1012 },
-  { class: "message-pair", height: 1240 }  // Latest message pair
+  { class: "message-pair", height: 1240 }, // Latest message pair
 ]
 // No spacer element present
 ```

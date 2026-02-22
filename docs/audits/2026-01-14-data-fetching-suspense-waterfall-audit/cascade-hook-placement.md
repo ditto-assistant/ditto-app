@@ -22,10 +22,12 @@ The recent fix (commit `f79413ac`) successfully addressed the primary hook place
 No critical issues found.
 
 The fix in commit `f79413ac` addressed the main issue:
+
 - **Before**: `HomeScreen` called `useSubjectGraph(7)` unconditionally, causing mobile to trigger unnecessary data fetches
 - **After**: `LayoutSelector` conditionally renders `DesktopLayout` or `MobileLayout`, with `useSubjectGraph` only called inside `DesktopLayout`
 
 **Evidence of fix:**
+
 ```tsx
 // src/components/LayoutSelector.tsx (lines 16-38)
 /**
@@ -106,6 +108,7 @@ All major data-fetching hooks properly use the `enabled` option to prevent unnec
 **4. Suspense boundaries are appropriately placed**
 
 The codebase uses Suspense boundaries correctly:
+
 - `App.tsx` wraps route components with `<Suspense>` for code-splitting
 - `DesktopLayout` uses `<Suspense>` around sidebar views (lines 605-728)
 - `LazyModal` uses `createResource` without Suspense suspension for modals

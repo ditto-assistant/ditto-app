@@ -24,6 +24,7 @@ The user has already created a detailed implementation plan in the conversation 
 **YOU (main agent) must NOT read source files in detail.** Subagents read and modify files.
 
 Your reading is limited to:
+
 - The plan in conversation context (already visible)
 - File listings via `ls` or `glob` to verify structure
 - Build/test output to check results
@@ -50,6 +51,7 @@ Read the plan from the conversation context above. Extract:
 ### Build the Wave Schedule
 
 Group work items into waves where:
+
 - **Wave N+1** depends on **Wave N** completing
 - All items **within a wave** are independent and run in parallel
 - Each wave should have **exclusive file ownership** -- no two workers in the same wave touch the same file
@@ -157,6 +159,7 @@ The team just implemented the following plan across [N] waves:
 ```
 
 After the verifier reports:
+
 - If **PASS**: proceed to summary
 - If **NEEDS FIXES**: either launch targeted fix workers or fix minor issues yourself (for 1-2 line fixes, the coordinator can Edit directly to avoid spawning another agent)
 
@@ -220,10 +223,12 @@ All changes are unstaged. Ready to review and commit.
 ## Example: Session Storage Plan
 
 Given a plan with:
+
 - New: `useSessionState.ts`, `SharePaymentLinkModal.tsx`
 - Modified: `TransferTab.tsx` (imports both new files), `TransferForm.tsx` (receives new prop)
 
 Wave schedule:
+
 ```
 Wave 1 (parallel): 2 workers
   Worker-1A: Create useSessionState.ts hook

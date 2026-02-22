@@ -22,10 +22,12 @@ The `src/control/` directory referenced in CLAUDE.md does not exist in the curre
 #### 1. Duplicated Memory/Content Type Definitions
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/getMemories.ts:1-86`
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts:1-71`
 
 **Duplicated Code**:
+
 ```typescript
 // Both files define identical types:
 type ContentTypeV2 = StoredContentType
@@ -72,10 +74,12 @@ export interface Memory {
 #### 2. Duplicated formatTimestamp Helper Function
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts:170-177`
 - `/Users/peyton/code/ditto/ditto-app/src/api/kg.ts:315-322`
 
 **Duplicated Code**:
+
 ```typescript
 // Exact same function in both files:
 function formatTimestamp(timestamp: string | null): string {
@@ -96,6 +100,7 @@ function formatTimestamp(timestamp: string | null): string {
 #### 3. Repeated API Error Handling Pattern
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/getUser.ts:64-98`
 - `/Users/peyton/code/ditto/ditto-app/src/api/services.ts:77-124`
 - `/Users/peyton/code/ditto/ditto-app/src/api/subscriptions.ts:25-53`
@@ -104,6 +109,7 @@ function formatTimestamp(timestamp: string | null): string {
 - `/Users/peyton/code/ditto/ditto-app/src/api/kg.ts:80-121` (and 5+ more functions)
 
 **Duplicated Code**:
+
 ```typescript
 // This pattern appears 15+ times across API files:
 try {
@@ -132,6 +138,7 @@ try {
 ```
 
 **Refactor Suggestion**: Create a generic `fetchAndValidate<T>` helper function:
+
 ```typescript
 // src/lib/apiHelpers.ts
 export async function fetchAndValidate<T>(
@@ -154,6 +161,7 @@ export async function fetchAndValidate<T>(
   }
 }
 ```
+
 **Effort**: Medium - Requires updating 15+ API functions but each change is mechanical
 
 ---
@@ -161,10 +169,12 @@ export async function fetchAndValidate<T>(
 #### 4. Identical Infinite Query Pagination Logic
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useServices.tsx:18-46` (usePromptModelsQuery)
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useServices.tsx:48-76` (useImageModelsQuery)
 
 **Duplicated Code**:
+
 ```typescript
 // Nearly identical functions differing only in the API call:
 function usePromptModelsQuery(userId: () => string | undefined) {
@@ -172,7 +182,7 @@ function usePromptModelsQuery(userId: () => string | undefined) {
     queryKey: ["promptModels", userId()],
     queryFn: async ({ pageParam = 1 }) => {
       const params: PageParams = { page: pageParam as number, pageSize: 20 }
-      const result = await getPromptModels(params)  // <-- Only difference
+      const result = await getPromptModels(params) // <-- Only difference
       if (result.err) throw new Error(result.err)
       return result.ok
     },
@@ -193,7 +203,7 @@ function useImageModelsQuery(userId: () => string | undefined) {
     queryKey: ["imageModels", userId()],
     queryFn: async ({ pageParam = 1 }) => {
       const params: PageParams = { page: pageParam as number, pageSize: 20 }
-      const result = await getImageModels(params)  // <-- Only difference
+      const result = await getImageModels(params) // <-- Only difference
       // ... rest is identical
     },
     // ... identical config
@@ -202,6 +212,7 @@ function useImageModelsQuery(userId: () => string | undefined) {
 ```
 
 **Refactor Suggestion**: Create a factory function:
+
 ```typescript
 function createPaginatedModelQuery<T>(
   queryKey: string,
@@ -219,6 +230,7 @@ function createPaginatedModelQuery<T>(
   }))
 }
 ```
+
 **Effort**: Low - Single file change
 
 ---
@@ -226,6 +238,7 @@ function createPaginatedModelQuery<T>(
 #### 5. Repeated Context Provider Boilerplate
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useAuth.tsx:21-31`
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useServices.tsx:15,101-107`
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useModal.tsx:43,213-218`
@@ -236,6 +249,7 @@ function createPaginatedModelQuery<T>(
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/usePromptStorage.tsx:18,23-30`
 
 **Duplicated Code**:
+
 ```typescript
 // This exact pattern appears 12+ times:
 const SomeContext = createContext<SomeContextType | undefined>(undefined)
@@ -250,6 +264,7 @@ export function useSomeContext() {
 ```
 
 **Refactor Suggestion**: Create a context factory utility:
+
 ```typescript
 // src/lib/contextFactory.ts
 export function createSafeContext<T>(name: string) {
@@ -269,6 +284,7 @@ export function createSafeContext<T>(name: string) {
 // Usage:
 const [AuthProvider, useAuth] = createSafeContext<AuthContextType>("Auth")
 ```
+
 **Effort**: Medium - Requires updating 12 files but reduces boilerplate significantly
 
 ---
@@ -276,10 +292,12 @@ const [AuthProvider, useAuth] = createSafeContext<AuthContextType>("Auth")
 #### 6. Duplicated Zod Schema for Pair Details
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts:180-194` (SearchWithDetailsPairSchema)
 - `/Users/peyton/code/ditto/ditto-app/src/api/kg.ts:324-338` (ComprehensivePairDetailsItemSchema)
 
 **Duplicated Code**:
+
 ```typescript
 // Both define nearly identical schemas with same transform:
 const SearchWithDetailsPairSchema = z
@@ -309,10 +327,12 @@ const SearchWithDetailsPairSchema = z
 #### 7. Similar GraphSubject Schema Definitions
 
 **Locations**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/api/memories.ts:292-298`
 - `/Users/peyton/code/ditto/ditto-app/src/api/kg.ts:367-372`
 
 **Duplicated Code**:
+
 ```typescript
 // Identical schema in both files:
 const GraphSubjectSchema = z.object({
@@ -342,6 +362,7 @@ export type GraphSubject = z.infer<typeof GraphSubjectSchema>
 ## Note on Missing src/control/ Directory
 
 The CLAUDE.md file references `src/control/` with templates and agent logic, but this directory does not exist in the current codebase. The agent orchestration logic appears to have been:
+
 - Moved to Python scripts (`scripts/programmer_agent_simulator/`)
 - Distributed across `src/api/LLM.ts` for prompting
 - Handled server-side in the backend

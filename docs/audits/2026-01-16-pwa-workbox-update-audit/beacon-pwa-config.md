@@ -24,6 +24,7 @@ The PWA configuration is well-structured with comprehensive caching strategies a
 **File**: `/Users/peyton/code/ditto/ditto-app/vite.config.ts` (lines 72-77)
 
 **Evidence**:
+
 ```typescript
 {
   src: "icons/square/ditto-icon-square.png",
@@ -36,6 +37,7 @@ The PWA configuration is well-structured with comprehensive caching strategies a
 **Issue**: The manifest references `icons/square/ditto-icon-square.png` but this file does not exist in `public/icons/square/`. The file exists at `public/assets/originals/ditto-icon-square.png` instead.
 
 **Files in `/public/icons/square/`**:
+
 - apple-splash-dark.png
 - apple-touch-icon-152x152.png
 - apple-touch-icon-167x167.png
@@ -44,11 +46,13 @@ The PWA configuration is well-structured with comprehensive caching strategies a
 - ditto-icon-512x512.png (no 1024x1024 version)
 
 **Impact**:
+
 - PWA installation will fail or show broken icon on devices that prefer 1024x1024 maskable icons
 - Lighthouse PWA audit will fail with missing manifest icon error
 - Android devices may show a broken or fallback icon
 
 **Fix**: Either:
+
 1. Copy `public/assets/originals/ditto-icon-square.png` to `public/icons/square/ditto-icon-square.png`
 2. Or update manifest to reference the correct path: `assets/originals/ditto-icon-square.png`
 
@@ -65,8 +69,9 @@ The PWA configuration is well-structured with comprehensive caching strategies a
 **Impact**: While the generated manifest shows `"display":"standalone"` (indicating the plugin applies a default), explicitly setting this in the config improves code clarity and ensures intent is documented.
 
 **Generated manifest confirms it works**:
+
 ```json
-{"display":"standalone","start_url":"/","scope":"/"}
+{ "display": "standalone", "start_url": "/", "scope": "/" }
 ```
 
 **Recommendation**: Add explicit `display: "standalone"` to the manifest configuration for clarity.
@@ -80,6 +85,7 @@ The PWA configuration is well-structured with comprehensive caching strategies a
 **File**: `/Users/peyton/code/ditto/ditto-app/index.html` (line 17) vs `/Users/peyton/code/ditto/ditto-app/vite.config.ts` (line 33)
 
 **Evidence**:
+
 - index.html: `<meta name="theme-color" content="#000000">`
 - vite.config.ts manifest: `theme_color: "#121212"`
 
@@ -94,6 +100,7 @@ The PWA configuration is well-structured with comprehensive caching strategies a
 **File**: `/Users/peyton/code/ditto/ditto-app/vite.config.ts` (lines 114-126)
 
 **Evidence**:
+
 ```typescript
 {
   urlPattern: ({ request }) =>
@@ -111,6 +118,7 @@ The PWA configuration is well-structured with comprehensive caching strategies a
 **Impact**: Same files may be cached in multiple caches, wasting storage space and causing potential cache invalidation issues.
 
 **Fix**: Remove the `|| request.url.includes("assets/")` condition since hashed JS assets will match `request.destination === "script"`:
+
 ```typescript
 urlPattern: ({ request }) => request.destination === "script",
 ```
@@ -122,6 +130,7 @@ urlPattern: ({ request }) => request.destination === "script",
 **File**: `/Users/peyton/code/ditto/ditto-app/vite.config.ts` (lines 80-83)
 
 **Evidence**:
+
 ```typescript
 devOptions: {
   enabled: true,
@@ -142,6 +151,7 @@ devOptions: {
 **File**: Generated `/Users/peyton/code/ditto/ditto-app/build/sw.js`
 
 **Evidence**: The precache manifest contains duplicate entries for icons:
+
 ```javascript
 {url:"icons/round/android-chrome-192x192.png",revision:"c931d6a8cae1bd423be2e7575aba3751"}
 // ... later in same manifest
@@ -179,6 +189,7 @@ devOptions: {
 #### 2. Workbox Configuration Uses Modern Patterns
 
 The configuration correctly uses:
+
 - `StaleWhileRevalidate` for fonts CSS (good - allows offline with background updates)
 - `CacheFirst` for font files (good - these are immutable)
 - `StaleWhileRevalidate` for JS/CSS assets (acceptable - hashed files mean this is safe)
@@ -191,6 +202,7 @@ The configuration correctly uses:
 **File**: `/Users/peyton/code/ditto/ditto-app/src/lib/updateService.ts`
 
 The update service includes:
+
 - Exponential backoff retry logic (lines 77-105)
 - Visibility change detection for update checks (lines 245-252)
 - Online/offline state handling (lines 299-337)
@@ -206,12 +218,14 @@ This is a well-implemented update mechanism.
 **File**: `/Users/peyton/code/ditto/ditto-app/vite.config.ts` (lines 27-28)
 
 **Evidence**:
+
 ```typescript
 registerType: "prompt",
 injectRegister: false,
 ```
 
 **Explanation**: This configuration means:
+
 - User is prompted before updates are applied (not auto-updated)
 - Service worker registration is handled manually via `updateService.ts` rather than auto-injected
 
@@ -257,11 +271,13 @@ This is a good pattern for apps that need controlled update flows.
 **Rationale**: Safari's mask-icon for pinned tabs was deprecated in Safari 12 (2018). Modern Safari versions use regular favicons for pinned tabs. Even apple.com no longer uses it.
 
 **Changes Made**:
+
 - Removed `<link rel="mask-icon" ...>` from `index.html`
 - Removed mask-icon generation from `scripts/generate-icons.ts`
 - Deleted `public/icons/clear/mask-icon.svg`
 
 **References**:
+
 - [Favicons in 2021 - mask-icon obsolete](https://www.leereamsnyder.com/favicons-in-2021)
 - [Apple's archived documentation](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariWebContent/pinnedTabs/pinnedTabs.html)
 

@@ -24,6 +24,7 @@ The caching infrastructure is well-designed with thoughtful IndexedDB persistenc
 **Location**: Multiple hooks override `staleTime` without matching `gcTime`
 
 The global default is:
+
 ```typescript
 // src/lib/queryClient.ts:164-165
 staleTime: ONE_HOUR_MS,
@@ -31,6 +32,7 @@ gcTime: ONE_HOUR_MS,
 ```
 
 And the persister maxAge is:
+
 ```typescript
 // src/lib/queryClient.ts:187
 maxAge: ONE_HOUR_MS,
@@ -38,15 +40,15 @@ maxAge: ONE_HOUR_MS,
 
 However, several queries set **longer staleTime than the global gcTime** without setting a matching gcTime:
 
-| Hook | staleTime | gcTime (inherited) | Issue |
-|------|-----------|-------------------|-------|
-| `useUser` | 10 min | 1 hour (default) | OK - shorter |
-| `useTermsOfService` | **24 hours** | 1 hour (default) | MISMATCH - will GC before stale |
-| `useToken` | **50 min** | 1 hour (default) | OK - shorter |
-| `useConversationHistory` | 5 min | 1 hour (default) | OK - shorter |
-| `useMemoryCount` | 5 sec | 1 hour (default) | OK - much shorter |
-| `usePersonalityAssessments` | 24 hours | **24 hours (explicit)** | OK - aligned |
-| `useSubjectGraph` | 10 min | **10 min (explicit)** | OK - aligned |
+| Hook                        | staleTime    | gcTime (inherited)      | Issue                           |
+| --------------------------- | ------------ | ----------------------- | ------------------------------- |
+| `useUser`                   | 10 min       | 1 hour (default)        | OK - shorter                    |
+| `useTermsOfService`         | **24 hours** | 1 hour (default)        | MISMATCH - will GC before stale |
+| `useToken`                  | **50 min**   | 1 hour (default)        | OK - shorter                    |
+| `useConversationHistory`    | 5 min        | 1 hour (default)        | OK - shorter                    |
+| `useMemoryCount`            | 5 sec        | 1 hour (default)        | OK - much shorter               |
+| `usePersonalityAssessments` | 24 hours     | **24 hours (explicit)** | OK - aligned                    |
+| `useSubjectGraph`           | 10 min       | **10 min (explicit)**   | OK - aligned                    |
 
 **Impact**: `useTermsOfService` data will be garbage collected from memory after 1 hour, but the staleTime says "consider fresh for 24 hours". On a warm load > 1 hour later, the data must be re-fetched from IndexedDB persistence (or network if persistence expired).
 
@@ -79,6 +81,7 @@ const query = useInfiniteQuery<ConversationResponse>(() => ({
 ```
 
 **Impact**: Users who scroll through many conversations will persist ALL pages to IndexedDB. Over time, this can grow to megabytes of cached conversation data, slowing down:
+
 1. Initial IndexedDB read on warm loads
 2. Serialization/deserialization overhead
 3. IndexedDB storage quota pressure
@@ -149,17 +152,17 @@ The Workbox configuration is well-designed:
 runtimeCaching: [
   {
     urlPattern: /^https:\/\/fonts\.googleapis\.com/,
-    handler: "StaleWhileRevalidate",  // Fast with background update
+    handler: "StaleWhileRevalidate", // Fast with background update
     // ...
   },
   {
     urlPattern: ({ request }) => request.destination === "script",
-    handler: "StaleWhileRevalidate",  // JS assets get instant warm loads
+    handler: "StaleWhileRevalidate", // JS assets get instant warm loads
     // ...
   },
   {
     urlPattern: ({ request }) => request.destination === "image",
-    handler: "CacheFirst",  // Images fully cached
+    handler: "CacheFirst", // Images fully cached
     // ...
   },
 ]
@@ -178,11 +181,11 @@ The IndexedDB connection is cached via `dbPromise`, but there is no connection p
 ```typescript
 async function openDatabase(): Promise<IDBDatabase> {
   if (dbPromise) {
-    return dbPromise  // Reuses existing promise
+    return dbPromise // Reuses existing promise
   }
   // ... creates new connection
   db.onclose = () => {
-    dbPromise = null  // Clears cache on close
+    dbPromise = null // Clears cache on close
   }
 }
 ```
@@ -221,6 +224,7 @@ staleTime: 5 * 1000, // 5 seconds (persisted to IndexedDB)
 ```
 
 With global `gcTime` of 1 hour, this query will:
+
 1. Persist to IndexedDB
 2. On warm load, restore from IndexedDB
 3. Immediately consider stale and refetch
@@ -244,7 +248,7 @@ const [visiblePageCount, setVisiblePageCount] = createSignal(1)
 // Smart "load more" that reveals cached pages first, then fetches from server
 const loadMore = () => {
   if (checkHasUnrevealedPages()) {
-    setVisiblePageCount((prev) => prev + 1)  // Instant from cache
+    setVisiblePageCount((prev) => prev + 1) // Instant from cache
   } else if (query.hasNextPage) {
     // Fetch from server
   }
@@ -270,12 +274,14 @@ Users get instant "load more" from cached pages before hitting network. This is 
 ## Recommendations
 
 1. [ ] **CRITICAL**: Add `gcTime` to `useTermsOfService` matching `staleTime` (24 hours)
+
    ```typescript
    staleTime: 24 * 60 * 60 * 1000,
    gcTime: 24 * 60 * 60 * 1000, // ADD THIS
    ```
 
 2. [ ] **CRITICAL**: Add `maxPages` limit to conversation infinite query to bound cache size
+
    ```typescript
    useInfiniteQuery(() => ({
      // ... existing config
@@ -284,6 +290,7 @@ Users get instant "load more" from cached pages before hitting network. This is 
    ```
 
 3. [ ] **HIGH**: Update prefetch personality query to include gcTime
+
    ```typescript
    // src/lib/prefetchQueries.ts
    queryClient.prefetchQuery({
@@ -295,6 +302,7 @@ Users get instant "load more" from cached pages before hitting network. This is 
    ```
 
 4. [ ] **MEDIUM**: Consider IndexedDB cleanup on logout to prevent cache bloat
+
    ```typescript
    const signOut = async () => {
      await auth.signOut()
@@ -304,6 +312,7 @@ Users get instant "load more" from cached pages before hitting network. This is 
    ```
 
 5. [ ] **LOW**: Increase `useMemoryCount` staleTime if immediate freshness not required
+
    ```typescript
    staleTime: 60 * 1000, // 1 minute instead of 5 seconds
    ```

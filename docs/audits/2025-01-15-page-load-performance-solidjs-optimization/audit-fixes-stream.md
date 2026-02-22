@@ -8,11 +8,11 @@
 
 ## Summary
 
-| Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| 🔴 Critical | 1 | 1 | 30 |
-| 🟠 High | 1 | 1 | 25 |
-| 🟡 Medium | 1 | 1 | 15 |
+| Severity    | Findings | Files | Est. LOC Changes |
+| ----------- | -------- | ----- | ---------------- |
+| 🔴 Critical | 1        | 1     | 30               |
+| 🟠 High     | 1        | 1     | 25               |
+| 🟡 Medium   | 1        | 1     | 15               |
 
 **Total Files**: 2
 **Total Est. LOC**: ~70
@@ -25,14 +25,17 @@
 ### Package 1: Query Waterfall Elimination in useModelPreferences
 
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useModelPreferences.tsx`
 
 **Findings Addressed**:
+
 1. **Query Waterfall in useModelPreferences** (🔴 Critical)
    - **Location**: `useModelPreferences.tsx:76`
    - **Issue**: `enabled: !!user() && !userQuery.isLoading` creates a sequential dependency chain. The preferences query waits for the user query to complete before starting, adding 200-500ms delay.
 
    **Current Code** (lines 30-78):
+
    ```typescript
    const preferences = useQuery(() => ({
      queryKey: ["modelPreferences", user()?.uid],
@@ -51,7 +54,7 @@
        return modelPreferences
      },
      // THIS CREATES A WATERFALL - waits for userQuery to finish
-     enabled: !!user() && !userQuery.isLoading,  // Line 76
+     enabled: !!user() && !userQuery.isLoading, // Line 76
      placeholderData: (prev) => prev as ModelPreferences | undefined,
    }))
    ```
@@ -117,14 +120,15 @@
    ```
 
    **Return Value Changes**:
+
    ```typescript
    return {
      get preferences() {
-       return preferences()  // Now calling the memo accessor
+       return preferences() // Now calling the memo accessor
      },
      updatePreferences: mutation.mutate,
      get isLoading() {
-       return userQuery.isLoading  // Only depends on userQuery now
+       return userQuery.isLoading // Only depends on userQuery now
      },
      // ... rest unchanged
    }
@@ -178,9 +182,11 @@
 ### Package 2: Conversation History Prefetch
 
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/lib/prefetchQueries.ts`
 
 **Findings Addressed**:
+
 1. **Conversation History Not Prefetched** (🟠 High)
    - **Location**: `prefetchQueries.ts` - missing prefetch
    - **Issue**: The most critical data for page load (conversation history) waits until `ConversationProvider` mounts and `useInfiniteQuery` fires. This adds 300-800ms delay after auth completes.
@@ -192,11 +198,14 @@
    Add to `prefetchQueries.ts` after the user prefetch. Note: This uses `prefetchInfiniteQuery` since conversations use infinite pagination.
 
    ```typescript
-   import { getToken } from "@/hooks/useAuth"  // Need to import or use a different approach
+   import { getToken } from "@/hooks/useAuth" // Need to import or use a different approach
 
    // ... existing imports ...
 
-   export function prefetchQueries(uid: string, getToken: () => Promise<string | undefined>) {
+   export function prefetchQueries(
+     uid: string,
+     getToken: () => Promise<string | undefined>
+   ) {
      const prefetch = () => {
        // ... existing prefetches ...
 
@@ -209,9 +218,7 @@
            if (!tok) {
              throw new Error("No token found")
            }
-           const url = new URL(
-             `${BASE_URL}/api/v2/users/${uid}/conversations`
-           )
+           const url = new URL(`${BASE_URL}/api/v2/users/${uid}/conversations`)
            url.searchParams.set("limit", "5")
            if (pageParam) {
              url.searchParams.set("cursor", pageParam as string)
@@ -227,7 +234,7 @@
            return response.json()
          },
          initialPageParam: "",
-         staleTime: 5 * 60 * 1000,  // Match useConversationHistory staleTime
+         staleTime: 5 * 60 * 1000, // Match useConversationHistory staleTime
        })
      }
 
@@ -236,16 +243,22 @@
    ```
 
    **Import Changes**:
+
    ```typescript
    import { BASE_URL } from "@/firebaseConfig"
    ```
 
    **Signature Change**: The function now requires `getToken` to be passed in:
+
    ```typescript
-   export function prefetchQueries(uid: string, getToken: () => Promise<string | undefined>)
+   export function prefetchQueries(
+     uid: string,
+     getToken: () => Promise<string | undefined>
+   )
    ```
 
    **Caller Update Required**: Where `prefetchQueries` is called, pass `getToken`:
+
    ```typescript
    // In AuthProvider or wherever prefetchQueries is called
    prefetchQueries(user.uid, getToken)
@@ -264,14 +277,17 @@
 ### Package 3: Stream Status Prefetch (Optional)
 
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/lib/prefetchQueries.ts`
 
 **Findings Addressed**:
+
 1. **Stream Status Query Could Be Prefetched** (🟡 Medium)
    - **Location**: Currently in `SendMessage.tsx:142-148`, could be added to `prefetchQueries.ts`
    - **Issue**: When a user returns to the app during an active stream, there's a 100-300ms delay before the streaming UI re-activates.
 
    **Current Code** (SendMessage.tsx lines 142-148):
+
    ```typescript
    const streamStatusQuery = useQuery(() => ({
      queryKey: ["stream-status", authUser()?.uid],
@@ -287,13 +303,13 @@
    Add to `prefetchQueries.ts`:
 
    ```typescript
-   import { getStreamStatus } from "@/api/getStreamStatus"  // Need to verify import path
+   import { getStreamStatus } from "@/api/getStreamStatus" // Need to verify import path
 
    // Stream status - helps resume UI faster when returning during active stream
    queryClient.prefetchQuery({
      queryKey: ["stream-status", uid],
      queryFn: () => getStreamStatus(uid),
-     staleTime: 0,  // Always fetch fresh
+     staleTime: 0, // Always fetch fresh
    })
    ```
 
@@ -320,6 +336,7 @@ Package 3 (Medium) ────────> Can be combined with Package 2
 ```
 
 **Recommended Order**:
+
 1. Package 1 - Highest impact, eliminates query waterfall
 2. Package 2 - Second highest impact, may need call site updates
 3. Package 3 - Optional, can be combined with Package 2 or deferred
@@ -329,22 +346,26 @@ Package 3 (Medium) ────────> Can be combined with Package 2
 ## Verification Checklist
 
 ### Package 1: Query Waterfall Elimination
+
 - [ ] `useModelPreferences` no longer has `enabled: !userQuery.isLoading` dependency
 - [ ] Preferences derived via `createMemo` from `userQuery.data`
 - [ ] Optimistic updates still work (test model switching in Settings)
 - [ ] No regression in preference loading behavior
 
 ### Package 2: Conversation History Prefetch
+
 - [ ] `prefetchInfiniteQuery` added for `["conversations", uid]`
 - [ ] Query key matches `useConversationHistory.tsx` exactly
 - [ ] `getToken` passed correctly to `prefetchQueries`
 - [ ] Conversations appear faster on initial page load (measure with DevTools)
 
 ### Package 3: Stream Status Prefetch
+
 - [ ] Stream status prefetch added to `prefetchQueries.ts`
 - [ ] Streaming indicator appears faster when returning to app during stream
 
 ### General
+
 - [ ] Build succeeds: `bun run build`
 - [ ] No TypeScript errors
 - [ ] Network timeline shows parallel requests (no sequential blocking)
@@ -357,6 +378,7 @@ Package 3 (Medium) ────────> Can be combined with Package 2
 ### For Package 1 (Query Waterfall):
 
 **Alternative A: Prefetch modelPreferences separately**
+
 ```typescript
 // In prefetchQueries.ts
 queryClient.prefetchQuery({
@@ -371,18 +393,21 @@ queryClient.prefetchQuery({
 ```
 
 **Why memo approach is preferred**:
+
 - Simpler architecture - preferences are pure derivation from user data
 - No additional network request
 - No cache synchronization needed between user and preferences
 - Eliminates entire concept of "preferences query" - it's just a computed value
 
 **Alternative B: Remove `enabled` check, handle undefined**
+
 ```typescript
 enabled: !!user(),  // Remove userQuery.isLoading check
 // Then handle undefined userQuery.data in queryFn
 ```
 
 **Why this is not preferred**:
+
 - Still requires separate query
 - Still has cache synchronization complexity
 - Doesn't solve fundamental issue that preferences are derived data
@@ -391,11 +416,11 @@ enabled: !!user(),  // Remove userQuery.isLoading check
 
 ## Risk Assessment
 
-| Package | Risk | Mitigation |
-|---------|------|------------|
-| 1 | Medium - Changes optimistic update logic | Thorough testing of Settings model switching |
-| 2 | Low - Additive prefetch | Verify cache keys match exactly |
-| 3 | Low - Additive prefetch | Can skip if time-constrained |
+| Package | Risk                                     | Mitigation                                   |
+| ------- | ---------------------------------------- | -------------------------------------------- |
+| 1       | Medium - Changes optimistic update logic | Thorough testing of Settings model switching |
+| 2       | Low - Additive prefetch                  | Verify cache keys match exactly              |
+| 3       | Low - Additive prefetch                  | Can skip if time-constrained                 |
 
 ---
 
@@ -411,15 +436,16 @@ _Plan created by Planner-Stream_
 
 ### Finding Status
 
-| Finding | Severity | Status | Notes |
-|---------|----------|--------|-------|
+| Finding                       | Severity    | Status   | Notes                                                          |
+| ----------------------------- | ----------- | -------- | -------------------------------------------------------------- |
 | useModelPreferences waterfall | 🔴 Critical | ✅ Fixed | Converted to `createMemo`, no longer uses dependent `useQuery` |
-| Conversation history prefetch | 🟠 High | ✅ Fixed | `prefetchInfiniteQuery` added with correct query key |
-| Stream status prefetch | 🟡 Medium | N/A | Not implemented (optional, lower priority) |
+| Conversation history prefetch | 🟠 High     | ✅ Fixed | `prefetchInfiniteQuery` added with correct query key           |
+| Stream status prefetch        | 🟡 Medium   | N/A      | Not implemented (optional, lower priority)                     |
 
 ### Implementation Verification
 
 **useModelPreferences.tsx**:
+
 - [x] No `useQuery` for preferences (removed - now uses `createMemo`)
 - [x] Uses `createMemo` to derive preferences (line 30)
 - [x] Memo correctly returns `DEFAULT_PREFERENCES` when loading (lines 32-34)
@@ -428,6 +454,7 @@ _Plan created by Planner-Stream_
 - [x] Return statement calls `preferences()` (memo accessor) (line 165)
 
 **prefetchQueries.ts**:
+
 - [x] Has `prefetchInfiniteQuery` for conversations (lines 91-115)
 - [x] Query key is `["conversations", uid]` (line 92) - matches `conversationKeys.list(uid)` in useConversationHistory.tsx
 - [x] Has correct `getToken` parameter handling (line 35, used at line 94)
@@ -435,6 +462,7 @@ _Plan created by Planner-Stream_
 - [x] staleTime is `FIVE_MINUTES_MS` (5 min) - matches useConversationHistory (line 114)
 
 **useAuth.tsx**:
+
 - [x] Passes `getToken` to `prefetchQueries` correctly (line 54: `prefetchQueries(firebaseUser.uid, () => firebaseUser.getIdToken())`)
 
 ### Verification Tests Run

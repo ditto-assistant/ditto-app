@@ -9,13 +9,13 @@
 
 ## Summary Table
 
-| Finding | Priority | Files Affected | LOC to Refactor | Effort |
-|---------|----------|----------------|-----------------|--------|
-| Skeleton Animation Pattern | High | 5 | 79 occurrences | Low |
-| AppSkeleton/MessageSkeleton Duplication | High | 2 | 30 lines | Low |
-| LazyShow Export | High | 1 | 15 lines | Low |
-| Loading Spinner Inconsistency | Medium | 13+ | 15 lines | Medium |
-| Error State UI Pattern | Medium | 2 | 40 lines | Medium |
+| Finding                                 | Priority | Files Affected | LOC to Refactor | Effort |
+| --------------------------------------- | -------- | -------------- | --------------- | ------ |
+| Skeleton Animation Pattern              | High     | 5              | 79 occurrences  | Low    |
+| AppSkeleton/MessageSkeleton Duplication | High     | 2              | 30 lines        | Low    |
+| LazyShow Export                         | High     | 1              | 15 lines        | Low    |
+| Loading Spinner Inconsistency           | Medium   | 13+            | 15 lines        | Medium |
+| Error State UI Pattern                  | Medium   | 2              | 40 lines        | Medium |
 
 ---
 
@@ -30,11 +30,13 @@
 **Location**: Create new file `/Users/peyton/code/ditto/ditto-app/src/components/ui/SkeletonBox.tsx`
 
 **Current Pattern** (repeated 79 times across 5 files):
+
 ```tsx
 <div class="h-10 w-24 bg-muted/60 rounded-lg animate-[pulse_2s_ease-in-out_infinite]" />
 ```
 
 **Fix**: Create reusable primitive component:
+
 ```tsx
 import { cn } from "@/lib/utils"
 import type { Component, JSX } from "solid-js"
@@ -64,6 +66,7 @@ export default SkeletonBox
 ```
 
 **Verification**:
+
 1. Import in one skeleton file and verify animation matches
 2. Run `bun run build` to ensure no type errors
 3. Visually inspect in browser that skeleton appearance is identical
@@ -73,6 +76,7 @@ export default SkeletonBox
 ### Fix 1.2: Refactor Skeleton Files to Use SkeletonBox
 
 **Files to Update**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/skeletons/MemoriesSkeleton.tsx` (18 instances)
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/skeletons/PersonalitySkeleton.tsx` (25 instances)
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/skeletons/SettingsSkeleton.tsx` (18 instances)
@@ -82,21 +86,25 @@ export default SkeletonBox
 **Transformation Pattern**:
 
 Before:
+
 ```tsx
 <div class="h-10 w-24 bg-muted/60 rounded-full animate-[pulse_2s_ease-in-out_infinite]" />
 ```
 
 After:
+
 ```tsx
 <SkeletonBox class="h-10 w-24" variant="pill" />
 ```
 
 Before:
+
 ```tsx
 <div class="h-4 w-32 bg-muted/60 rounded animate-[pulse_2s_ease-in-out_infinite]" />
 ```
 
 After:
+
 ```tsx
 <SkeletonBox class="h-4 w-32 rounded" />
 ```
@@ -104,6 +112,7 @@ After:
 **Note**: For elements with `rounded` (not `rounded-lg` or `rounded-full`), pass `rounded` as part of the class prop since `SkeletonBox` defaults to `rounded-lg`.
 
 **Verification**:
+
 1. For each file, run `bun lint` after changes
 2. Visual diff in browser - skeletons should look identical
 3. Run `bun run build` to verify no regressions
@@ -113,12 +122,14 @@ After:
 ### Fix 1.3: Consolidate AppSkeleton to Use MessageSkeleton
 
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/skeletons/AppSkeleton.tsx` (lines 68-89)
 - `/Users/peyton/code/ditto/ditto-app/src/components/skeletons/MessageSkeleton.tsx`
 
 **Current State**: Both files have nearly identical chat bubble skeleton code.
 
 **AppSkeleton.tsx ChatFeedSkeleton** (lines 68-89):
+
 ```tsx
 const ChatFeedSkeleton: Component = () => {
   return (
@@ -161,6 +172,7 @@ const ChatFeedSkeleton: Component = () => {
 **Note**: MessageSkeleton already includes `p-4` and `max-w-3xl mx-auto` in its wrapper, so they should not be duplicated.
 
 **Verification**:
+
 1. Run `bun run build`
 2. View app skeleton in browser - chat feed area should look identical
 3. Test with network throttling to see skeleton in action
@@ -176,6 +188,7 @@ const ChatFeedSkeleton: Component = () => {
 **Fix**: Extract to `/Users/peyton/code/ditto/ditto-app/src/lib/LazyShow.tsx`
 
 Create new file:
+
 ```tsx
 import { Component, createResource, JSX, Show } from "solid-js"
 
@@ -203,12 +216,14 @@ export function LazyShow<T extends Component>(props: {
 ```
 
 **Update App.tsx**:
+
 ```tsx
 // Replace lines 141-158 with import:
 import { LazyShow } from "@/lib/LazyShow"
 ```
 
 **Verification**:
+
 1. Run `bun run build`
 2. Test each modal that uses LazyShow (Settings, Memories, ImageViewer, MemoryNetwork, PersonalityAssessments)
 3. Verify skeleton fallbacks display during chunk loading
@@ -226,6 +241,7 @@ import { LazyShow } from "@/lib/LazyShow"
 **Location**: Create `/Users/peyton/code/ditto/ditto-app/src/components/ui/Spinner.tsx`
 
 **Current Issues**:
+
 - PersonalityAssessmentOverlay uses inline border spinner (lines 764, 794)
 - 13 files use `Loader2` from lucide-solid
 - LoadingSpinner.tsx has elaborate multi-ring animation
@@ -265,6 +281,7 @@ export default Spinner
 ```
 
 **Verification**:
+
 1. Import in a test location and verify animation
 2. Ensure border colors match existing inline spinners
 
@@ -277,6 +294,7 @@ export default Spinner
 **Locations to update**:
 
 **Line 764** (syncing indicator):
+
 ```tsx
 // Before:
 <div class="w-12 h-12 border-4 border-muted border-t-primary rounded-full animate-spin"></div>
@@ -286,6 +304,7 @@ export default Spinner
 ```
 
 **Line 794** (loading state):
+
 ```tsx
 // Before:
 <div class="w-16 h-16 border-4 border-muted border-t-primary rounded-full animate-spin"></div>
@@ -295,11 +314,13 @@ export default Spinner
 ```
 
 **Add import at top**:
+
 ```tsx
 import Spinner from "@/components/ui/Spinner"
 ```
 
 **Verification**:
+
 1. Open PersonalityAssessments modal
 2. Trigger loading/syncing states
 3. Verify spinner appearance matches previous implementation
@@ -311,6 +332,7 @@ import Spinner from "@/components/ui/Spinner"
 **Location**: Create `/Users/peyton/code/ditto/ditto-app/src/components/ui/ErrorState.tsx`
 
 **Current Pattern** (found in PersonalityAssessmentOverlay lines 805-822 and MemoriesDashboardContent lines 324-344):
+
 ```tsx
 <div class="flex flex-col items-center justify-center h-64">
   <div class="text-center max-w-md">
@@ -374,6 +396,7 @@ export default ErrorState
 ```
 
 **Verification**:
+
 1. Run `bun run build`
 2. Component should type-check correctly
 
@@ -425,6 +448,7 @@ export default ErrorState
 ```
 
 **Add import**:
+
 ```tsx
 import ErrorState from "@/components/ui/ErrorState"
 ```
@@ -432,6 +456,7 @@ import ErrorState from "@/components/ui/ErrorState"
 **Note**: The retry button in ErrorState uses `variant="outline"` by default. If the original styling with `bg-primary` is required, we may need to add a `buttonVariant` prop to ErrorState, or accept a custom button as a child.
 
 **Verification**:
+
 1. Trigger error state in PersonalityAssessments modal
 2. Verify visual appearance matches original
 3. Verify retry button works
@@ -480,6 +505,7 @@ import ErrorState from "@/components/ui/ErrorState"
 ```
 
 **Add import**:
+
 ```tsx
 import ErrorState from "@/components/ui/ErrorState"
 ```
@@ -487,6 +513,7 @@ import ErrorState from "@/components/ui/ErrorState"
 **Note**: The `neural-glow` and `neural-connection` decorative classes are unique to this component. We can add the `neural-glow` to the icon, but the `neural-connection` decorator would need to be handled separately if it's critical to preserve.
 
 **Verification**:
+
 1. Trigger error state in Memories modal
 2. Verify visual appearance
 3. Verify retry functionality
@@ -496,23 +523,25 @@ import ErrorState from "@/components/ui/ErrorState"
 ## File Change Summary
 
 ### New Files to Create
-| File | Purpose |
-|------|---------|
-| `/Users/peyton/code/ditto/ditto-app/src/components/ui/SkeletonBox.tsx` | Reusable skeleton primitive |
-| `/Users/peyton/code/ditto/ditto-app/src/components/ui/Spinner.tsx` | Standardized spinner component |
-| `/Users/peyton/code/ditto/ditto-app/src/components/ui/ErrorState.tsx` | Reusable error state UI |
-| `/Users/peyton/code/ditto/ditto-app/src/lib/LazyShow.tsx` | Exported lazy loading utility |
+
+| File                                                                   | Purpose                        |
+| ---------------------------------------------------------------------- | ------------------------------ |
+| `/Users/peyton/code/ditto/ditto-app/src/components/ui/SkeletonBox.tsx` | Reusable skeleton primitive    |
+| `/Users/peyton/code/ditto/ditto-app/src/components/ui/Spinner.tsx`     | Standardized spinner component |
+| `/Users/peyton/code/ditto/ditto-app/src/components/ui/ErrorState.tsx`  | Reusable error state UI        |
+| `/Users/peyton/code/ditto/ditto-app/src/lib/LazyShow.tsx`              | Exported lazy loading utility  |
 
 ### Files to Modify
-| File | Changes |
-|------|---------|
-| `src/components/modals/skeletons/MemoriesSkeleton.tsx` | Replace 18 divs with SkeletonBox |
-| `src/components/modals/skeletons/PersonalitySkeleton.tsx` | Replace 25 divs with SkeletonBox |
-| `src/components/modals/skeletons/SettingsSkeleton.tsx` | Replace 18 divs with SkeletonBox |
-| `src/components/skeletons/AppSkeleton.tsx` | Replace 6 divs with SkeletonBox, use MessageSkeleton |
-| `src/App.tsx` | Replace 14 divs with SkeletonBox, import LazyShow |
-| `src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx` | Use Spinner and ErrorState |
-| `src/components/modals/MemoriesDashboard/MemoriesDashboardContent.tsx` | Use ErrorState |
+
+| File                                                                            | Changes                                              |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `src/components/modals/skeletons/MemoriesSkeleton.tsx`                          | Replace 18 divs with SkeletonBox                     |
+| `src/components/modals/skeletons/PersonalitySkeleton.tsx`                       | Replace 25 divs with SkeletonBox                     |
+| `src/components/modals/skeletons/SettingsSkeleton.tsx`                          | Replace 18 divs with SkeletonBox                     |
+| `src/components/skeletons/AppSkeleton.tsx`                                      | Replace 6 divs with SkeletonBox, use MessageSkeleton |
+| `src/App.tsx`                                                                   | Replace 14 divs with SkeletonBox, import LazyShow    |
+| `src/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay.tsx` | Use Spinner and ErrorState                           |
+| `src/components/modals/MemoriesDashboard/MemoriesDashboardContent.tsx`          | Use ErrorState                                       |
 
 ---
 
@@ -538,12 +567,12 @@ After all fixes are complete:
 
 ## Risk Assessment
 
-| Risk | Mitigation |
-|------|------------|
-| Visual regression in skeletons | Keep exact same Tailwind classes, just extract bg/animate |
-| MessageSkeleton structure differs from ChatFeedSkeleton | Verify padding/margins are equivalent before replacing |
-| Spinner size differences | Map existing sizes to new size variants carefully |
-| ErrorState button styling differs | May need to accept custom button variant/className |
+| Risk                                                    | Mitigation                                                |
+| ------------------------------------------------------- | --------------------------------------------------------- |
+| Visual regression in skeletons                          | Keep exact same Tailwind classes, just extract bg/animate |
+| MessageSkeleton structure differs from ChatFeedSkeleton | Verify padding/margins are equivalent before replacing    |
+| Spinner size differences                                | Map existing sizes to new size variants carefully         |
+| ErrorState button styling differs                       | May need to accept custom button variant/className        |
 
 ---
 

@@ -4,6 +4,7 @@
 **Date**: 2025-01-17
 **Component**: Memories Modal
 **Files Analyzed**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/App.tsx` (lines 155-177)
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/MemoriesDashboardOverlay.tsx`
 - `/Users/peyton/code/ditto/ditto-app/src/components/modals/skeletons/MemoriesSkeleton.tsx`
@@ -18,12 +19,12 @@ The Memories modal skeleton in `App.tsx` has **good consistency** with the actua
 
 ## Comparison Matrix
 
-| Property | Skeleton (App.tsx) | Actual (MemoriesDashboardOverlay) | Match |
-|----------|-------------------|-----------------------------------|-------|
-| Modal ID | `ModalId.memories` | `ModalId.memories` | Yes |
-| Title | `"Neural Memory Network"` | `"Neural Memory Network"` | Yes |
-| Icon | `<Brain class="h-5 w-5 text-cyan-500" />` | *None* | **No** |
-| Header Left Content | *None* | Back button (conditionally visible) | Partial |
+| Property            | Skeleton (App.tsx)                        | Actual (MemoriesDashboardOverlay)   | Match   |
+| ------------------- | ----------------------------------------- | ----------------------------------- | ------- |
+| Modal ID            | `ModalId.memories`                        | `ModalId.memories`                  | Yes     |
+| Title               | `"Neural Memory Network"`                 | `"Neural Memory Network"`           | Yes     |
+| Icon                | `<Brain class="h-5 w-5 text-cyan-500" />` | _None_                              | **No**  |
+| Header Left Content | _None_                                    | Back button (conditionally visible) | Partial |
 
 ---
 
@@ -35,12 +36,14 @@ The Memories modal skeleton in `App.tsx` has **good consistency** with the actua
 **Location**: `App.tsx` line 169 vs `MemoriesDashboardOverlay.tsx` line 21-23
 
 **Description**: The skeleton fallback includes a Brain icon with cyan styling:
+
 ```tsx
 // Skeleton (App.tsx line 169)
 icon={<Brain class="h-5 w-5 text-cyan-500" />}
 ```
 
 The actual `MemoriesDashboardOverlay` does not pass an `icon` prop to the Modal:
+
 ```tsx
 // Actual component
 <Modal
@@ -53,6 +56,7 @@ The actual `MemoriesDashboardOverlay` does not pass an `icon` prop to the Modal:
 **Impact**: When the actual component loads, the Brain icon will disappear from the header, causing a noticeable visual shift in the title area.
 
 **Recommendation**: Either:
+
 1. Add the matching icon to `MemoriesDashboardOverlay.tsx`:
    ```tsx
    import { Brain } from "lucide-solid"
@@ -74,6 +78,7 @@ The actual `MemoriesDashboardOverlay` does not pass an `icon` prop to the Modal:
 **Location**: `App.tsx` lines 166-172 vs `MemoriesDashboardOverlay.tsx` lines 24-38
 
 **Description**: The actual component includes a `headerLeftContent` prop with a conditionally-visible "Back" button:
+
 ```tsx
 headerLeftContent={
   <Button
@@ -112,10 +117,10 @@ The skeleton does not include this. However, since the button starts with `opaci
 ## Summary
 
 | Severity | Count |
-|----------|-------|
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 1 |
+| -------- | ----- |
+| Critical | 0     |
+| High     | 0     |
+| Medium   | 1     |
+| Low      | 1     |
 
 **Overall Assessment**: The Memories modal skeleton is well-implemented with only a minor icon discrepancy. The fix is straightforward - add the Brain icon to the actual component to match the skeleton, providing a seamless loading experience.

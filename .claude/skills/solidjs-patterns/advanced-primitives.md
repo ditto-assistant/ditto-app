@@ -174,6 +174,7 @@ const userCards = mapArray(users, (user, index) => (
 ```
 
 **Rule of thumb**:
+
 - `mapArray` (default `<For>` behavior): Items stable, indices change
 - `indexArray`: Indices stable, item values change
 

@@ -9,10 +9,10 @@
 ## Summary
 
 | Severity | Findings | Files | Est. LOC Changes |
-|----------|----------|-------|------------------|
-| High | 4 | 3 | ~120 |
-| Medium | 1 | 1 | ~15 |
-| Low | 1 | 1 | ~10 |
+| -------- | -------- | ----- | ---------------- |
+| High     | 4        | 3     | ~120             |
+| Medium   | 1        | 1     | ~15              |
+| Low      | 1        | 1     | ~10              |
 
 **Total Files**: 3
 **Total Est. LOC**: ~145
@@ -26,6 +26,7 @@
 
 **Assigned To**: Worker-1
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/TopBar.tsx` (~15 LOC changes)
 - `/Users/peyton/code/ditto/ditto-app/src/hooks/useMemoryNetwork.tsx` (~25 LOC changes)
 
@@ -36,6 +37,7 @@
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/components/TopBar.tsx:30-36`
 
 **Current Code**:
+
 ```typescript
 const handleBrainClick = () => {
   if (isWidescreen()) {
@@ -70,7 +72,9 @@ export function withScrollPreservation(
   action: () => void,
   scrollSelector: string = ".messages-scroll-view"
 ): void {
-  const scrollContainer = document.querySelector(scrollSelector) as HTMLElement | null
+  const scrollContainer = document.querySelector(
+    scrollSelector
+  ) as HTMLElement | null
 
   let savedScrollTop = 0
   let wasAtBottom = false
@@ -78,7 +82,9 @@ export function withScrollPreservation(
   if (scrollContainer) {
     savedScrollTop = scrollContainer.scrollTop
     const distanceFromBottom =
-      scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight
+      scrollContainer.scrollHeight -
+      scrollContainer.scrollTop -
+      scrollContainer.clientHeight
     // Use REATTACH_THRESHOLD for consistency with ChatFeed's bottom detection
     wasAtBottom = distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
   }
@@ -89,7 +95,9 @@ export function withScrollPreservation(
   // Double RAF ensures the browser has painted the new layout
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      const container = document.querySelector(scrollSelector) as HTMLElement | null
+      const container = document.querySelector(
+        scrollSelector
+      ) as HTMLElement | null
       if (container) {
         if (wasAtBottom) {
           // User was at bottom, keep them at bottom
@@ -123,6 +131,7 @@ const handleBrainClick = () => {
 ```
 
 **Verification**:
+
 1. Scroll to middle of conversation
 2. Click brain icon in TopBar to toggle sidebar
 3. Verify scroll position is preserved (same content visible)
@@ -135,6 +144,7 @@ const handleBrainClick = () => {
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/hooks/useMemoryNetwork.tsx:227-252`
 
 **Current Code**:
+
 ```typescript
 const showMemoryNetwork = (message: Memory) => {
   try {
@@ -195,6 +205,7 @@ const showMemoryNetwork = (message: Memory) => {
 ```
 
 **Verification**:
+
 1. Scroll to a message in middle of conversation
 2. Click the memory network icon on that message
 3. Verify sidebar opens and scroll position is preserved
@@ -206,6 +217,7 @@ const showMemoryNetwork = (message: Memory) => {
 
 **Assigned To**: Worker-2
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx` (~60 LOC changes)
 
 **Fixes**:
@@ -215,6 +227,7 @@ const showMemoryNetwork = (message: Memory) => {
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx:269-295`
 
 **Current Code**:
+
 ```typescript
 const withScrollPreservation = (action: () => void) => {
   const scrollContainer = document.querySelector(
@@ -258,6 +271,7 @@ import { withScrollPreservation } from "@/lib/scroll-preservation"
 **Note**: The existing usages of `withScrollPreservation` in DesktopLayout (lines 321, 476) will now use the improved shared implementation automatically.
 
 **Verification**:
+
 1. In a conversation with long messages (lots of line wrapping)
 2. Scroll to ~75% down (not at bottom)
 3. Toggle sidebar open/closed
@@ -269,12 +283,14 @@ import { withScrollPreservation } from "@/lib/scroll-preservation"
 #### 4. **Potential Conflict Between Two Scroll Management Systems** (High)
 
 **Location**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx:269-295` (sidebar scroll preservation)
 - `/Users/peyton/code/ditto/ditto-app/src/components/ChatFeed.tsx` (streaming auto-scroll)
 
 **Current Code**: ChatFeed has its own scroll management with `isDetachedFromBottomRef`, `forceScrollToBottom`, and RAF-based streaming follow. DesktopLayout's `withScrollPreservation` can conflict with these systems during streaming.
 
 **Problem**: Race condition during streaming:
+
 1. User toggles sidebar during message streaming
 2. `withScrollPreservation` captures scroll position
 3. Sidebar toggles, layout changes
@@ -312,7 +328,9 @@ export function withScrollPreservation(
   action: () => void,
   scrollSelector: string = ".messages-scroll-view"
 ): void {
-  const scrollContainer = document.querySelector(scrollSelector) as HTMLElement | null
+  const scrollContainer = document.querySelector(
+    scrollSelector
+  ) as HTMLElement | null
 
   let savedScrollTop = 0
   let wasAtBottom = false
@@ -320,7 +338,9 @@ export function withScrollPreservation(
   if (scrollContainer) {
     savedScrollTop = scrollContainer.scrollTop
     const distanceFromBottom =
-      scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight
+      scrollContainer.scrollHeight -
+      scrollContainer.scrollTop -
+      scrollContainer.clientHeight
     wasAtBottom = distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
   }
 
@@ -332,7 +352,9 @@ export function withScrollPreservation(
   // Restore scroll position after layout settles
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      const container = document.querySelector(scrollSelector) as HTMLElement | null
+      const container = document.querySelector(
+        scrollSelector
+      ) as HTMLElement | null
       if (container) {
         if (wasAtBottom) {
           container.scrollTop = container.scrollHeight
@@ -385,6 +407,7 @@ const tick = (now: number) => {
 ```
 
 **Verification**:
+
 1. Start a new conversation to trigger streaming
 2. While response is streaming, toggle the sidebar
 3. Verify no scroll flickering or jitter
@@ -396,6 +419,7 @@ const tick = (now: number) => {
 
 **Assigned To**: Worker-1 (after Package 1 complete)
 **Files**:
+
 - `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx` (~25 LOC changes)
 
 **Fixes**:
@@ -405,6 +429,7 @@ const tick = (now: number) => {
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx:283-294`
 
 **Current Code**:
+
 ```typescript
 requestAnimationFrame(() => {
   requestAnimationFrame(() => {
@@ -430,7 +455,9 @@ export function withScrollPreservation(
 
   // Use triple RAF plus small timeout for CSS transition safety
   const restoreScroll = () => {
-    const container = document.querySelector(scrollSelector) as HTMLElement | null
+    const container = document.querySelector(
+      scrollSelector
+    ) as HTMLElement | null
     if (container) {
       if (wasAtBottom) {
         container.scrollTop = container.scrollHeight
@@ -456,6 +483,7 @@ export function withScrollPreservation(
 ```
 
 **Verification**:
+
 1. Toggle sidebar rapidly multiple times
 2. Verify scroll position remains stable
 3. Verify no visible jump during the 200ms transition
@@ -467,6 +495,7 @@ export function withScrollPreservation(
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/components/DesktopLayout.tsx:592-635`
 
 **Current Code**:
+
 ```typescript
 onClick={() => {
   triggerHaptic(HapticPattern.Light)
@@ -479,6 +508,7 @@ onClick={() => {
 **Problem**: View switching (Subjects/Graph/Chats) doesn't preserve scroll position. While sidebar width doesn't change during view switches, Suspense fallbacks could cause layout shifts.
 
 **Analysis**: This is low severity because:
+
 - Sidebar width doesn't change during view switches
 - Content changes are inside the sidebar, not affecting ChatFeed dimensions
 - Suspense boundaries are contained within the sidebar
@@ -497,6 +527,7 @@ onClick={() => {
 ```
 
 **Verification**:
+
 1. Scroll to middle of conversation
 2. Switch between Subjects, Graph, and Chats views
 3. Verify scroll position in ChatFeed doesn't change
@@ -515,6 +546,7 @@ graph TD
 ```
 
 **Order of Operations**:
+
 1. First: Create `/Users/peyton/code/ditto/ditto-app/src/lib/scroll-preservation.ts`
 2. Then (parallel):
    - Update TopBar.tsx to use shared utility
@@ -556,7 +588,9 @@ export function withScrollPreservation(
   action: () => void,
   scrollSelector: string = ".messages-scroll-view"
 ): void {
-  const scrollContainer = document.querySelector(scrollSelector) as HTMLElement | null
+  const scrollContainer = document.querySelector(
+    scrollSelector
+  ) as HTMLElement | null
 
   let savedScrollTop = 0
   let wasAtBottom = false
@@ -564,7 +598,9 @@ export function withScrollPreservation(
   if (scrollContainer) {
     savedScrollTop = scrollContainer.scrollTop
     const distanceFromBottom =
-      scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight
+      scrollContainer.scrollHeight -
+      scrollContainer.scrollTop -
+      scrollContainer.clientHeight
     // Use REATTACH_THRESHOLD for consistency with ChatFeed's bottom detection
     wasAtBottom = distanceFromBottom < SCROLL_CONSTANTS.REATTACH_THRESHOLD
   }
@@ -579,7 +615,9 @@ export function withScrollPreservation(
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        const container = document.querySelector(scrollSelector) as HTMLElement | null
+        const container = document.querySelector(
+          scrollSelector
+        ) as HTMLElement | null
         if (container) {
           if (wasAtBottom) {
             // User was at bottom, keep them at bottom
@@ -620,14 +658,14 @@ export function withScrollPreservation(
 
 ## Risk Assessment
 
-| Fix | Risk | Mitigation |
-|-----|------|------------|
-| Shared utility creation | Low | Pure function, isolated scope |
-| TopBar.tsx update | Low | Simple wrapper around existing setSidebarOpen |
-| useMemoryNetwork.tsx update | Low | Simple wrapper around existing setSidebarOpen |
-| DesktopLayout.tsx refactor | Medium | Remove local function, ensure all usages work |
-| ChatFeed.tsx coordination | Medium | Test streaming scenarios thoroughly |
-| View toggle preservation | Low | Optional, only if issues observed |
+| Fix                         | Risk   | Mitigation                                    |
+| --------------------------- | ------ | --------------------------------------------- |
+| Shared utility creation     | Low    | Pure function, isolated scope                 |
+| TopBar.tsx update           | Low    | Simple wrapper around existing setSidebarOpen |
+| useMemoryNetwork.tsx update | Low    | Simple wrapper around existing setSidebarOpen |
+| DesktopLayout.tsx refactor  | Medium | Remove local function, ensure all usages work |
+| ChatFeed.tsx coordination   | Medium | Test streaming scenarios thoroughly           |
+| View toggle preservation    | Low    | Optional, only if issues observed             |
 
 ---
 
@@ -643,14 +681,14 @@ _Plan created by Planner-ScrollKeeper_
 
 ### Finding Status
 
-| Finding | Severity | Status | Notes |
-|---------|----------|--------|-------|
-| TopBar Brain Button | High | ✅ Fixed | Import added at line 20, `withScrollPreservation` wrapper applied at line 34 |
-| showMemoryNetwork | High | ✅ Fixed | Import added at line 16, `withScrollPreservation` wrapper applied at line 239 |
-| Scroll Ratio Algorithm | High | ✅ Fixed | DesktopLayout imports shared utility (line 38), uses absolute pixel preservation with triple RAF |
-| Scroll System Conflict | High | ❌ Not Fixed | Missing `getIsSidebarTransitioning` export causes build failure |
-| Double RAF Timing | Medium | ✅ Fixed | Shared utility uses triple RAF (lines 39-55 in scroll-preservation.ts) |
-| Sidebar View Toggle | Low | ❌ Not Fixed | Low priority, not implemented (acceptable) |
+| Finding                | Severity | Status       | Notes                                                                                            |
+| ---------------------- | -------- | ------------ | ------------------------------------------------------------------------------------------------ |
+| TopBar Brain Button    | High     | ✅ Fixed     | Import added at line 20, `withScrollPreservation` wrapper applied at line 34                     |
+| showMemoryNetwork      | High     | ✅ Fixed     | Import added at line 16, `withScrollPreservation` wrapper applied at line 239                    |
+| Scroll Ratio Algorithm | High     | ✅ Fixed     | DesktopLayout imports shared utility (line 38), uses absolute pixel preservation with triple RAF |
+| Scroll System Conflict | High     | ❌ Not Fixed | Missing `getIsSidebarTransitioning` export causes build failure                                  |
+| Double RAF Timing      | Medium   | ✅ Fixed     | Shared utility uses triple RAF (lines 39-55 in scroll-preservation.ts)                           |
+| Sidebar View Toggle    | Low      | ❌ Not Fixed | Low priority, not implemented (acceptable)                                                       |
 
 ### Build Verification
 
@@ -670,6 +708,7 @@ error during build:
 **Location**: `/Users/peyton/code/ditto/ditto-app/src/lib/scroll-preservation.ts`
 
 The fix plan specified that `scroll-preservation.ts` should include:
+
 1. A module-level `isSidebarTransitioning` flag
 2. An exported `getIsSidebarTransitioning()` function
 3. Setting `isSidebarTransitioning = true` before action
@@ -678,6 +717,7 @@ The fix plan specified that `scroll-preservation.ts` should include:
 **Current State**: The file only exports `withScrollPreservation` without the transitioning flag mechanism.
 
 **ChatFeed.tsx Impact**: ChatFeed.tsx imports `getIsSidebarTransitioning` at line 24 and uses it in:
+
 - `scrollToBottom` function (line 206)
 - `forceScrollToBottom` function (line 242)
 - RAF tick function (line 699)
@@ -703,7 +743,7 @@ export function withScrollPreservation(
 ): void {
   // ... capture code ...
 
-  isSidebarTransitioning = true  // Add this
+  isSidebarTransitioning = true // Add this
   action()
 
   requestAnimationFrame(() => {
@@ -713,7 +753,7 @@ export function withScrollPreservation(
 
         // Clear flag after one more frame
         requestAnimationFrame(() => {
-          isSidebarTransitioning = false  // Add this
+          isSidebarTransitioning = false // Add this
         })
       })
     })
@@ -754,12 +794,14 @@ export function withScrollPreservation(
 ### Summary
 
 4 out of 6 findings were correctly implemented:
+
 - TopBar brain button now uses scroll preservation
 - showMemoryNetwork now uses scroll preservation
 - Scroll ratio algorithm replaced with absolute pixel preservation
 - Double RAF upgraded to triple RAF
 
 1 finding (Critical Priority 4 - Scroll System Conflict) was **partially implemented**:
+
 - ChatFeed.tsx correctly imports and uses the flag
 - BUT scroll-preservation.ts is missing the flag and export
 

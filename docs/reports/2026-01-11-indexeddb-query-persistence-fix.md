@@ -46,6 +46,7 @@ Fixed critical IndexedDB persistence issues in the Solid Query cache system that
 ### IndexedDB Storage Adapter
 
 Created a native IndexedDB storage adapter implementing the AsyncStorage interface:
+
 - `getItem(key)` - Retrieves cached query data
 - `setItem(key, value)` - Stores query cache
 - `removeItem(key)` - Clears cached data
@@ -53,6 +54,7 @@ Created a native IndexedDB storage adapter implementing the AsyncStorage interfa
 ### Availability Detection
 
 Added `checkIndexedDBAvailable()` function that:
+
 1. Checks if `indexedDB` global exists
 2. Attempts to open a test database (`__idb_test__`)
 3. Cleans up test database on success
@@ -61,9 +63,10 @@ Added `checkIndexedDBAvailable()` function that:
 ### Graceful Degradation
 
 All storage operations now check `dbUnavailable` flag and return early:
+
 ```typescript
-if (dbUnavailable) return null  // getItem
-if (dbUnavailable) return       // setItem, removeItem
+if (dbUnavailable) return null // getItem
+if (dbUnavailable) return // setItem, removeItem
 ```
 
 ### Database Configuration
@@ -93,6 +96,7 @@ const DB_VERSION = 1
 **Problem**: The app was logging hundreds of "Failed to persist query client to IndexedDB" errors when IndexedDB was unavailable or corrupted.
 
 **Solution**:
+
 - Added availability check that runs once on first access
 - Set `dbUnavailable` flag to prevent repeated failed attempts
 - Single warning message with helpful instructions
@@ -115,13 +119,13 @@ const DB_VERSION = 1
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
-| Use native IndexedDB instead of `idb-keyval` | Avoid shared database conflicts, more control over error handling |
-| Use `@tanstack/query-async-storage-persister` | Official TanStack persister with built-in 1-second throttling |
-| No localStorage fallback | Not worth the complexity; graceful no-op is sufficient |
-| Single warning message | Inform developers without spamming console |
-| Test database for availability check | More reliable than just checking if `indexedDB` exists |
+| Decision                                      | Rationale                                                         |
+| --------------------------------------------- | ----------------------------------------------------------------- |
+| Use native IndexedDB instead of `idb-keyval`  | Avoid shared database conflicts, more control over error handling |
+| Use `@tanstack/query-async-storage-persister` | Official TanStack persister with built-in 1-second throttling     |
+| No localStorage fallback                      | Not worth the complexity; graceful no-op is sufficient            |
+| Single warning message                        | Inform developers without spamming console                        |
+| Test database for availability check          | More reliable than just checking if `indexedDB` exists            |
 
 [back to top](#table-of-contents)
 
@@ -138,11 +142,11 @@ const DB_VERSION = 1
 
 ### Iteration Cycles
 
-| Iteration | Focus | Changes | Result |
-|-----------|-------|---------|--------|
-| 1 | Fix idb-keyval conflicts | Added `createStore()` with custom database | Still had issues |
-| 2 | Replace idb-keyval entirely | Native IndexedDB + official persister | Console spam reduced |
-| 3 | Handle blocked IndexedDB | Added availability check + graceful degradation | Working correctly |
+| Iteration | Focus                       | Changes                                         | Result               |
+| --------- | --------------------------- | ----------------------------------------------- | -------------------- |
+| 1         | Fix idb-keyval conflicts    | Added `createStore()` with custom database      | Still had issues     |
+| 2         | Replace idb-keyval entirely | Native IndexedDB + official persister           | Console spam reduced |
+| 3         | Handle blocked IndexedDB    | Added availability check + graceful degradation | Working correctly    |
 
 [back to top](#table-of-contents)
 

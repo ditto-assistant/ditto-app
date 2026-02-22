@@ -24,7 +24,7 @@ The most critical issue is a reference to an undefined function (`handleImageLoa
 ```typescript
 const images = currentScrollContainer.querySelectorAll("img")
 images.forEach((img) => {
-  img.removeEventListener("load", handleImageLoad)  // ERROR: handleImageLoad is never defined
+  img.removeEventListener("load", handleImageLoad) // ERROR: handleImageLoad is never defined
 })
 ```
 
@@ -62,15 +62,17 @@ let __userScrollingKeyboardRef = false
 ```
 
 **Issue**: These double-underscore prefixed variables are:
+
 1. Set in `clearAllScrollFlags()` (line 194-195)
 2. Set in scroll tracking (lines 350-354, 406-410)
 3. Checked in `handleResize()` (line 423)
 
-However, the image-related tracking is vestigial - images are "still tracked for _userScrollingImageRef state, but no auto-scroll" (line 371). Since auto-scroll was removed, tracking this state serves no purpose.
+However, the image-related tracking is vestigial - images are "still tracked for \_userScrollingImageRef state, but no auto-scroll" (line 371). Since auto-scroll was removed, tracking this state serves no purpose.
 
 The keyboard-related variable `__userScrollingKeyboardRef` IS still checked in `handleResize()` to short-circuit keyboard handling, so it has marginal utility but could be simplified.
 
 **Recommendation**:
+
 - Remove `__userScrollingImageRef` entirely - it's never used for any behavior
 - Evaluate whether `__userScrollingKeyboardRef` is still needed - it prevents resize handling during user scroll but the resize handler no longer auto-scrolls anyway
 
@@ -86,6 +88,7 @@ let _persistentManualScrollDuringStreamRef = false
 ```
 
 **Issue**: This flag is:
+
 1. Reset in `clearAllScrollFlags()` (line 196)
 2. Reset when streaming ends (line 594)
 3. Set in scroll handler when user scrolls away (lines 513, 541)
@@ -102,20 +105,20 @@ BUT it is never READ to make any decisions. It was designed to "prevent ALL auto
 
 The following constants are defined but never used:
 
-| Constant | Line | Original Purpose |
-|----------|------|------------------|
-| `NEAR_BOTTOM_THRESHOLD` | 8 | Auto-scroll during streaming |
-| `AT_BOTTOM_THRESHOLD` | 9 | Strict bottom detection |
-| `VERY_FAR_FROM_BOTTOM` | 10 | Scroll interrupt detection |
-| `SCROLL_TO_TOP_THRESHOLD` | 11 | Top detection for auto-scroll |
-| `VERY_SIGNIFICANT_SCROLL_UP` | 17 | Stricter streaming threshold |
-| `MANUAL_SCROLL_CLEAR_TIMEOUT` | 23 | Streaming timeout |
-| `SCROLL_FOLLOW_UP_DELAY` | 29 | Follow-up scroll checks |
-| `EXTRA_PERSISTENCE_DELAYS` | 30 | Multiple persistence delays |
-| `KEYBOARD_SCROLL_DELAY` | 40 | Keyboard appear auto-scroll |
-| `SYNC_SCROLL_DELAY` | 43 | Sync indicator scroll |
-| `NEW_MESSAGE_SCROLL_DELAY` | 46 | New message scroll |
-| `FETCH_SCROLL_POSITION_DELAY` | 35 | Fetch scroll restore |
+| Constant                      | Line | Original Purpose              |
+| ----------------------------- | ---- | ----------------------------- |
+| `NEAR_BOTTOM_THRESHOLD`       | 8    | Auto-scroll during streaming  |
+| `AT_BOTTOM_THRESHOLD`         | 9    | Strict bottom detection       |
+| `VERY_FAR_FROM_BOTTOM`        | 10   | Scroll interrupt detection    |
+| `SCROLL_TO_TOP_THRESHOLD`     | 11   | Top detection for auto-scroll |
+| `VERY_SIGNIFICANT_SCROLL_UP`  | 17   | Stricter streaming threshold  |
+| `MANUAL_SCROLL_CLEAR_TIMEOUT` | 23   | Streaming timeout             |
+| `SCROLL_FOLLOW_UP_DELAY`      | 29   | Follow-up scroll checks       |
+| `EXTRA_PERSISTENCE_DELAYS`    | 30   | Multiple persistence delays   |
+| `KEYBOARD_SCROLL_DELAY`       | 40   | Keyboard appear auto-scroll   |
+| `SYNC_SCROLL_DELAY`           | 43   | Sync indicator scroll         |
+| `NEW_MESSAGE_SCROLL_DELAY`    | 46   | New message scroll            |
+| `FETCH_SCROLL_POSITION_DELAY` | 35   | Fetch scroll restore          |
 
 **Evidence**: Grep for each constant usage in `/src` returned no matches except their declarations.
 
@@ -173,6 +176,7 @@ streamingTimeoutRef = setTimeout(() => {
 ```
 
 **Issue**: This timeout sets `streamingTimeoutRef` to track streaming mode, but the only places it's checked are:
+
 1. Line 499: `isStreamingMode` detection (used for legacy scroll behavior that could be simplified)
 2. Lines 650, 664, 683: Follow button visual styling and aria labels
 
@@ -212,17 +216,17 @@ if (scrollContainerRef && !userScrollingManualRef) {
 
 ## Summary Table
 
-| Severity | Finding | Lines Affected | Action |
-|----------|---------|----------------|--------|
-| High | Undefined `handleImageLoad` reference | 382-385 | Remove block |
-| Medium | Unused `_isUserMessageAnchored` getter | 76 | Destructure only setter |
-| Medium | Unused `__userScrollingImageRef` | 79, 194, 350-354, 371 | Remove entirely |
-| Medium | Unused `_persistentManualScrollDuringStreamRef` | 84, 196, 513, 541, 594 | Remove entirely |
-| Medium | ~12 unused constants | constants.ts | Remove or deprecate |
-| Medium | Dead image tracking loop | 368-373 | Remove block |
-| Low | Unused `_manualScrollStateRef` | 764, 940 | Remove or use |
-| Low | Complex streaming timeout for button UI | 601-609 | Simplify |
-| Low | Triple redundant scroll calls | 299-316 | Simplify to single call |
+| Severity | Finding                                         | Lines Affected         | Action                  |
+| -------- | ----------------------------------------------- | ---------------------- | ----------------------- |
+| High     | Undefined `handleImageLoad` reference           | 382-385                | Remove block            |
+| Medium   | Unused `_isUserMessageAnchored` getter          | 76                     | Destructure only setter |
+| Medium   | Unused `__userScrollingImageRef`                | 79, 194, 350-354, 371  | Remove entirely         |
+| Medium   | Unused `_persistentManualScrollDuringStreamRef` | 84, 196, 513, 541, 594 | Remove entirely         |
+| Medium   | ~12 unused constants                            | constants.ts           | Remove or deprecate     |
+| Medium   | Dead image tracking loop                        | 368-373                | Remove block            |
+| Low      | Unused `_manualScrollStateRef`                  | 764, 940               | Remove or use           |
+| Low      | Complex streaming timeout for button UI         | 601-609                | Simplify                |
+| Low      | Triple redundant scroll calls                   | 299-316                | Simplify to single call |
 
 ---
 
@@ -243,5 +247,4 @@ The highest priority fix is the undefined `handleImageLoad` function reference w
 
 ---
 
-*Signed: Tide* - Like water finding its path, I trace every flow from source to sink. The currents may have changed, but the old channels remain carved in the rock.
-
+_Signed: Tide_ - Like water finding its path, I trace every flow from source to sink. The currents may have changed, but the old channels remain carved in the rock.

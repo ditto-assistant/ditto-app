@@ -50,6 +50,7 @@ createEffect(() => {
 ```
 
 **Race Condition Sequence**:
+
 1. User clicks send
 2. Line 361: `setIsWaitingForResponse(true)` is called
 3. Query `enabled` becomes `false` (because `!isWaitingForResponse()` is now `false`)
@@ -79,6 +80,7 @@ if (!status.isStreaming && isWaitingForResponse()) {
 ```
 
 **SolidJS Reactive Tracking Issue**: When `setIsWaitingForResponse(true)` is called:
+
 1. The signal updates
 2. The query's `enabled` option re-evaluates (now `false`)
 3. The effect re-runs because it tracks `streamStatusQuery.data` and `streamStatusQuery.isPlaceholderData`
@@ -95,7 +97,7 @@ if (!status.isStreaming && isWaitingForResponse()) {
 
 ```typescript
 createEffect(() => {
-  const status = streamStatusQuery.data           // Tracked
+  const status = streamStatusQuery.data // Tracked
   if (!status) return
   if (streamStatusQuery.isPlaceholderData) return // Tracked
 
@@ -135,6 +137,7 @@ When `isWaitingForResponse` changes (line 361), this effect re-runs. If `streamS
 ```
 
 **Analysis**:
+
 - `isWaitingForResponse()` is called directly in JSX (reactive context)
 - This will re-render when the signal changes
 - The issue is NOT with `<Show>` - it's with the signal being reset by the effect
@@ -170,6 +173,7 @@ The bug is a **multi-factor reactivity issue** caused by:
 3. **Effect Over-triggering**: The effect tracks both query data AND `isWaitingForResponse()`. When the signal changes at line 361, the effect immediately re-evaluates with stale data.
 
 **Timeline of the Bug**:
+
 ```
 T0: User clicks send
 T1: handleSubmit() calls setIsWaitingForResponse(true)
@@ -192,26 +196,30 @@ T8: Button shows send icon, not stop icon
    - Only use the query for **initial page load detection** of ongoing streams
 
 2. [ ] **Use `on()` or `untrack()` to break the reactive cycle**:
+
    ```typescript
    import { on, untrack } from "solid-js"
 
-   createEffect(on(
-     () => streamStatusQuery.data,
-     (status) => {
-       if (!status || streamStatusQuery.isPlaceholderData) return
-       const waiting = untrack(() => isWaitingForResponse())
-       // Now effect only runs when query.data changes, not when isWaitingForResponse changes
-       if (status.isStreaming && !waiting) {
-         setIsWaitingForResponse(true)
-       } else if (!status.isStreaming && waiting) {
-         setIsWaitingForResponse(false)
-       }
-     },
-     { defer: true } // Don't run on initial mount
-   ))
+   createEffect(
+     on(
+       () => streamStatusQuery.data,
+       (status) => {
+         if (!status || streamStatusQuery.isPlaceholderData) return
+         const waiting = untrack(() => isWaitingForResponse())
+         // Now effect only runs when query.data changes, not when isWaitingForResponse changes
+         if (status.isStreaming && !waiting) {
+           setIsWaitingForResponse(true)
+         } else if (!status.isStreaming && waiting) {
+           setIsWaitingForResponse(false)
+         }
+       },
+       { defer: true } // Don't run on initial mount
+     )
+   )
    ```
 
 3. [ ] **Move stream-status polling to only run on app startup/window refocus** (per user's suggestion):
+
    ```typescript
    const streamStatusQuery = useQuery(() => ({
      queryKey: ["stream-status", authUser()?.uid],
@@ -242,17 +250,17 @@ T8: Button shows send icon, not stop icon
 
 ## Code References
 
-| File | Line | Issue |
-|------|------|-------|
-| SendMessage.tsx | 141-147 | Query `enabled` creates circular dependency |
-| SendMessage.tsx | 151-180 | Effect can reset `isWaitingForResponse` with stale data |
-| SendMessage.tsx | 162 | Reads `isWaitingForResponse()` inside effect (tracks it) |
-| SendMessage.tsx | 165-174 | Resets signal based on stale query data |
-| SendMessage.tsx | 361 | Correct: sets `isWaitingForResponse(true)` |
-| SendMessage.tsx | 528 | Correct: sets `isWaitingForResponse(false)` on complete |
-| SendMessage.tsx | 1064-1100 | Correct: `<Show when={isWaitingForResponse()}>` is reactive |
-| ComposeContext.tsx | 32 | Signal definition is correct |
-| ComposeContext.tsx | 91 | Signal is correctly exposed in context |
+| File               | Line      | Issue                                                       |
+| ------------------ | --------- | ----------------------------------------------------------- |
+| SendMessage.tsx    | 141-147   | Query `enabled` creates circular dependency                 |
+| SendMessage.tsx    | 151-180   | Effect can reset `isWaitingForResponse` with stale data     |
+| SendMessage.tsx    | 162       | Reads `isWaitingForResponse()` inside effect (tracks it)    |
+| SendMessage.tsx    | 165-174   | Resets signal based on stale query data                     |
+| SendMessage.tsx    | 361       | Correct: sets `isWaitingForResponse(true)`                  |
+| SendMessage.tsx    | 528       | Correct: sets `isWaitingForResponse(false)` on complete     |
+| SendMessage.tsx    | 1064-1100 | Correct: `<Show when={isWaitingForResponse()}>` is reactive |
+| ComposeContext.tsx | 32        | Signal definition is correct                                |
+| ComposeContext.tsx | 91        | Signal is correctly exposed in context                      |
 
 ---
 

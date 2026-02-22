@@ -22,8 +22,14 @@ Santa Maria! This file has FIVE nested `<Show>` components handling mutually exc
 
 ```tsx
 <Show when={!auth.isLoading() && !token.loading} fallback={<LoadingSpinner />}>
-  <Show when={!auth.error()} fallback={<div>Auth Error: {auth.error()?.message}</div>}>
-    <Show when={!token.error} fallback={<div>Token Error: {token.error?.message}</div>}>
+  <Show
+    when={!auth.error()}
+    fallback={<div>Auth Error: {auth.error()?.message}</div>}
+  >
+    <Show
+      when={!token.error}
+      fallback={<div>Token Error: {token.error?.message}</div>}
+    >
       <Show when={auth.user()} fallback={<div>User not found</div>}>
         {(user) => (
           <Show when={user()?.email} fallback={<div>Email not found</div>}>
@@ -43,28 +49,57 @@ This is a NIGHTMARE! These are mutually exclusive states: loading, auth error, t
 Lines 751-979 show chained `<Show>` components for query states:
 
 ```tsx
-{/* Loading State */}
-<Show when={loading() || memoryCountLoading || lastSyncQuery.isLoading}>
+{
+  /* Loading State */
+}
+;<Show when={loading() || memoryCountLoading || lastSyncQuery.isLoading}>
   {/* Loading UI */}
 </Show>
 
-{/* Error State */}
-<Show when={!loading() && !memoryCountLoading && !lastSyncQuery.isLoading && error()}>
+{
+  /* Error State */
+}
+;<Show
+  when={
+    !loading() && !memoryCountLoading && !lastSyncQuery.isLoading && error()
+  }
+>
   {/* Error UI */}
 </Show>
 
-{/* Syncing State */}
-<Show when={isSyncing()}>
-  {/* Syncing UI */}
-</Show>
+{
+  /* Syncing State */
+}
+;<Show when={isSyncing()}>{/* Syncing UI */}</Show>
 
-{/* Empty State */}
-<Show when={!loading() && !memoryCountLoading && !lastSyncQuery.isLoading && !error() && assessments().length === 0 && !isSyncing()}>
+{
+  /* Empty State */
+}
+;<Show
+  when={
+    !loading() &&
+    !memoryCountLoading &&
+    !lastSyncQuery.isLoading &&
+    !error() &&
+    assessments().length === 0 &&
+    !isSyncing()
+  }
+>
   {/* Empty UI */}
 </Show>
 
-{/* Success State with data */}
-<Show when={!loading() && !memoryCountLoading && !lastSyncQuery.isLoading && !error() && assessments().length > 0}>
+{
+  /* Success State with data */
+}
+;<Show
+  when={
+    !loading() &&
+    !memoryCountLoading &&
+    !lastSyncQuery.isLoading &&
+    !error() &&
+    assessments().length > 0
+  }
+>
   {/* Data UI */}
 </Show>
 ```
@@ -94,14 +129,21 @@ These are mutually exclusive! Perfect candidate for `<Switch>`/`<Match>`.
 Lines 1090-1243 show:
 
 ```tsx
-{/* Show skeleton during auth or initial conversation loading */}
-<Show when={isAuthLoading() || conversationHistory.isLoading}>
+{
+  /* Show skeleton during auth or initial conversation loading */
+}
+;<Show when={isAuthLoading() || conversationHistory.isLoading}>
   <MessageSkeleton />
 </Show>
 
-{/* Main content - only show when not in initial loading state */}
-<Show when={!isAuthLoading() && !conversationHistory.isLoading}>
-  <Show when={messages().length > 0 || optimisticMessage()} fallback={/* empty */}>
+{
+  /* Main content - only show when not in initial loading state */
+}
+;<Show when={!isAuthLoading() && !conversationHistory.isLoading}>
+  <Show
+    when={messages().length > 0 || optimisticMessage()}
+    fallback={/* empty */}
+  >
     {/* Content */}
   </Show>
 </Show>
@@ -115,7 +157,10 @@ Lines 69-95 have nested Shows that could benefit from Switch/Match:
 
 ```tsx
 <Show when={!isLoading()} fallback={<span>Loading...</span>}>
-  <Show when={nodeData().preview} fallback={<span class="text-xs">View Memory...</span>}>
+  <Show
+    when={nodeData().preview}
+    fallback={<span class="text-xs">View Memory...</span>}
+  >
     <span class="truncate text-xs">{nodeData().preview}</span>
   </Show>
 </Show>
@@ -126,7 +171,10 @@ Lines 69-95 have nested Shows that could benefit from Switch/Match:
 Lines 81-89 show nested Shows for icon states:
 
 ```tsx
-<Show when={!(isLoading() && isThisAudioLoaded())} fallback={<Loader2 class="animate-spin" />}>
+<Show
+  when={!(isLoading() && isThisAudioLoaded())}
+  fallback={<Loader2 class="animate-spin" />}
+>
   <Show when={isThisAudioPlaying()} fallback={<Volume />}>
     <Volume2 />
   </Show>
@@ -203,26 +251,26 @@ Simple, clean, and correct!
 
 ### Priority 1: Critical Refactoring
 
-| File | Lines | Current Pattern | Recommended |
-|------|-------|-----------------|-------------|
-| `CheckoutForm.tsx` | 19-82 | 5 nested Shows | Single Switch with Match for: loading, auth-error, token-error, no-user, no-email, success |
-| `PersonalityAssessmentOverlay.tsx` | 751-979 | Chained Shows with repeated conditions | Switch with Match for: loading, error, syncing, empty, success |
-| `SubjectsManagementView.tsx` | 309-544 | Chained Shows | Switch with Match for: loading, empty, has-content |
+| File                               | Lines   | Current Pattern                        | Recommended                                                                                |
+| ---------------------------------- | ------- | -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `CheckoutForm.tsx`                 | 19-82   | 5 nested Shows                         | Single Switch with Match for: loading, auth-error, token-error, no-user, no-email, success |
+| `PersonalityAssessmentOverlay.tsx` | 751-979 | Chained Shows with repeated conditions | Switch with Match for: loading, error, syncing, empty, success                             |
+| `SubjectsManagementView.tsx`       | 309-544 | Chained Shows                          | Switch with Match for: loading, empty, has-content                                         |
 
 ### Priority 2: Should Refactor
 
-| File | Lines | Current Pattern | Recommended |
-|------|-------|-----------------|-------------|
-| `ChatFeed.tsx` | 1090-1243 | 2 Shows for loading/content | Switch with Match for: loading, empty, has-messages |
-| `Login.tsx` | 352-512 | Nested Shows for form states | Switch with Match for: password-reset-sent, password-reset-form, sign-in/sign-up |
-| `ReadAloudButton.tsx` | 81-89 | Nested Shows for icon | Switch with Match for: loading, playing, idle |
+| File                  | Lines     | Current Pattern              | Recommended                                                                      |
+| --------------------- | --------- | ---------------------------- | -------------------------------------------------------------------------------- |
+| `ChatFeed.tsx`        | 1090-1243 | 2 Shows for loading/content  | Switch with Match for: loading, empty, has-messages                              |
+| `Login.tsx`           | 352-512   | Nested Shows for form states | Switch with Match for: password-reset-sent, password-reset-form, sign-in/sign-up |
+| `ReadAloudButton.tsx` | 81-89     | Nested Shows for icon        | Switch with Match for: loading, playing, idle                                    |
 
 ### Priority 3: Minor Improvements
 
-| File | Lines | Current Pattern | Recommended |
-|------|-------|-----------------|-------------|
-| `SeedMemoriesDisplay.tsx` | 69-95 | Nested Shows | Switch with Match for: loading, has-preview, fallback |
-| `MemoryResultCard.tsx` | 157-167 | Nested Shows for card type | Switch with Match for: memory, url |
+| File                         | Lines   | Current Pattern              | Recommended                                                      |
+| ---------------------------- | ------- | ---------------------------- | ---------------------------------------------------------------- |
+| `SeedMemoriesDisplay.tsx`    | 69-95   | Nested Shows                 | Switch with Match for: loading, has-preview, fallback            |
+| `MemoryResultCard.tsx`       | 157-167 | Nested Shows for card type   | Switch with Match for: memory, url                               |
 | `SubscriptionTabContent.tsx` | 166-186 | Nested Shows for auth states | Switch with Match for: loading, not-authenticated, authenticated |
 
 ## Pattern Guidelines
@@ -230,6 +278,7 @@ Simple, clean, and correct!
 Remember these rules, amigos:
 
 ### Use `<Show>` When:
+
 - You have a SINGLE condition that toggles between showing/hiding content
 - The condition is independent of other conditions
 - Content is either visible or not visible (binary state)
@@ -242,6 +291,7 @@ Remember these rules, amigos:
 ```
 
 ### Use `<Switch>`/`<Match>` When:
+
 - You have MULTIPLE mutually exclusive states
 - Query states: loading, error, success
 - Form states: editing, saving, saved, error

@@ -15,33 +15,45 @@ This is a STRATEGIC VICTORY - but there are still unprotected zones where the ch
 Your fortress has only **TWO** Suspense boundaries, both guarding the main entry points in `/Users/peyton/code/ditto/ditto-app/src/App.tsx`:
 
 ### 1. Login Route (Line 350-356)
+
 ```tsx
-<Route path="/login" component={() => (
-  <Layout class="login-layout">
-    <Suspense fallback={<FullScreenSpinner />}>
-      <Login />
-    </Suspense>
-  </Layout>
-)} />
+<Route
+  path="/login"
+  component={() => (
+    <Layout class="login-layout">
+      <Suspense fallback={<FullScreenSpinner />}>
+        <Login />
+      </Suspense>
+    </Layout>
+  )}
+/>
 ```
+
 **Purpose:** Protects against lazy-loaded Login component chunk loading.
 
 ### 2. Main App Route (Line 363-371)
+
 ```tsx
-<Route path="/" component={() => (
-  <Suspense fallback={<AppSkeleton />}>
-    <AuthenticatedRoute>
-      <Layout class="main-layout">
-        <HomeScreen />
-      </Layout>
-    </AuthenticatedRoute>
-  </Suspense>
-)} />
+<Route
+  path="/"
+  component={() => (
+    <Suspense fallback={<AppSkeleton />}>
+      <AuthenticatedRoute>
+        <Layout class="main-layout">
+          <HomeScreen />
+        </Layout>
+      </AuthenticatedRoute>
+    </Suspense>
+  )}
+/>
 ```
+
 **Purpose:** Protects against lazy-loaded HomeScreen component and provides a full-app loading skeleton.
 
 ### Modal System - LazyShow Pattern
+
 Your modal system in `App.tsx` (lines 160-242) uses a clever `LazyShow` utility that avoids Suspense:
+
 ```tsx
 function LazyShow<T extends Component>(props: {
   load: () => Promise<{ default: T }>
@@ -56,6 +68,7 @@ function LazyShow<T extends Component>(props: {
   )
 }
 ```
+
 **Brilliance Rating:** HEROIC! This ensures only chunk loading shows skeletons, NOT internal data fetches!
 
 ## The Defensive Architecture (Manual Loading Management)
@@ -63,6 +76,7 @@ function LazyShow<T extends Component>(props: {
 Your codebase has wisely adopted a pattern where hooks expose loading states directly, and components use `<Show>` with manual fallbacks instead of relying on Suspense. This is EXEMPLARY defensive coding!
 
 ### Pattern Example from ChatFeed.tsx (Lines 1090-1097):
+
 ```tsx
 <Show when={isAuthLoading() || conversationHistory.isLoading}>
   <div class="flex-1 flex flex-col">
@@ -73,17 +87,17 @@ Your codebase has wisely adopted a pattern where hooks expose loading states dir
 
 ### Key Hooks Using This Pattern:
 
-| Hook | File | Loading Exposed |
-|------|------|-----------------|
-| `useConversationHistory` | `/src/hooks/useConversationHistory.tsx` | `query.isLoading` via getter |
-| `useSubjectGraph` | `/src/hooks/useSubjectGraph.ts` | `isLoading` property |
-| `useTopSubjects` | `/src/hooks/useTopSubjects.ts` | `isLoading()` accessor |
-| `usePromptStorage` | `/src/hooks/usePromptStorage.tsx` | `isLoading` property |
-| `useMemoryCount` | `/src/hooks/useMemoryCount.tsx` | `loading` property |
-| `useSearchMemoriesWithDetails` | `/src/hooks/useMemoriesSearch.ts` | `isLoading` property |
-| `useModelPreferences` | `/src/hooks/useModelPreferences.tsx` | `isLoading` getter |
-| `useUser` | `/src/hooks/useUser.tsx` | Direct query return |
-| `useUserAvatar` | `/src/hooks/useUserAvatar.tsx` | Returns data directly with fallback |
+| Hook                           | File                                    | Loading Exposed                     |
+| ------------------------------ | --------------------------------------- | ----------------------------------- |
+| `useConversationHistory`       | `/src/hooks/useConversationHistory.tsx` | `query.isLoading` via getter        |
+| `useSubjectGraph`              | `/src/hooks/useSubjectGraph.ts`         | `isLoading` property                |
+| `useTopSubjects`               | `/src/hooks/useTopSubjects.ts`          | `isLoading()` accessor              |
+| `usePromptStorage`             | `/src/hooks/usePromptStorage.tsx`       | `isLoading` property                |
+| `useMemoryCount`               | `/src/hooks/useMemoryCount.tsx`         | `loading` property                  |
+| `useSearchMemoriesWithDetails` | `/src/hooks/useMemoriesSearch.ts`       | `isLoading` property                |
+| `useModelPreferences`          | `/src/hooks/useModelPreferences.tsx`    | `isLoading` getter                  |
+| `useUser`                      | `/src/hooks/useUser.tsx`                | Direct query return                 |
+| `useUserAvatar`                | `/src/hooks/useUserAvatar.tsx`          | Returns data directly with fallback |
 
 ## Unprotected Zones
 
@@ -94,6 +108,7 @@ Despite the excellent architecture, I have identified several areas where data a
 **File:** `/Users/peyton/code/ditto/ditto-app/src/components/WidescreenLayout.tsx`
 
 This component uses several data sources without Suspense:
+
 - `useSubjectGraph()` - Has manual loading checks (PROTECTED)
 - `useConversationHistory()` - Messages accessed directly
 - `createMemoryNetwork()` - Loading state manually tracked
@@ -106,7 +121,9 @@ This component uses several data sources without Suspense:
 
 ```tsx
 const topSubjectsQuery = useTopSubjects()
-const subjects = createMemo(() => searchResults() ?? topSubjectsQuery.subjects())
+const subjects = createMemo(
+  () => searchResults() ?? topSubjectsQuery.subjects()
+)
 ```
 
 **Status:** DEFENDED with manual loading skeleton at lines 310-315.
@@ -116,6 +133,7 @@ const subjects = createMemo(() => searchResults() ?? topSubjectsQuery.subjects()
 **File:** `/Users/peyton/code/ditto/ditto-app/src/components/modals/MemoriesDashboard/MemoriesDashboardContent.tsx`
 
 Multiple data sources converging:
+
 - `useSubjectGraph(7)` - Lightweight graph data
 - `createMemoryCount()` - Memory count context
 - Manual search state management
@@ -178,12 +196,14 @@ While your manual loading pattern is robust, here are strategic locations where 
 ## Architectural Observations
 
 ### Strengths (HEROIC ACHIEVEMENTS):
+
 1. **LazyShow Pattern** - Separates chunk loading from data loading brilliantly
 2. **Getter-based Reactivity** - Hooks return getters preserving SolidJS reactivity
 3. **Manual Skeleton Management** - Explicit control over loading states
 4. **Context Providers** - Data is pre-loaded at provider level, reducing component-level loading
 
 ### Considerations:
+
 1. **No Nested Suspense** - Adding Suspense would require careful consideration to avoid double-loading states
 2. **Error Boundaries** - `RouterErrorBoundary` exists, but per-feature error boundaries could improve resilience
 3. **Streaming Support** - The `useConversationHistory` optimistic update pattern is well-protected
@@ -196,20 +216,20 @@ The few unprotected zones are guarded by manual `<Show>` conditionals and loadin
 
 **Captain Suspense's Protection Rating:** 8.5/10
 
-*"In the battle against undefined data, vigilance is our greatest weapon!"*
+_"In the battle against undefined data, vigilance is our greatest weapon!"_
 
 ---
 
 ## Quick Reference: Hook Loading State Access
 
-| Hook | Loading Check |
-|------|--------------|
-| `useConversationHistory()` | `conversationHistory.isLoading` |
-| `useSubjectGraph()` | `result.isLoading` |
-| `useTopSubjects()` | `query.isLoading()` |
-| `useSearchMemoriesWithDetails()` | `result.isLoading` |
-| `usePromptStorage()` | `context.isLoading` |
-| `createMemoryCount()` | `context.loading` |
-| `useUser()` | `query.isLoading` |
-| `useModelPreferences()` | `context.isLoading` |
-| `useSubscriptionTiers()` | `query.isLoading` |
+| Hook                             | Loading Check                   |
+| -------------------------------- | ------------------------------- |
+| `useConversationHistory()`       | `conversationHistory.isLoading` |
+| `useSubjectGraph()`              | `result.isLoading`              |
+| `useTopSubjects()`               | `query.isLoading()`             |
+| `useSearchMemoriesWithDetails()` | `result.isLoading`              |
+| `usePromptStorage()`             | `context.isLoading`             |
+| `createMemoryCount()`            | `context.loading`               |
+| `useUser()`                      | `query.isLoading`               |
+| `useModelPreferences()`          | `context.isLoading`             |
+| `useSubscriptionTiers()`         | `query.isLoading`               |

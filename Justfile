@@ -26,15 +26,15 @@ bs: build-dev serve
 bss:
 	bun run build:staging && bun run serve
 
-# Format only staged files
+# Format all files
 format:
-	bun scripts/run-tool.ts biome check --write --staged
+	bun run format
 alias fmt := format
 
-# Format all files
-format-all:
-	bun run format
-alias fmt-all := format-all
+# Check formatting without writing
+format-check:
+	bun run format:check
+alias fmtc := format-check
 
 # push a new tag to the remote repository
 tag-latest:

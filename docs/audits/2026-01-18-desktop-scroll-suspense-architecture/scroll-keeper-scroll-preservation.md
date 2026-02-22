@@ -51,7 +51,7 @@ const withScrollPreservation = (action: () => void) => {
 }
 ```
 
-**Problem**: The algorithm preserves scroll *ratio* (position / maxScroll), not absolute position. When a user is at the bottom of the chat (ratio = 1.0), this works correctly. However, when the user is slightly above the bottom (e.g., ratio = 0.95), the sidebar toggle causes the `maxScroll` value to change (because viewport width changes affect line wrapping and content height). The restored position `0.95 * newMaxScroll` may not correspond to the same content position, causing visible scroll jump.
+**Problem**: The algorithm preserves scroll _ratio_ (position / maxScroll), not absolute position. When a user is at the bottom of the chat (ratio = 1.0), this works correctly. However, when the user is slightly above the bottom (e.g., ratio = 0.95), the sidebar toggle causes the `maxScroll` value to change (because viewport width changes affect line wrapping and content height). The restored position `0.95 * newMaxScroll` may not correspond to the same content position, causing visible scroll jump.
 
 **Severity**: Medium - Users will notice content "jumping" when toggling sidebar, especially in long conversations with wrapped text.
 
@@ -129,6 +129,7 @@ requestAnimationFrame(() => {
 ```
 
 **Problem**: The double `requestAnimationFrame` pattern is a common technique to wait for DOM updates, but it may not be sufficient when:
+
 1. CSS transitions are involved (the sidebar has `transition: all 0.2s`)
 2. Suspense boundaries are resolving
 3. Large DOM mutations are occurring
@@ -142,18 +143,21 @@ The WidescreenLayout.css shows comments like "No transitions - instant snap open
 ### Issue 6: Potential Conflict Between Two Scroll Management Systems
 
 **ChatFeed's Scroll Management** (`/Users/peyton/code/ditto/ditto-app/src/components/ChatFeed.tsx`):
+
 - Uses `MutationObserver` for pagination scroll preservation
 - Tracks `isDetachedFromBottomRef`, `lastManualScrollAtRef`
 - Has complex auto-scroll logic with multiple timeouts and RAF loops
 - Manages scroll state via `forceScrollToBottomRef`, `captureScrollPositionRef`
 
 **DesktopLayout's Scroll Management**:
+
 - Uses `withScrollPreservation` for sidebar toggle
 - Uses DOM query `document.querySelector(".messages-scroll-view")` to access scroll container
 
 **Problem**: DesktopLayout's scroll restoration could conflict with ChatFeed's scroll management, especially during streaming. If ChatFeed is in the middle of an auto-scroll operation when `withScrollPreservation` fires, the two systems could fight each other.
 
 For example:
+
 1. User toggles sidebar during message streaming
 2. `withScrollPreservation` captures scroll position (e.g., ratio 0.98)
 3. Sidebar toggles, layout changes
@@ -202,6 +206,7 @@ The collapse button in the resize handle correctly uses `toggleCollapse()` which
 ### 3. ChatFeed Has Robust Pagination Scroll Preservation
 
 The ChatFeed component uses a sophisticated MutationObserver-based approach for pagination:
+
 - Captures `scrollHeight` and `scrollTop` synchronously before fetch
 - Observes DOM mutations to detect when content is prepended
 - Restores scroll position by calculating height difference
@@ -248,13 +253,18 @@ Consider using absolute pixel preservation instead of ratio-based for users who 
 
 ```typescript
 const withScrollPreservation = (action: () => void) => {
-  const scrollContainer = document.querySelector(".messages-scroll-view") as HTMLElement | null
+  const scrollContainer = document.querySelector(
+    ".messages-scroll-view"
+  ) as HTMLElement | null
   let savedScrollTop = 0
   let wasAtBottom = false
 
   if (scrollContainer) {
     savedScrollTop = scrollContainer.scrollTop
-    const distanceFromBottom = scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight
+    const distanceFromBottom =
+      scrollContainer.scrollHeight -
+      scrollContainer.scrollTop -
+      scrollContainer.clientHeight
     wasAtBottom = distanceFromBottom < 50 // REATTACH_THRESHOLD
   }
 
@@ -262,7 +272,9 @@ const withScrollPreservation = (action: () => void) => {
 
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      const container = document.querySelector(".messages-scroll-view") as HTMLElement | null
+      const container = document.querySelector(
+        ".messages-scroll-view"
+      ) as HTMLElement | null
       if (container) {
         if (wasAtBottom) {
           // User was at bottom, keep them at bottom
@@ -293,6 +305,7 @@ Temporarily disable smooth scrolling during sidebar transitions to ensure instan
 ### Priority 5: Add Integration Tests
 
 Create automated tests that:
+
 1. Open sidebar while at various scroll positions
 2. Toggle sidebar during streaming
 3. Rapid toggle sidebar multiple times
