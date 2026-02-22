@@ -1,0 +1,935 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { z } from "zod"
+import { fetchDittoAPI, fetchDittoAPIOrThrow } from "./fetchDittoAPI"
+
+// ============================================================================
+// Mock Setup
+// ============================================================================
+
+// Mock fetchWithDittoHeaders from ./fetch module
+const mockFetchWithDittoHeaders = vi.fn()
+vi.mock("./fetch", () => ({
+  fetchWithDittoHeaders: (...args: unknown[]) =>
+    mockFetchWithDittoHeaders(...args),
+}))
+
+// BASE_URL is mocked globally in test-setup.ts as "http://localhost:3400"
+
+// ============================================================================
+// Test Schemas
+// ============================================================================
+
+const UserSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string().email(),
+})
+
+const SimpleSchema = z.object({
+  message: z.string(),
+})
+
+const NumberSchema = z.object({
+  count: z.number(),
+})
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+/** Create a mock Response object */
+function mockResponse(
+  body: unknown,
+  init: { status?: number; ok?: boolean; headers?: Record<string, string> } = {}
+): Response {
+  const status = init.status ?? 200
+  const ok = init.ok ?? (status >= 200 && status < 300)
+  const bodyStr = typeof body === "string" ? body : JSON.stringify(body)
+
+  return {
+    status,
+    ok,
+    headers: new Headers(init.headers),
+    json: vi.fn().mockResolvedValue(typeof body === "string" ? body : body),
+    text: vi.fn().mockResolvedValue(bodyStr),
+    clone: vi.fn(),
+  } as unknown as Response
+}
+
+/** Create a mock Response that fails on .text() */
+function mockResponseWithTextError(status: number): Response {
+  return {
+    status,
+    ok: false,
+    headers: new Headers(),
+    json: vi.fn().mockRejectedValue(new Error("no json")),
+    text: vi.fn().mockRejectedValue(new Error("text read failed")),
+    clone: vi.fn(),
+  } as unknown as Response
+}
+
+// ============================================================================
+// Tests: fetchDittoAPI
+// ============================================================================
+
+describe("fetchDittoAPI", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // --------------------------------------------------------------------------
+  // URL Resolution
+  // --------------------------------------------------------------------------
+
+  describe("URL resolution", () => {
+    it("should prepend BASE_URL to relative path strings", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("/api/v2/test", SimpleSchema)
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        "http://localhost:3400/api/v2/test",
+        expect.any(Object)
+      )
+    })
+
+    it("should use absolute URLs as-is without prepending BASE_URL", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("https://custom-api.example.com/data", SimpleSchema)
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        "https://custom-api.example.com/data",
+        expect.any(Object)
+      )
+    })
+
+    it("should handle http:// URLs as absolute", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("http://other-service:8080/health", SimpleSchema)
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        "http://other-service:8080/health",
+        expect.any(Object)
+      )
+    })
+
+    it("should pass URL builder functions directly to fetchWithDittoHeaders", async () => {
+      const urlBuilder = (userId: string) => `/api/v2/users/${userId}`
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI(urlBuilder, SimpleSchema)
+
+      // When URL is a function, it's passed directly (fetchWithDittoHeaders resolves it)
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        urlBuilder,
+        expect.any(Object)
+      )
+    })
+
+    it("should handle empty relative paths", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("", SimpleSchema)
+
+      // Empty string doesn't start with "http", so BASE_URL is prepended
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        "http://localhost:3400",
+        expect.any(Object)
+      )
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // HTTP Methods
+  // --------------------------------------------------------------------------
+
+  describe("HTTP methods", () => {
+    it("should default to GET method", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ method: "GET" })
+      )
+    })
+
+    it.each([
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+    ] as const)("should use %s method when specified", async (method) => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("/api/test", SimpleSchema, { method })
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ method })
+      )
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Headers
+  // --------------------------------------------------------------------------
+
+  describe("headers", () => {
+    it("should always include Content-Type: application/json", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("/api/test", SimpleSchema)
+
+      const callArgs = mockFetchWithDittoHeaders.mock.calls[0][1]
+      expect(callArgs.headers).toEqual(
+        expect.objectContaining({ "Content-Type": "application/json" })
+      )
+    })
+
+    it("should merge additional headers with defaults", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("/api/test", SimpleSchema, {
+        headers: { "X-Custom": "value" },
+      })
+
+      const callArgs = mockFetchWithDittoHeaders.mock.calls[0][1]
+      expect(callArgs.headers).toEqual({
+        "Content-Type": "application/json",
+        "X-Custom": "value",
+      })
+    })
+
+    it("should allow custom headers to override Content-Type", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("/api/test", SimpleSchema, {
+        headers: { "Content-Type": "text/plain" },
+      })
+
+      const callArgs = mockFetchWithDittoHeaders.mock.calls[0][1]
+      expect(callArgs.headers["Content-Type"]).toBe("text/plain")
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Request Body
+  // --------------------------------------------------------------------------
+
+  describe("request body", () => {
+    it("should JSON.stringify the body when provided", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      const body = { name: "test", value: 42 }
+      await fetchDittoAPI("/api/test", SimpleSchema, {
+        method: "POST",
+        body,
+      })
+
+      const callArgs = mockFetchWithDittoHeaders.mock.calls[0][1]
+      expect(callArgs.body).toBe(JSON.stringify(body))
+    })
+
+    it("should not include body when not provided", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("/api/test", SimpleSchema)
+
+      const callArgs = mockFetchWithDittoHeaders.mock.calls[0][1]
+      expect(callArgs.body).toBeUndefined()
+    })
+
+    it("should handle empty object body", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("/api/test", SimpleSchema, {
+        method: "POST",
+        body: {},
+      })
+
+      const callArgs = mockFetchWithDittoHeaders.mock.calls[0][1]
+      expect(callArgs.body).toBe("{}")
+    })
+
+    it("should handle nested object body", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      const body = { user: { name: "test" }, tags: ["a", "b"] }
+      await fetchDittoAPI("/api/test", SimpleSchema, {
+        method: "POST",
+        body,
+      })
+
+      const callArgs = mockFetchWithDittoHeaders.mock.calls[0][1]
+      expect(callArgs.body).toBe(JSON.stringify(body))
+    })
+
+    it("should handle null body as no body", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPI("/api/test", SimpleSchema, {
+        method: "POST",
+        body: null,
+      })
+
+      const callArgs = mockFetchWithDittoHeaders.mock.calls[0][1]
+      // null is falsy, so body should be undefined
+      expect(callArgs.body).toBeUndefined()
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Successful Responses
+  // --------------------------------------------------------------------------
+
+  describe("successful responses", () => {
+    it("should return ok with parsed data on valid response", async () => {
+      const userData = { id: "123", name: "Alice", email: "alice@test.com" }
+      mockFetchWithDittoHeaders.mockResolvedValue(mockResponse(userData))
+
+      const result = await fetchDittoAPI("/api/users/123", UserSchema)
+
+      expect(result).toEqual({ ok: userData })
+    })
+
+    it("should validate response data against schema", async () => {
+      const validData = { count: 42 }
+      mockFetchWithDittoHeaders.mockResolvedValue(mockResponse(validData))
+
+      const result = await fetchDittoAPI("/api/count", NumberSchema)
+
+      expect(result).toEqual({ ok: { count: 42 } })
+    })
+
+    it("should handle 204 No Content responses", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("", { status: 204 })
+      )
+
+      const result = await fetchDittoAPI("/api/delete", SimpleSchema, {
+        method: "DELETE",
+      })
+
+      expect(result).toEqual({ ok: undefined })
+    })
+
+    it("should handle 200 with simple schema", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "hello world" })
+      )
+
+      const result = await fetchDittoAPI("/api/greeting", SimpleSchema)
+
+      expect(result).toEqual({ ok: { message: "hello world" } })
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Error Responses (HTTP Status Codes)
+  // --------------------------------------------------------------------------
+
+  describe("error responses", () => {
+    it("should return error for 401 Unauthorized", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ error: "unauthorized" }, { status: 401, ok: false })
+      )
+
+      const result = await fetchDittoAPI("/api/protected", SimpleSchema)
+
+      expect(result).toEqual({ err: "User not logged in" })
+    })
+
+    it("should return payment required error for 402", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ error: "payment required" }, { status: 402, ok: false })
+      )
+
+      const result = await fetchDittoAPI("/api/premium", SimpleSchema)
+
+      expect(result).toEqual({
+        err: "Payment Required. Please check your token balance.",
+      })
+    })
+
+    it("should return error with status and text for 400 Bad Request", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("Invalid parameters", { status: 400, ok: false })
+      )
+
+      const result = await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect(result).toEqual({ err: "HTTP 400: Invalid parameters" })
+    })
+
+    it("should return error with status and text for 403 Forbidden", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("Access denied", { status: 403, ok: false })
+      )
+
+      const result = await fetchDittoAPI("/api/admin", SimpleSchema)
+
+      expect(result).toEqual({ err: "HTTP 403: Access denied" })
+    })
+
+    it("should return error with status and text for 404 Not Found", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("Resource not found", { status: 404, ok: false })
+      )
+
+      const result = await fetchDittoAPI("/api/missing", SimpleSchema)
+
+      expect(result).toEqual({ err: "HTTP 404: Resource not found" })
+    })
+
+    it("should return error with status and text for 500 Internal Server Error", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("Internal server error", { status: 500, ok: false })
+      )
+
+      const result = await fetchDittoAPI("/api/broken", SimpleSchema)
+
+      expect(result).toEqual({ err: "HTTP 500: Internal server error" })
+    })
+
+    it("should return error with status and text for 503 Service Unavailable", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("Service temporarily unavailable", {
+          status: 503,
+          ok: false,
+        })
+      )
+
+      const result = await fetchDittoAPI("/api/maintenance", SimpleSchema)
+
+      expect(result).toEqual({
+        err: "HTTP 503: Service temporarily unavailable",
+      })
+    })
+
+    it("should handle error response when .text() fails", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponseWithTextError(500)
+      )
+
+      const result = await fetchDittoAPI("/api/broken", SimpleSchema)
+
+      expect(result).toEqual({ err: "HTTP 500: Unknown error" })
+    })
+
+    it("should handle HTML error responses", async () => {
+      const htmlError = "<html><body><h1>502 Bad Gateway</h1></body></html>"
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse(htmlError, { status: 502, ok: false })
+      )
+
+      const result = await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect(result.err).toContain("HTTP 502:")
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Zod Validation
+  // --------------------------------------------------------------------------
+
+  describe("Zod validation", () => {
+    it("should return error when response doesn't match schema", async () => {
+      // Return data that doesn't match UserSchema
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ invalid: "data" })
+      )
+
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/users/123", UserSchema)
+
+      expect(result.err).toBeDefined()
+      expect(result.err).toContain("Invalid response:")
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining("[fetchDittoAPI] Zod validation failed"),
+        expect.anything()
+      )
+    })
+
+    it("should return error when response has wrong types", async () => {
+      // id should be string, not number
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ id: 123, name: "Alice", email: "alice@test.com" })
+      )
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/users/123", UserSchema)
+
+      expect(result.err).toBeDefined()
+      expect(result.err).toContain("Invalid response:")
+    })
+
+    it("should return error when response has missing required fields", async () => {
+      // Missing 'email' field
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ id: "123", name: "Alice" })
+      )
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/users/123", UserSchema)
+
+      expect(result.err).toBeDefined()
+      expect(result.err).toContain("Invalid response:")
+    })
+
+    it("should return error for invalid email format in schema", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ id: "123", name: "Alice", email: "not-an-email" })
+      )
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/users/123", UserSchema)
+
+      expect(result.err).toBeDefined()
+      expect(result.err).toContain("Invalid response:")
+    })
+
+    it("should pass valid data through Zod schema unchanged", async () => {
+      const userData = { id: "123", name: "Alice", email: "alice@test.com" }
+      mockFetchWithDittoHeaders.mockResolvedValue(mockResponse(userData))
+
+      const result = await fetchDittoAPI("/api/users/123", UserSchema)
+
+      expect(result).toEqual({ ok: userData })
+    })
+
+    it("should strip extra fields with Zod strict schema", async () => {
+      const StrictSchema = z
+        .object({
+          id: z.string(),
+        })
+        .strict()
+
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ id: "123", extraField: "should fail" })
+      )
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/test", StrictSchema)
+
+      // Strict schema should fail on extra fields
+      expect(result.err).toBeDefined()
+      expect(result.err).toContain("Invalid response:")
+    })
+
+    it("should accept extra fields with standard (non-strict) schema", async () => {
+      const LooseSchema = z.object({
+        id: z.string(),
+      })
+
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ id: "123", extraField: "ignored" })
+      )
+
+      const result = await fetchDittoAPI("/api/test", LooseSchema)
+
+      expect(result).toEqual({ ok: { id: "123" } })
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Network Errors & Exceptions
+  // --------------------------------------------------------------------------
+
+  describe("network errors and exceptions", () => {
+    it("should handle network errors (fetch throws)", async () => {
+      mockFetchWithDittoHeaders.mockRejectedValue(
+        new TypeError("Failed to fetch")
+      )
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect(result).toEqual({ err: "Failed to fetch" })
+    })
+
+    it("should handle abort errors", async () => {
+      const abortError = new Error("The operation was aborted")
+      abortError.name = "AbortError"
+      mockFetchWithDittoHeaders.mockRejectedValue(abortError)
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/slow", SimpleSchema)
+
+      expect(result).toEqual({ err: "The operation was aborted" })
+    })
+
+    it("should handle non-Error exceptions", async () => {
+      mockFetchWithDittoHeaders.mockRejectedValue("string error")
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect(result).toEqual({ err: "Unknown error occurred" })
+    })
+
+    it("should handle null exception", async () => {
+      mockFetchWithDittoHeaders.mockRejectedValue(null)
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect(result).toEqual({ err: "Unknown error occurred" })
+    })
+
+    it("should handle undefined exception", async () => {
+      mockFetchWithDittoHeaders.mockRejectedValue(undefined)
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect(result).toEqual({ err: "Unknown error occurred" })
+    })
+
+    it("should handle JSON parse errors from response", async () => {
+      const badResponse = {
+        status: 200,
+        ok: true,
+        headers: new Headers(),
+        json: vi.fn().mockRejectedValue(new SyntaxError("Unexpected token")),
+        text: vi.fn().mockResolvedValue("not json"),
+        clone: vi.fn(),
+      } as unknown as Response
+
+      mockFetchWithDittoHeaders.mockResolvedValue(badResponse)
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const result = await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect(result.err).toBeDefined()
+      expect(result.err).toContain("Unexpected token")
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Console Error Logging
+  // --------------------------------------------------------------------------
+
+  describe("error logging", () => {
+    it("should log Zod validation errors with path info", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ invalid: true })
+      )
+
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+
+      await fetchDittoAPI("/api/v2/users/123", UserSchema)
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "[fetchDittoAPI] Zod validation failed: for path http://localhost:3400/api/v2/users/123"
+        ),
+        expect.anything()
+      )
+    })
+
+    it("should log network errors", async () => {
+      const error = new Error("Connection refused")
+      mockFetchWithDittoHeaders.mockRejectedValue(error)
+
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+
+      await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect(consoleSpy).toHaveBeenCalledWith("[fetchDittoAPI] Error:", error)
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Result Type Narrowing
+  // --------------------------------------------------------------------------
+
+  describe("Result type narrowing", () => {
+    it("should return result with ok property on success", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "test" })
+      )
+
+      const result = await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect("ok" in result).toBe(true)
+      expect("err" in result && result.err).toBeFalsy()
+    })
+
+    it("should return result with err property on error", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("error", { status: 401, ok: false })
+      )
+
+      const result = await fetchDittoAPI("/api/test", SimpleSchema)
+
+      expect(result.err).toBeDefined()
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Integration-style: Full Request Flow
+  // --------------------------------------------------------------------------
+
+  describe("full request flow", () => {
+    it("should make a complete GET request with relative URL", async () => {
+      const responseData = { id: "u1", name: "Bob", email: "bob@test.com" }
+      mockFetchWithDittoHeaders.mockResolvedValue(mockResponse(responseData))
+
+      const result = await fetchDittoAPI("/api/v2/users/u1", UserSchema)
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        "http://localhost:3400/api/v2/users/u1",
+        {
+          method: "GET",
+          headers: { "Content-Type": "application/json" },
+          body: undefined,
+        }
+      )
+      expect(result).toEqual({ ok: responseData })
+    })
+
+    it("should make a complete POST request with body", async () => {
+      const requestBody = { name: "New User", email: "new@test.com" }
+      const responseData = { id: "u2", ...requestBody }
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse(responseData, { status: 200 })
+      )
+
+      // Use a schema that matches the response
+      const CreateUserSchema = z.object({
+        id: z.string(),
+        name: z.string(),
+        email: z.string().email(),
+      })
+
+      const result = await fetchDittoAPI("/api/v2/users", CreateUserSchema, {
+        method: "POST",
+        body: requestBody,
+      })
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        "http://localhost:3400/api/v2/users",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(requestBody),
+        }
+      )
+      expect(result).toEqual({ ok: responseData })
+    })
+
+    it("should make a DELETE request returning 204 No Content", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("", { status: 204 })
+      )
+
+      const VoidSchema = z.void()
+      const result = await fetchDittoAPI("/api/v2/users/u1", VoidSchema, {
+        method: "DELETE",
+      })
+
+      expect(result).toEqual({ ok: undefined })
+    })
+  })
+})
+
+// ============================================================================
+// Tests: fetchDittoAPIOrThrow
+// ============================================================================
+
+describe("fetchDittoAPIOrThrow", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  describe("successful responses", () => {
+    it("should return data directly on success", async () => {
+      const data = { message: "hello" }
+      mockFetchWithDittoHeaders.mockResolvedValue(mockResponse(data))
+
+      const result = await fetchDittoAPIOrThrow("/api/test", SimpleSchema)
+
+      expect(result).toEqual({ message: "hello" })
+    })
+
+    it("should return parsed data from Zod schema", async () => {
+      const userData = { id: "123", name: "Alice", email: "alice@test.com" }
+      mockFetchWithDittoHeaders.mockResolvedValue(mockResponse(userData))
+
+      const result = await fetchDittoAPIOrThrow("/api/users/123", UserSchema)
+
+      expect(result).toEqual(userData)
+    })
+
+    it("should return undefined for 204 No Content", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("", { status: 204 })
+      )
+
+      const result = await fetchDittoAPIOrThrow("/api/test", SimpleSchema, {
+        method: "DELETE",
+      })
+
+      expect(result).toBeUndefined()
+    })
+  })
+
+  describe("error throwing", () => {
+    it("should throw on 401 Unauthorized", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("", { status: 401, ok: false })
+      )
+
+      await expect(
+        fetchDittoAPIOrThrow("/api/protected", SimpleSchema)
+      ).rejects.toThrow("User not logged in")
+    })
+
+    it("should throw on 402 Payment Required", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("", { status: 402, ok: false })
+      )
+
+      await expect(
+        fetchDittoAPIOrThrow("/api/premium", SimpleSchema)
+      ).rejects.toThrow("Payment Required. Please check your token balance.")
+    })
+
+    it("should throw on 500 Server Error", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("Internal error", { status: 500, ok: false })
+      )
+
+      await expect(
+        fetchDittoAPIOrThrow("/api/broken", SimpleSchema)
+      ).rejects.toThrow("HTTP 500: Internal error")
+    })
+
+    it("should throw on network error", async () => {
+      mockFetchWithDittoHeaders.mockRejectedValue(new Error("Network down"))
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+
+      await expect(
+        fetchDittoAPIOrThrow("/api/test", SimpleSchema)
+      ).rejects.toThrow("Network down")
+    })
+
+    it("should throw on Zod validation failure", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ wrong: "shape" })
+      )
+
+      vi.spyOn(console, "error").mockImplementation(() => {})
+
+      await expect(
+        fetchDittoAPIOrThrow("/api/users/123", UserSchema)
+      ).rejects.toThrow("Invalid response:")
+    })
+  })
+
+  describe("options forwarding", () => {
+    it("should forward method to fetchDittoAPI", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "created" })
+      )
+
+      await fetchDittoAPIOrThrow("/api/test", SimpleSchema, {
+        method: "POST",
+      })
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ method: "POST" })
+      )
+    })
+
+    it("should forward body to fetchDittoAPI", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      const body = { key: "value" }
+      await fetchDittoAPIOrThrow("/api/test", SimpleSchema, {
+        method: "POST",
+        body,
+      })
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ body: JSON.stringify(body) })
+      )
+    })
+
+    it("should forward custom headers to fetchDittoAPI", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPIOrThrow("/api/test", SimpleSchema, {
+        headers: { "X-Custom": "header" },
+      })
+
+      const callArgs = mockFetchWithDittoHeaders.mock.calls[0][1]
+      expect(callArgs.headers).toEqual(
+        expect.objectContaining({ "X-Custom": "header" })
+      )
+    })
+
+    it("should forward URL builder function", async () => {
+      const urlBuilder = (userId: string) => `/api/v2/users/${userId}`
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse({ message: "ok" })
+      )
+
+      await fetchDittoAPIOrThrow(urlBuilder, SimpleSchema)
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+        urlBuilder,
+        expect.any(Object)
+      )
+    })
+  })
+})
