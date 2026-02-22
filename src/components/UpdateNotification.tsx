@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { getPlatformInfo } from "@/lib/platform"
 import {
   applyUpdate,
@@ -16,6 +17,7 @@ const UpdateNotification = () => {
   )
   const [visible, setVisible] = createSignal<boolean>(false)
   const { isPWA, safeAreaBottom } = getPlatformInfo()
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
   createEffect(() => {
     // Listen for update events
@@ -84,18 +86,20 @@ const UpdateNotification = () => {
     }
   }
 
-  // Calculate bottom position to sit above SendMessage component
-  // SendMessage sticky component includes:
-  // - Text input area (min 64px, can expand to 200px)
-  // - Action buttons row (~48px)
-  // - Padding/margins (~24px)
-  // Total estimated range: 136-272px, using 140px baseline (typical collapsed state)
-  // Add safe area bottom for iOS and Android PWA, plus spacing margin
-  const sendMessageHeight = 140 // Baseline height at collapsed state
-  const spacingMargin = 16 // Gap between notification and SendMessage (1rem)
-  const bottomOffset = isPWA
-    ? sendMessageHeight + safeAreaBottom + spacingMargin
-    : sendMessageHeight + spacingMargin
+  // Calculate bottom position based on layout context
+  // On mobile: sits above the fixed SendMessage component
+  // On desktop (widescreen): SendMessage is sticky inside scroll container,
+  // so the notification just needs a small offset from the viewport bottom
+  const getBottomOffset = () => {
+    if (isWidescreen()) {
+      return 24 // Small margin from viewport bottom on desktop
+    }
+    const sendMessageHeight = 140
+    const spacingMargin = 16
+    return isPWA
+      ? sendMessageHeight + safeAreaBottom + spacingMargin
+      : sendMessageHeight + spacingMargin
+  }
 
   return (
     <Show when={visible() && updateState().needsRefresh}>
@@ -107,7 +111,7 @@ const UpdateNotification = () => {
             : "right-4 bg-background max-w-md"
         )}
         style={{
-          bottom: `${bottomOffset}px`,
+          bottom: `${getBottomOffset()}px`,
         }}
       >
         <div class="flex items-center justify-between px-4 py-3 space-x-4">
