@@ -87,9 +87,16 @@ const TOOL_META: Record<
   },
 }
 
-/** Format a snake_case tool name into a human-readable label */
+/** Format a snake_case tool name into a human-readable label.
+ * Handles MCP prefixed names like "heyditto__fetch_memories" → "Heyditto: Fetch Memories" */
 function formatToolName(name: string): string {
-  return name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+  const parts = name.split("__")
+  const format = (s: string) =>
+    s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+  if (parts.length === 2 && parts[0] && parts[1]) {
+    return `${format(parts[0])}: ${format(parts[1])}`
+  }
+  return format(name)
 }
 
 /** Get tool metadata, falling back to a formatted name + Plug icon for MCP/unknown tools */
