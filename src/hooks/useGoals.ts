@@ -6,7 +6,6 @@
  */
 
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
-import { createEffect } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   createGoal as apiCreateGoal,
@@ -16,7 +15,6 @@ import {
   updateGoal as apiUpdateGoal,
   type Goal,
   GoalsPageResponseSchema,
-  refreshGoalsCache,
 } from "@/api/goals"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -32,10 +30,9 @@ export const GOALS_QUERY_KEY = "goals" as const
 
 /**
  * Fetch all goals (active + completed) for the current user.
- * Also keeps the in-memory LLM context cache updated reactively.
  */
 export function useGoals() {
-  const query = useDittoQuery({
+  return useDittoQuery({
     queryKey: GOALS_QUERY_KEY,
     url: (userId) => `/api/v4/users/${userId}/goals`,
     schema: GoalsPageResponseSchema,
@@ -43,15 +40,6 @@ export function useGoals() {
     fallback: [] as Goal[],
     staleTime: 60 * 1000, // 1 minute
   })
-
-  // Keep in-memory cache in sync for synchronous getGoalsContext()
-  createEffect(() => {
-    if (!query.isLoading && query.data) {
-      refreshGoalsCache(query.data)
-    }
-  })
-
-  return query
 }
 
 // ============================================================================
