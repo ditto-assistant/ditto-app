@@ -12,9 +12,9 @@ import {
   Palette,
   Pause,
   Play,
+  Plug,
   Search,
   Volume2,
-  Wrench,
 } from "lucide-solid"
 import {
   Component,
@@ -87,10 +87,24 @@ const TOOL_META: Record<
   },
 }
 
-const DEFAULT_TOOL_META = {
-  icon: Wrench,
-  activeLabel: "Using tool...",
-  doneLabel: "Used tool",
+/** Format a snake_case tool name into a human-readable label */
+function formatToolName(name: string): string {
+  return name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+/** Get tool metadata, falling back to a formatted name + Plug icon for MCP/unknown tools */
+function getToolMeta(name: string): {
+  icon: LucideIcon
+  activeLabel: string
+  doneLabel: string
+} {
+  if (name in TOOL_META) return TOOL_META[name]
+  const label = formatToolName(name)
+  return {
+    icon: Plug,
+    activeLabel: `${label}...`,
+    doneLabel: label,
+  }
 }
 
 interface MessagePartsRendererProps {
@@ -111,6 +125,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const nonImageParts = createMemo(() =>
     props.parts.filter((p) => p.type !== "image")
   )
+
+  // Map tool call IDs to their tool names (for looking up names in tool_result rendering)
+  const toolCallNames = createMemo(() => {
+    const map = new Map<string, string>()
+    for (const p of props.parts) {
+      if (p.type === "tool_call" && p.toolCall?.id && p.toolCall?.name) {
+        map.set(p.toolCall.id, p.toolCall.name)
+      }
+    }
+    return map
+  })
 
   // Set of tool call IDs that have a matching tool_result, meaning the tool has completed.
   // For tool_result_image, only count as complete when the final presigned URL arrives
@@ -247,7 +272,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (!part.toolCall) return null
         const { name, args } = part.toolCall
         const toolCallKey = `${key}-tool-call`
-        const meta = TOOL_META[name] ?? DEFAULT_TOOL_META
+        const meta = getToolMeta(name)
         const ToolIcon = meta.icon
         // Tool is complete once its matching tool_result arrives; still pending otherwise
         // Must be reactive getters (not plain booleans) so SolidJS re-evaluates
@@ -636,9 +661,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           )
         }
 
-        // Fallback for old formats or plain text
+        // Fallback for old formats, plain text, or MCP tool results
         const isXML = isStringFallback && output.trim().startsWith("<")
-        const toolName = isXML ? "Memory Search" : "Research"
+        // Look up the original tool name from the matching tool_call
+        const originToolName = part.toolCallResponse?.id
+          ? toolCallNames().get(part.toolCallResponse.id)
+          : undefined
+        const isMCPTool = originToolName && !(originToolName in TOOL_META)
+        const toolName = isMCPTool
+          ? formatToolName(originToolName)
+          : isXML
+            ? "Memory Search"
+            : "Research"
+        const ResultIcon = isMCPTool ? Plug : FileText
         // Use getter function to maintain reactivity when accessing signal
         const getResultOpen = () => collapsedStates()[toolResultKey] ?? false
 
@@ -650,13 +685,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             <div class="bg-green-50 dark:bg-green-950/20 rounded-md border border-green-200 dark:border-green-800">
               <CollapsibleTrigger asChild>
                 <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-green-100 dark:hover:bg-green-950/30 transition-colors">
-                  <FileText
+                  <ResultIcon
                     size={16}
                     class="text-green-600 dark:text-green-400"
                   />
                   <div class="flex-1">
                     <span class="text-sm font-medium text-green-700 dark:text-green-300">
-                      {toolName} Results
+                      {toolName}
+                      {isMCPTool ? "" : " Results"}
                     </span>
                   </div>
                   <Show
