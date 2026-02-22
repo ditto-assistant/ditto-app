@@ -52,7 +52,7 @@
     "vis-data": "^8.0.3",
     "vis-network": "^10.0.2",
     "vite-plugin-pwa": "^1.2.0",
-    "zod": "^4.3.5"
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@solidjs/testing-library": "^0.8.10",
