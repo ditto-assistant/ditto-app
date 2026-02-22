@@ -83,7 +83,6 @@ const mockCurrentPairId = createSignal<string | null>(null)
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockDispatchMemoryUpdated = vi.fn()
-const mockGetGoalsContext = vi.fn(() => "goals context")
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock needs flexible typing for test assertions on .mock.calls
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
@@ -225,10 +224,6 @@ vi.mock("@/api/userContent", () => ({
     mockUploadImage(...args),
   uploadFile: (...args: Parameters<typeof mockUploadFile>) =>
     mockUploadFile(...args),
-}))
-
-vi.mock("@/api/goals", () => ({
-  getGoalsContext: () => mockGetGoalsContext(),
 }))
 
 vi.mock("@/lib/analytics", () => ({
@@ -791,13 +786,11 @@ describe("SendMessage", () => {
       // 4. Calls prompt with correct input
       const promptCall = mockPrompt.mock.calls[0]![0] as unknown as {
         input: Array<{ type: string; content: string }>
-        goalsContext: string
         textCallback: unknown
       }
       expect(promptCall.input).toEqual([
         { type: "text", content: "Hello Ditto!" },
       ])
-      expect(promptCall.goalsContext).toBe("goals context")
 
       // 5. Clears message
       expect(mockSetMessage).toHaveBeenCalledWith("")
@@ -1461,8 +1454,6 @@ describe("SendMessage", () => {
       expect(promptArgs).toHaveProperty("onReasoningContent")
       expect(promptArgs).toHaveProperty("onReasoningComplete")
       expect(promptArgs).toHaveProperty("onSeedMemories")
-      expect(promptArgs).toHaveProperty("goalsContext")
-
       // Verify they are functions
       expect(typeof promptArgs.textCallback).toBe("function")
       expect(typeof promptArgs.onPairID).toBe("function")
@@ -1628,30 +1619,6 @@ describe("SendMessage", () => {
         // The error message should contain the duplicate filename info
         expect(toast.error).toHaveBeenCalled()
       })
-    })
-  })
-
-  // --------------------------------------------------------------------------
-  // Goal Context
-  // --------------------------------------------------------------------------
-  describe("goals context", () => {
-    it("passes goals context to prompt", async () => {
-      mockGetGoalsContext.mockReturnValue("My important goals")
-      mockMessage[1]("hello")
-      renderSendMessage()
-
-      const sendBtn = screen.getByLabelText("Send message")
-      fireEvent.click(sendBtn)
-
-      await vi.waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalled()
-      })
-
-      const promptArgs = mockPrompt.mock.calls[0]![0] as unknown as Record<
-        string,
-        unknown
-      >
-      expect(promptArgs.goalsContext).toBe("My important goals")
     })
   })
 
