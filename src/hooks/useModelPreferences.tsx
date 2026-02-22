@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { createMemo } from "solid-js"
 import { User } from "@/api/getUser"
 import {
-  UserPreferencesUpdate,
   updateUserPreferences,
+  UserPreferencesUpdate,
 } from "@/api/userPreferences"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { ModelPreferences } from "@/types/llm"

@@ -1,6 +1,6 @@
-import { UseQueryResult, useQuery } from "@tanstack/solid-query"
+import { useQuery, UseQueryResult } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
-import { ZodType, z } from "zod"
+import { z, ZodType } from "zod"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 

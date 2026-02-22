@@ -1,4 +1,4 @@
-import { UseInfiniteQueryResult, useInfiniteQuery } from "@tanstack/solid-query"
+import { useInfiniteQuery, UseInfiniteQueryResult } from "@tanstack/solid-query"
 import { createMemo } from "solid-js"
 import { PageParams } from "@/api/services"
 

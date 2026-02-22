@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import { User, UserSchema } from "@/api/getUser"
 import {
-  UserPreferencesUpdate,
   updateUserPreferences,
+  UserPreferencesUpdate,
 } from "@/api/userPreferences"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { ErrorPaymentRequired } from "@/types/errors"

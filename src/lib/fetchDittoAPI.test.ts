@@ -173,23 +173,21 @@ describe("fetchDittoAPI", () => {
       )
     })
 
-    it.each([
-      "POST",
-      "PUT",
-      "PATCH",
-      "DELETE",
-    ] as const)("should use %s method when specified", async (method) => {
-      mockFetchWithDittoHeaders.mockResolvedValue(
-        mockResponse({ message: "ok" })
-      )
+    it.each(["POST", "PUT", "PATCH", "DELETE"] as const)(
+      "should use %s method when specified",
+      async (method) => {
+        mockFetchWithDittoHeaders.mockResolvedValue(
+          mockResponse({ message: "ok" })
+        )
 
-      await fetchDittoAPI("/api/test", SimpleSchema, { method })
+        await fetchDittoAPI("/api/test", SimpleSchema, { method })
 
-      expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({ method })
-      )
-    })
+        expect(mockFetchWithDittoHeaders).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({ method })
+        )
+      }
+    )
   })
 
   // --------------------------------------------------------------------------
