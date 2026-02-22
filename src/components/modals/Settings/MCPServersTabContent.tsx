@@ -2,6 +2,7 @@ import {
   Check,
   ChevronDown,
   ExternalLink,
+  Key,
   Plus,
   Server,
   Trash2,
@@ -17,11 +18,7 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import {
-  CreateMCPServerRequest,
-  MCPServer,
-  MCPServerTransport,
-} from "@/api/mcpServers"
+import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -50,6 +47,7 @@ const ServerRow: Component<{
   server: MCPServer
   onEdit: (server: MCPServer) => void
   onDelete: (id: string) => void
+  onToggleEnabled: (server: MCPServer) => void
   onToggleExpand: (id: string) => void
   isExpanded: boolean
 }> = (props) => {
@@ -60,16 +58,8 @@ const ServerRow: Component<{
     return null
   })
 
-  const transportLabel = () => {
-    return props.server.transport === "sse" ? "SSE" : "stdio"
-  }
-
   const configSummary = () => {
-    if (props.server.transport === "sse") {
-      return props.server.config.url || "No URL configured"
-    } else {
-      return props.server.config.command || "No command configured"
-    }
+    return props.server.config.url || "No URL configured"
   }
 
   return (
@@ -99,11 +89,10 @@ const ServerRow: Component<{
               <span class="text-sm font-medium truncate">
                 {props.server.name}
               </span>
-              <span class="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                {transportLabel()}
-              </span>
               <Show when={!props.server.enabled}>
-                <span class="text-xs text-muted-foreground">Disabled</span>
+                <span class="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                  Disabled
+                </span>
               </Show>
             </div>
             <div class="text-xs text-muted-foreground mt-1 truncate">
@@ -123,6 +112,24 @@ const ServerRow: Component<{
           />
         </button>
         <div class="flex items-center gap-1 ml-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            class={cn(
+              "h-8 w-8 p-0",
+              props.server.enabled
+                ? "text-green-500 hover:text-green-600"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            onClick={() => props.onToggleEnabled(props.server)}
+            aria-label={
+              props.server.enabled ? "Disable server" : "Enable server"
+            }
+          >
+            <Show when={props.server.enabled} fallback={<X class="h-4 w-4" />}>
+              <Check class="h-4 w-4" />
+            </Show>
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -211,30 +218,85 @@ const ServerRow: Component<{
   )
 }
 
+type AuthType = "bearer" | "x-api-key" | "custom"
+
+function detectAuthType(headers?: Record<string, string>): AuthType {
+  if (!headers) return "bearer"
+  const keys = Object.keys(headers)
+  if (keys.length === 0) return "bearer"
+  if (
+    keys.length === 1 &&
+    keys[0].toLowerCase() === "authorization" &&
+    headers[keys[0]].startsWith("Bearer ")
+  ) {
+    return "bearer"
+  }
+  if (keys.length === 1 && keys[0].toLowerCase() === "x-api-key") {
+    return "x-api-key"
+  }
+  return "custom"
+}
+
+function extractAuthValue(
+  authType: AuthType,
+  headers?: Record<string, string>
+): string {
+  if (!headers) return ""
+  if (authType === "bearer") {
+    const key = Object.keys(headers).find(
+      (k) => k.toLowerCase() === "authorization"
+    )
+    return key ? headers[key].replace(/^Bearer\s+/, "") : ""
+  }
+  if (authType === "x-api-key") {
+    const key = Object.keys(headers).find(
+      (k) => k.toLowerCase() === "x-api-key"
+    )
+    return key ? headers[key] : ""
+  }
+  return ""
+}
+
 const ServerForm: Component<{
   server?: MCPServer
   onSubmit: (request: CreateMCPServerRequest) => void
   onCancel: () => void
   isLoading: boolean
 }> = (props) => {
+  const existingHeaders = props.server?.config.headers
+  const detectedAuth = detectAuthType(existingHeaders)
+
   const [name, setName] = createSignal(props.server?.name || "")
   const [description, setDescription] = createSignal(
     props.server?.description || ""
   )
-  const [transport, setTransport] = createSignal<MCPServerTransport>(
-    props.server?.transport || "sse"
-  )
   const [url, setUrl] = createSignal(props.server?.config.url || "")
-  const [headers, setHeaders] = createSignal(
-    props.server?.config.headers
-      ? JSON.stringify(props.server.config.headers, null, 2)
+  const [authType, setAuthType] = createSignal<AuthType>(detectedAuth)
+  const [authValue, setAuthValue] = createSignal(
+    extractAuthValue(detectedAuth, existingHeaders)
+  )
+  const [customHeaders, setCustomHeaders] = createSignal(
+    detectedAuth === "custom" && existingHeaders
+      ? JSON.stringify(existingHeaders, null, 2)
       : ""
   )
-  const [command, setCommand] = createSignal(props.server?.config.command || "")
-  const [args, setArgs] = createSignal(
-    props.server?.config.args ? props.server.config.args.join(" ") : ""
-  )
   const [enabled, setEnabled] = createSignal(props.server?.enabled ?? true)
+
+  const buildHeaders = (): Record<string, string> | undefined => {
+    const type = authType()
+    const value = authValue().trim()
+
+    if (type === "bearer" && value) {
+      return { Authorization: `Bearer ${value}` }
+    }
+    if (type === "x-api-key" && value) {
+      return { "X-API-Key": value }
+    }
+    if (type === "custom" && customHeaders().trim()) {
+      return JSON.parse(customHeaders())
+    }
+    return undefined
+  }
 
   const handleSubmit = (e: Event) => {
     e.preventDefault()
@@ -244,31 +306,28 @@ const ServerForm: Component<{
       return
     }
 
-    let parsedHeaders: Record<string, string> | undefined
-    if (transport() === "sse" && headers().trim()) {
-      try {
-        parsedHeaders = JSON.parse(headers())
-      } catch {
-        toast.error("Invalid JSON in headers field")
-        return
-      }
+    if (!url().trim()) {
+      toast.error("Server URL is required")
+      return
+    }
+
+    let headers: Record<string, string> | undefined
+    try {
+      headers = buildHeaders()
+    } catch {
+      toast.error("Invalid JSON in custom headers")
+      return
     }
 
     const request: CreateMCPServerRequest = {
       name: name().trim(),
       description: description().trim() || undefined,
-      transport: transport(),
+      transport: "sse",
       enabled: enabled(),
-      config:
-        transport() === "sse"
-          ? {
-              url: url().trim(),
-              headers: parsedHeaders,
-            }
-          : {
-              command: command().trim(),
-              args: args().trim().split(/\s+/).filter(Boolean),
-            },
+      config: {
+        url: url().trim(),
+        headers,
+      },
     }
 
     props.onSubmit(request)
@@ -302,85 +361,104 @@ const ServerForm: Component<{
       </div>
 
       <div class="space-y-2">
-        <label class="text-sm font-medium">Transport</label>
+        <label for="server-url" class="text-sm font-medium">
+          URL *
+        </label>
+        <Input
+          id="server-url"
+          placeholder="https://example.com/mcp/sse"
+          value={url()}
+          onInput={(e) => setUrl(e.currentTarget.value)}
+          required
+        />
+      </div>
+
+      <div class="space-y-2">
+        <label class="text-sm font-medium">Authentication</label>
         <div class="flex gap-2">
           <Button
             type="button"
-            variant={transport() === "sse" ? "default" : "outline"}
+            variant={authType() === "bearer" ? "default" : "outline"}
             size="sm"
-            onClick={() => setTransport("sse")}
+            onClick={() => setAuthType("bearer")}
             class="flex-1"
           >
-            SSE
+            <Key class="h-3.5 w-3.5 mr-1" />
+            Bearer
           </Button>
           <Button
             type="button"
-            variant={transport() === "stdio" ? "default" : "outline"}
+            variant={authType() === "x-api-key" ? "default" : "outline"}
             size="sm"
-            onClick={() => setTransport("stdio")}
+            onClick={() => setAuthType("x-api-key")}
             class="flex-1"
           >
-            stdio
+            <Key class="h-3.5 w-3.5 mr-1" />
+            X-API-Key
+          </Button>
+          <Button
+            type="button"
+            variant={authType() === "custom" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setAuthType("custom")}
+            class="flex-1"
+          >
+            Custom
           </Button>
         </div>
       </div>
 
-      <Show when={transport() === "sse"}>
-        <div class="space-y-2">
-          <label for="server-url" class="text-sm font-medium">
-            URL *
-          </label>
-          <Input
-            id="server-url"
-            placeholder="https://example.com/mcp/sse"
-            value={url()}
-            onInput={(e) => setUrl(e.currentTarget.value)}
-            required={transport() === "sse"}
-          />
-        </div>
-
-        <div class="space-y-2">
-          <label for="server-headers" class="text-sm font-medium">
-            Headers (JSON)
-          </label>
-          <Textarea
-            id="server-headers"
-            placeholder='{"Authorization": "Bearer token"}'
-            value={headers()}
-            onInput={(e) => setHeaders(e.currentTarget.value)}
-            rows={3}
-            class="font-mono text-xs"
-          />
-        </div>
-      </Show>
-
-      <Show when={transport() === "stdio"}>
-        <div class="space-y-2">
-          <label for="server-command" class="text-sm font-medium">
-            Command *
-          </label>
-          <Input
-            id="server-command"
-            placeholder="npx"
-            value={command()}
-            onInput={(e) => setCommand(e.currentTarget.value)}
-            required={transport() === "stdio"}
-          />
-        </div>
-
-        <div class="space-y-2">
-          <label for="server-args" class="text-sm font-medium">
-            Arguments
-          </label>
-          <Input
-            id="server-args"
-            placeholder="-y @modelcontextprotocol/server-filesystem"
-            value={args()}
-            onInput={(e) => setArgs(e.currentTarget.value)}
-          />
-          <p class="text-xs text-muted-foreground">Space-separated arguments</p>
-        </div>
-      </Show>
+      <Switch>
+        <Match when={authType() === "bearer"}>
+          <div class="space-y-2">
+            <label for="auth-bearer" class="text-sm font-medium">
+              Bearer Token
+            </label>
+            <Input
+              id="auth-bearer"
+              type="password"
+              placeholder="your-token-here"
+              value={authValue()}
+              onInput={(e) => setAuthValue(e.currentTarget.value)}
+            />
+            <p class="text-xs text-muted-foreground">
+              Sent as: Authorization: Bearer &lt;token&gt;
+            </p>
+          </div>
+        </Match>
+        <Match when={authType() === "x-api-key"}>
+          <div class="space-y-2">
+            <label for="auth-apikey" class="text-sm font-medium">
+              API Key
+            </label>
+            <Input
+              id="auth-apikey"
+              type="password"
+              placeholder="your-api-key-here"
+              value={authValue()}
+              onInput={(e) => setAuthValue(e.currentTarget.value)}
+            />
+            <p class="text-xs text-muted-foreground">
+              Sent as: X-API-Key: &lt;key&gt;
+            </p>
+          </div>
+        </Match>
+        <Match when={authType() === "custom"}>
+          <div class="space-y-2">
+            <label for="auth-custom" class="text-sm font-medium">
+              Custom Headers (JSON)
+            </label>
+            <Textarea
+              id="auth-custom"
+              placeholder={'{"Authorization": "Basic abc123"}'}
+              value={customHeaders()}
+              onInput={(e) => setCustomHeaders(e.currentTarget.value)}
+              rows={3}
+              class="font-mono text-xs"
+            />
+          </div>
+        </Match>
+      </Switch>
 
       <div class="flex items-center gap-2">
         <input
@@ -461,6 +539,13 @@ const MCPServersTabContent: Component = () => {
       cancelLabel: "Cancel",
       onConfirm: () => deleteServerMutation.mutate(id),
       variant: "destructive",
+    })
+  }
+
+  const handleToggleEnabled = (server: MCPServer) => {
+    updateServerMutation.mutate({
+      id: server.id,
+      request: { enabled: !server.enabled },
     })
   }
 
@@ -570,6 +655,7 @@ const MCPServersTabContent: Component = () => {
                         server={server}
                         onEdit={setEditingServer}
                         onDelete={handleDeleteServer}
+                        onToggleEnabled={handleToggleEnabled}
                         onToggleExpand={handleToggleExpand}
                         isExpanded={expandedServerId() === server.id}
                       />
