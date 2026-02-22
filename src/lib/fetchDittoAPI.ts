@@ -1,4 +1,4 @@
-import { ZodType, z } from "zod"
+import { z, ZodType } from "zod"
 import { BASE_URL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
 import { ErrorPaymentRequired } from "@/types/errors"

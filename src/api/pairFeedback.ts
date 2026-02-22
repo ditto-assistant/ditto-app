@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { FetchDittoAPIOptions, fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { fetchDittoAPI, FetchDittoAPIOptions } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
 // Feedback types

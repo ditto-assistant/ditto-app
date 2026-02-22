@@ -32,8 +32,8 @@ import { toast } from "sonner-solid"
 import {
   cancelPrompt,
   getStreamStatus,
-  type PromptV2Content,
   prompt,
+  type PromptV2Content,
 } from "@/api/LLM"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"

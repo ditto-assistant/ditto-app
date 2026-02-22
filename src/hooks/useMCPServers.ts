@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
-  CreateMCPServerRequest,
   createMCPServer,
+  CreateMCPServerRequest,
   deleteMCPServer,
   getMCPServer,
   listMCPServers,
@@ -10,8 +10,8 @@ import {
   MCPServerListResponseSchema,
   MCPServerSchema,
   MCPServerToolsResponseSchema,
-  UpdateMCPServerRequest,
   updateMCPServer,
+  UpdateMCPServerRequest,
 } from "@/api/mcpServers"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
