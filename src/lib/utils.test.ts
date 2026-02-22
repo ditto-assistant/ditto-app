@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
+  ALLOWED_AUDIO_TYPES,
+  ALLOWED_DOCUMENT_TYPES,
+  ALLOWED_IMAGE_TYPES,
   getEffectiveFileType,
   inferMimeTypeFromFilename,
   isAudioFile,
@@ -8,8 +11,12 @@ import {
   isPDFFile,
   MAX_FILE_SIZE_BYTES,
   MAX_FILE_SIZE_MB,
+  MAX_TOTAL_UPLOAD_BYTES,
+  validateFile,
   validateFileSize,
   validateFileSizeCallback,
+  validateFileType,
+  validateTotalUploadSize,
 } from "./utils"
 
 describe("validateFileSize", () => {
@@ -170,6 +177,127 @@ describe("MAX_FILE_SIZE constants", () => {
 
   it("constants are consistent", () => {
     expect(MAX_FILE_SIZE_BYTES).toBe(MAX_FILE_SIZE_MB * 1024 * 1024)
+  })
+})
+
+describe("validateFileType", () => {
+  it("accepts files with exact MIME type match", () => {
+    const file = new File(["content"], "photo.jpg", { type: "image/jpeg" })
+    expect(validateFileType(file, ALLOWED_IMAGE_TYPES, "image", false)).toBe(
+      true
+    )
+  })
+
+  it("accepts files with broad category match (e.g., image/heic)", () => {
+    const file = new File(["content"], "photo.heic", { type: "image/heic" })
+    expect(validateFileType(file, ALLOWED_IMAGE_TYPES, "image", false)).toBe(
+      true
+    )
+  })
+
+  it("rejects files with wrong MIME type", () => {
+    const file = new File(["content"], "script.js", {
+      type: "application/javascript",
+    })
+    expect(validateFileType(file, ALLOWED_IMAGE_TYPES, "image", false)).toBe(
+      false
+    )
+  })
+
+  it("rejects files with empty MIME type", () => {
+    const file = new File(["content"], "mystery.bin", { type: "" })
+    expect(validateFileType(file, ALLOWED_IMAGE_TYPES, "image", false)).toBe(
+      false
+    )
+  })
+
+  it("accepts valid PDF documents", () => {
+    const file = new File(["content"], "doc.pdf", {
+      type: "application/pdf",
+    })
+    expect(
+      validateFileType(file, ALLOWED_DOCUMENT_TYPES, "PDF document", false)
+    ).toBe(true)
+  })
+
+  it("rejects non-PDF for document uploads", () => {
+    const file = new File(["content"], "doc.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    })
+    expect(
+      validateFileType(file, ALLOWED_DOCUMENT_TYPES, "PDF document", false)
+    ).toBe(false)
+  })
+
+  it("accepts valid audio types", () => {
+    const file = new File(["content"], "song.mp3", { type: "audio/mpeg" })
+    expect(validateFileType(file, ALLOWED_AUDIO_TYPES, "audio", false)).toBe(
+      true
+    )
+  })
+
+  it("accepts audio types via broad category match", () => {
+    const file = new File(["content"], "recording.opus", {
+      type: "audio/opus",
+    })
+    expect(validateFileType(file, ALLOWED_AUDIO_TYPES, "audio", false)).toBe(
+      true
+    )
+  })
+})
+
+describe("validateFile", () => {
+  it("rejects file that fails size check", () => {
+    const file = new File(["content"], "huge.jpg", { type: "image/jpeg" })
+    Object.defineProperty(file, "size", {
+      value: MAX_FILE_SIZE_BYTES + 1,
+      writable: false,
+    })
+    expect(validateFile(file, ALLOWED_IMAGE_TYPES, "image", false)).toBe(false)
+  })
+
+  it("rejects file that fails type check", () => {
+    const file = new File(["content"], "script.exe", {
+      type: "application/x-msdownload",
+    })
+    Object.defineProperty(file, "size", { value: 1024, writable: false })
+    expect(validateFile(file, ALLOWED_IMAGE_TYPES, "image", false)).toBe(false)
+  })
+
+  it("accepts file that passes both checks", () => {
+    const file = new File(["content"], "photo.png", { type: "image/png" })
+    Object.defineProperty(file, "size", { value: 1024, writable: false })
+    expect(validateFile(file, ALLOWED_IMAGE_TYPES, "image", false)).toBe(true)
+  })
+})
+
+describe("validateTotalUploadSize", () => {
+  it("accepts files under total limit", () => {
+    const files = [
+      new File(["a"], "a.jpg", { type: "image/jpeg" }),
+      new File(["b"], "b.jpg", { type: "image/jpeg" }),
+    ]
+    Object.defineProperty(files[0], "size", { value: 10 * 1024 * 1024 })
+    Object.defineProperty(files[1], "size", { value: 10 * 1024 * 1024 })
+    expect(validateTotalUploadSize(files, false)).toBe(true)
+  })
+
+  it("rejects files exceeding total limit", () => {
+    const files = [
+      new File(["a"], "a.jpg", { type: "image/jpeg" }),
+      new File(["b"], "b.jpg", { type: "image/jpeg" }),
+    ]
+    Object.defineProperty(files[0], "size", { value: 60 * 1024 * 1024 })
+    Object.defineProperty(files[1], "size", { value: 60 * 1024 * 1024 })
+    expect(validateTotalUploadSize(files, false)).toBe(false)
+  })
+
+  it("accepts empty file array", () => {
+    expect(validateTotalUploadSize([], false)).toBe(true)
+  })
+
+  it("has correct total limit constant", () => {
+    expect(MAX_TOTAL_UPLOAD_BYTES).toBe(100 * 1024 * 1024)
   })
 })
 
