@@ -18,7 +18,7 @@ describe("deviceId", () => {
         delete mockStorage[key]
       }),
       clear: vi.fn(() => {
-        mockStorage = {}
+        Object.keys(mockStorage).forEach((key) => delete mockStorage[key])
       }),
       get length() {
         return Object.keys(mockStorage).length
@@ -100,7 +100,7 @@ describe("deviceId", () => {
       const id1 = getDeviceID()
 
       // Clear localStorage to force a new ID generation
-      mockStorage = {}
+      localStorage.clear()
 
       const id2 = getDeviceID()
 
