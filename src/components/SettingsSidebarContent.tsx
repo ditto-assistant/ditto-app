@@ -1,4 +1,5 @@
 import {
+  Briefcase,
   ChevronDown,
   CreditCard,
   Crown,
@@ -27,6 +28,7 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
+import { track } from "@/lib/analytics"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -185,6 +187,22 @@ const SettingsSidebarContent: Component = () => {
               <Zap class="h-3 w-3 mr-1" />
               Buy
             </Badge>
+          </div>
+        </button>
+
+        {/* Artifacts Hub */}
+        <button
+          class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
+          onClick={() => {
+            track("artifacts", { action: "view", entry: "sidebar" })
+            modal.createOpenHandler(ModalId.artifacts)()
+          }}
+        >
+          <div class="flex items-center gap-3">
+            <div class="h-8 w-8 rounded-full bg-blue-500/10 flex items-center justify-center">
+              <Briefcase class="h-4 w-4 text-blue-500" />
+            </div>
+            <div class="text-sm font-medium">Artifacts</div>
           </div>
         </button>
 
