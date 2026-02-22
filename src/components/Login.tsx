@@ -180,7 +180,7 @@ const Login = () => {
       navigate(redirectTo())
     } catch (error) {
       console.error("Error signing in with Google:", error)
-      track("signup_failed", { method: "google" })
+      track("login_failed", { method: "google" })
       toast.error("Error signing in with Google. Please try again.")
     }
   }
