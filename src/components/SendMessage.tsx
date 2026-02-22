@@ -533,6 +533,7 @@ export default function SendMessage(props: SendMessageProps) {
       dispatchMemoryUpdated({ action: "created" })
     } catch (error) {
       if (error === ErrorPaymentRequired) {
+        track("payment_required", { context: "send_message" })
         toast.error("Please upgrade to a paid plan to continue")
         setPaymentError(true)
         rollbackOptimisticMessage() // Remove pending message and clear streaming state
