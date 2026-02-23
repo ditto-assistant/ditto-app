@@ -5,7 +5,6 @@
  */
 
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
-import { createMemo } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   addThoughtTrainItem as apiAddThoughtTrainItem,
@@ -14,7 +13,6 @@ import {
   deleteThoughtTrainEdge as apiDeleteEdge,
   deleteThoughtTrain as apiDeleteThoughtTrain,
   removeThoughtTrainItem as apiRemoveThoughtTrainItem,
-  reorderThoughtTrainItems as apiReorderThoughtTrainItems,
   setActiveThoughtTrain as apiSetActiveThoughtTrain,
   updateItemPosition as apiUpdateItemPosition,
   updateNoteContent as apiUpdateNoteContent,
@@ -28,7 +26,7 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 // Query keys
 // ============================================================================
 
-export const THOUGHT_TRAINS_QUERY_KEY = "thought-trains" as const
+const THOUGHT_TRAINS_QUERY_KEY = "thought-trains" as const
 
 // ============================================================================
 // Queries
@@ -43,16 +41,6 @@ export function useThoughtTrains() {
     fallback: [] as ThoughtTrain[],
     staleTime: 60 * 1000,
   })
-}
-
-export function useActiveThoughtTrain() {
-  const query = useThoughtTrains()
-  const active = createMemo(() => {
-    if (query.isLoading) return null
-    const trains = (query.data ?? []) as ThoughtTrain[]
-    return trains.find((t) => t.is_active) ?? null
-  })
-  return { active, query }
 }
 
 // ============================================================================
@@ -150,27 +138,6 @@ export function useRemoveThoughtTrainItem() {
     onError: (error: Error) => {
       console.error("Failed to remove item from thought train:", error)
       toast.error("Failed to remove item")
-    },
-  }))
-}
-
-export function useReorderThoughtTrainItems() {
-  const queryClient = useQueryClient()
-
-  return createMutation(() => ({
-    mutationFn: ({
-      trainId,
-      itemIds,
-    }: {
-      trainId: number
-      itemIds: number[]
-    }) => apiReorderThoughtTrainItems(trainId, itemIds),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [THOUGHT_TRAINS_QUERY_KEY] })
-    },
-    onError: (error: Error) => {
-      console.error("Failed to reorder thought train items:", error)
-      toast.error("Failed to reorder items")
     },
   }))
 }

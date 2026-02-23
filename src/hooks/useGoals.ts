@@ -22,7 +22,7 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 // Query keys
 // ============================================================================
 
-export const GOALS_QUERY_KEY = "goals" as const
+const GOALS_QUERY_KEY = "goals" as const
 
 // ============================================================================
 // Queries

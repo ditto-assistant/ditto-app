@@ -25,7 +25,7 @@ export function useMCPServersList() {
   })
 }
 
-export function useMCPServer(id: string) {
+function useMCPServer(id: string) {
   return useDittoQuery({
     queryKey: ["mcpServer", id],
     url: `/api/v2/mcp/servers/${id}`,

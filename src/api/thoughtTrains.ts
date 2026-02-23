@@ -13,7 +13,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 // Types
 // ============================================================================
 
-export const ThoughtTrainItemSchema = z.object({
+const ThoughtTrainItemSchema = z.object({
   id: z.number(),
   thought_train_id: z.number(),
   item_type: z.enum(["subject", "memory", "note"]),
@@ -26,7 +26,7 @@ export const ThoughtTrainItemSchema = z.object({
   created_at: z.string(),
 })
 
-export const ThoughtTrainEdgeSchema = z.object({
+const ThoughtTrainEdgeSchema = z.object({
   id: z.number(),
   thought_train_id: z.number(),
   source_item_id: z.number(),
@@ -34,7 +34,7 @@ export const ThoughtTrainEdgeSchema = z.object({
   created_at: z.string(),
 })
 
-export const ThoughtTrainSchema = z.object({
+const ThoughtTrainSchema = z.object({
   id: z.number(),
   user_id: z.number(),
   name: z.string(),
@@ -54,19 +54,9 @@ export type ThoughtTrainEdge = z.infer<typeof ThoughtTrainEdgeSchema>
 export type ThoughtTrain = z.infer<typeof ThoughtTrainSchema>
 
 export const MAX_THOUGHT_TRAINS = 10
-export const MAX_ITEMS_PER_TRAIN = 20
-
 // ============================================================================
 // API Functions
 // ============================================================================
-
-export async function getThoughtTrains(): Promise<ThoughtTrain[]> {
-  const data = await fetchDittoAPIOrThrow(
-    (userId) => `/api/v4/users/${userId}/thought-trains`,
-    GetThoughtTrainsResponseSchema
-  )
-  return data.thought_trains
-}
 
 export async function createThoughtTrain(name: string): Promise<ThoughtTrain> {
   return await fetchDittoAPIOrThrow(
@@ -131,21 +121,6 @@ export async function removeThoughtTrainItem(
       `/api/v4/users/${userId}/thought-trains/${trainId}/items/${itemId}`,
     z.unknown(),
     { method: "DELETE" }
-  )
-}
-
-export async function reorderThoughtTrainItems(
-  trainId: number,
-  itemIds: number[]
-): Promise<ThoughtTrain> {
-  return await fetchDittoAPIOrThrow(
-    (userId) =>
-      `/api/v4/users/${userId}/thought-trains/${trainId}/items/reorder`,
-    ThoughtTrainSchema,
-    {
-      method: "POST",
-      body: { item_ids: itemIds },
-    }
   )
 }
 

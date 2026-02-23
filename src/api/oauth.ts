@@ -2,7 +2,7 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
-export const OAuthAuthorizeResponseSchema = z.object({
+const OAuthAuthorizeResponseSchema = z.object({
   redirect_url: z.string(),
 })
 

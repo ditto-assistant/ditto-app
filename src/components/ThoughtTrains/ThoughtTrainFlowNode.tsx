@@ -2,7 +2,7 @@ import { Brain, MessageCircle, StickyNote, X } from "lucide-solid"
 import { Handle, type NodeProps } from "@dschz/solid-flow"
 import { cn } from "@/lib/utils"
 
-export interface ThoughtTrainNodeData {
+interface ThoughtTrainNodeData {
   [key: string]: unknown
   itemType: "subject" | "memory" | "note"
   label: string
@@ -11,10 +11,7 @@ export interface ThoughtTrainNodeData {
   onRemove: (itemId: number) => void
 }
 
-export type ThoughtTrainFlowNodeProps = NodeProps<
-  ThoughtTrainNodeData,
-  "thoughtItem"
->
+type ThoughtTrainFlowNodeProps = NodeProps<ThoughtTrainNodeData, "thoughtItem">
 
 const nodeIcon = {
   subject: () => <Brain class="h-3.5 w-3.5 text-emerald-500 shrink-0" />,

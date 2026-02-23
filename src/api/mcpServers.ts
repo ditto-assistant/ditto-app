@@ -4,9 +4,9 @@ import { Result } from "@/types/common"
 
 // --- Schemas ---
 
-export const MCPServerTransportSchema = z.enum(["sse"])
+const MCPServerTransportSchema = z.enum(["sse"])
 
-export const MCPServerConfigSchema = z.object({
+const MCPServerConfigSchema = z.object({
   url: z.string().optional(),
   headers: z.record(z.string(), z.string()).optional(),
 })
@@ -29,7 +29,7 @@ export const MCPServerListResponseSchema = z.object({
   servers: z.array(MCPServerSchema),
 })
 
-export const MCPToolSchema = z.object({
+const MCPToolSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   inputSchema: z.record(z.string(), z.any()),
@@ -39,7 +39,7 @@ export const MCPServerToolsResponseSchema = z.object({
   tools: z.array(MCPToolSchema),
 })
 
-export const CreateMCPServerRequestSchema = z.object({
+const CreateMCPServerRequestSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   transport: MCPServerTransportSchema,
@@ -48,7 +48,7 @@ export const CreateMCPServerRequestSchema = z.object({
   metadata: z.record(z.string(), z.any()).optional(),
 })
 
-export const UpdateMCPServerRequestSchema = z.object({
+const UpdateMCPServerRequestSchema = z.object({
   name: z.string().optional(),
   description: z.string().optional(),
   config: MCPServerConfigSchema.optional(),
@@ -58,11 +58,11 @@ export const UpdateMCPServerRequestSchema = z.object({
 
 // --- Types ---
 
-export type MCPServerTransport = z.infer<typeof MCPServerTransportSchema>
-export type MCPServerConfig = z.infer<typeof MCPServerConfigSchema>
+type MCPServerTransport = z.infer<typeof MCPServerTransportSchema>
+type MCPServerConfig = z.infer<typeof MCPServerConfigSchema>
 export type MCPServer = z.infer<typeof MCPServerSchema>
 export type MCPServerListResponse = z.infer<typeof MCPServerListResponseSchema>
-export type MCPTool = z.infer<typeof MCPToolSchema>
+type MCPTool = z.infer<typeof MCPToolSchema>
 export type MCPServerToolsResponse = z.infer<
   typeof MCPServerToolsResponseSchema
 >

@@ -24,7 +24,7 @@ export const BookmarkedPairSchema = z.object({
   assistant_message: z.string().optional(),
 })
 
-export type PairCollection = z.infer<typeof PairCollectionSchema>
+type PairCollection = z.infer<typeof PairCollectionSchema>
 export type BookmarkedPair = z.infer<typeof BookmarkedPairSchema>
 
 const GetCollectionsResponseSchema = z.object({
@@ -60,7 +60,7 @@ export async function createCollection(data: {
  * @example
  * const { collections } = await getCollections()
  */
-export async function getCollections() {
+async function getCollections() {
   const url = (userId: string) => `/api/v4/users/${userId}/collections`
   return await fetchDittoAPIOrThrow(url, GetCollectionsResponseSchema)
 }
@@ -70,7 +70,7 @@ export async function getCollections() {
  * @example
  * const updated = await updateCollection("collection-id", { title: "New Title" })
  */
-export async function updateCollection(
+async function updateCollection(
   collectionId: string,
   data: { title?: string; description?: string }
 ) {
@@ -126,7 +126,7 @@ export async function createBookmark(data: {
  * const { bookmarks } = await getBookmarks() // All bookmarks
  * const { bookmarks } = await getBookmarks("collection-id") // Bookmarks in a specific collection
  */
-export async function getBookmarks(collectionId?: string) {
+async function getBookmarks(collectionId?: string) {
   const params = collectionId
     ? `?collection_id=${encodeURIComponent(collectionId)}`
     : ""

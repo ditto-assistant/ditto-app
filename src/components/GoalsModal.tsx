@@ -20,9 +20,6 @@ import {
   useUpdateGoal,
 } from "@/hooks/useGoals"
 
-// Re-export Goal type so existing consumers can import from here
-export type { Goal }
-
 // ============================================================================
 // GoalsContent - Standalone content for embedding in tabs or standalone modal
 // ============================================================================

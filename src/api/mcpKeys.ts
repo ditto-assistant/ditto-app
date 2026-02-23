@@ -4,14 +4,14 @@ import { Result } from "@/types/common"
 
 // --- Schemas ---
 
-export const MCPAPIKeySchema = z.object({
+const MCPAPIKeySchema = z.object({
   id: z.number(),
   key: z.string().optional(),
   name: z.string().optional(),
   createdAt: z.coerce.date(),
 })
 
-export const MCPAPIKeyListItemSchema = z.object({
+const MCPAPIKeyListItemSchema = z.object({
   id: z.number(),
   name: z.string().optional(),
   createdAt: z.coerce.date(),
@@ -23,12 +23,12 @@ export const MCPAPIKeyListResponseSchema = z.object({
   keys: z.array(MCPAPIKeyListItemSchema),
 })
 
-export const MCPKeyRevokeResponseSchema = z.object({
+const MCPKeyRevokeResponseSchema = z.object({
   success: z.boolean(),
   message: z.string(),
 })
 
-export const DeviceVerifyResponseSchema = z.object({
+const DeviceVerifyResponseSchema = z.object({
   success: z.boolean(),
   message: z.string(),
 })

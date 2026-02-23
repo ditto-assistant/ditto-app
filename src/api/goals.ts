@@ -20,7 +20,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 // Types
 // ============================================================================
 
-export const GoalSchema = z.object({
+const GoalSchema = z.object({
   id: z.number(),
   user_id: z.number(),
   text: z.string(),
@@ -31,7 +31,7 @@ export const GoalSchema = z.object({
   completed_at: z.string().nullable().optional(),
 })
 
-export const GetGoalsResponseSchema = z.object({
+const GetGoalsResponseSchema = z.object({
   goals: z.array(GoalSchema),
 })
 
@@ -45,9 +45,9 @@ export const GoalsPageResponseSchema = z.object({
 })
 
 export type Goal = z.infer<typeof GoalSchema>
-export type GetGoalsResponse = z.infer<typeof GetGoalsResponseSchema>
+type GetGoalsResponse = z.infer<typeof GetGoalsResponseSchema>
 
-export const MAX_GOALS = 10
+const MAX_GOALS = 10
 
 // ============================================================================
 // API Functions
@@ -67,7 +67,7 @@ export async function getGoals(): Promise<Goal[]> {
 /**
  * Fetch only active (non-completed) goals, sorted by priority.
  */
-export async function getActiveGoals(limit = MAX_GOALS): Promise<Goal[]> {
+async function getActiveGoals(limit = MAX_GOALS): Promise<Goal[]> {
   const data = await fetchDittoAPIOrThrow(
     (userId) => `/api/v4/users/${userId}/goals/active?limit=${limit}`,
     GetGoalsResponseSchema
