@@ -1,0 +1,153 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { z } from "zod"
+import { LLMModelSchema } from "@/api/schemas/model"
+import { getLLMModel } from "./modelServices"
+import type { Model } from "@/types/llm"
+
+// ============================================================================
+// Mock Setup
+// ============================================================================
+
+const mockFetchDittoAPIOrThrow = vi.fn()
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (...args: unknown[]) =>
+    mockFetchDittoAPIOrThrow(...args),
+}))
+
+// ============================================================================
+// Test Fixtures
+// ============================================================================
+
+function makeLLMModel(
+  overrides: Partial<z.infer<typeof LLMModelSchema>> = {}
+): z.infer<typeof LLMModelSchema> {
+  return {
+    name: "gpt-4o" as z.infer<typeof LLMModelSchema>["name"],
+    displayName: "GPT-4o",
+    description: "A powerful language model",
+    version: "2024-01",
+    provider: "openai",
+    modelFamily: "gpt-4",
+    modelFamilyDisplayName: "GPT-4",
+    modelFlavor: "standard",
+    speedLevel: 8,
+    intelligenceLevel: 9,
+    creativityLevel: 7,
+    staminaLevel: 8,
+    characterClass: "wizard",
+    personality: "analytical",
+    specialAbility: "reasoning",
+    strengths: "complex tasks",
+    weaknesses: "speed",
+    avatarStyle: "default",
+    minimumTier: 0,
+    supportsTools: true,
+    isDateTagged: false,
+    attachableImageCount: 5,
+    costPerMillionInputTokens: 2.5,
+    costPerMillionOutputTokens: 10,
+    ...overrides,
+  }
+}
+
+// ============================================================================
+// API Function Tests
+// ============================================================================
+
+describe("getLLMModel", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("returns the model from fetchDittoAPIOrThrow", async () => {
+    const model = makeLLMModel()
+    mockFetchDittoAPIOrThrow.mockResolvedValue(model)
+
+    const result = await getLLMModel("gpt-4o" as Model)
+    expect(result).toEqual(model)
+  })
+
+  it("calls fetchDittoAPIOrThrow with correct URL", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeLLMModel())
+
+    await getLLMModel("gpt-4o" as Model)
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
+    const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url).toBe("/api/v2/services/prompt/gpt-4o")
+  })
+
+  it("URL-encodes model IDs with special characters", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeLLMModel())
+
+    await getLLMModel("claude/3.5-sonnet" as Model)
+
+    const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url).toBe("/api/v2/services/prompt/claude%2F3.5-sonnet")
+  })
+
+  it("URL-encodes model IDs with spaces", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeLLMModel())
+
+    await getLLMModel("model with spaces" as Model)
+
+    const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url).toBe("/api/v2/services/prompt/model%20with%20spaces")
+  })
+
+  it("passes LLMModelSchema as validation schema", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeLLMModel())
+
+    await getLLMModel("gpt-4o" as Model)
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(schema).toBe(LLMModelSchema)
+  })
+
+  it("does not pass options (uses GET default)", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeLLMModel())
+
+    await getLLMModel("gpt-4o" as Model)
+
+    const args = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(args.length).toBe(2)
+  })
+
+  it("uses a string URL, not a function URL builder", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeLLMModel())
+
+    await getLLMModel("gpt-4o" as Model)
+
+    const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(typeof url).toBe("string")
+  })
+
+  it("handles different model IDs", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeLLMModel())
+
+    await getLLMModel("claude-3-opus-20240229" as Model)
+
+    const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url).toBe("/api/v2/services/prompt/claude-3-opus-20240229")
+  })
+
+  it("throws when fetchDittoAPIOrThrow throws", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("Network error"))
+
+    await expect(getLLMModel("gpt-4o" as Model)).rejects.toThrow(
+      "Network error"
+    )
+  })
+
+  it("throws on 401 error", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("User not logged in"))
+
+    await expect(getLLMModel("gpt-4o" as Model)).rejects.toThrow(
+      "User not logged in"
+    )
+  })
+})
