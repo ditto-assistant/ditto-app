@@ -1,9 +1,10 @@
-import { type Component, createEffect, createMemo, on } from "solid-js"
+import { type Component, createEffect, on } from "solid-js"
 import {
   Background,
   Controls,
   createEdgeStore,
   createNodeStore,
+  type NodeTypes,
   SolidFlow,
 } from "@dschz/solid-flow"
 import "@dschz/solid-flow/styles"
@@ -25,13 +26,13 @@ interface ThoughtTrainCanvasProps {
   }) => void
 }
 
+// Cast required: library's NodeTypes index signature is contravariant on props
 const nodeTypes = {
   thoughtItem: ThoughtTrainFlowNode,
-}
+} as NodeTypes
 
 const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
-  // Convert backend items to solid-flow nodes
-  const initialNodes = () =>
+  const buildNodes = () =>
     props.train.items.map((item) => ({
       id: String(item.id),
       type: "thoughtItem" as const,
@@ -44,16 +45,16 @@ const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
       },
     }))
 
-  // Convert backend edges to solid-flow edges
-  const initialEdges = () =>
+  const buildEdges = () =>
     props.train.edges.map((edge) => ({
       id: String(edge.id),
       source: String(edge.source_item_id),
       target: String(edge.target_item_id),
     }))
 
-  const [nodes, setNodes] = createNodeStore(initialNodes())
-  const [edges, setEdges] = createEdgeStore(initialEdges())
+  // eslint-disable-next-line
+  const [nodes, setNodes] = createNodeStore(buildNodes() as any)
+  const [edges, setEdges] = createEdgeStore(buildEdges())
 
   // Track train ID to detect switching between trains
   let currentTrainId = props.train.id
@@ -73,8 +74,9 @@ const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
 
         if (trainChanged) {
           // Full reset on train switch
-          setNodes(initialNodes())
-          setEdges(initialEdges())
+          // eslint-disable-next-line
+          setNodes(buildNodes() as any)
+          setEdges(buildEdges())
         } else {
           // Incremental sync: add new nodes, remove deleted ones
           const existingIds = new Set(nodes.map((n) => n.id))
@@ -83,44 +85,56 @@ const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
           // Add new items
           for (const item of props.train.items) {
             if (!existingIds.has(String(item.id))) {
-              setNodes((prev) => [
-                ...prev,
-                {
-                  id: String(item.id),
-                  type: "thoughtItem" as const,
-                  position: { x: item.x, y: item.y },
-                  data: {
-                    itemType: item.item_type,
-                    label: item.label,
-                    itemId: item.id,
-                    onRemove: props.onRemoveItem,
-                  },
-                },
-              ])
+              setNodes(
+                (prev: unknown[]) =>
+                  [
+                    ...prev,
+                    {
+                      id: String(item.id),
+                      type: "thoughtItem" as const,
+                      position: { x: item.x, y: item.y },
+                      data: {
+                        itemType: item.item_type,
+                        label: item.label,
+                        itemId: item.id,
+                        onRemove: props.onRemoveItem,
+                      },
+                    },
+                    // eslint-disable-next-line
+                  ] as any
+              )
             }
           }
 
           // Remove deleted items
           for (const node of nodes) {
             if (!newIds.has(node.id)) {
-              setNodes((prev) => prev.filter((n) => n.id !== node.id))
+              setNodes(
+                // eslint-disable-next-line
+                ((prev: { id: string }[]) =>
+                  prev.filter((n) => n.id !== node.id)) as any
+              )
             }
           }
 
           // Sync edges
-          setEdges(initialEdges())
+          setEdges(buildEdges())
         }
       }
     )
   )
 
-  const handleNodeDragStop = (
-    _event: MouseEvent,
-    node: { id: string; position: { x: number; y: number } }
-  ) => {
-    const itemId = Number(node.id)
+  const handleNodeDragStop: Parameters<
+    typeof SolidFlow
+  >[0]["onNodeDragStop"] = ({ targetNode }) => {
+    if (!targetNode) return
+    const itemId = Number(targetNode.id)
     if (!isNaN(itemId)) {
-      props.onUpdatePosition(itemId, node.position.x, node.position.y)
+      props.onUpdatePosition(
+        itemId,
+        targetNode.position.x,
+        targetNode.position.y
+      )
     }
   }
 

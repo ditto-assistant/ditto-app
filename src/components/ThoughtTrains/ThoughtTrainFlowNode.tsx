@@ -1,18 +1,21 @@
-import { type Component } from "solid-js"
 import { Brain, MessageCircle, X } from "lucide-solid"
-import { Handle } from "@dschz/solid-flow"
+import { Handle, type NodeProps } from "@dschz/solid-flow"
 import { cn } from "@/lib/utils"
 
-interface ThoughtTrainFlowNodeProps {
-  data: {
-    itemType: "subject" | "memory"
-    label: string
-    itemId: number
-    onRemove: (itemId: number) => void
-  }
+export interface ThoughtTrainNodeData {
+  [key: string]: unknown
+  itemType: "subject" | "memory"
+  label: string
+  itemId: number
+  onRemove: (itemId: number) => void
 }
 
-const ThoughtTrainFlowNode: Component<ThoughtTrainFlowNodeProps> = (props) => {
+export type ThoughtTrainFlowNodeProps = NodeProps<
+  ThoughtTrainNodeData,
+  "thoughtItem"
+>
+
+const ThoughtTrainFlowNode = (props: ThoughtTrainFlowNodeProps) => {
   return (
     <div
       class={cn(
