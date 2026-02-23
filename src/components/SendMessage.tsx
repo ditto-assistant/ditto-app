@@ -350,13 +350,82 @@ export default function SendMessage(props: SendMessageProps) {
         }
       })
 
-      // Execute all uploads concurrently
-      const [uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs] =
-        await Promise.all([
-          Promise.all(imagePromises),
-          Promise.all(docPromises),
-          Promise.all(audioPromises),
-        ])
+      // Use Promise.allSettled so partial failures don't discard
+      // successfully uploaded files (#869)
+      const [imageResults, docResults, audioResults] = await Promise.all([
+        Promise.allSettled(imagePromises),
+        Promise.allSettled(docPromises),
+        Promise.allSettled(audioPromises),
+      ])
+
+      // Collect failures across all upload categories
+      const failures: string[] = []
+      const extractFailures = (
+        results: PromiseSettledResult<unknown>[],
+        label: string
+      ) => {
+        results.forEach((r, i) => {
+          if (r.status === "rejected") {
+            const reason =
+              r.reason instanceof Error ? r.reason.message : String(r.reason)
+            failures.push(`${label} ${i + 1}: ${reason}`)
+          }
+        })
+      }
+
+      extractFailures(imageResults, "Image")
+      extractFailures(docResults, "Document")
+      extractFailures(audioResults, "Audio")
+
+      // Extract successful uploads
+      const uploadedImageURIs = imageResults
+        .filter(
+          (r): r is PromiseFulfilledResult<string> => r.status === "fulfilled"
+        )
+        .map((r) => r.value)
+
+      const uploadedDocURIs = docResults
+        .filter(
+          (
+            r
+          ): r is PromiseFulfilledResult<{
+            url: string
+            originalFilename: string
+          }> => r.status === "fulfilled"
+        )
+        .map((r) => r.value)
+
+      const uploadedAudioURIs = audioResults
+        .filter(
+          (
+            r
+          ): r is PromiseFulfilledResult<{
+            url: string
+            originalFilename: string
+            contentType: string
+          }> => r.status === "fulfilled"
+        )
+        .map((r) => r.value)
+
+      // If ALL uploads failed, throw so handleSubmit can rollback
+      const totalSucceeded =
+        uploadedImageURIs.length +
+        uploadedDocURIs.length +
+        uploadedAudioURIs.length
+      if (totalSucceeded === 0 && failures.length > 0) {
+        throw new Error(failures[0])
+      }
+
+      // If some uploads failed, warn the user but continue with successes
+      if (failures.length > 0) {
+        const failCount = failures.length
+        const msg =
+          failCount === 1
+            ? `1 file failed to upload: ${failures[0]}`
+            : `${failCount} files failed to upload`
+        toast.error(msg)
+        console.warn("[SendMessage] Partial upload failures:", failures)
+      }
 
       return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
     } finally {
