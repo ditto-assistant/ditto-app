@@ -1,0 +1,451 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { z } from "zod"
+import { createOAuthAuthorize, OAuthAuthorizeResponseSchema } from "./oauth"
+
+// ============================================================================
+// Mock Setup
+// ============================================================================
+
+const mockFetchDittoAPI = vi.fn()
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPI: (...args: unknown[]) => mockFetchDittoAPI(...args),
+}))
+
+// ============================================================================
+// Test Fixtures
+// ============================================================================
+
+function makeOAuthAuthorizeResponse(
+  overrides: Partial<z.infer<typeof OAuthAuthorizeResponseSchema>> = {}
+): z.infer<typeof OAuthAuthorizeResponseSchema> {
+  return {
+    redirect_url: "https://example.com/callback?code=abc123&state=xyz",
+    ...overrides,
+  }
+}
+
+function makeOAuthAuthorizeRequest() {
+  return {
+    client_id: "client-abc-123",
+    redirect_uri: "https://myapp.com/callback",
+    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+    code_challenge_method: "S256",
+    response_type: "code",
+    scope: "openid profile",
+    state: "random-state-value",
+  }
+}
+
+// ============================================================================
+// Schema Tests: OAuthAuthorizeResponseSchema
+// ============================================================================
+
+describe("OAuthAuthorizeResponseSchema", () => {
+  it("parses a valid response with redirect_url", () => {
+    const response = makeOAuthAuthorizeResponse()
+    expect(OAuthAuthorizeResponseSchema.parse(response)).toEqual(response)
+  })
+
+  it("parses a response with a different redirect_url", () => {
+    const response = makeOAuthAuthorizeResponse({
+      redirect_url: "https://other.com/auth?token=xyz",
+    })
+    expect(OAuthAuthorizeResponseSchema.parse(response)).toEqual(response)
+  })
+
+  it("accepts an empty string for redirect_url", () => {
+    const response = makeOAuthAuthorizeResponse({ redirect_url: "" })
+    expect(OAuthAuthorizeResponseSchema.parse(response).redirect_url).toBe("")
+  })
+
+  it("accepts a very long redirect_url", () => {
+    const longUrl = "https://example.com/callback?" + "a".repeat(2000)
+    const response = makeOAuthAuthorizeResponse({ redirect_url: longUrl })
+    expect(OAuthAuthorizeResponseSchema.parse(response).redirect_url).toBe(
+      longUrl
+    )
+  })
+
+  it("rejects missing redirect_url", () => {
+    const result = OAuthAuthorizeResponseSchema.safeParse({})
+    expect(result.success).toBe(false)
+  })
+
+  it("rejects wrong type for redirect_url (number instead of string)", () => {
+    const result = OAuthAuthorizeResponseSchema.safeParse({
+      redirect_url: 123,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it("rejects wrong type for redirect_url (boolean instead of string)", () => {
+    const result = OAuthAuthorizeResponseSchema.safeParse({
+      redirect_url: true,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it("rejects wrong type for redirect_url (null instead of string)", () => {
+    const result = OAuthAuthorizeResponseSchema.safeParse({
+      redirect_url: null,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it("rejects wrong type for redirect_url (array instead of string)", () => {
+    const result = OAuthAuthorizeResponseSchema.safeParse({
+      redirect_url: ["https://example.com"],
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it("rejects an empty object", () => {
+    const result = OAuthAuthorizeResponseSchema.safeParse({})
+    expect(result.success).toBe(false)
+  })
+
+  it("rejects null input", () => {
+    const result = OAuthAuthorizeResponseSchema.safeParse(null)
+    expect(result.success).toBe(false)
+  })
+
+  it("rejects undefined input", () => {
+    const result = OAuthAuthorizeResponseSchema.safeParse(undefined)
+    expect(result.success).toBe(false)
+  })
+
+  it("rejects a string input", () => {
+    const result = OAuthAuthorizeResponseSchema.safeParse(
+      "https://example.com/callback"
+    )
+    expect(result.success).toBe(false)
+  })
+
+  it("rejects a number input", () => {
+    const result = OAuthAuthorizeResponseSchema.safeParse(42)
+    expect(result.success).toBe(false)
+  })
+
+  it("strips unknown properties", () => {
+    const response = {
+      ...makeOAuthAuthorizeResponse(),
+      extraField: "unexpected",
+      anotherField: 123,
+    }
+    const result = OAuthAuthorizeResponseSchema.parse(response)
+    expect("extraField" in result).toBe(false)
+    expect("anotherField" in result).toBe(false)
+  })
+
+  it("preserves redirect_url with query parameters", () => {
+    const url = "https://example.com/callback?code=abc&state=xyz&extra=123"
+    const response = makeOAuthAuthorizeResponse({ redirect_url: url })
+    expect(OAuthAuthorizeResponseSchema.parse(response).redirect_url).toBe(url)
+  })
+
+  it("preserves redirect_url with fragment", () => {
+    const url = "https://example.com/callback#access_token=xyz"
+    const response = makeOAuthAuthorizeResponse({ redirect_url: url })
+    expect(OAuthAuthorizeResponseSchema.parse(response).redirect_url).toBe(url)
+  })
+
+  it("preserves redirect_url with special characters", () => {
+    const url =
+      "https://example.com/callback?state=abc%20def&redirect=https%3A%2F%2Fother.com"
+    const response = makeOAuthAuthorizeResponse({ redirect_url: url })
+    expect(OAuthAuthorizeResponseSchema.parse(response).redirect_url).toBe(url)
+  })
+})
+
+// ============================================================================
+// API Function Tests
+// ============================================================================
+
+describe("API functions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // --------------------------------------------------------------------------
+  // createOAuthAuthorize
+  // --------------------------------------------------------------------------
+
+  describe("createOAuthAuthorize", () => {
+    it("returns the result from fetchDittoAPI", async () => {
+      const response = makeOAuthAuthorizeResponse()
+      mockFetchDittoAPI.mockResolvedValue({ ok: response })
+
+      const result = await createOAuthAuthorize(makeOAuthAuthorizeRequest())
+      expect(result).toEqual({ ok: response })
+    })
+
+    it("calls fetchDittoAPI with default URL (no override)", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(makeOAuthAuthorizeRequest())
+
+      expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
+      const [url] = mockFetchDittoAPI.mock.calls[0]
+      expect(url).toBe("/api/v2/oauth/authorize")
+    })
+
+    it("calls fetchDittoAPI with overridden base URL", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(
+        makeOAuthAuthorizeRequest(),
+        "https://staging-api.heyditto.ai"
+      )
+
+      expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
+      const [url] = mockFetchDittoAPI.mock.calls[0]
+      expect(url).toBe("https://staging-api.heyditto.ai/api/v2/oauth/authorize")
+    })
+
+    it("uses a different base URL override", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(
+        makeOAuthAuthorizeRequest(),
+        "https://dev-api.example.com"
+      )
+
+      const [url] = mockFetchDittoAPI.mock.calls[0]
+      expect(url).toBe("https://dev-api.example.com/api/v2/oauth/authorize")
+    })
+
+    it("uses default URL when apiBaseOverride is undefined", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(makeOAuthAuthorizeRequest(), undefined)
+
+      const [url] = mockFetchDittoAPI.mock.calls[0]
+      expect(url).toBe("/api/v2/oauth/authorize")
+    })
+
+    it("uses default URL when apiBaseOverride is empty string", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(makeOAuthAuthorizeRequest(), "")
+
+      // Empty string is falsy, so it falls through to the default URL
+      const [url] = mockFetchDittoAPI.mock.calls[0]
+      expect(url).toBe("/api/v2/oauth/authorize")
+    })
+
+    it("passes OAuthAuthorizeResponseSchema as the validation schema", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(makeOAuthAuthorizeRequest())
+
+      const [, schema] = mockFetchDittoAPI.mock.calls[0]
+      expect(schema).toBe(OAuthAuthorizeResponseSchema)
+    })
+
+    it("uses POST method", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(makeOAuthAuthorizeRequest())
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.method).toBe("POST")
+    })
+
+    it("sends the full request body", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+      const req = makeOAuthAuthorizeRequest()
+
+      await createOAuthAuthorize(req)
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.body).toEqual(req)
+    })
+
+    it("sends request body with all required fields", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+      const req = makeOAuthAuthorizeRequest()
+
+      await createOAuthAuthorize(req)
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.body).toHaveProperty("client_id", "client-abc-123")
+      expect(options.body).toHaveProperty(
+        "redirect_uri",
+        "https://myapp.com/callback"
+      )
+      expect(options.body).toHaveProperty("code_challenge")
+      expect(options.body).toHaveProperty("code_challenge_method", "S256")
+      expect(options.body).toHaveProperty("response_type", "code")
+      expect(options.body).toHaveProperty("state", "random-state-value")
+    })
+
+    it("sends request body with optional scope", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+      const req = makeOAuthAuthorizeRequest()
+
+      await createOAuthAuthorize(req)
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.body).toHaveProperty("scope", "openid profile")
+    })
+
+    it("sends request body without scope when omitted", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+      const { scope: _, ...reqWithoutScope } = makeOAuthAuthorizeRequest()
+
+      await createOAuthAuthorize(
+        reqWithoutScope as Parameters<typeof createOAuthAuthorize>[0]
+      )
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.body).not.toHaveProperty("scope")
+    })
+
+    it("returns error result from fetchDittoAPI", async () => {
+      mockFetchDittoAPI.mockResolvedValue({ err: "Network error" })
+
+      const result = await createOAuthAuthorize(makeOAuthAuthorizeRequest())
+      expect(result).toEqual({ err: "Network error" })
+    })
+
+    it("returns 401 error from fetchDittoAPI", async () => {
+      mockFetchDittoAPI.mockResolvedValue({ err: "User not logged in" })
+
+      const result = await createOAuthAuthorize(makeOAuthAuthorizeRequest())
+      expect(result).toEqual({ err: "User not logged in" })
+    })
+
+    it("returns 402 error from fetchDittoAPI", async () => {
+      mockFetchDittoAPI.mockResolvedValue({ err: "Payment required" })
+
+      const result = await createOAuthAuthorize(makeOAuthAuthorizeRequest())
+      expect(result).toEqual({ err: "Payment required" })
+    })
+
+    it("handles different client_id values", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+      const req = { ...makeOAuthAuthorizeRequest(), client_id: "other-client" }
+
+      await createOAuthAuthorize(req)
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.body.client_id).toBe("other-client")
+    })
+
+    it("handles different redirect_uri values", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+      const req = {
+        ...makeOAuthAuthorizeRequest(),
+        redirect_uri: "https://other-app.com/auth/callback",
+      }
+
+      await createOAuthAuthorize(req)
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.body.redirect_uri).toBe(
+        "https://other-app.com/auth/callback"
+      )
+    })
+
+    it("handles different code_challenge_method values", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+      const req = {
+        ...makeOAuthAuthorizeRequest(),
+        code_challenge_method: "plain",
+      }
+
+      await createOAuthAuthorize(req)
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.body.code_challenge_method).toBe("plain")
+    })
+
+    it("handles different response_type values", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+      const req = {
+        ...makeOAuthAuthorizeRequest(),
+        response_type: "token",
+      }
+
+      await createOAuthAuthorize(req)
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      expect(options.body.response_type).toBe("token")
+    })
+
+    it("preserves the exact request object as body", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+      const req = makeOAuthAuthorizeRequest()
+
+      await createOAuthAuthorize(req)
+
+      const [, , options] = mockFetchDittoAPI.mock.calls[0]
+      // Body should be the exact same reference
+      expect(options.body).toBe(req)
+    })
+
+    it("strips trailing slashes from base override URL", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(
+        makeOAuthAuthorizeRequest(),
+        "https://api.example.com/"
+      )
+
+      const [url] = mockFetchDittoAPI.mock.calls[0]
+      expect(url).toBe("https://api.example.com/api/v2/oauth/authorize")
+    })
+
+    it("strips multiple trailing slashes from base override URL", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(
+        makeOAuthAuthorizeRequest(),
+        "https://api.example.com///"
+      )
+
+      const [url] = mockFetchDittoAPI.mock.calls[0]
+      expect(url).toBe("https://api.example.com/api/v2/oauth/authorize")
+    })
+  })
+})
