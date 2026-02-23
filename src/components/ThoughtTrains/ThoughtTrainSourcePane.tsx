@@ -34,7 +34,8 @@ const ThoughtTrainSourcePane: Component<ThoughtTrainSourcePaneProps> = (
   })
 
   const pairDetails = createMemo(() => {
-    if (subjectGraph.isLoading) return {} as Record<string, { title: string; description: string }>
+    if (subjectGraph.isLoading)
+      return {} as Record<string, { title: string; description: string }>
     return subjectGraph.data?.details ?? {}
   })
 
@@ -73,7 +74,11 @@ const ThoughtTrainSourcePane: Component<ThoughtTrainSourcePaneProps> = (
 
   const handleDragStart = (
     e: DragEvent,
-    item: { item_type: "subject" | "memory"; reference_id: string; label: string }
+    item: {
+      item_type: "subject" | "memory"
+      reference_id: string
+      label: string
+    }
   ) => {
     e.dataTransfer!.setData(
       "application/x-thought-train-item",
@@ -148,7 +153,8 @@ const ThoughtTrainSourcePane: Component<ThoughtTrainSourcePaneProps> = (
             <For each={filteredMemories()}>
               {(memory) => {
                 const detail = () => pairDetails()[memory.id]
-                const label = () => detail()?.title ?? `Memory ${memory.id.slice(0, 8)}`
+                const label = () =>
+                  detail()?.title ?? `Memory ${memory.id.slice(0, 8)}`
                 return (
                   <ThoughtTrainItemCard
                     itemType="memory"

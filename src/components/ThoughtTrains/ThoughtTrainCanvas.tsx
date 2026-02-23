@@ -1,60 +1,170 @@
-import { type Component, createSignal, For, Show } from "solid-js"
-import { Workflow } from "lucide-solid"
+import { type Component, createEffect, createMemo, on } from "solid-js"
+import {
+  Background,
+  Controls,
+  createEdgeStore,
+  createNodeStore,
+  SolidFlow,
+} from "@dschz/solid-flow"
+import "@dschz/solid-flow/styles"
 import type { ThoughtTrain } from "@/api/thoughtTrains"
-import ThoughtTrainItemCard from "./ThoughtTrainItemCard"
+import ThoughtTrainFlowNode from "./ThoughtTrainFlowNode"
 
 interface ThoughtTrainCanvasProps {
   train: ThoughtTrain
   onRemoveItem: (itemId: number) => void
-  onReorder: (itemIds: number[]) => void
+  onUpdatePosition: (itemId: number, x: number, y: number) => void
+  onConnect: (sourceItemId: number, targetItemId: number) => void
+  onDeleteEdge: (edgeId: number) => void
   onDropNewItem: (item: {
     item_type: "subject" | "memory"
     reference_id: string
     label: string
+    x?: number
+    y?: number
   }) => void
 }
 
-const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
-  const [isDragOver, setIsDragOver] = createSignal(false)
-  const [dragOverIndex, setDragOverIndex] = createSignal<number | null>(null)
+const nodeTypes = {
+  thoughtItem: ThoughtTrainFlowNode,
+}
 
-  const sortedItems = () =>
-    [...props.train.items].sort((a, b) => a.position - b.position)
+const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
+  // Convert backend items to solid-flow nodes
+  const initialNodes = () =>
+    props.train.items.map((item) => ({
+      id: String(item.id),
+      type: "thoughtItem" as const,
+      position: { x: item.x, y: item.y },
+      data: {
+        itemType: item.item_type,
+        label: item.label,
+        itemId: item.id,
+        onRemove: props.onRemoveItem,
+      },
+    }))
+
+  // Convert backend edges to solid-flow edges
+  const initialEdges = () =>
+    props.train.edges.map((edge) => ({
+      id: String(edge.id),
+      source: String(edge.source_item_id),
+      target: String(edge.target_item_id),
+    }))
+
+  const [nodes, setNodes] = createNodeStore(initialNodes())
+  const [edges, setEdges] = createEdgeStore(initialEdges())
+
+  // Track train ID to detect switching between trains
+  let currentTrainId = props.train.id
+
+  // Sync nodes/edges when train data changes
+  createEffect(
+    on(
+      () =>
+        [
+          props.train.id,
+          props.train.items.length,
+          props.train.edges.length,
+        ] as const,
+      () => {
+        const trainChanged = props.train.id !== currentTrainId
+        currentTrainId = props.train.id
+
+        if (trainChanged) {
+          // Full reset on train switch
+          setNodes(initialNodes())
+          setEdges(initialEdges())
+        } else {
+          // Incremental sync: add new nodes, remove deleted ones
+          const existingIds = new Set(nodes.map((n) => n.id))
+          const newIds = new Set(props.train.items.map((i) => String(i.id)))
+
+          // Add new items
+          for (const item of props.train.items) {
+            if (!existingIds.has(String(item.id))) {
+              setNodes((prev) => [
+                ...prev,
+                {
+                  id: String(item.id),
+                  type: "thoughtItem" as const,
+                  position: { x: item.x, y: item.y },
+                  data: {
+                    itemType: item.item_type,
+                    label: item.label,
+                    itemId: item.id,
+                    onRemove: props.onRemoveItem,
+                  },
+                },
+              ])
+            }
+          }
+
+          // Remove deleted items
+          for (const node of nodes) {
+            if (!newIds.has(node.id)) {
+              setNodes((prev) => prev.filter((n) => n.id !== node.id))
+            }
+          }
+
+          // Sync edges
+          setEdges(initialEdges())
+        }
+      }
+    )
+  )
+
+  const handleNodeDragStop = (
+    _event: MouseEvent,
+    node: { id: string; position: { x: number; y: number } }
+  ) => {
+    const itemId = Number(node.id)
+    if (!isNaN(itemId)) {
+      props.onUpdatePosition(itemId, node.position.x, node.position.y)
+    }
+  }
+
+  const handleConnect = (connection: { source: string; target: string }) => {
+    const sourceId = Number(connection.source)
+    const targetId = Number(connection.target)
+    if (!isNaN(sourceId) && !isNaN(targetId)) {
+      props.onConnect(sourceId, targetId)
+    }
+  }
+
+  const handleEdgesDelete = (deletedEdges: { id: string }[]) => {
+    for (const edge of deletedEdges) {
+      const edgeId = Number(edge.id)
+      if (!isNaN(edgeId)) {
+        props.onDeleteEdge(edgeId)
+      }
+    }
+  }
 
   const handleDragOver = (e: DragEvent) => {
     e.preventDefault()
     e.dataTransfer!.dropEffect = "copy"
-    setIsDragOver(true)
-  }
-
-  const handleDragLeave = (e: DragEvent) => {
-    // Only set false if we're leaving the canvas itself
-    const relatedTarget = e.relatedTarget as HTMLElement | null
-    if (relatedTarget && (e.currentTarget as HTMLElement).contains(relatedTarget)) {
-      return
-    }
-    setIsDragOver(false)
-    setDragOverIndex(null)
   }
 
   const handleDrop = (e: DragEvent) => {
     e.preventDefault()
-    setIsDragOver(false)
-    setDragOverIndex(null)
-
     const raw = e.dataTransfer?.getData("application/x-thought-train-item")
     if (!raw) return
 
     try {
       const item = JSON.parse(raw)
-      // Check if it's a new item (from source pane) or existing (reorder)
       if (item.item_type && item.reference_id && item.label) {
-        // Check if already exists
         const exists = props.train.items.some(
           (i) => i.reference_id === item.reference_id
         )
         if (!exists) {
-          props.onDropNewItem(item)
+          // Calculate drop position relative to the canvas
+          const bounds = (
+            e.currentTarget as HTMLElement
+          ).getBoundingClientRect()
+          const x = e.clientX - bounds.left
+          const y = e.clientY - bounds.top
+          props.onDropNewItem({ ...item, x, y })
         }
       }
     } catch {
@@ -62,96 +172,24 @@ const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
     }
   }
 
-  // Intra-canvas reorder via drag
-  const handleItemDragStart = (e: DragEvent, itemId: number) => {
-    e.dataTransfer!.setData("application/x-thought-train-reorder", String(itemId))
-    e.dataTransfer!.effectAllowed = "move"
-  }
-
-  const handleItemDragOver = (e: DragEvent, index: number) => {
-    e.preventDefault()
-    e.dataTransfer!.dropEffect = "move"
-    setDragOverIndex(index)
-  }
-
-  const handleItemDrop = (e: DragEvent, targetIndex: number) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragOverIndex(null)
-
-    const draggedIdStr = e.dataTransfer?.getData("application/x-thought-train-reorder")
-    if (!draggedIdStr) return
-
-    const draggedId = Number(draggedIdStr)
-    const items = sortedItems()
-    const draggedIndex = items.findIndex((i) => i.id === draggedId)
-    if (draggedIndex === -1 || draggedIndex === targetIndex) return
-
-    // Build new order
-    const newOrder = items.map((i) => i.id)
-    const [removed] = newOrder.splice(draggedIndex, 1)
-    newOrder.splice(targetIndex, 0, removed)
-    props.onReorder(newOrder)
-  }
-
   return (
     <div
-      class="flex flex-col h-full min-w-0 flex-1"
+      class="flex-1 h-full min-w-0"
       onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <Show
-        when={sortedItems().length > 0}
-        fallback={
-          <div class="flex-1 flex flex-col items-center justify-center p-4 text-center">
-            <div
-              class={`p-4 rounded-xl border-2 border-dashed transition-colors ${
-                isDragOver()
-                  ? "border-primary bg-primary/5"
-                  : "border-border"
-              }`}
-            >
-              <Workflow class="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-              <p class="text-sm text-muted-foreground">
-                Drag subjects & memories here
-              </p>
-              <p class="text-xs text-muted-foreground mt-1">
-                or use the + button in the left pane
-              </p>
-            </div>
-          </div>
-        }
+      <SolidFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodeDragStop={handleNodeDragStop}
+        onConnect={handleConnect}
+        onEdgesDelete={handleEdgesDelete}
+        fitView
       >
-        <div
-          class={`flex-1 overflow-y-auto p-2 space-y-1 ${
-            isDragOver() ? "bg-primary/5" : ""
-          }`}
-        >
-          <For each={sortedItems()}>
-            {(item, index) => (
-              <div
-                class={`transition-all ${
-                  dragOverIndex() === index()
-                    ? "border-t-2 border-primary pt-1"
-                    : ""
-                }`}
-                onDragOver={(e) => handleItemDragOver(e, index())}
-                onDrop={(e) => handleItemDrop(e, index())}
-              >
-                <ThoughtTrainItemCard
-                  itemType={item.item_type}
-                  label={item.label}
-                  mode="canvas"
-                  draggable
-                  onDragStart={(e) => handleItemDragStart(e, item.id)}
-                  onRemove={() => props.onRemoveItem(item.id)}
-                />
-              </div>
-            )}
-          </For>
-        </div>
-      </Show>
+        <Background variant="dots" />
+        <Controls />
+      </SolidFlow>
     </div>
   )
 }

@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
@@ -48,6 +49,7 @@ export default function MemoriesDashboardContent(
   props: MemoriesDashboardContentProps
 ) {
   const memoryNetworkContext = useMemoryNetwork({ optional: true })
+  const modal = useModal()
   const subjectGraphResult = useSubjectGraph(7)
   const unifiedSearch = useUnifiedMemorySearch()
 
@@ -259,6 +261,7 @@ export default function MemoriesDashboardContent(
                   onViewSubjects={() =>
                     props.setCurrentView({ type: "subjects" })
                   }
+                  onViewTrains={modal.createOpenHandler(ModalId.thoughtTrains)}
                 />
               </Show>
             </Show>

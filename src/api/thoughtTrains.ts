@@ -1,19 +1,9 @@
 /**
  * Thought Trains API - Backend storage for user-curated context seeds
  *
- * Thought trains are named collections of subjects and memories that users
- * drag into a workspace. The active thought train is injected into the agent's
- * system prompt as additional context.
- *
- * Endpoints:
- *   POST   /api/v4/users/{user_id}/thought-trains                              - Create train
- *   GET    /api/v4/users/{user_id}/thought-trains                              - List all trains
- *   PATCH  /api/v4/users/{user_id}/thought-trains/{train_id}                   - Update train
- *   DELETE /api/v4/users/{user_id}/thought-trains/{train_id}                   - Delete train
- *   POST   /api/v4/users/{user_id}/thought-trains/{train_id}/items             - Add item
- *   DELETE /api/v4/users/{user_id}/thought-trains/{train_id}/items/{item_id}   - Remove item
- *   POST   /api/v4/users/{user_id}/thought-trains/{train_id}/items/reorder     - Reorder items
- *   POST   /api/v4/users/{user_id}/thought-trains/set-active                   - Set/clear active
+ * Thought trains are named collections of subjects and memories arranged on
+ * a 2D canvas with arrow connections between nodes. The active thought train
+ * is injected into the agent's system prompt as additional context.
  */
 
 import { z } from "zod"
@@ -30,6 +20,16 @@ export const ThoughtTrainItemSchema = z.object({
   reference_id: z.string(),
   label: z.string(),
   position: z.number(),
+  x: z.number(),
+  y: z.number(),
+  created_at: z.string(),
+})
+
+export const ThoughtTrainEdgeSchema = z.object({
+  id: z.number(),
+  thought_train_id: z.number(),
+  source_item_id: z.number(),
+  target_item_id: z.number(),
   created_at: z.string(),
 })
 
@@ -39,6 +39,7 @@ export const ThoughtTrainSchema = z.object({
   name: z.string(),
   is_active: z.boolean(),
   items: z.array(ThoughtTrainItemSchema),
+  edges: z.array(ThoughtTrainEdgeSchema),
   created_at: z.string(),
   updated_at: z.string(),
 })
@@ -48,6 +49,7 @@ export const GetThoughtTrainsResponseSchema = z.object({
 })
 
 export type ThoughtTrainItem = z.infer<typeof ThoughtTrainItemSchema>
+export type ThoughtTrainEdge = z.infer<typeof ThoughtTrainEdgeSchema>
 export type ThoughtTrain = z.infer<typeof ThoughtTrainSchema>
 
 export const MAX_THOUGHT_TRAINS = 10
@@ -57,9 +59,6 @@ export const MAX_ITEMS_PER_TRAIN = 20
 // API Functions
 // ============================================================================
 
-/**
- * Fetch all thought trains for the current user.
- */
 export async function getThoughtTrains(): Promise<ThoughtTrain[]> {
   const data = await fetchDittoAPIOrThrow(
     (userId) => `/api/v4/users/${userId}/thought-trains`,
@@ -68,12 +67,7 @@ export async function getThoughtTrains(): Promise<ThoughtTrain[]> {
   return data.thought_trains
 }
 
-/**
- * Create a new thought train.
- */
-export async function createThoughtTrain(
-  name: string
-): Promise<ThoughtTrain> {
+export async function createThoughtTrain(name: string): Promise<ThoughtTrain> {
   return await fetchDittoAPIOrThrow(
     (userId) => `/api/v4/users/${userId}/thought-trains`,
     ThoughtTrainSchema,
@@ -84,9 +78,6 @@ export async function createThoughtTrain(
   )
 }
 
-/**
- * Update a thought train's name.
- */
 export async function updateThoughtTrain(
   trainId: number,
   updates: { name?: string }
@@ -101,9 +92,6 @@ export async function updateThoughtTrain(
   )
 }
 
-/**
- * Delete a thought train permanently.
- */
 export async function deleteThoughtTrain(trainId: number): Promise<void> {
   await fetchDittoAPIOrThrow(
     (userId) => `/api/v4/users/${userId}/thought-trains/${trainId}`,
@@ -112,20 +100,18 @@ export async function deleteThoughtTrain(trainId: number): Promise<void> {
   )
 }
 
-/**
- * Add an item (subject or memory) to a thought train.
- */
 export async function addThoughtTrainItem(
   trainId: number,
   item: {
     item_type: "subject" | "memory"
     reference_id: string
     label: string
+    x?: number
+    y?: number
   }
 ): Promise<ThoughtTrainItem> {
   return await fetchDittoAPIOrThrow(
-    (userId) =>
-      `/api/v4/users/${userId}/thought-trains/${trainId}/items`,
+    (userId) => `/api/v4/users/${userId}/thought-trains/${trainId}/items`,
     ThoughtTrainItemSchema,
     {
       method: "POST",
@@ -134,9 +120,6 @@ export async function addThoughtTrainItem(
   )
 }
 
-/**
- * Remove an item from a thought train.
- */
 export async function removeThoughtTrainItem(
   trainId: number,
   itemId: number
@@ -149,9 +132,6 @@ export async function removeThoughtTrainItem(
   )
 }
 
-/**
- * Reorder items within a thought train.
- */
 export async function reorderThoughtTrainItems(
   trainId: number,
   itemIds: number[]
@@ -167,10 +147,50 @@ export async function reorderThoughtTrainItems(
   )
 }
 
-/**
- * Set or clear the active thought train.
- * Pass null to deactivate all trains.
- */
+export async function updateItemPosition(
+  trainId: number,
+  itemId: number,
+  x: number,
+  y: number
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    (userId) =>
+      `/api/v4/users/${userId}/thought-trains/${trainId}/items/${itemId}/position`,
+    z.unknown(),
+    {
+      method: "PATCH",
+      body: { x, y },
+    }
+  )
+}
+
+export async function createThoughtTrainEdge(
+  trainId: number,
+  sourceItemId: number,
+  targetItemId: number
+): Promise<ThoughtTrainEdge> {
+  return await fetchDittoAPIOrThrow(
+    (userId) => `/api/v4/users/${userId}/thought-trains/${trainId}/edges`,
+    ThoughtTrainEdgeSchema,
+    {
+      method: "POST",
+      body: { source_item_id: sourceItemId, target_item_id: targetItemId },
+    }
+  )
+}
+
+export async function deleteThoughtTrainEdge(
+  trainId: number,
+  edgeId: number
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    (userId) =>
+      `/api/v4/users/${userId}/thought-trains/${trainId}/edges/${edgeId}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
 export async function setActiveThoughtTrain(
   trainId: number | null
 ): Promise<void> {

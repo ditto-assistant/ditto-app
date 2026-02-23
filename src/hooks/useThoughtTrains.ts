@@ -9,11 +9,14 @@ import { createMemo } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   addThoughtTrainItem as apiAddThoughtTrainItem,
+  createThoughtTrainEdge as apiCreateEdge,
   createThoughtTrain as apiCreateThoughtTrain,
+  deleteThoughtTrainEdge as apiDeleteEdge,
   deleteThoughtTrain as apiDeleteThoughtTrain,
   removeThoughtTrainItem as apiRemoveThoughtTrainItem,
   reorderThoughtTrainItems as apiReorderThoughtTrainItems,
   setActiveThoughtTrain as apiSetActiveThoughtTrain,
+  updateItemPosition as apiUpdateItemPosition,
   updateThoughtTrain as apiUpdateThoughtTrain,
   GetThoughtTrainsResponseSchema,
   type ThoughtTrain,
@@ -30,9 +33,6 @@ export const THOUGHT_TRAINS_QUERY_KEY = "thought-trains" as const
 // Queries
 // ============================================================================
 
-/**
- * Fetch all thought trains for the current user.
- */
 export function useThoughtTrains() {
   return useDittoQuery({
     queryKey: THOUGHT_TRAINS_QUERY_KEY,
@@ -40,13 +40,10 @@ export function useThoughtTrains() {
     schema: GetThoughtTrainsResponseSchema,
     transform: (data) => data.thought_trains,
     fallback: [] as ThoughtTrain[],
-    staleTime: 60 * 1000, // 1 minute
+    staleTime: 60 * 1000,
   })
 }
 
-/**
- * Derived accessor: the currently active thought train (or null).
- */
 export function useActiveThoughtTrain() {
   const query = useThoughtTrains()
   const active = createMemo(() => {
@@ -61,9 +58,6 @@ export function useActiveThoughtTrain() {
 // Mutations
 // ============================================================================
 
-/**
- * Create a new thought train.
- */
 export function useCreateThoughtTrain() {
   const queryClient = useQueryClient()
 
@@ -79,9 +73,6 @@ export function useCreateThoughtTrain() {
   }))
 }
 
-/**
- * Update a thought train's name.
- */
 export function useUpdateThoughtTrain() {
   const queryClient = useQueryClient()
 
@@ -103,9 +94,6 @@ export function useUpdateThoughtTrain() {
   }))
 }
 
-/**
- * Delete a thought train permanently.
- */
 export function useDeleteThoughtTrain() {
   const queryClient = useQueryClient()
 
@@ -121,9 +109,6 @@ export function useDeleteThoughtTrain() {
   }))
 }
 
-/**
- * Add an item (subject or memory) to a thought train.
- */
 export function useAddThoughtTrainItem() {
   const queryClient = useQueryClient()
 
@@ -137,6 +122,8 @@ export function useAddThoughtTrainItem() {
         item_type: "subject" | "memory"
         reference_id: string
         label: string
+        x?: number
+        y?: number
       }
     }) => apiAddThoughtTrainItem(trainId, item),
     onSuccess: () => {
@@ -149,20 +136,12 @@ export function useAddThoughtTrainItem() {
   }))
 }
 
-/**
- * Remove an item from a thought train.
- */
 export function useRemoveThoughtTrainItem() {
   const queryClient = useQueryClient()
 
   return createMutation(() => ({
-    mutationFn: ({
-      trainId,
-      itemId,
-    }: {
-      trainId: number
-      itemId: number
-    }) => apiRemoveThoughtTrainItem(trainId, itemId),
+    mutationFn: ({ trainId, itemId }: { trainId: number; itemId: number }) =>
+      apiRemoveThoughtTrainItem(trainId, itemId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [THOUGHT_TRAINS_QUERY_KEY] })
     },
@@ -173,9 +152,6 @@ export function useRemoveThoughtTrainItem() {
   }))
 }
 
-/**
- * Reorder items within a thought train.
- */
 export function useReorderThoughtTrainItems() {
   const queryClient = useQueryClient()
 
@@ -197,9 +173,6 @@ export function useReorderThoughtTrainItems() {
   }))
 }
 
-/**
- * Set or clear the active thought train.
- */
 export function useSetActiveThoughtTrain() {
   const queryClient = useQueryClient()
 
@@ -211,6 +184,69 @@ export function useSetActiveThoughtTrain() {
     onError: (error: Error) => {
       console.error("Failed to set active thought train:", error)
       toast.error("Failed to update active thought train")
+    },
+  }))
+}
+
+export function useUpdateItemPosition() {
+  const queryClient = useQueryClient()
+
+  return createMutation(() => ({
+    mutationFn: ({
+      trainId,
+      itemId,
+      x,
+      y,
+    }: {
+      trainId: number
+      itemId: number
+      x: number
+      y: number
+    }) => apiUpdateItemPosition(trainId, itemId, x, y),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [THOUGHT_TRAINS_QUERY_KEY] })
+    },
+    onError: (error: Error) => {
+      console.error("Failed to update item position:", error)
+    },
+  }))
+}
+
+export function useCreateEdge() {
+  const queryClient = useQueryClient()
+
+  return createMutation(() => ({
+    mutationFn: ({
+      trainId,
+      sourceItemId,
+      targetItemId,
+    }: {
+      trainId: number
+      sourceItemId: number
+      targetItemId: number
+    }) => apiCreateEdge(trainId, sourceItemId, targetItemId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [THOUGHT_TRAINS_QUERY_KEY] })
+    },
+    onError: (error: Error) => {
+      console.error("Failed to create edge:", error)
+      toast.error("Failed to create connection")
+    },
+  }))
+}
+
+export function useDeleteEdge() {
+  const queryClient = useQueryClient()
+
+  return createMutation(() => ({
+    mutationFn: ({ trainId, edgeId }: { trainId: number; edgeId: number }) =>
+      apiDeleteEdge(trainId, edgeId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [THOUGHT_TRAINS_QUERY_KEY] })
+    },
+    onError: (error: Error) => {
+      console.error("Failed to delete edge:", error)
+      toast.error("Failed to remove connection")
     },
   }))
 }

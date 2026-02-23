@@ -7,6 +7,7 @@ import {
   Image,
   Settings as SettingsIcon,
   UserCheck,
+  Workflow,
 } from "lucide-solid"
 import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -219,6 +220,27 @@ const modalRegistry: ModalRegistry = {
         }
       >
         {(ArtifactsModalComponent) => <ArtifactsModalComponent />}
+      </LazyShow>
+    ),
+  },
+  [ModalId.thoughtTrains]: {
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/ThoughtTrains/ThoughtTrainModal")}
+        fallback={
+          <Modal
+            id={ModalId.thoughtTrains}
+            title="Thought Train Designer"
+            icon={<Workflow class="h-5 w-5 text-emerald-500" />}
+            fullScreen={true}
+          >
+            <div class="flex items-center justify-center h-full">
+              <FullScreenSpinner />
+            </div>
+          </Modal>
+        }
+      >
+        {(ThoughtTrainModal) => <ThoughtTrainModal />}
       </LazyShow>
     ),
   },

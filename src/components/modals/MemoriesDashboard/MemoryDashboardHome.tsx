@@ -1,4 +1,4 @@
-import { Brain, Hash, List, Network } from "lucide-solid"
+import { Brain, Hash, List, Network, Workflow } from "lucide-solid"
 import { Component, createMemo, For, Show } from "solid-js"
 import { ComprehensivePairDetails } from "@/api/kg"
 import { ExternalMemory, Memory } from "@/api/memories"
@@ -21,6 +21,8 @@ interface MemoryDashboardHomeProps {
   onViewGraph?: () => void
   /** Opens the subjects browser/management view */
   onViewSubjects?: () => void
+  /** Opens the thought train designer full-screen */
+  onViewTrains?: () => void
 }
 
 /**
@@ -67,6 +69,18 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               >
                 <List class="h-3 w-3" />
                 Subjects
+              </Button>
+            </Show>
+            <Show when={props.onViewTrains}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => props.onViewTrains?.()}
+                class="h-6 px-2 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
+                aria-label="Open thought train designer"
+              >
+                <Workflow class="h-3 w-3" />
+                Trains
               </Button>
             </Show>
             <Show when={props.onViewGraph}>

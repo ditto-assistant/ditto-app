@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   GripVertical,
+  Network,
   UserCheck,
   Workflow,
 } from "lucide-solid"
@@ -16,9 +17,11 @@ import {
   Suspense,
   untrack,
 } from "solid-js"
+import { Memory } from "@/api/memories"
 import MemoriesDashboardContent, {
   DashboardView,
 } from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
+import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import ThoughtTrainWorkspace from "@/components/ThoughtTrains/ThoughtTrainWorkspace"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 import SettingsSidebarContent from "@/components/SettingsSidebarContent"
@@ -27,9 +30,11 @@ import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
+import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { getMemoryText } from "@/lib/memory-utils"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 import "./WidescreenLayout.css"
@@ -46,6 +51,9 @@ interface DesktopLayoutProps {
  */
 export default function DesktopLayout(props: DesktopLayoutProps) {
   const {
+    memories,
+    pairDetails,
+    loading,
     currentRootMemory,
     sidebarOpen,
     setSidebarOpen,
@@ -53,6 +61,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   } = createMemoryNetwork()
   const { effectiveTheme } = useTheme()
   const modal = useModal()
+  const subjectGraphResult = useSubjectGraph(7)
 
   // Right sidebar state
   const [sidebarWidth, setSidebarWidth] = createSignal(600)
@@ -71,14 +80,20 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let leftSidebarRef!: HTMLElement
   let leftResizeHandleRef!: HTMLDivElement
 
-  // Sidebar view: dashboard (home/search/subject-profile), graph, personality
-  type SidebarView = "dashboard" | "graph" | "personality"
+  // Sidebar view: dashboard, network (memory graph), thoughts (thought trains), personality
+  type SidebarView = "dashboard" | "network" | "thoughts" | "personality"
   const [sidebarView, setSidebarView] = createSignal<SidebarView>("dashboard")
 
   // Dashboard view state (for the MemoriesDashboardContent component)
   const [dashboardView, setDashboardView] = createSignal<DashboardView>({
     type: "home",
   })
+
+  // Get user prompt text from input parts
+  const getUserPromptText = (memory: Memory): string => {
+    const { prompt } = getMemoryText(memory)
+    return prompt
+  }
 
   // Listen for memories modal opening in widescreen mode
   createEffect(() => {
@@ -128,23 +143,86 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     }
   })
 
-  // Switch to graph view when sidebar opens from showMemoryNetwork button
+  // Switch to network view when sidebar opens from showMemoryNetwork button
   createEffect(
     on(sidebarOpen, (isOpen, wasOpen) => {
       if (isOpen && !wasOpen && currentRootMemory()) {
-        setSidebarView("graph")
+        setSidebarView("network")
       }
     })
   )
 
-  // Also switch to graph view when a root memory is set while sidebar is already open
+  // Also switch to network view when a root memory is set while sidebar is already open
   createEffect(
     on(currentRootMemory, (memory) => {
       if (memory && sidebarOpen()) {
-        setSidebarView("graph")
+        setSidebarView("network")
       }
     })
   )
+
+  // Derive isReady for network view (specific memory selected)
+  const isReady = () =>
+    currentRootMemory() && !loading() && memories().length > 0
+
+  // Default graph data from top subjects (when no specific memory is selected)
+  const defaultGraphMemories = () => {
+    if (subjectGraphResult.isLoading) return []
+    return subjectGraphResult.data?.memories ?? []
+  }
+  const defaultGraphPairDetails = () => {
+    if (subjectGraphResult.isLoading) return {}
+    return subjectGraphResult.data?.details ?? {}
+  }
+  const defaultGraphReady = () =>
+    !subjectGraphResult.isLoading && defaultGraphMemories().length > 0
+  const defaultRootNodeConfig = () => ({
+    id: "top-memories-root",
+    label: "Top Subjects",
+    title: "Top Subjects",
+    isQueryNode: false,
+    color: "#8B5CF6",
+  })
+
+  // Root node config for network view
+  const rootNodeConfig = () => {
+    const currentMem = currentRootMemory()
+    if (!currentMem) return null
+    return {
+      id: currentMem.id || "root-memory-node",
+      label: (() => {
+        const prompt = getUserPromptText(currentMem)
+        if (!prompt) return "Memory"
+        let cleanPrompt = prompt
+        if (
+          cleanPrompt.includes("![") &&
+          cleanPrompt.includes("](") &&
+          cleanPrompt.includes(")")
+        ) {
+          cleanPrompt = cleanPrompt.replace(/!\[[^\]]*\]\([^)]+\)/g, "[image]")
+        }
+        return (
+          cleanPrompt.substring(0, 30) + (cleanPrompt.length > 30 ? "..." : "")
+        )
+      })(),
+      title: (() => {
+        const prompt = getUserPromptText(currentMem)
+        if (!prompt) return "Central Memory: N/A"
+        let cleanPrompt = prompt
+        if (
+          cleanPrompt.includes("![") &&
+          cleanPrompt.includes("](") &&
+          cleanPrompt.includes(")")
+        ) {
+          cleanPrompt = cleanPrompt.replace(/!\[[^\]]*\]\([^)]+\)/g, "[image]")
+        }
+        return `Central Memory: ${cleanPrompt}`
+      })(),
+      isQueryNode: false,
+      originalMemory: currentMem,
+      color: "#FF5733",
+    }
+  }
 
   // Right sidebar resize handlers
   const handleResizeStart = (e: MouseEvent) => {
@@ -361,7 +439,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               class="widescreen-sidebar-content"
               data-theme={effectiveTheme()}
             >
-              {/* Header with 3-tab toggle */}
+              {/* Header with 4-tab toggle */}
               <Show when={sidebarOpen()}>
                 <div class="widescreen-sidebar-header">
                   <div class="widescreen-sidebar-toggle-group">
@@ -384,12 +462,27 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                     <button
                       class={cn(
                         "widescreen-sidebar-toggle-button",
-                        sidebarView() === "graph" &&
+                        sidebarView() === "network" &&
                           "widescreen-sidebar-toggle-button-active"
                       )}
                       onClick={() => {
                         triggerHaptic(HapticPattern.Light)
-                        setSidebarView("graph")
+                        setSidebarView("network")
+                      }}
+                      aria-label="Show memory network graph"
+                    >
+                      <Network class="h-3.5 w-3.5" />
+                      <span>Network</span>
+                    </button>
+                    <button
+                      class={cn(
+                        "widescreen-sidebar-toggle-button",
+                        sidebarView() === "thoughts" &&
+                          "widescreen-sidebar-toggle-button-active"
+                      )}
+                      onClick={() => {
+                        triggerHaptic(HapticPattern.Light)
+                        setSidebarView("thoughts")
                       }}
                       aria-label="Show thought trains"
                     >
@@ -440,8 +533,78 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                   </Suspense>
                 </Show>
 
-                {/* Graph View - shows memory network for a specific message */}
-                <Show when={sidebarView() === "graph"}>
+                {/* Network View - shows memory network graph */}
+                <Show when={sidebarView() === "network"}>
+                  <Suspense
+                    fallback={
+                      <div class="widescreen-sidebar-loading">
+                        <LoadingSpinner size={50} inline={true} />
+                      </div>
+                    }
+                  >
+                    <Show
+                      when={currentRootMemory() && rootNodeConfig()}
+                      fallback={
+                        <Show
+                          when={defaultGraphReady()}
+                          fallback={
+                            <div class="widescreen-sidebar-loading">
+                              <LoadingSpinner size={50} inline={true} />
+                              <div class="text-muted-foreground mt-4">
+                                Loading memory network...
+                              </div>
+                            </div>
+                          }
+                        >
+                          <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                            <div class="flex-1 relative overflow-hidden">
+                              <MemoriesNetworkGraph
+                                memories={defaultGraphMemories()}
+                                rootNodeConfig={defaultRootNodeConfig()}
+                                pairDetails={defaultGraphPairDetails()}
+                                context="widescreen"
+                                defaultShowLegend={false}
+                                defaultShowNeuralActivity={false}
+                                onRootNodeClick={() => {
+                                  setSidebarView("dashboard")
+                                  setDashboardView({ type: "subjects" })
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </Show>
+                      }
+                    >
+                      <Show
+                        when={isReady()}
+                        fallback={
+                          <div class="widescreen-sidebar-loading">
+                            <LoadingSpinner size={50} inline={true} />
+                            <div class="text-muted-foreground mt-4">
+                              Loading memory network...
+                            </div>
+                          </div>
+                        }
+                      >
+                        <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                          <div class="flex-1 relative overflow-hidden">
+                            <MemoriesNetworkGraph
+                              memories={memories() || []}
+                              rootNodeConfig={rootNodeConfig()!}
+                              pairDetails={pairDetails()}
+                              context="widescreen"
+                              defaultShowLegend={false}
+                              defaultShowNeuralActivity={false}
+                            />
+                          </div>
+                        </div>
+                      </Show>
+                    </Show>
+                  </Suspense>
+                </Show>
+
+                {/* Thoughts View - thought train designer */}
+                <Show when={sidebarView() === "thoughts"}>
                   <Suspense
                     fallback={
                       <div class="widescreen-sidebar-loading">

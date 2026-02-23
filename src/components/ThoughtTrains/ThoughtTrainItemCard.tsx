@@ -23,9 +23,14 @@ const ThoughtTrainItemCard: Component<ThoughtTrainItemCardProps> = (props) => {
       onDragStart={props.onDragStart}
       class={cn(
         "group flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-sm transition-colors",
-        props.mode === "source" && !props.alreadyAdded && "hover:bg-muted/50 cursor-grab active:cursor-grabbing",
-        props.mode === "source" && props.alreadyAdded && "opacity-50 cursor-default",
-        props.mode === "canvas" && "bg-muted/30 hover:bg-muted/50 cursor-grab active:cursor-grabbing"
+        props.mode === "source" &&
+          !props.alreadyAdded &&
+          "hover:bg-muted/50 cursor-grab active:cursor-grabbing",
+        props.mode === "source" &&
+          props.alreadyAdded &&
+          "opacity-50 cursor-default",
+        props.mode === "canvas" &&
+          "bg-muted/30 hover:bg-muted/50 cursor-grab active:cursor-grabbing"
       )}
     >
       {props.mode === "canvas" && (

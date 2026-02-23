@@ -31,6 +31,7 @@
     "prepare": "husky"
   },
   "dependencies": {
+    "@dschz/solid-flow": "^0.1.4",
     "@kobalte/core": "^0.13.11",
     "@lobehub/icons-static-svg": "1.79.0",
     "@solidjs/router": "^0.15.4",
