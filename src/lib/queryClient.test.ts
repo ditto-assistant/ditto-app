@@ -48,17 +48,6 @@ async function freshImport() {
   return import("./queryClient")
 }
 
-/**
- * Warm up the storage adapter so the internal dbChecked flag is set.
- * checkIndexedDBAvailable() has a code path where the first call returns
- * undefined (no explicit `return true`) when IndexedDB IS available. This
- * causes the first openDatabase() call to throw. Subsequent calls work
- * correctly because dbChecked is then true and returns `!dbUnavailable`.
- */
-async function warmUpStorage(storage: AsyncStorage) {
-  await storage.getItem("__warmup__")
-}
-
 // ============================================================================
 // Fake IndexedDB
 // ============================================================================
@@ -207,14 +196,14 @@ describe("IndexedDB storage adapter", () => {
 
     it("getItem returns null when key does not exist", async () => {
       await freshImport()
-      await warmUpStorage(capturedStorage!)
+
       const result = await capturedStorage!.getItem("nonexistent")
       expect(result).toBeNull()
     })
 
     it("setItem stores and getItem retrieves the value", async () => {
       await freshImport()
-      await warmUpStorage(capturedStorage!)
+
       await capturedStorage!.setItem("test-key", '{"data":"hello"}')
       const result = await capturedStorage!.getItem("test-key")
       expect(result).toBe('{"data":"hello"}')
@@ -222,7 +211,7 @@ describe("IndexedDB storage adapter", () => {
 
     it("setItem overwrites existing value", async () => {
       await freshImport()
-      await warmUpStorage(capturedStorage!)
+
       await capturedStorage!.setItem("key", "first")
       await capturedStorage!.setItem("key", "second")
       const result = await capturedStorage!.getItem("key")
@@ -231,7 +220,7 @@ describe("IndexedDB storage adapter", () => {
 
     it("removeItem deletes stored value", async () => {
       await freshImport()
-      await warmUpStorage(capturedStorage!)
+
       await capturedStorage!.setItem("key", "value")
       await capturedStorage!.removeItem("key")
       const result = await capturedStorage!.getItem("key")
@@ -240,7 +229,7 @@ describe("IndexedDB storage adapter", () => {
 
     it("removeItem on nonexistent key does not throw", async () => {
       await freshImport()
-      await warmUpStorage(capturedStorage!)
+
       await expect(
         capturedStorage!.removeItem("nonexistent")
       ).resolves.not.toThrow()
@@ -248,7 +237,7 @@ describe("IndexedDB storage adapter", () => {
 
     it("handles multiple keys independently", async () => {
       await freshImport()
-      await warmUpStorage(capturedStorage!)
+
       await capturedStorage!.setItem("a", "1")
       await capturedStorage!.setItem("b", "2")
       expect(await capturedStorage!.getItem("a")).toBe("1")
@@ -261,7 +250,7 @@ describe("IndexedDB storage adapter", () => {
 
     it("stores empty string values", async () => {
       await freshImport()
-      await warmUpStorage(capturedStorage!)
+
       await capturedStorage!.setItem("empty", "")
       const result = await capturedStorage!.getItem("empty")
       expect(result).toBe("")
@@ -269,7 +258,7 @@ describe("IndexedDB storage adapter", () => {
 
     it("stores large JSON strings", async () => {
       await freshImport()
-      await warmUpStorage(capturedStorage!)
+
       const largeValue = JSON.stringify({
         queries: Array.from({ length: 100 }, (_, i) => ({
           key: [`query-${i}`],
@@ -283,7 +272,7 @@ describe("IndexedDB storage adapter", () => {
 
     it("caches the database connection across calls", async () => {
       await freshImport()
-      await warmUpStorage(capturedStorage!)
+
       await capturedStorage!.setItem("k1", "v1")
       await capturedStorage!.setItem("k2", "v2")
       expect(await capturedStorage!.getItem("k1")).toBe("v1")
@@ -378,9 +367,6 @@ describe("IndexedDB storage adapter", () => {
       globalThis.indexedDB = mockIndexedDB
 
       await freshImport()
-      // Warm up: first call hits checkIndexedDBAvailable quirk
-      await capturedStorage!.getItem("warmup")
-      // Second call actually attempts indexedDB.open which errors
       const result = await capturedStorage!.getItem("key")
       expect(result).toBeNull()
 
@@ -409,9 +395,10 @@ describe("IndexedDB storage adapter", () => {
       globalThis.indexedDB = mockIndexedDB
 
       await freshImport()
-      await capturedStorage!.setItem("warmup", "w")
-      // After failed open, dbUnavailable is set to true and setItem bails out
-      await capturedStorage!.setItem("key", "value")
+      // First call triggers open which fails, setting dbUnavailable=true
+      await capturedStorage!.setItem("key1", "v1")
+      // Subsequent calls bail out early via dbUnavailable check
+      await capturedStorage!.setItem("key2", "v2")
 
       // @ts-expect-error - cleanup
       delete globalThis.indexedDB
@@ -438,8 +425,10 @@ describe("IndexedDB storage adapter", () => {
       globalThis.indexedDB = mockIndexedDB
 
       await freshImport()
-      await capturedStorage!.removeItem("warmup")
-      await capturedStorage!.removeItem("key")
+      // First call triggers open which fails, setting dbUnavailable=true
+      await capturedStorage!.removeItem("key1")
+      // Subsequent calls bail out early via dbUnavailable check
+      await capturedStorage!.removeItem("key2")
 
       // @ts-expect-error - cleanup
       delete globalThis.indexedDB
@@ -455,28 +444,21 @@ describe("IndexedDB storage adapter", () => {
       uninstallFakeIndexedDB()
     })
 
-    it("first storage call on fresh module fails silently", async () => {
-      // checkIndexedDBAvailable() does not explicitly return true on first
-      // call when IndexedDB IS available, so openDatabase() throws.
-      // The storage adapter's catch blocks handle this gracefully.
+    it("first storage call on fresh module succeeds", async () => {
+      // checkIndexedDBAvailable() returns true on first call when IndexedDB
+      // IS available, so the first openDatabase() call works correctly.
       await freshImport()
-      await capturedStorage!.setItem("key", "value")
-      // Value is NOT stored because the first call silently fails
-      const result = await capturedStorage!.getItem("key")
-      // getItem also fails silently on first-after-setItem because
-      // setItem's failed openDatabase set dbChecked=true, so getItem's
-      // openDatabase works and opens the DB — but the key was never stored
-      expect(result).toBeNull()
-    })
-
-    it("second storage call succeeds after warm-up", async () => {
-      await freshImport()
-      // First call fails silently (warms up dbChecked flag)
-      await capturedStorage!.getItem("warmup")
-      // Second call works correctly
       await capturedStorage!.setItem("key", "value")
       const result = await capturedStorage!.getItem("key")
       expect(result).toBe("value")
+    })
+
+    it("subsequent calls continue to work", async () => {
+      await freshImport()
+      await capturedStorage!.setItem("key1", "value1")
+      await capturedStorage!.setItem("key2", "value2")
+      expect(await capturedStorage!.getItem("key1")).toBe("value1")
+      expect(await capturedStorage!.getItem("key2")).toBe("value2")
     })
   })
 
@@ -491,7 +473,7 @@ describe("IndexedDB storage adapter", () => {
 
     it("creates the object store on first open (upgradeneeded)", async () => {
       await freshImport()
-      await warmUpStorage(capturedStorage!)
+
       await capturedStorage!.setItem("key", "value")
       const result = await capturedStorage!.getItem("key")
       expect(result).toBe("value")
