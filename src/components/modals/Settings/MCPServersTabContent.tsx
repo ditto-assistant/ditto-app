@@ -33,6 +33,7 @@ import {
   useMCPServerTools,
   useUpdateMCPServer,
 } from "@/hooks/useMCPServers"
+import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
 function formatDate(date: Date): string {
@@ -508,6 +509,7 @@ const MCPServersTabContent: Component = () => {
 
   const handleCreateServer = async (request: CreateMCPServerRequest) => {
     try {
+      track("mcp_servers", { action: "create" })
       await createServerMutation.mutateAsync(request)
       setShowCreateForm(false)
     } catch {
@@ -520,6 +522,7 @@ const MCPServersTabContent: Component = () => {
     if (!server) return
 
     try {
+      track("mcp_servers", { action: "update" })
       await updateServerMutation.mutateAsync({
         id: server.id,
         request,
@@ -537,12 +540,18 @@ const MCPServersTabContent: Component = () => {
         "Are you sure you want to delete this server? This action cannot be undone.",
       confirmLabel: "Delete",
       cancelLabel: "Cancel",
-      onConfirm: () => deleteServerMutation.mutate(id),
+      onConfirm: () => {
+        track("mcp_servers", { action: "delete" })
+        deleteServerMutation.mutate(id)
+      },
       variant: "destructive",
     })
   }
 
   const handleToggleEnabled = (server: MCPServer) => {
+    track("mcp_servers", {
+      action: server.enabled ? "disable" : "enable",
+    })
     updateServerMutation.mutate({
       id: server.id,
       request: { enabled: !server.enabled },

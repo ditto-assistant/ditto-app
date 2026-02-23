@@ -13,6 +13,7 @@ import {
   useMCPKeysList,
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
+import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
 function formatDate(date: Date): string {
@@ -46,6 +47,7 @@ const NewKeyDisplay: Component<{
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(props.apiKey)
+      track("mcp_keys", { action: "copy" })
       setCopied(true)
       toast.success("API key copied to clipboard")
       setTimeout(() => setCopied(false), 2000)
@@ -421,6 +423,7 @@ const MCPKeysTabContent: Component = () => {
   const handleCreateKey = async () => {
     const name = newKeyName().trim() || undefined
     try {
+      track("mcp_keys", { action: "create" })
       const result = await createKeyMutation.mutateAsync(name)
       if (result.key) {
         setNewlyCreatedKey(result.key)
@@ -439,7 +442,10 @@ const MCPKeysTabContent: Component = () => {
         "Are you sure you want to revoke this API key? Any MCP clients using it will lose access immediately.",
       confirmLabel: "Revoke",
       cancelLabel: "Cancel",
-      onConfirm: () => revokeKeyMutation.mutate(keyId),
+      onConfirm: () => {
+        track("mcp_keys", { action: "revoke" })
+        revokeKeyMutation.mutate(keyId)
+      },
       variant: "destructive",
     })
   }

@@ -18,6 +18,7 @@ import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
+import { track } from "@/lib/analytics"
 import { getMemoryText } from "@/lib/memory-utils"
 import { Subject } from "@/types/common"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
@@ -112,6 +113,7 @@ export default function MemoriesDashboardContent(
 
     if (value.trim()) {
       searchTimeoutRef = setTimeout(() => {
+        track("memories", { action: "search" })
         unifiedSearch.search(value.trim())
         props.setCurrentView({ type: "search", term: value.trim() })
       }, 300)
@@ -122,6 +124,7 @@ export default function MemoriesDashboardContent(
   }
 
   const handleSubjectClick = (subject: Subject) => {
+    track("memories", { action: "view_subject" })
     props.setCurrentView({ type: "subject-profile", subject })
   }
 
