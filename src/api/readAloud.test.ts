@@ -1,0 +1,448 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { requestReadAloud } from "./readAloud"
+
+// ============================================================================
+// Mock Setup
+// ============================================================================
+
+const mockFetchWithDittoHeaders = vi.fn()
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: (...args: unknown[]) =>
+    mockFetchWithDittoHeaders(...args),
+}))
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+function makeResponse(
+  status: number,
+  body?: unknown,
+  headers?: Record<string, string>
+): Response {
+  const responseHeaders = new Headers(headers)
+  if (body !== undefined && !responseHeaders.has("content-type")) {
+    responseHeaders.set("content-type", "application/json")
+  }
+  return new Response(body !== undefined ? JSON.stringify(body) : null, {
+    status,
+    headers: responseHeaders,
+  })
+}
+
+function makeOkResponse(): Response {
+  return new Response("audio-data", {
+    status: 200,
+    headers: { "content-type": "audio/mpeg" },
+  })
+}
+
+// ============================================================================
+// Tests: requestReadAloud
+// ============================================================================
+
+describe("requestReadAloud", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // --------------------------------------------------------------------------
+  // URL construction
+  // --------------------------------------------------------------------------
+
+  describe("URL construction", () => {
+    it("passes a URL builder function to fetchWithDittoHeaders", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("pair-123")
+
+      expect(mockFetchWithDittoHeaders).toHaveBeenCalledOnce()
+      const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(typeof urlBuilder).toBe("function")
+    })
+
+    it("builds URL with pairID and default target 'response'", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("pair-abc")
+
+      const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(urlBuilder("user-1")).toBe(
+        "/api/v3/users/user-1/conversations/pair-abc/response/readaloud"
+      )
+    })
+
+    it("builds URL with explicit target 'response'", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("pair-xyz", "response")
+
+      const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(urlBuilder("uid-42")).toBe(
+        "/api/v3/users/uid-42/conversations/pair-xyz/response/readaloud"
+      )
+    })
+
+    it("builds URL with target 'prompt'", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("pair-456", "prompt")
+
+      const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(urlBuilder("user-2")).toBe(
+        "/api/v3/users/user-2/conversations/pair-456/prompt/readaloud"
+      )
+    })
+
+    it("encodes special characters in userID", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("pair-1")
+
+      const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(urlBuilder("user/with spaces")).toBe(
+        "/api/v3/users/user%2Fwith%20spaces/conversations/pair-1/response/readaloud"
+      )
+    })
+
+    it("encodes special characters in pairID", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("pair/with spaces")
+
+      const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(urlBuilder("user-1")).toBe(
+        "/api/v3/users/user-1/conversations/pair%2Fwith%20spaces/response/readaloud"
+      )
+    })
+
+    it("builds URL with different user IDs", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("pair-abc")
+
+      const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(urlBuilder("alice")).toBe(
+        "/api/v3/users/alice/conversations/pair-abc/response/readaloud"
+      )
+      expect(urlBuilder("bob")).toBe(
+        "/api/v3/users/bob/conversations/pair-abc/response/readaloud"
+      )
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Request options
+  // --------------------------------------------------------------------------
+
+  describe("request options", () => {
+    it("uses GET method", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("pair-1")
+
+      const [, options] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(options.method).toBe("GET")
+    })
+
+    it("sets Accept header to */*", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("pair-1")
+
+      const [, options] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(options.headers.Accept).toBe("*/*")
+    })
+
+    it("passes signal when provided", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+      const controller = new AbortController()
+
+      await requestReadAloud("pair-1", "response", controller.signal)
+
+      const [, options] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(options.signal).toBe(controller.signal)
+    })
+
+    it("passes undefined signal when not provided", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("pair-1")
+
+      const [, options] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(options.signal).toBeUndefined()
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Successful response
+  // --------------------------------------------------------------------------
+
+  describe("successful response", () => {
+    it("returns the response on success", async () => {
+      const response = makeOkResponse()
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      const result = await requestReadAloud("pair-1")
+      expect(result).toBe(response)
+    })
+
+    it("returns response with 200 status", async () => {
+      const response = new Response("audio", { status: 200 })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      const result = await requestReadAloud("pair-1")
+      expect(result.status).toBe(200)
+    })
+
+    it("does not throw for 2xx responses", async () => {
+      const response = new Response("audio", { status: 206 })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).resolves.toBe(response)
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // 401 authentication error
+  // --------------------------------------------------------------------------
+
+  describe("401 authentication error", () => {
+    it("throws 'User not authenticated' for 401 status", async () => {
+      const response = makeResponse(401, { error: "Unauthorized" })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "User not authenticated"
+      )
+    })
+
+    it("throws 'User not authenticated' for 401 regardless of body", async () => {
+      const response = new Response(null, { status: 401 })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "User not authenticated"
+      )
+    })
+
+    it("throws Error instance for 401", async () => {
+      const response = makeResponse(401)
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toBeInstanceOf(Error)
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Non-ok response with JSON error body
+  // --------------------------------------------------------------------------
+
+  describe("non-ok response with JSON body", () => {
+    it("throws with error field from JSON body", async () => {
+      const response = makeResponse(500, {
+        error: "Internal server error",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: Internal server error"
+      )
+    })
+
+    it("throws with message field from JSON body when no error field", async () => {
+      const response = makeResponse(400, {
+        message: "Invalid pair ID",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: Invalid pair ID"
+      )
+    })
+
+    it("prefers error field over message field", async () => {
+      const response = makeResponse(500, {
+        error: "Primary error",
+        message: "Secondary message",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: Primary error"
+      )
+    })
+
+    it("falls back to HTTP status when JSON has no error or message", async () => {
+      const response = makeResponse(503, { something: "else" })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: HTTP 503"
+      )
+    })
+
+    it("falls back to HTTP status when JSON parse fails", async () => {
+      const response = new Response("not-json", {
+        status: 502,
+        headers: { "content-type": "application/json" },
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: HTTP 502"
+      )
+    })
+
+    it("handles application/json with charset in content-type", async () => {
+      const response = new Response(JSON.stringify({ error: "Bad request" }), {
+        status: 400,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+        },
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: Bad request"
+      )
+    })
+
+    it("throws Error instances for non-ok JSON responses", async () => {
+      const response = makeResponse(500, { error: "Server error" })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toBeInstanceOf(Error)
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Non-ok response with non-JSON body
+  // --------------------------------------------------------------------------
+
+  describe("non-ok response with non-JSON body", () => {
+    it("throws with HTTP status for text/plain response", async () => {
+      const response = new Response("Something went wrong", {
+        status: 500,
+        headers: { "content-type": "text/plain" },
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: HTTP 500"
+      )
+    })
+
+    it("throws with HTTP status for response with no content-type", async () => {
+      const response = new Response(null, { status: 404 })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: HTTP 404"
+      )
+    })
+
+    it("throws with HTTP status for text/html response", async () => {
+      const response = new Response("<html>Error</html>", {
+        status: 502,
+        headers: { "content-type": "text/html" },
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: HTTP 502"
+      )
+    })
+
+    it("throws Error instances for non-ok non-JSON responses", async () => {
+      const response = new Response("error", {
+        status: 503,
+        headers: { "content-type": "text/plain" },
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toBeInstanceOf(Error)
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Error propagation from fetchWithDittoHeaders
+  // --------------------------------------------------------------------------
+
+  describe("error propagation", () => {
+    it("propagates network errors from fetchWithDittoHeaders", async () => {
+      mockFetchWithDittoHeaders.mockRejectedValue(
+        new TypeError("Failed to fetch")
+      )
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "Failed to fetch"
+      )
+    })
+
+    it("propagates abort errors", async () => {
+      const abortError = new DOMException(
+        "The operation was aborted",
+        "AbortError"
+      )
+      mockFetchWithDittoHeaders.mockRejectedValue(abortError)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "The operation was aborted"
+      )
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Edge cases
+  // --------------------------------------------------------------------------
+
+  describe("edge cases", () => {
+    it("handles empty pairID", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+
+      await requestReadAloud("")
+
+      const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(urlBuilder("user-1")).toBe(
+        "/api/v3/users/user-1/conversations//response/readaloud"
+      )
+    })
+
+    it("handles 403 status (not 401) as generic error", async () => {
+      const response = new Response(null, { status: 403 })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: HTTP 403"
+      )
+    })
+
+    it("handles 429 rate limit response with JSON body", async () => {
+      const response = makeResponse(429, {
+        error: "Rate limit exceeded",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(requestReadAloud("pair-1")).rejects.toThrow(
+        "ReadAloud failed: Rate limit exceeded"
+      )
+    })
+
+    it("works with prompt target and signal combined", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(makeOkResponse())
+      const controller = new AbortController()
+
+      await requestReadAloud("pair-1", "prompt", controller.signal)
+
+      const [urlBuilder, options] = mockFetchWithDittoHeaders.mock.calls[0]
+      expect(urlBuilder("u1")).toContain("/prompt/readaloud")
+      expect(options.signal).toBe(controller.signal)
+      expect(options.method).toBe("GET")
+    })
+  })
+})
