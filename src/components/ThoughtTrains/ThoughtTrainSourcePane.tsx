@@ -1,12 +1,23 @@
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
-import { Search } from "lucide-solid"
-import { useTopSubjects } from "@/hooks/useTopSubjects"
-import { useSubjectGraph } from "@/hooks/useSubjectGraph"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
+import { Loader2, Search } from "lucide-solid"
+import type { Subject } from "@/types/common"
+import type { Memory } from "@/types/memory"
 import type { ThoughtTrain } from "@/api/thoughtTrains"
+import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import ThoughtTrainItemCard from "./ThoughtTrainItemCard"
 
 interface ThoughtTrainSourcePaneProps {
   selectedTrain: ThoughtTrain | null
+  subjects: Subject[]
+  memories: Memory[]
+  pairDetails: Record<string, { title: string; description: string }>
   onAddItem: (item: {
     item_type: "subject" | "memory"
     reference_id: string
@@ -18,52 +29,47 @@ const ThoughtTrainSourcePane: Component<ThoughtTrainSourcePaneProps> = (
   props
 ) => {
   const [searchTerm, setSearchTerm] = createSignal("")
-  const topSubjectsQuery = useTopSubjects()
-  const subjectGraph = useSubjectGraph(7)
+  const unifiedSearch = useUnifiedMemorySearch()
 
-  const subjects = createMemo(() => {
-    if (topSubjectsQuery.isLoading() || topSubjectsQuery.isPending()) return []
-    return topSubjectsQuery.subjects()
+  // Debounce semantic search by 300ms
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(debounceTimer))
+
+  const handleSearchInput = (value: string) => {
+    setSearchTerm(value)
+    clearTimeout(debounceTimer)
+    if (!value.trim()) {
+      unifiedSearch.clear()
+      return
+    }
+    debounceTimer = setTimeout(() => {
+      unifiedSearch.search(value.trim())
+    }, 300)
+  }
+
+  const isSearchActive = () => searchTerm().trim().length > 0
+
+  // When searching: use semantic search results. Otherwise: use prop data.
+  const displaySubjects = createMemo(() => {
+    if (!isSearchActive()) return props.subjects
+    return unifiedSearch.subjects
   })
 
-  const memories = createMemo(() => {
-    if (subjectGraph.isLoading) return []
-    const data = subjectGraph.data
-    if (!data) return []
-    return data.memories ?? []
+  const displayMemories = createMemo(() => {
+    if (!isSearchActive()) return props.memories
+    return unifiedSearch.memories
   })
 
-  const pairDetails = createMemo(() => {
-    if (subjectGraph.isLoading)
-      return {} as Record<string, { title: string; description: string }>
-    return subjectGraph.data?.details ?? {}
-  })
-
-  // Filter subjects/memories by search term
-  const filteredSubjects = createMemo(() => {
-    const term = searchTerm().toLowerCase()
-    if (!term) return subjects()
-    return subjects().filter(
-      (s) =>
-        s.subjectText.toLowerCase().includes(term) ||
-        (s.description && s.description.toLowerCase().includes(term))
-    )
-  })
-
-  const filteredMemories = createMemo(() => {
-    const term = searchTerm().toLowerCase()
-    const details = pairDetails()
-    const mems = memories()
-    if (!term) return mems
-    return mems.filter((m) => {
-      const detail = details[m.id]
-      if (!detail) return false
-      return (
-        detail.title.toLowerCase().includes(term) ||
-        detail.description.toLowerCase().includes(term)
-      )
-    })
-  })
+  // Merge prop pairDetails with search pairDetails for labels
+  const displayPairDetails = createMemo(
+    (): Record<string, { title: string; description: string }> => {
+      if (!isSearchActive()) return props.pairDetails
+      return unifiedSearch.pairDetails as Record<
+        string,
+        { title: string; description: string }
+      >
+    }
+  )
 
   // Track which items are already in the selected train
   const addedReferenceIds = createMemo(() => {
@@ -97,7 +103,7 @@ const ThoughtTrainSourcePane: Component<ThoughtTrainSourcePaneProps> = (
             type="text"
             placeholder="Search subjects & memories..."
             value={searchTerm()}
-            onInput={(e) => setSearchTerm(e.currentTarget.value)}
+            onInput={(e) => handleSearchInput(e.currentTarget.value)}
             class="w-full pl-8 pr-3 py-1.5 text-xs rounded-md border border-border bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -105,13 +111,26 @@ const ThoughtTrainSourcePane: Component<ThoughtTrainSourcePaneProps> = (
 
       {/* Scrollable content */}
       <div class="flex-1 overflow-y-auto p-2 space-y-3">
+        <Show when={unifiedSearch.isSearching}>
+          <div class="flex items-center gap-2 px-1 py-2 text-xs text-muted-foreground">
+            <Loader2 class="h-3.5 w-3.5 animate-spin" />
+            Searching...
+          </div>
+        </Show>
+
+        <Show when={unifiedSearch.error}>
+          <p class="text-xs text-destructive px-1 py-2">
+            {unifiedSearch.error}
+          </p>
+        </Show>
+
         {/* Subjects section */}
         <div>
           <h4 class="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mb-1.5 px-1">
-            Subjects ({filteredSubjects().length})
+            Subjects ({displaySubjects().length})
           </h4>
           <div class="space-y-1">
-            <For each={filteredSubjects()}>
+            <For each={displaySubjects()}>
               {(subject) => (
                 <ThoughtTrainItemCard
                   itemType="subject"
@@ -136,7 +155,11 @@ const ThoughtTrainSourcePane: Component<ThoughtTrainSourcePaneProps> = (
                 />
               )}
             </For>
-            <Show when={filteredSubjects().length === 0}>
+            <Show
+              when={
+                !unifiedSearch.isSearching && displaySubjects().length === 0
+              }
+            >
               <p class="text-xs text-muted-foreground px-1 py-2">
                 No subjects found
               </p>
@@ -147,12 +170,12 @@ const ThoughtTrainSourcePane: Component<ThoughtTrainSourcePaneProps> = (
         {/* Memories section */}
         <div>
           <h4 class="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mb-1.5 px-1">
-            Memories ({filteredMemories().length})
+            Memories ({displayMemories().length})
           </h4>
           <div class="space-y-1">
-            <For each={filteredMemories()}>
+            <For each={displayMemories()}>
               {(memory) => {
-                const detail = () => pairDetails()[memory.id]
+                const detail = () => displayPairDetails()[memory.id]
                 const label = () =>
                   detail()?.title ?? `Memory ${memory.id.slice(0, 8)}`
                 return (
@@ -180,7 +203,11 @@ const ThoughtTrainSourcePane: Component<ThoughtTrainSourcePaneProps> = (
                 )
               }}
             </For>
-            <Show when={filteredMemories().length === 0}>
+            <Show
+              when={
+                !unifiedSearch.isSearching && displayMemories().length === 0
+              }
+            >
               <p class="text-xs text-muted-foreground px-1 py-2">
                 No memories found
               </p>

@@ -16,12 +16,13 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 export const ThoughtTrainItemSchema = z.object({
   id: z.number(),
   thought_train_id: z.number(),
-  item_type: z.enum(["subject", "memory"]),
+  item_type: z.enum(["subject", "memory", "note"]),
   reference_id: z.string(),
   label: z.string(),
   position: z.number(),
   x: z.number(),
   y: z.number(),
+  content: z.string().optional(),
   created_at: z.string(),
 })
 
@@ -103,11 +104,12 @@ export async function deleteThoughtTrain(trainId: number): Promise<void> {
 export async function addThoughtTrainItem(
   trainId: number,
   item: {
-    item_type: "subject" | "memory"
+    item_type: "subject" | "memory" | "note"
     reference_id: string
     label: string
     x?: number
     y?: number
+    content?: string
   }
 ): Promise<ThoughtTrainItem> {
   return await fetchDittoAPIOrThrow(
@@ -200,6 +202,23 @@ export async function setActiveThoughtTrain(
     {
       method: "POST",
       body: { thought_train_id: trainId },
+    }
+  )
+}
+
+export async function updateNoteContent(
+  trainId: number,
+  itemId: number,
+  content: string,
+  label: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    (userId) =>
+      `/api/v4/users/${userId}/thought-trains/${trainId}/items/${itemId}/content`,
+    z.unknown(),
+    {
+      method: "PATCH",
+      body: { content, label },
     }
   )
 }

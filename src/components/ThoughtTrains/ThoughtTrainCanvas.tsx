@@ -18,12 +18,14 @@ interface ThoughtTrainCanvasProps {
   onConnect: (sourceItemId: number, targetItemId: number) => void
   onDeleteEdge: (edgeId: number) => void
   onDropNewItem: (item: {
-    item_type: "subject" | "memory"
+    item_type: "subject" | "memory" | "note"
     reference_id: string
     label: string
     x?: number
     y?: number
+    content?: string
   }) => void
+  onNodeClick?: (itemId: number) => void
 }
 
 // Cast required: library's NodeTypes index signature is contravariant on props
@@ -41,6 +43,7 @@ const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
         itemType: item.item_type,
         label: item.label,
         itemId: item.id,
+        content: item.content,
         onRemove: props.onRemoveItem,
       },
     }))
@@ -97,6 +100,7 @@ const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
                         itemType: item.item_type,
                         label: item.label,
                         itemId: item.id,
+                        content: item.content,
                         onRemove: props.onRemoveItem,
                       },
                     },
@@ -143,6 +147,13 @@ const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
     const targetId = Number(connection.target)
     if (!isNaN(sourceId) && !isNaN(targetId)) {
       props.onConnect(sourceId, targetId)
+    }
+  }
+
+  const handleNodeClick = ({ node }: { node: { id: string } }) => {
+    const itemId = Number(node.id)
+    if (!isNaN(itemId) && props.onNodeClick) {
+      props.onNodeClick(itemId)
     }
   }
 
@@ -197,12 +208,24 @@ const ThoughtTrainCanvas: Component<ThoughtTrainCanvasProps> = (props) => {
         edges={edges}
         nodeTypes={nodeTypes}
         onNodeDragStop={handleNodeDragStop}
+        onNodeClick={handleNodeClick}
         onConnect={handleConnect}
         onEdgesDelete={handleEdgesDelete}
         fitView
       >
         <Background variant="dots" />
-        <Controls />
+        <Controls
+          style={{
+            "border-radius": "8px",
+            overflow: "hidden",
+            border: "1px solid hsl(var(--border))",
+            "box-shadow": "0 2px 8px rgba(0,0,0,0.15)",
+          }}
+          buttonBgColor="hsl(var(--background))"
+          buttonBgColorHover="hsl(var(--muted))"
+          buttonColor="hsl(var(--foreground))"
+          buttonBorderColor="hsl(var(--border))"
+        />
       </SolidFlow>
     </div>
   )

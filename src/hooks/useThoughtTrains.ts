@@ -17,6 +17,7 @@ import {
   reorderThoughtTrainItems as apiReorderThoughtTrainItems,
   setActiveThoughtTrain as apiSetActiveThoughtTrain,
   updateItemPosition as apiUpdateItemPosition,
+  updateNoteContent as apiUpdateNoteContent,
   updateThoughtTrain as apiUpdateThoughtTrain,
   GetThoughtTrainsResponseSchema,
   type ThoughtTrain,
@@ -119,11 +120,12 @@ export function useAddThoughtTrainItem() {
     }: {
       trainId: number
       item: {
-        item_type: "subject" | "memory"
+        item_type: "subject" | "memory" | "note"
         reference_id: string
         label: string
         x?: number
         y?: number
+        content?: string
       }
     }) => apiAddThoughtTrainItem(trainId, item),
     onSuccess: () => {
@@ -247,6 +249,31 @@ export function useDeleteEdge() {
     onError: (error: Error) => {
       console.error("Failed to delete edge:", error)
       toast.error("Failed to remove connection")
+    },
+  }))
+}
+
+export function useUpdateNoteContent() {
+  const queryClient = useQueryClient()
+
+  return createMutation(() => ({
+    mutationFn: ({
+      trainId,
+      itemId,
+      content,
+      label,
+    }: {
+      trainId: number
+      itemId: number
+      content: string
+      label: string
+    }) => apiUpdateNoteContent(trainId, itemId, content, label),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [THOUGHT_TRAINS_QUERY_KEY] })
+    },
+    onError: (error: Error) => {
+      console.error("Failed to update note content:", error)
+      toast.error("Failed to update note")
     },
   }))
 }

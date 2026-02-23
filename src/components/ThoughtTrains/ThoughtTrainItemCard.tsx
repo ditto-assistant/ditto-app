@@ -1,9 +1,16 @@
 import { type Component } from "solid-js"
-import { Brain, GripVertical, MessageCircle, Plus, X } from "lucide-solid"
+import {
+  Brain,
+  GripVertical,
+  MessageCircle,
+  Plus,
+  StickyNote,
+  X,
+} from "lucide-solid"
 import { cn } from "@/lib/utils"
 
 interface ThoughtTrainItemCardProps {
-  itemType: "subject" | "memory"
+  itemType: "subject" | "memory" | "note"
   label: string
   /** Show add button (source pane) vs remove button (canvas) */
   mode: "source" | "canvas"
@@ -38,6 +45,8 @@ const ThoughtTrainItemCard: Component<ThoughtTrainItemCardProps> = (props) => {
       )}
       {props.itemType === "subject" ? (
         <Brain class="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+      ) : props.itemType === "note" ? (
+        <StickyNote class="h-3.5 w-3.5 text-amber-500 shrink-0" />
       ) : (
         <MessageCircle class="h-3.5 w-3.5 text-blue-500 shrink-0" />
       )}
