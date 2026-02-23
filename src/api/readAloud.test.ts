@@ -31,7 +31,7 @@ function makeResponse(
 }
 
 function makeOkResponse(): Response {
-  return new Response(new Blob(["audio-data"]), {
+  return new Response("audio-data", {
     status: 200,
     headers: { "content-type": "audio/mpeg" },
   })
