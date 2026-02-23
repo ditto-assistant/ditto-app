@@ -184,7 +184,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   )
 
   // Access query.data inside createMemo, only including visible pages
+  // Guard with isLoading to prevent Suspense blocking
   const messages = createMemo(() => {
+    if (query.isLoading) return []
     const pages = query.data?.pages ?? []
     const visiblePages = pages.slice(0, visiblePageCount())
     return visiblePages.flatMap((page) => page.items)
@@ -193,6 +195,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Helper to check if there are more cached pages to reveal
   // Not a memo - computed fresh each call to ensure reactive tracking
   const checkHasUnrevealedPages = () => {
+    if (query.isLoading) return false
     const totalPages = query.data?.pages.length ?? 0
     return visiblePageCount() < totalPages
   }
