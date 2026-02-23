@@ -35,6 +35,7 @@ import type { ThoughtTrain } from "@/api/thoughtTrains"
 import type { Subject } from "@/types/common"
 import type { Memory } from "@/types/memory"
 import { getMemoryText } from "@/lib/memory-utils"
+import { track } from "@/lib/analytics"
 import { Button } from "@/components/ui/button"
 import ThoughtTrainHeader from "./ThoughtTrainHeader"
 import ThoughtTrainSourcePane from "./ThoughtTrainSourcePane"
@@ -142,6 +143,7 @@ const ThoughtTrainWorkspace: Component<ThoughtTrainWorkspaceProps> = (
   })
 
   const handleCreateTrain = (name: string) => {
+    track("thought_trains", { action: "create" })
     createTrain.mutate(name, {
       onSuccess: (newTrain: ThoughtTrain) => {
         setSelectedTrainId(newTrain.id)
@@ -150,14 +152,19 @@ const ThoughtTrainWorkspace: Component<ThoughtTrainWorkspaceProps> = (
   }
 
   const handleDeleteTrain = (trainId: number) => {
+    track("thought_trains", { action: "delete" })
     deleteTrain.mutate(trainId)
   }
 
   const handleRenameTrain = (trainId: number, name: string) => {
+    track("thought_trains", { action: "rename" })
     updateTrain.mutate({ trainId, updates: { name } })
   }
 
   const handleToggleActive = (trainId: number, active: boolean) => {
+    track("thought_trains", {
+      action: active ? "activate" : "deactivate",
+    })
     setActive.mutate(active ? trainId : null)
   }
 
@@ -171,12 +178,14 @@ const ThoughtTrainWorkspace: Component<ThoughtTrainWorkspaceProps> = (
   }) => {
     const id = selectedTrainId()
     if (id === null) return
+    track("thought_trains", { action: "add_item", context: item.item_type })
     addItem.mutate({ trainId: id, item })
   }
 
   const handleRemoveItem = (itemId: number) => {
     const id = selectedTrainId()
     if (id === null) return
+    track("thought_trains", { action: "remove_item" })
     removeItem.mutate({ trainId: id, itemId })
   }
 
@@ -189,12 +198,14 @@ const ThoughtTrainWorkspace: Component<ThoughtTrainWorkspaceProps> = (
   const handleConnect = (sourceItemId: number, targetItemId: number) => {
     const id = selectedTrainId()
     if (id === null) return
+    track("thought_trains", { action: "connect_nodes" })
     createEdge.mutate({ trainId: id, sourceItemId, targetItemId })
   }
 
   const handleDeleteEdge = (edgeId: number) => {
     const id = selectedTrainId()
     if (id === null) return
+    track("thought_trains", { action: "disconnect_nodes" })
     deleteEdge.mutate({ trainId: id, edgeId })
   }
 
@@ -479,6 +490,9 @@ const ThoughtTrainWorkspace: Component<ThoughtTrainWorkspaceProps> = (
                           onClick={() => {
                             const id = selectedTrainId()
                             if (id === null) return
+                            track("thought_trains", {
+                              action: "update_note",
+                            })
                             updateNoteContent.mutate({
                               trainId: id,
                               itemId: state.itemId,
