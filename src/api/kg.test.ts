@@ -1,5 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { z } from "zod"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { SubjectSchema, SubjectSearchResultSchema } from "@/types/common"
 
 // ============================================================================
@@ -173,48 +172,10 @@ describe("SubjectSearchResultSchema", () => {
   })
 })
 
-// ============================================================================
-// Tests: PairSubjectSchema (internal schema used in ComprehensivePairDetails)
-// ============================================================================
-
-describe("PairSubjectSchema (via ComprehensivePairDetails)", () => {
-  // PairSubjectSchema is not exported, but is exercised through ComprehensivePairDetailsResponseSchema
-  // We test it indirectly through getComprehensivePairDetails response parsing
-
-  it("should handle subjects with default pairCount of 0", () => {
-    // This schema has a .default(0) on pairCount; tested via the full flow below
-    const PairSubjectSchema = z.object({
-      id: z.string(),
-      subjectText: z.string(),
-      description: z.string().optional(),
-      pairCount: z.number().default(0),
-      isKeySubject: z.boolean(),
-    })
-
-    const data = { id: "s1", subjectText: "Test", isKeySubject: false }
-    const result = PairSubjectSchema.parse(data)
-    expect(result.pairCount).toBe(0)
-  })
-
-  it("should accept an explicit pairCount", () => {
-    const PairSubjectSchema = z.object({
-      id: z.string(),
-      subjectText: z.string(),
-      description: z.string().optional(),
-      pairCount: z.number().default(0),
-      isKeySubject: z.boolean(),
-    })
-
-    const data = {
-      id: "s1",
-      subjectText: "Test",
-      pairCount: 10,
-      isKeySubject: true,
-    }
-    const result = PairSubjectSchema.parse(data)
-    expect(result.pairCount).toBe(10)
-  })
-})
+// NOTE: PairSubjectSchema is not exported from kg.ts. It is tested indirectly
+// via ComprehensivePairDetailsResponseSchema tests below (see "should default
+// pairCount to 0 in subjects when not provided" and the subject fields in
+// "should transform response from array to map keyed by firestorePairId").
 
 // ============================================================================
 // Tests: searchSubjects
