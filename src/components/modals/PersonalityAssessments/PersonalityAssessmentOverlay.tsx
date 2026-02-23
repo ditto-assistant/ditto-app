@@ -48,6 +48,7 @@ import {
   usePersonalityJobStatus,
   usePersonalityLastSync,
 } from "@/hooks/usePersonalitySyncStatus"
+import { track } from "@/lib/analytics"
 import { formatDateTime, formatShortDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { BigFivePentagon } from "./components/BigFivePentagon"
@@ -137,6 +138,7 @@ export default function PersonalityAssessmentOverlay() {
   })
 
   const handleRefresh = () => {
+    track("personality", { action: "refresh" })
     refetch()
     toast.success("Refreshed Ditto's personality understanding")
   }
@@ -171,6 +173,7 @@ export default function PersonalityAssessmentOverlay() {
     }
 
     try {
+      track("personality", { action: "start_assessment" })
       // Call the backend API to start the assessment job
       // The server manages status updates automatically
       const result = await triggerPersonalityAssessment()
@@ -1237,6 +1240,10 @@ export default function PersonalityAssessmentOverlay() {
                                         class="bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shrink-0 self-start sm:self-center"
                                         onClick={(e) => {
                                           e.stopPropagation()
+                                          track("personality", {
+                                            action: "view_details",
+                                            context: assessment.name,
+                                          })
                                           setSelectedAssessment(assessment)
                                         }}
                                       >

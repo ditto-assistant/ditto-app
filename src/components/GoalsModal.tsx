@@ -19,6 +19,7 @@ import {
   useSwapGoalPriorities,
   useUpdateGoal,
 } from "@/hooks/useGoals"
+import { track } from "@/lib/analytics"
 
 // Re-export Goal type so existing consumers can import from here
 export type { Goal }
@@ -68,11 +69,15 @@ export const GoalsContent: Component = () => {
   const addGoal = () => {
     const text = newGoalText().trim()
     if (!text || !canAddMore()) return
+    track("goals", { action: "create" })
     createGoal.mutate(text)
     setNewGoalText("")
   }
 
   const toggleComplete = (goal: Goal) => {
+    track("goals", {
+      action: goal.completed ? "uncomplete" : "complete",
+    })
     updateGoal.mutate({
       goalId: goal.id,
       updates: { completed: !goal.completed },
@@ -80,6 +85,7 @@ export const GoalsContent: Component = () => {
   }
 
   const handleDeleteGoal = (goalId: number) => {
+    track("goals", { action: "delete" })
     deleteGoal.mutate(goalId)
   }
 
@@ -91,6 +97,7 @@ export const GoalsContent: Component = () => {
   const saveEdit = (id: number) => {
     const text = editText().trim()
     if (!text) return
+    track("goals", { action: "edit" })
     updateGoal.mutate({ goalId: id, updates: { text } })
     setEditingId(null)
     setEditText("")
@@ -107,6 +114,7 @@ export const GoalsContent: Component = () => {
     if (direction === "up" && idx === 0) return
     if (direction === "down" && idx === sorted.length - 1) return
 
+    track("goals", { action: "reorder", context: direction })
     const swapIdx = direction === "up" ? idx - 1 : idx + 1
     swapPriorities.mutate({
       goalId1: sorted[idx].id,

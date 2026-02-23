@@ -11,6 +11,7 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
+import { track } from "@/lib/analytics"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { ModelCard } from "./ModelCard"
 import { ModelDetails } from "./ModelDetails"
@@ -183,6 +184,10 @@ export const ModelList = (props: ModelListProps) => {
                         }
                         onSelect={() => {
                           if (isModelSelected(item)) return
+                          track("model_preferences", {
+                            action: "select",
+                            context: item.name,
+                          })
                           triggerHaptic(VibrationPatterns.Success)
                           modelPrefs.updatePreferences({ mainModel: item.name })
                         }}
@@ -207,10 +212,20 @@ export const ModelList = (props: ModelListProps) => {
                       }
                       onSelect={() => {
                         if (isModelSelected(item)) return
+                        track("model_preferences", {
+                          action: "select",
+                          context: item.name,
+                        })
                         triggerHaptic(VibrationPatterns.Success)
                         modelPrefs.updatePreferences({ mainModel: item.name })
                       }}
-                      onShowDetails={() => setSelectedModelDetails(item)}
+                      onShowDetails={() => {
+                        track("model_preferences", {
+                          action: "view_details",
+                          context: item.name,
+                        })
+                        setSelectedModelDetails(item)
+                      }}
                     />
                   )}
                 </For>

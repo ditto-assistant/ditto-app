@@ -32,6 +32,7 @@ import {
   useDeleteBookmark,
   useDeleteCollection,
 } from "@/hooks/useBookmarks"
+import { track } from "@/lib/analytics"
 
 /**
  * LibraryContent - Browse and manage bookmarked conversation pairs
@@ -89,6 +90,7 @@ export const LibraryContent: Component = () => {
     const title = newCollectionTitle().trim()
     if (!title) return
 
+    track("library", { action: "create_collection" })
     const newCollection = await createCollection.mutateAsync({
       title,
       description: undefined,
@@ -104,6 +106,7 @@ export const LibraryContent: Component = () => {
 
   const handleDeleteCollection = async (collectionId: string) => {
     if (confirm("Delete this collection and all its bookmarks?")) {
+      track("library", { action: "delete_collection" })
       await deleteCollection.mutateAsync(collectionId)
       if (selectedCollectionId() === collectionId) {
         setSelectedCollectionId(null)
@@ -113,6 +116,7 @@ export const LibraryContent: Component = () => {
 
   const handleDeleteBookmark = async (bookmarkId: string) => {
     if (confirm("Remove this bookmark?")) {
+      track("library", { action: "delete_bookmark" })
       await deleteBookmark.mutateAsync(bookmarkId)
     }
   }
@@ -533,7 +537,12 @@ export const LibraryContent: Component = () => {
                       return (
                         <div
                           class="group relative p-5 border border-border rounded-xl hover:border-primary/50 transition-all bg-gradient-to-br from-card to-card/50 hover:shadow-md backdrop-blur-sm cursor-pointer"
-                          onClick={() => setSelectedBookmark(bookmark)}
+                          onClick={() => {
+                            track("library", {
+                              action: "view_bookmark",
+                            })
+                            setSelectedBookmark(bookmark)
+                          }}
                         >
                           {/* Action Buttons */}
                           <div class="absolute top-3 right-3 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
