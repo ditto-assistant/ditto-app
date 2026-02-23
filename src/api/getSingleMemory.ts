@@ -1,12 +1,13 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { ContentV2Schema } from "@/api/memories"
 
 // Schema for single memory response from GET /api/v2/users/{user_id}/conversations/{pair_id}
 const SingleMemorySchema = z.object({
   id: z.string(),
   timestamp: z.coerce.date(),
-  input: z.array(z.any()).optional(),
-  output: z.array(z.any()).optional(),
+  input: z.array(ContentV2Schema).optional(),
+  output: z.array(ContentV2Schema).optional(),
   seedMemories: z
     .array(
       z.object({

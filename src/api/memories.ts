@@ -8,6 +8,36 @@ import type { Memory } from "@/types/memory"
 export type { Memory } from "@/types/memory"
 
 // ============================================================================
+// Zod schemas for ContentV2 (replaces z.any() — see issue #901)
+// ============================================================================
+
+const ToolCallDataSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  args: z.record(z.string(), z.unknown()),
+  rawArguments: z.string().optional(),
+})
+
+const ToolCallResponseSchema = z.object({
+  id: z.string(),
+  output: z.string(),
+})
+
+/** Validates ContentV2 objects from the backend. Uses z.string() for `type`
+ *  to stay forward-compatible with new content types (audio MIME types, etc). */
+export const ContentV2Schema = z.object({
+  type: z.string(),
+  content: z.string(),
+  toolCall: ToolCallDataSchema.optional(),
+  toolCallResponse: ToolCallResponseSchema.optional(),
+  annotations: z.unknown().optional(),
+  id: z.string().optional(),
+  originalFilename: z.string().optional(),
+  alt: z.string().optional(),
+  isStreaming: z.boolean().optional(),
+})
+
+// ============================================================================
 // V3 Memories API
 // ============================================================================
 
@@ -19,8 +49,8 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   depth: z.number().optional().default(0),
   similarity: z.number().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
-  input: z.array(z.any()).optional(),
-  output: z.array(z.any()).optional(),
+  input: z.array(ContentV2Schema).optional(),
+  output: z.array(ContentV2Schema).optional(),
   seedMemories: z
     .array(
       z.object({
