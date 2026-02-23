@@ -26,7 +26,7 @@ export function createOAuthAuthorize(
   apiBaseOverride?: string
 ): Promise<Result<OAuthAuthorizeResponse>> {
   const url = apiBaseOverride
-    ? `${apiBaseOverride}/api/v2/oauth/authorize`
+    ? `${apiBaseOverride.replace(/\/+$/, "")}/api/v2/oauth/authorize`
     : "/api/v2/oauth/authorize"
   return fetchDittoAPI(url, OAuthAuthorizeResponseSchema, {
     method: "POST",

@@ -420,7 +420,7 @@ describe("API functions", () => {
       expect(options.body).toBe(req)
     })
 
-    it("constructs URL with trailing-slash base override correctly", async () => {
+    it("strips trailing slashes from base override URL", async () => {
       mockFetchDittoAPI.mockResolvedValue({
         ok: makeOAuthAuthorizeResponse(),
       })
@@ -431,8 +431,21 @@ describe("API functions", () => {
       )
 
       const [url] = mockFetchDittoAPI.mock.calls[0]
-      // Note: the function does string concatenation, so trailing slash results in double slash
-      expect(url).toBe("https://api.example.com//api/v2/oauth/authorize")
+      expect(url).toBe("https://api.example.com/api/v2/oauth/authorize")
+    })
+
+    it("strips multiple trailing slashes from base override URL", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(
+        makeOAuthAuthorizeRequest(),
+        "https://api.example.com///"
+      )
+
+      const [url] = mockFetchDittoAPI.mock.calls[0]
+      expect(url).toBe("https://api.example.com/api/v2/oauth/authorize")
     })
   })
 })
