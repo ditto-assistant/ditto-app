@@ -1,0 +1,1076 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { z } from "zod"
+import { ErrorPaymentRequired } from "@/types/errors"
+import type { PromptV2Content, ToolCallInfo } from "./LLM"
+
+// ============================================================================
+// Mock Setup
+// ============================================================================
+
+const mockFetchDittoAPIOrThrow = vi.fn()
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (...args: unknown[]) =>
+    mockFetchDittoAPIOrThrow(...args),
+}))
+
+const mockGetToken = vi.fn()
+vi.mock("@/api/auth", () => ({
+  getToken: () => mockGetToken(),
+}))
+
+const mockGetDeviceID = vi.fn(() => "test-device-id")
+vi.mock("@/lib/deviceId", () => ({
+  getDeviceID: () => mockGetDeviceID(),
+}))
+
+const mockGetUserTimezoneOffset = vi.fn(() => -300)
+vi.mock("@/lib/time", () => ({
+  getUserTimezoneOffset: () => mockGetUserTimezoneOffset(),
+}))
+
+const mockFetchEventSource = vi.fn()
+vi.mock("@/lib/fetch-event-source", () => ({
+  fetchEventSource: (...args: unknown[]) => mockFetchEventSource(...args),
+}))
+
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: vi.fn(),
+}))
+
+vi.mock("@/lib/utils", () => ({
+  devLog: vi.fn(),
+}))
+
+// ============================================================================
+// Test Helpers
+// ============================================================================
+
+function tokenSuccess(
+  overrides: { token?: string; userID?: string; email?: string | null } = {}
+) {
+  return {
+    ok: {
+      token: overrides.token ?? "test-token-123",
+      userID: overrides.userID ?? "user-abc",
+      email: overrides.email ?? "test@example.com",
+    },
+  }
+}
+
+function makeInput(overrides: Partial<PromptV2Content> = {}): PromptV2Content {
+  return {
+    type: "text",
+    content: "Hello, world!",
+    ...overrides,
+  }
+}
+
+interface SSEMessage {
+  event: string
+  data: string
+}
+
+/**
+ * Simulate fetchEventSource by invoking onopen and onmessage callbacks
+ * with the given SSE messages.
+ */
+function simulateSSE(
+  messages: SSEMessage[],
+  openResponse?: { status: number; ok: boolean; statusText?: string }
+) {
+  mockFetchEventSource.mockImplementation(async (_url: string, init: any) => {
+    if (init.onopen) {
+      const response = openResponse ?? {
+        status: 200,
+        ok: true,
+        statusText: "OK",
+      }
+      await init.onopen(response)
+    }
+    if (init.onmessage) {
+      for (const msg of messages) {
+        init.onmessage(msg)
+      }
+    }
+  })
+}
+
+/**
+ * Simulate fetchEventSource that throws an error in onmessage.
+ */
+function simulateSSEError(error: Error) {
+  mockFetchEventSource.mockImplementation(async (_url: string, init: any) => {
+    if (init.onopen) {
+      await init.onopen({ status: 200, ok: true, statusText: "OK" })
+    }
+    if (init.onerror) {
+      init.onerror(error)
+    }
+  })
+}
+
+// ============================================================================
+// Tests: cancelPrompt
+// ============================================================================
+
+describe("cancelPrompt", () => {
+  let cancelPrompt: typeof import("./LLM").cancelPrompt
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    const mod = await import("./LLM")
+    cancelPrompt = mod.cancelPrompt
+  })
+
+  it("returns true on successful cancellation", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(undefined)
+    const result = await cancelPrompt()
+    expect(result).toBe(true)
+  })
+
+  it("calls fetchDittoAPIOrThrow with correct URL builder and schema", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(undefined)
+    await cancelPrompt()
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    const [urlBuilder, _schema, options] =
+      mockFetchDittoAPIOrThrow.mock.calls[0]
+
+    // URL is a function that takes userId
+    expect(typeof urlBuilder).toBe("function")
+    expect(urlBuilder("user123")).toBe("/api/v2/users/user123/prompt/stop")
+    expect(options).toEqual({ method: "POST" })
+  })
+
+  it("returns false when fetchDittoAPIOrThrow throws (404)", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("HTTP 404: Not Found"))
+    const result = await cancelPrompt()
+    expect(result).toBe(false)
+  })
+
+  it("returns false when fetchDittoAPIOrThrow throws (network error)", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("Network Error"))
+    const result = await cancelPrompt()
+    expect(result).toBe(false)
+  })
+
+  it("returns false for any error type", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue("string error")
+    const result = await cancelPrompt()
+    expect(result).toBe(false)
+  })
+})
+
+// ============================================================================
+// Tests: getStreamStatus
+// ============================================================================
+
+describe("getStreamStatus", () => {
+  let getStreamStatus: typeof import("./LLM").getStreamStatus
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    const mod = await import("./LLM")
+    getStreamStatus = mod.getStreamStatus
+  })
+
+  it("calls fetchDittoAPIOrThrow with interpolated user ID URL", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({ isStreaming: true })
+    await getStreamStatus("user-42")
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    const [url, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url).toBe("/api/v2/users/user-42/prompt/status")
+
+    // Validate the schema is the correct shape
+    const valid = schema.safeParse({ isStreaming: true })
+    expect(valid.success).toBe(true)
+  })
+
+  it("returns stream status data", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({ isStreaming: false })
+    const result = await getStreamStatus("user-42")
+    expect(result).toEqual({ isStreaming: false })
+  })
+
+  it("propagates errors from fetchDittoAPIOrThrow", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("Server error"))
+    await expect(getStreamStatus("user-42")).rejects.toThrow("Server error")
+  })
+})
+
+// ============================================================================
+// Tests: StreamStatusSchema (internal schema validation)
+// ============================================================================
+
+describe("StreamStatusSchema", () => {
+  // We validate the schema shape via getStreamStatus's mock calls
+  let getStreamStatus: typeof import("./LLM").getStreamStatus
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    const mod = await import("./LLM")
+    getStreamStatus = mod.getStreamStatus
+  })
+
+  it("accepts { isStreaming: true }", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({ isStreaming: true })
+    await getStreamStatus("user-1")
+    const schema = mockFetchDittoAPIOrThrow.mock.calls[0][1]
+    expect(schema.parse({ isStreaming: true })).toEqual({ isStreaming: true })
+  })
+
+  it("accepts { isStreaming: false }", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({ isStreaming: false })
+    await getStreamStatus("user-1")
+    const schema = mockFetchDittoAPIOrThrow.mock.calls[0][1]
+    expect(schema.parse({ isStreaming: false })).toEqual({ isStreaming: false })
+  })
+
+  it("rejects missing isStreaming field", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({})
+    await getStreamStatus("user-1")
+    const schema = mockFetchDittoAPIOrThrow.mock.calls[0][1]
+    expect(() => schema.parse({})).toThrow()
+  })
+
+  it("rejects non-boolean isStreaming", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({})
+    await getStreamStatus("user-1")
+    const schema = mockFetchDittoAPIOrThrow.mock.calls[0][1]
+    expect(() => schema.parse({ isStreaming: "yes" })).toThrow()
+  })
+})
+
+// ============================================================================
+// Tests: prompt — setup and body construction
+// ============================================================================
+
+describe("prompt", () => {
+  let promptFn: typeof import("./LLM").prompt
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    mockGetToken.mockResolvedValue(tokenSuccess())
+    simulateSSE([])
+    const mod = await import("./LLM")
+    promptFn = mod.prompt
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("gets auth token before making request", async () => {
+    await promptFn({ input: [makeInput()] })
+    expect(mockGetToken).toHaveBeenCalledTimes(1)
+  })
+
+  it("throws when getToken returns an error", async () => {
+    mockGetToken.mockResolvedValue({ err: new Error("Auth failed") })
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow()
+  })
+
+  it("throws when getToken returns no ok", async () => {
+    mockGetToken.mockResolvedValue({})
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      "Unable to get token"
+    )
+  })
+
+  it("calls fetchEventSource with correct URL from routes", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    expect(mockFetchEventSource).toHaveBeenCalledTimes(1)
+    const [url] = mockFetchEventSource.mock.calls[0]
+    // From the test-setup mock: routes.promptV2 = "http://localhost:3400/api/v2/prompt"
+    expect(url).toBe("http://localhost:3400/api/v2/prompt")
+  })
+
+  it("sends correct request body with all fields", async () => {
+    await promptFn({
+      input: [makeInput()],
+      personalitySummary: "friendly",
+      memoryStats: "100 memories",
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body).toEqual({
+      userID: "user-abc",
+      input: [{ type: "text", content: "Hello, world!" }],
+      personalitySummary: "friendly",
+      timezoneOffset: -300,
+      deviceID: "test-device-id",
+      memoryStats: "100 memories",
+    })
+  })
+
+  it("defaults personalitySummary and memoryStats to empty string", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.personalitySummary).toBe("")
+    expect(body.memoryStats).toBe("")
+  })
+
+  it("sends correct headers with auth token", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers).toEqual({
+      "Content-Type": "application/json",
+      Authorization: "Bearer test-token-123",
+    })
+  })
+
+  it("sets openWhenHidden to true", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.openWhenHidden).toBe(true)
+  })
+
+  it("sends method POST", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.method).toBe("POST")
+  })
+
+  it("uses device ID from getDeviceID()", async () => {
+    mockGetDeviceID.mockReturnValue("custom-device")
+    await promptFn({ input: [makeInput()] })
+
+    const body = JSON.parse(mockFetchEventSource.mock.calls[0][1].body)
+    expect(body.deviceID).toBe("custom-device")
+  })
+
+  it("uses timezone offset from getUserTimezoneOffset()", async () => {
+    mockGetUserTimezoneOffset.mockReturnValue(540)
+    await promptFn({ input: [makeInput()] })
+
+    const body = JSON.parse(mockFetchEventSource.mock.calls[0][1].body)
+    expect(body.timezoneOffset).toBe(540)
+  })
+})
+
+// ============================================================================
+// Tests: prompt — SSE event handling
+// ============================================================================
+
+describe("prompt SSE events", () => {
+  let promptFn: typeof import("./LLM").prompt
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    mockGetToken.mockResolvedValue(tokenSuccess())
+    const mod = await import("./LLM")
+    promptFn = mod.prompt
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // --- chat.content ---
+
+  it("accumulates chat.content events and returns full text", async () => {
+    simulateSSE([
+      { event: "chat.content", data: JSON.stringify({ data: "Hello" }) },
+      { event: "chat.content", data: JSON.stringify({ data: " world" }) },
+      { event: "chat.content", data: JSON.stringify({ data: "!" }) },
+    ])
+
+    const result = await promptFn({ input: [makeInput()] })
+    expect(result).toBe("Hello world!")
+  })
+
+  it("invokes textCallback for each chat.content chunk", async () => {
+    const textCallback = vi.fn()
+    simulateSSE([
+      { event: "chat.content", data: JSON.stringify({ data: "chunk1" }) },
+      { event: "chat.content", data: JSON.stringify({ data: "chunk2" }) },
+    ])
+
+    await promptFn({ input: [makeInput()], textCallback })
+    expect(textCallback).toHaveBeenCalledTimes(2)
+    expect(textCallback).toHaveBeenCalledWith("chunk1")
+    expect(textCallback).toHaveBeenCalledWith("chunk2")
+  })
+
+  it("handles chat.content with empty data field", async () => {
+    simulateSSE([{ event: "chat.content", data: JSON.stringify({ data: "" }) }])
+
+    const textCallback = vi.fn()
+    const result = await promptFn({ input: [makeInput()], textCallback })
+    expect(result).toBe("")
+    expect(textCallback).toHaveBeenCalledWith("")
+  })
+
+  it("handles chat.content with null data field", async () => {
+    simulateSSE([
+      { event: "chat.content", data: JSON.stringify({ data: null }) },
+    ])
+
+    const result = await promptFn({ input: [makeInput()] })
+    expect(result).toBe("")
+  })
+
+  it("does not call textCallback when it is null", async () => {
+    simulateSSE([
+      { event: "chat.content", data: JSON.stringify({ data: "text" }) },
+    ])
+
+    // Should not throw
+    const result = await promptFn({ input: [makeInput()], textCallback: null })
+    expect(result).toBe("text")
+  })
+
+  // --- reasoning.content ---
+
+  it("invokes onReasoningContent callback", async () => {
+    const onReasoningContent = vi.fn()
+    simulateSSE([
+      {
+        event: "reasoning.content",
+        data: JSON.stringify({ data: "thinking..." }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onReasoningContent })
+    expect(onReasoningContent).toHaveBeenCalledWith("thinking...")
+  })
+
+  it("does not throw when onReasoningContent is not provided", async () => {
+    simulateSSE([
+      {
+        event: "reasoning.content",
+        data: JSON.stringify({ data: "thinking..." }),
+      },
+    ])
+
+    await expect(promptFn({ input: [makeInput()] })).resolves.toBe("")
+  })
+
+  // --- reasoning.complete ---
+
+  it("invokes onReasoningComplete callback", async () => {
+    const onReasoningComplete = vi.fn()
+    simulateSSE([{ event: "reasoning.complete", data: JSON.stringify({}) }])
+
+    await promptFn({ input: [makeInput()], onReasoningComplete })
+    expect(onReasoningComplete).toHaveBeenCalledTimes(1)
+  })
+
+  // --- pair.created ---
+
+  it("invokes onPairID callback with pair ID", async () => {
+    const onPairID = vi.fn()
+    simulateSSE([
+      { event: "pair.created", data: JSON.stringify({ id: "pair-xyz-123" }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onPairID })
+    expect(onPairID).toHaveBeenCalledWith("pair-xyz-123")
+  })
+
+  it("does not invoke onPairID when id is empty", async () => {
+    const onPairID = vi.fn()
+    simulateSSE([{ event: "pair.created", data: JSON.stringify({ id: "" }) }])
+
+    await promptFn({ input: [makeInput()], onPairID })
+    expect(onPairID).not.toHaveBeenCalled()
+  })
+
+  it("does not invoke onPairID when id is missing", async () => {
+    const onPairID = vi.fn()
+    simulateSSE([{ event: "pair.created", data: JSON.stringify({}) }])
+
+    await promptFn({ input: [makeInput()], onPairID })
+    expect(onPairID).not.toHaveBeenCalled()
+  })
+
+  // --- tool.call.progress ---
+
+  it("invokes onToolCallProgress with tool call progress data", async () => {
+    const onToolCallProgress = vi.fn()
+    const progressData = {
+      id: "tc-1",
+      name: "web_search",
+      arguments: '{"q":"test"}',
+    }
+    simulateSSE([
+      {
+        event: "tool.call.progress",
+        data: JSON.stringify({ data: progressData }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolCallProgress })
+    expect(onToolCallProgress).toHaveBeenCalledWith(progressData)
+  })
+
+  it("does not invoke onToolCallProgress when data is null", async () => {
+    const onToolCallProgress = vi.fn()
+    simulateSSE([
+      { event: "tool.call.progress", data: JSON.stringify({ data: null }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolCallProgress })
+    expect(onToolCallProgress).not.toHaveBeenCalled()
+  })
+
+  // --- tool.call.completed ---
+
+  it("invokes onToolCallCompleted with id and name", async () => {
+    const onToolCallCompleted = vi.fn()
+    const completedData = { id: "tc-1", name: "web_search" }
+    simulateSSE([
+      {
+        event: "tool.call.completed",
+        data: JSON.stringify({ data: completedData }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolCallCompleted })
+    expect(onToolCallCompleted).toHaveBeenCalledWith("tc-1", "web_search")
+  })
+
+  it("does not invoke onToolCallCompleted when id is empty", async () => {
+    const onToolCallCompleted = vi.fn()
+    simulateSSE([
+      {
+        event: "tool.call.completed",
+        data: JSON.stringify({ data: { id: "", name: "x" } }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolCallCompleted })
+    expect(onToolCallCompleted).not.toHaveBeenCalled()
+  })
+
+  it("does not invoke onToolCallCompleted when data is null", async () => {
+    const onToolCallCompleted = vi.fn()
+    simulateSSE([
+      { event: "tool.call.completed", data: JSON.stringify({ data: null }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolCallCompleted })
+    expect(onToolCallCompleted).not.toHaveBeenCalled()
+  })
+
+  // --- tool.result ---
+
+  it("invokes onToolResult with id and output", async () => {
+    const onToolResult = vi.fn()
+    const resultData = { id: "tc-1", output: "Result: success" }
+    simulateSSE([
+      { event: "tool.result", data: JSON.stringify({ data: resultData }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).toHaveBeenCalledWith({
+      id: "tc-1",
+      output: "Result: success",
+    })
+  })
+
+  it("does not invoke onToolResult when id is empty", async () => {
+    const onToolResult = vi.fn()
+    simulateSSE([
+      {
+        event: "tool.result",
+        data: JSON.stringify({ data: { id: "", output: "x" } }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).not.toHaveBeenCalled()
+  })
+
+  it("does not invoke onToolResult when output is empty", async () => {
+    const onToolResult = vi.fn()
+    simulateSSE([
+      {
+        event: "tool.result",
+        data: JSON.stringify({ data: { id: "tc-1", output: "" } }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).not.toHaveBeenCalled()
+  })
+
+  it("does not invoke onToolResult when data is null", async () => {
+    const onToolResult = vi.fn()
+    simulateSSE([
+      { event: "tool.result", data: JSON.stringify({ data: null }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).not.toHaveBeenCalled()
+  })
+
+  // --- image.partial ---
+
+  it("invokes onImagePartial with id, index, and b64", async () => {
+    const onImagePartial = vi.fn()
+    const imgData = { id: "img-1", index: 0, b64: "base64data" }
+    simulateSSE([
+      { event: "image.partial", data: JSON.stringify({ data: imgData }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onImagePartial })
+    expect(onImagePartial).toHaveBeenCalledWith("img-1", 0, "base64data")
+  })
+
+  it("handles image.partial with non-zero index", async () => {
+    const onImagePartial = vi.fn()
+    simulateSSE([
+      {
+        event: "image.partial",
+        data: JSON.stringify({
+          data: { id: "img-1", index: 3, b64: "chunk3" },
+        }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onImagePartial })
+    expect(onImagePartial).toHaveBeenCalledWith("img-1", 3, "chunk3")
+  })
+
+  it("does not invoke onImagePartial when b64 is empty", async () => {
+    const onImagePartial = vi.fn()
+    simulateSSE([
+      {
+        event: "image.partial",
+        data: JSON.stringify({ data: { id: "img-1", index: 0, b64: "" } }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onImagePartial })
+    expect(onImagePartial).not.toHaveBeenCalled()
+  })
+
+  // --- image.completed ---
+
+  it("invokes onImageCompleted with toolCallId, url, and title", async () => {
+    const onImageCompleted = vi.fn()
+    const imgData = {
+      id: "tc-img-1",
+      url: "https://example.com/img.png",
+      alt: "A cat",
+    }
+    simulateSSE([
+      { event: "image.completed", data: JSON.stringify({ data: imgData }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onImageCompleted })
+    expect(onImageCompleted).toHaveBeenCalledWith(
+      "tc-img-1",
+      "https://example.com/img.png",
+      "A cat"
+    )
+  })
+
+  it("does not invoke onImageCompleted when url is empty", async () => {
+    const onImageCompleted = vi.fn()
+    simulateSSE([
+      {
+        event: "image.completed",
+        data: JSON.stringify({ data: { id: "tc-1", url: "", alt: "test" } }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onImageCompleted })
+    expect(onImageCompleted).not.toHaveBeenCalled()
+  })
+
+  it("does not invoke onImageCompleted when toolCallId is empty", async () => {
+    const onImageCompleted = vi.fn()
+    simulateSSE([
+      {
+        event: "image.completed",
+        data: JSON.stringify({
+          data: { id: "", url: "https://x.com/img", alt: "test" },
+        }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onImageCompleted })
+    expect(onImageCompleted).not.toHaveBeenCalled()
+  })
+
+  // --- seed.memories ---
+
+  it("invokes onSeedMemories with seed memory data", async () => {
+    const onSeedMemories = vi.fn()
+    const seedData = {
+      memories: [
+        { pairID: "p1", parent: "parent1", preview: "Hello", cosineSim: 0.9 },
+        { pairID: "p2", preview: "World" },
+      ],
+      retrieval: {
+        w1Similarity: 0.5,
+        w2Recency: 0.3,
+        w3Frequency: 0.2,
+        predictedIntent: "greeting",
+      },
+    }
+    simulateSSE([
+      { event: "seed.memories", data: JSON.stringify({ data: seedData }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onSeedMemories })
+    expect(onSeedMemories).toHaveBeenCalledWith(seedData)
+  })
+
+  it("does not invoke onSeedMemories when data is null", async () => {
+    const onSeedMemories = vi.fn()
+    simulateSSE([
+      { event: "seed.memories", data: JSON.stringify({ data: null }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onSeedMemories })
+    expect(onSeedMemories).not.toHaveBeenCalled()
+  })
+
+  // --- tool.calls ---
+
+  it("invokes onToolCalls with array of tool call info", async () => {
+    const onToolCalls = vi.fn()
+    const toolCalls: ToolCallInfo[] = [
+      { id: "tc-1", name: "web_search", args: { query: "test" } },
+      { id: "tc-2", name: "code_run", args: { code: "console.log(1)" } },
+    ]
+    simulateSSE([
+      { event: "tool.calls", data: JSON.stringify({ data: toolCalls }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolCalls })
+    expect(onToolCalls).toHaveBeenCalledWith(toolCalls)
+  })
+
+  it("does not invoke onToolCalls when array is empty", async () => {
+    const onToolCalls = vi.fn()
+    simulateSSE([{ event: "tool.calls", data: JSON.stringify({ data: [] }) }])
+
+    await promptFn({ input: [makeInput()], onToolCalls })
+    expect(onToolCalls).not.toHaveBeenCalled()
+  })
+
+  it("does not invoke onToolCalls when data is null/undefined", async () => {
+    const onToolCalls = vi.fn()
+    simulateSSE([{ event: "tool.calls", data: JSON.stringify({ data: null }) }])
+
+    await promptFn({ input: [makeInput()], onToolCalls })
+    // null ?? [] = [], length 0, so not called
+    expect(onToolCalls).not.toHaveBeenCalled()
+  })
+
+  // --- error event ---
+
+  it("throws on error SSE event with message", async () => {
+    simulateSSE([
+      {
+        event: "error",
+        data: JSON.stringify({ message: "Internal server error" }),
+      },
+    ])
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      "Internal server error"
+    )
+  })
+
+  it("throws on error SSE event using raw data as fallback", async () => {
+    simulateSSE([
+      { event: "error", data: JSON.stringify({ something: "else" }) },
+    ])
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow()
+  })
+
+  // --- unknown event ---
+
+  it("logs warning for unknown events but does not throw", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    simulateSSE([
+      { event: "unknown.event", data: JSON.stringify({ data: "whatever" }) },
+      { event: "chat.content", data: JSON.stringify({ data: "ok" }) },
+    ])
+
+    const result = await promptFn({ input: [makeInput()] })
+    expect(result).toBe("ok")
+    expect(warnSpy).toHaveBeenCalledWith("Unknown event: ", "unknown.event")
+    warnSpy.mockRestore()
+  })
+})
+
+// ============================================================================
+// Tests: prompt — error handling
+// ============================================================================
+
+describe("prompt error handling", () => {
+  let promptFn: typeof import("./LLM").prompt
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    mockGetToken.mockResolvedValue(tokenSuccess())
+    const mod = await import("./LLM")
+    promptFn = mod.prompt
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("throws ErrorPaymentRequired on 402 HTTP status in onopen", async () => {
+    simulateSSE([], { status: 402, ok: false, statusText: "Payment Required" })
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toBe(
+      ErrorPaymentRequired
+    )
+  })
+
+  it("throws on non-ok HTTP response in onopen", async () => {
+    simulateSSE([], {
+      status: 500,
+      ok: false,
+      statusText: "Internal Server Error",
+    })
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      "HTTP 500: Internal Server Error"
+    )
+  })
+
+  it("throws ErrorPaymentRequired when onerror receives 402 message", async () => {
+    simulateSSEError(new Error("402 Payment Required"))
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toBe(
+      ErrorPaymentRequired
+    )
+  })
+
+  it("throws ErrorPaymentRequired when onerror receives Payment Required message", async () => {
+    simulateSSEError(new Error("Payment Required"))
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toBe(
+      ErrorPaymentRequired
+    )
+  })
+
+  it("re-throws non-402 errors from onerror", async () => {
+    const error = new Error("Connection reset")
+    simulateSSEError(error)
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      "Connection reset"
+    )
+  })
+
+  it("handles JSON parse errors in onmessage gracefully for non-critical data", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    // SyntaxError from JSON.parse is considered critical and propagated
+    mockFetchEventSource.mockImplementation(async (_url: string, init: any) => {
+      if (init.onopen) await init.onopen({ status: 200, ok: true })
+      if (init.onmessage) {
+        // Invalid JSON that causes a SyntaxError — this IS propagated
+        init.onmessage({ event: "chat.content", data: "not-json{{{" })
+      }
+    })
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      "Failed to parse server response"
+    )
+    errorSpy.mockRestore()
+  })
+
+  it("propagates error SSE events even with catch block", async () => {
+    simulateSSE([
+      { event: "error", data: JSON.stringify({ message: "Backend exploded" }) },
+    ])
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      "Backend exploded"
+    )
+  })
+
+  it("catches 402 in the outer try-catch and throws ErrorPaymentRequired", async () => {
+    mockFetchEventSource.mockRejectedValue(new Error("402 Payment Required"))
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toBe(
+      ErrorPaymentRequired
+    )
+  })
+
+  it("catches Payment Required in the outer try-catch and throws ErrorPaymentRequired", async () => {
+    mockFetchEventSource.mockRejectedValue(new Error("Payment Required"))
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toBe(
+      ErrorPaymentRequired
+    )
+  })
+
+  it("re-throws generic errors in the outer try-catch", async () => {
+    const error = new Error("Network timeout")
+    mockFetchEventSource.mockRejectedValue(error)
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      "Network timeout"
+    )
+  })
+})
+
+// ============================================================================
+// Tests: prompt — complex scenarios
+// ============================================================================
+
+describe("prompt complex scenarios", () => {
+  let promptFn: typeof import("./LLM").prompt
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    mockGetToken.mockResolvedValue(tokenSuccess())
+    const mod = await import("./LLM")
+    promptFn = mod.prompt
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("handles a full conversation flow with multiple event types", async () => {
+    const onPairID = vi.fn()
+    const textCallback = vi.fn()
+    const onReasoningContent = vi.fn()
+    const onReasoningComplete = vi.fn()
+    const onToolCalls = vi.fn()
+    const onToolCallCompleted = vi.fn()
+    const onToolResult = vi.fn()
+    const onSeedMemories = vi.fn()
+
+    simulateSSE([
+      { event: "pair.created", data: JSON.stringify({ id: "pair-001" }) },
+      {
+        event: "seed.memories",
+        data: JSON.stringify({ data: { memories: [{ pairID: "p1" }] } }),
+      },
+      {
+        event: "reasoning.content",
+        data: JSON.stringify({ data: "Let me think..." }),
+      },
+      { event: "reasoning.complete", data: JSON.stringify({}) },
+      {
+        event: "tool.calls",
+        data: JSON.stringify({
+          data: [{ id: "tc-1", name: "search", args: { q: "test" } }],
+        }),
+      },
+      {
+        event: "tool.call.completed",
+        data: JSON.stringify({ data: { id: "tc-1", name: "search" } }),
+      },
+      {
+        event: "tool.result",
+        data: JSON.stringify({ data: { id: "tc-1", output: "Found results" } }),
+      },
+      { event: "chat.content", data: JSON.stringify({ data: "Here are " }) },
+      { event: "chat.content", data: JSON.stringify({ data: "the results." }) },
+    ])
+
+    const result = await promptFn({
+      input: [makeInput()],
+      textCallback,
+      onPairID,
+      onReasoningContent,
+      onReasoningComplete,
+      onToolCalls,
+      onToolCallCompleted,
+      onToolResult,
+      onSeedMemories,
+    })
+
+    expect(result).toBe("Here are the results.")
+    expect(onPairID).toHaveBeenCalledWith("pair-001")
+    expect(onSeedMemories).toHaveBeenCalledTimes(1)
+    expect(onReasoningContent).toHaveBeenCalledWith("Let me think...")
+    expect(onReasoningComplete).toHaveBeenCalledTimes(1)
+    expect(onToolCalls).toHaveBeenCalledTimes(1)
+    expect(onToolCallCompleted).toHaveBeenCalledWith("tc-1", "search")
+    expect(onToolResult).toHaveBeenCalledWith({
+      id: "tc-1",
+      output: "Found results",
+    })
+    expect(textCallback).toHaveBeenCalledTimes(2)
+  })
+
+  it("handles multiple image events", async () => {
+    const onImagePartial = vi.fn()
+    const onImageCompleted = vi.fn()
+
+    simulateSSE([
+      {
+        event: "image.partial",
+        data: JSON.stringify({ data: { id: "img-1", index: 0, b64: "part1" } }),
+      },
+      {
+        event: "image.partial",
+        data: JSON.stringify({ data: { id: "img-1", index: 1, b64: "part2" } }),
+      },
+      {
+        event: "image.completed",
+        data: JSON.stringify({
+          data: {
+            id: "img-1",
+            url: "https://cdn.example.com/img.png",
+            alt: "Generated image",
+          },
+        }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onImagePartial, onImageCompleted })
+
+    expect(onImagePartial).toHaveBeenCalledTimes(2)
+    expect(onImagePartial).toHaveBeenCalledWith("img-1", 0, "part1")
+    expect(onImagePartial).toHaveBeenCalledWith("img-1", 1, "part2")
+    expect(onImageCompleted).toHaveBeenCalledWith(
+      "img-1",
+      "https://cdn.example.com/img.png",
+      "Generated image"
+    )
+  })
+
+  it("returns empty string when no chat.content events received", async () => {
+    simulateSSE([
+      { event: "pair.created", data: JSON.stringify({ id: "pair-001" }) },
+      { event: "reasoning.complete", data: JSON.stringify({}) },
+    ])
+
+    const result = await promptFn({ input: [makeInput()] })
+    expect(result).toBe("")
+  })
+
+  it("sends multiple input content types", async () => {
+    simulateSSE([])
+
+    await promptFn({
+      input: [
+        makeInput({ type: "text", content: "What is this?" }),
+        makeInput({ type: "image", content: "data:image/png;base64,abc123" }),
+      ],
+    })
+
+    const body = JSON.parse(mockFetchEventSource.mock.calls[0][1].body)
+    expect(body.input).toHaveLength(2)
+    expect(body.input[0].type).toBe("text")
+    expect(body.input[1].type).toBe("image")
+  })
+})
