@@ -146,7 +146,7 @@ const SubscriptionTabContent: Component = () => {
   const { openWhatsNew } = useWhatsNew()
 
   const selectedPlan = createMemo(() => {
-    if (!subscriptionQuery.data?.tiers) return ""
+    if (subscriptionQuery.isLoading || !subscriptionQuery.data?.tiers) return ""
     const defaultTier = subscriptionQuery.data.tiers[0]
     const defaultPrice = defaultTier?.prices.find(
       (p) => p.interval === (isYearly() ? "year" : "month")
