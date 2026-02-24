@@ -41,20 +41,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const [isLoading, setIsLoading] = createSignal(true)
   const [error, setError] = createSignal<Error | null>(null)
 
-  // Safety timeout: if onAuthStateChanged hasn't fired within 8 seconds
-  // (e.g. IndexedDB hangs silently in WKWebView — firebase-js-sdk#5798),
-  // treat as signed out so the login screen is shown instead of hanging forever.
-  const timeoutId = setTimeout(() => {
-    if (isLoading()) {
-      console.warn("[Auth] onAuthStateChanged timeout after 8s — treating as signed out")
-      setIsLoading(false)
-    }
-  }, 8000)
-
   // Subscribe to auth state changes
   const unsubscribe = auth.onAuthStateChanged(
     (firebaseUser) => {
-      clearTimeout(timeoutId)
       setUser(firebaseUser)
       setIsLoading(false)
       if (firebaseUser) {
@@ -66,16 +55,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
       }
     },
     (err) => {
-      clearTimeout(timeoutId)
       setError(err as Error)
       setIsLoading(false)
     }
   )
 
-  onCleanup(() => {
-    clearTimeout(timeoutId)
-    unsubscribe()
-  })
+  onCleanup(() => unsubscribe())
 
   const signOut = async () => {
     await auth.signOut()
