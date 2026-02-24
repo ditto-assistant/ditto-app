@@ -1,5 +1,22 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { AlertCircle, Check, CreditCard, Edit3, LogOut, X } from "lucide-solid"
+import { FirebaseError } from "firebase/app"
+import {
+  GithubAuthProvider,
+  GoogleAuthProvider,
+  linkWithPopup,
+  unlink,
+} from "firebase/auth"
+import {
+  AlertCircle,
+  Check,
+  CreditCard,
+  Edit3,
+  Link,
+  LogOut,
+  Mail,
+  Unlink,
+  X,
+} from "lucide-solid"
 import {
   Component,
   createMemo,
@@ -32,6 +49,7 @@ import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
+import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { cn } from "@/lib/utils"
@@ -128,7 +146,174 @@ const NameEditForm: Component<{
   )
 }
 
+const LinkedAccountsCard: Component = () => {
+  const { user } = useAuth()
+  const [linkingProvider, setLinkingProvider] = createSignal<string | null>(
+    null
+  )
+  // Firebase mutates the User object in place when providers are linked/unlinked,
+  // but doesn't fire onAuthStateChanged, so the user() signal reference stays the same.
+  // Bump this counter after each operation to force SolidJS to re-evaluate derived signals.
+  const [providerVersion, setProviderVersion] = createSignal(0)
+
+  const linkedProviderIds = () => {
+    providerVersion() // subscribe to version changes
+    return user()?.providerData.map((p) => p.providerId) ?? []
+  }
+
+  const isLinked = (providerId: string) =>
+    linkedProviderIds().includes(providerId)
+
+  // Email/password is always shown separately and counts toward the minimum
+  const hasPasswordProvider = () => isLinked("password")
+
+  // Total linked providers (including password)
+  const totalLinkedProviders = () => linkedProviderIds().length
+
+  const handleLink = async (
+    providerId: string,
+    providerFactory: () => GoogleAuthProvider | GithubAuthProvider
+  ) => {
+    const currentUser = user()
+    if (!currentUser) return
+
+    setLinkingProvider(providerId)
+    try {
+      await linkWithPopup(currentUser, providerFactory())
+      setProviderVersion((v) => v + 1)
+      toast.success("Account linked successfully!")
+    } catch (error) {
+      if (
+        error instanceof FirebaseError &&
+        error.code === "auth/provider-already-linked"
+      ) {
+        toast.info("This provider is already linked to your account.")
+        return
+      }
+      console.error("Error linking provider:", error)
+      toast.error("Failed to link account. Please try again.")
+    } finally {
+      setLinkingProvider(null)
+    }
+  }
+
+  const handleUnlink = async (providerId: string) => {
+    const currentUser = user()
+    if (!currentUser) return
+
+    if (totalLinkedProviders() <= 1) {
+      toast.error("You must have at least one sign-in method linked.")
+      return
+    }
+
+    try {
+      await unlink(currentUser, providerId)
+      setProviderVersion((v) => v + 1)
+      toast.success("Account unlinked successfully!")
+    } catch (error) {
+      console.error("Error unlinking provider:", error)
+      toast.error("Failed to unlink account. Please try again.")
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Linked Accounts</CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-3">
+        {/* Email/password provider */}
+        <Show when={hasPasswordProvider()}>
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <Mail class="h-5 w-5 text-muted-foreground" />
+              <div>
+                <div class="text-sm font-medium">Email & Password</div>
+                <div class="text-xs text-muted-foreground">{user()?.email}</div>
+              </div>
+            </div>
+            <Badge variant="secondary" class="text-xs">
+              Linked
+            </Badge>
+          </div>
+        </Show>
+
+        {/* OAuth providers */}
+        <For each={AUTH_PROVIDERS}>
+          {(provider) => {
+            const Icon = provider.icon
+            return (
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <Icon class="h-5 w-5" />
+                  <div>
+                    <div class="text-sm font-medium">{provider.name}</div>
+                    <Show when={isLinked(provider.id)}>
+                      <div class="text-xs text-muted-foreground">
+                        {user()?.providerData.find(
+                          (p) => p.providerId === provider.id
+                        )?.email || "Connected"}
+                      </div>
+                    </Show>
+                  </div>
+                </div>
+                <Show
+                  when={isLinked(provider.id)}
+                  fallback={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={linkingProvider() !== null}
+                      onClick={() => handleLink(provider.id, provider.provider)}
+                    >
+                      <Link class="h-3 w-3 mr-1" />
+                      {linkingProvider() === provider.id
+                        ? "Linking..."
+                        : "Link"}
+                    </Button>
+                  }
+                >
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={totalLinkedProviders() <= 1}
+                    onClick={() => handleUnlink(provider.id)}
+                    title={
+                      totalLinkedProviders() <= 1
+                        ? "Cannot unlink your only sign-in method"
+                        : `Unlink ${provider.name}`
+                    }
+                  >
+                    <Unlink class="h-3 w-3 mr-1" />
+                    Unlink
+                  </Button>
+                </Show>
+              </div>
+            )
+          }}
+        </For>
+      </CardContent>
+    </Card>
+  )
+}
+
 const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
+
+// Supported auth providers for account linking
+const AUTH_PROVIDERS = [
+  {
+    id: "google.com",
+    name: "Google",
+    icon: SiGoogle,
+    provider: () => new GoogleAuthProvider(),
+  },
+  {
+    id: "github.com",
+    name: "GitHub",
+    icon: SiGithub,
+    provider: () => new GithubAuthProvider(),
+  },
+] as const
 
 const SubscriptionTabContent: Component = () => {
   // Don't destructure solid-query results - access properties directly to maintain reactivity
@@ -289,6 +474,9 @@ const SubscriptionTabContent: Component = () => {
                   </div>
                 </CardContent>
               </Card>
+
+              {/* Linked Accounts Section */}
+              <LinkedAccountsCard />
 
               {/* Display Section */}
               <Card>

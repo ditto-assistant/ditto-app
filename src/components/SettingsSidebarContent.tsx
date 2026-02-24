@@ -1,3 +1,10 @@
+import { FirebaseError } from "firebase/app"
+import {
+  GithubAuthProvider,
+  GoogleAuthProvider,
+  linkWithPopup,
+  unlink,
+} from "firebase/auth"
 import {
   Briefcase,
   ChevronDown,
@@ -5,6 +12,7 @@ import {
   Crown,
   ExternalLink,
   KeyRound,
+  Link,
   LogOut,
   Server,
   MemoryStick,
@@ -13,9 +21,11 @@ import {
   Settings,
   Sparkles,
   Sun,
+  Unlink,
   Zap,
 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
+import { toast } from "sonner-solid"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
 import { useTheme } from "@/components/theme-provider"
@@ -30,6 +40,7 @@ import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { track } from "@/lib/analytics"
+import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -37,6 +48,21 @@ import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
 const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
+
+const SIDEBAR_AUTH_PROVIDERS = [
+  {
+    id: "google.com",
+    name: "Google",
+    icon: SiGoogle,
+    provider: () => new GoogleAuthProvider(),
+  },
+  {
+    id: "github.com",
+    name: "GitHub",
+    icon: SiGithub,
+    provider: () => new GithubAuthProvider(),
+  },
+] as const
 
 /**
  * Settings sidebar content optimized for narrow sidebar layout.
@@ -55,8 +81,15 @@ const SettingsSidebarContent: Component = () => {
 
   // Collapsible section states
   const [displayOpen, setDisplayOpen] = createSignal(false)
+  const [linkedAccountsOpen, setLinkedAccountsOpen] = createSignal(false)
   const [memoryOpen, setMemoryOpen] = createSignal(false)
   const [mcpOpen, setMcpOpen] = createSignal(false)
+  const [linkingProvider, setLinkingProvider] = createSignal<string | null>(
+    null
+  )
+  // Firebase mutates User in place on link/unlink but doesn't fire onAuthStateChanged.
+  // Bump this to force SolidJS to re-evaluate derived provider signals.
+  const [providerVersion, setProviderVersion] = createSignal(0)
 
   const handleLogout = () => {
     const hasSeenTOS = localStorage.getItem("hasSeenTOS")
@@ -206,6 +239,135 @@ const SettingsSidebarContent: Component = () => {
             <div class="text-sm font-medium">Artifacts</div>
           </div>
         </button>
+
+        {/* Linked Accounts Section - Collapsible */}
+        <div class="border-b border-border">
+          <button
+            class="w-full p-4 hover:bg-muted/50 transition-colors text-left flex items-center justify-between"
+            onClick={() => {
+              triggerHaptic(HapticPattern.Light)
+              withScrollPreservation(() =>
+                setLinkedAccountsOpen(!linkedAccountsOpen())
+              )
+            }}
+          >
+            <div class="flex items-center gap-3">
+              <div class="h-8 w-8 rounded-full bg-emerald-500/10 flex items-center justify-center">
+                <Link class="h-4 w-4 text-emerald-500" />
+              </div>
+              <div class="text-sm font-medium">Linked Accounts</div>
+            </div>
+            <ChevronDown
+              class={cn(
+                "h-4 w-4 text-muted-foreground transition-transform",
+                linkedAccountsOpen() && "rotate-180"
+              )}
+            />
+          </button>
+          <Show when={linkedAccountsOpen()}>
+            <div class="px-4 pb-4 space-y-3">
+              <For each={SIDEBAR_AUTH_PROVIDERS}>
+                {(authProvider) => {
+                  const Icon = authProvider.icon
+                  const linked = () => {
+                    providerVersion() // subscribe to version changes
+                    return (
+                      user()
+                        ?.providerData.map((p) => p.providerId)
+                        .includes(authProvider.id) ?? false
+                    )
+                  }
+                  const totalLinked = () => {
+                    providerVersion()
+                    return user()?.providerData.length ?? 0
+                  }
+
+                  const handleLink = async () => {
+                    const currentUser = user()
+                    if (!currentUser) return
+                    setLinkingProvider(authProvider.id)
+                    try {
+                      await linkWithPopup(currentUser, authProvider.provider())
+                      setProviderVersion((v) => v + 1)
+                      toast.success(`${authProvider.name} linked!`)
+                    } catch (error) {
+                      if (
+                        error instanceof FirebaseError &&
+                        error.code === "auth/provider-already-linked"
+                      ) {
+                        toast.info("Already linked.")
+                        return
+                      }
+                      console.error("Error linking provider:", error)
+                      toast.error("Failed to link account.")
+                    } finally {
+                      setLinkingProvider(null)
+                    }
+                  }
+
+                  const handleUnlink = async () => {
+                    const currentUser = user()
+                    if (!currentUser) return
+                    if (totalLinked() <= 1) {
+                      toast.error("You must have at least one sign-in method.")
+                      return
+                    }
+                    try {
+                      await unlink(currentUser, authProvider.id)
+                      setProviderVersion((v) => v + 1)
+                      toast.success(`${authProvider.name} unlinked!`)
+                    } catch (error) {
+                      console.error("Error unlinking provider:", error)
+                      toast.error("Failed to unlink account.")
+                    }
+                  }
+
+                  return (
+                    <div class="flex items-center justify-between">
+                      <div class="flex items-center gap-2">
+                        <Icon class="h-4 w-4" />
+                        <span class="text-sm">{authProvider.name}</span>
+                      </div>
+                      <Show
+                        when={linked()}
+                        fallback={
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            class="h-6 px-2 text-xs"
+                            disabled={linkingProvider() !== null}
+                            onClick={handleLink}
+                          >
+                            <Link class="h-3 w-3 mr-1" />
+                            {linkingProvider() === authProvider.id
+                              ? "..."
+                              : "Link"}
+                          </Button>
+                        }
+                      >
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="h-6 px-2 text-xs"
+                          disabled={totalLinked() <= 1}
+                          onClick={handleUnlink}
+                          title={
+                            totalLinked() <= 1
+                              ? "Cannot unlink your only sign-in method"
+                              : `Unlink ${authProvider.name}`
+                          }
+                        >
+                          <Unlink class="h-3 w-3 mr-1" />
+                          Unlink
+                        </Button>
+                      </Show>
+                    </div>
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
+        </div>
 
         {/* Display Section - Collapsible */}
         <div class="border-b border-border">
