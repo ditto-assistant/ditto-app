@@ -47,5 +47,15 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<!-- REVERSED_CLIENT_ID from GoogleService-Info.plist — required for Google Sign-In redirect -->
+				<string>com.googleusercontent.apps.22790208601-2qhdek0f32k3qvac0casecrcme11tlk9</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
