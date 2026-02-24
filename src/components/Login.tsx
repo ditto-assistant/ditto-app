@@ -2,9 +2,12 @@ import { useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
   type AuthProvider,
+  type OAuthCredential,
   createUserWithEmailAndPassword,
   GithubAuthProvider,
   GoogleAuthProvider,
+  linkWithCredential,
+  OAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -80,6 +83,9 @@ const Login = () => {
   const [isPasswordReset, setIsPasswordReset] = createSignal(false)
   const [resetEmailSent, setResetEmailSent] = createSignal(false)
   const [resendingVerification, setResendingVerification] = createSignal(false)
+  const [pendingCred, setPendingCred] = createSignal<OAuthCredential | null>(
+    null
+  )
   const [searchParams] = useSearchParams<{ redirect?: string }>()
   // SolidJS router: searchParams is a reactive object, access properties directly
   const redirectTo = (): string => searchParams.redirect ?? "/"
@@ -140,6 +146,24 @@ const Login = () => {
       const result = await signInWithPopup(auth, provider)
       const user = result.user
 
+      // If there's a pending credential from a previous linking error,
+      // link the new provider to this account now.
+      const cred = pendingCred()
+      if (cred) {
+        try {
+          await linkWithCredential(user, cred)
+        } catch (linkError) {
+          // auth/provider-already-linked means it's already linked, safe to ignore
+          if (
+            !(linkError instanceof FirebaseError) ||
+            linkError.code !== "auth/provider-already-linked"
+          ) {
+            console.error("Error linking credential:", linkError)
+          }
+        }
+        setPendingCred(null)
+      }
+
       // Check if this is the first time signing in
       const userResult = await getUser()
       const isNewUser = userResult.err || !userResult.ok
@@ -175,6 +199,23 @@ const Login = () => {
       track("login", { method })
       navigate(redirectTo())
     } catch (error) {
+      // Handle account-exists-with-different-credential:
+      // User tried to sign in with Provider B but already has an account
+      // under Provider A with the same email. Save the pending credential
+      // so it can be linked after they sign in with their existing provider.
+      if (
+        error instanceof FirebaseError &&
+        error.code === "auth/account-exists-with-different-credential"
+      ) {
+        const credential = OAuthProvider.credentialFromError(error)
+        if (credential) {
+          setPendingCred(credential)
+          toast.error(
+            "An account with this email already exists. Please sign in with your original method to link your accounts."
+          )
+          return
+        }
+      }
       console.error(`Error signing in with ${method}:`, error)
       track("login_failed", { method })
       toast.error(`Error signing in with ${method}. Please try again.`)
