@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { HapticPattern, VibrationPatterns, triggerHaptic } from "./haptics"
+import { HapticPattern, triggerHaptic, VibrationPatterns } from "./haptics"
 
 // ============================================================================
 // Tests for haptics.ts
