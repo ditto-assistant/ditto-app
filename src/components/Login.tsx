@@ -1,7 +1,9 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
+  type AuthProvider,
   createUserWithEmailAndPassword,
+  GithubAuthProvider,
   GoogleAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -18,7 +20,7 @@ import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
-import { SiGoogle } from "@/lib/brand-icons"
+import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
 
 const VERIFICATION_MESSAGES = {
@@ -70,7 +72,7 @@ const Login = () => {
   const [firstName, setFirstName] = createSignal("")
   const [lastName, setLastName] = createSignal("")
   const [isCreatingAccount, setIsCreatingAccount] = createSignal(false)
-  const [isNewGoogleUser, setIsNewGoogleUser] = createSignal(false)
+  const [isNewSocialUser, setIsNewSocialUser] = createSignal(false)
   const [showPassword, setShowPassword] = createSignal(false)
   const [verificationMessage, setVerificationMessage] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
@@ -133,13 +135,12 @@ const Login = () => {
     }
   }
 
-  const handleGoogleSignIn = async () => {
-    const provider = new GoogleAuthProvider()
+  const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
     try {
       const result = await signInWithPopup(auth, provider)
       const user = result.user
 
-      // Check if this is the first time signing in with Google
+      // Check if this is the first time signing in
       const userResult = await getUser()
       const isNewUser = userResult.err || !userResult.ok
 
@@ -147,14 +148,11 @@ const Login = () => {
         localStorage.removeItem("hasSeenTOS")
       }
 
-      // Save user information to Firestore if necessary
       const userID = user.uid
       const email = user.email
 
-      // Save user info to local storage
       localStorage.setItem("userID", user.uid)
 
-      // Save user to backend
       if (email) {
         const createUserResult = await createUser({
           userID: userID,
@@ -164,26 +162,30 @@ const Login = () => {
         })
         if (createUserResult.err) {
           console.error("Error saving user to backend:", createUserResult.err)
-          // Continue with the flow even if backend save fails
         }
       }
 
-      // If it's a new user, show TOS before proceeding
       if (isNewUser) {
-        track("signup_completed", { method: "google" })
-        setIsNewGoogleUser(true)
+        track("signup_completed", { method })
+        setIsNewSocialUser(true)
         setShowTOS(true)
         return
       }
 
-      track("login", { method: "google" })
+      track("login", { method })
       navigate(redirectTo())
     } catch (error) {
-      console.error("Error signing in with Google:", error)
-      track("login_failed", { method: "google" })
-      toast.error("Error signing in with Google. Please try again.")
+      console.error(`Error signing in with ${method}:`, error)
+      track("login_failed", { method })
+      toast.error(`Error signing in with ${method}. Please try again.`)
     }
   }
+
+  const handleGoogleSignIn = () =>
+    handleSocialSignIn(new GoogleAuthProvider(), "google")
+
+  const handleGithubSignIn = () =>
+    handleSocialSignIn(new GithubAuthProvider(), "github")
 
   const handleResendVerification = async () => {
     if (!auth.currentUser) {
@@ -531,13 +533,22 @@ const Login = () => {
           </Show>
 
           <Show when={!isCreatingAccount() && !isPasswordReset()}>
-            <Button
-              variant="outline"
-              class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
-              onClick={handleGoogleSignIn}
-            >
-              <SiGoogle class="mr-3 h-5 w-5" /> Continue with Google
-            </Button>
+            <div class="flex flex-col gap-3">
+              <Button
+                variant="outline"
+                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
+                onClick={handleGoogleSignIn}
+              >
+                <SiGoogle class="mr-3 h-5 w-5" /> Continue with Google
+              </Button>
+              <Button
+                variant="outline"
+                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
+                onClick={handleGithubSignIn}
+              >
+                <SiGithub class="mr-3 h-5 w-5" /> Continue with GitHub
+              </Button>
+            </div>
           </Show>
 
           <Show when={!isPasswordReset()}>
@@ -607,11 +618,11 @@ const Login = () => {
           setShowTOS(open)
           if (!open) {
             setIsViewingTOS(false)
-            setIsNewGoogleUser(false)
+            setIsNewSocialUser(false)
           }
         }}
         isNewAccount={
-          !isViewingTOS() && (isCreatingAccount() || isNewGoogleUser())
+          !isViewingTOS() && (isCreatingAccount() || isNewSocialUser())
         }
         onAccept={handleSignUp}
       />
