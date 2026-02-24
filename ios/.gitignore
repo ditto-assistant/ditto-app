@@ -11,3 +11,6 @@ capacitor-cordova-ios-plugins
 # Generated Config files
 App/App/capacitor.config.json
 App/App/config.xml
+
+# SwiftPM workspace state (Xcode-managed, not user config)
+App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/configuration
