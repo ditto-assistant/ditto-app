@@ -34,6 +34,8 @@
     "cap:open:android": "cap open android",
     "cap:run:ios": "cap run ios",
     "cap:run:android": "cap run android",
+    "cap:run:ios:fresh": "vite build && cap sync && cap run ios",
+    "cap:run:android:fresh": "vite build && cap sync && cap run android",
     "cap:build": "vite build && cap sync"
   },
   "dependencies": {
