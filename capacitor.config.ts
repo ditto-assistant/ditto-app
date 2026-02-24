@@ -22,7 +22,10 @@ const config: CapacitorConfig = {
       enabled: true,
     },
     FirebaseAuthentication: {
-      skipNativeAuth: false,
+      // skipNativeAuth: true means the plugin only acquires native credentials
+      // (e.g. Google ID token) and returns them — the web Firebase SDK stays
+      // in charge of session state, so onAuthStateChanged fires normally.
+      skipNativeAuth: true,
       providers: ["google.com", "github.com"],
     },
   },
