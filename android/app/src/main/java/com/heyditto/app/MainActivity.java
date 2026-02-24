@@ -1,4 +1,4 @@
-package com.dittoassistant.app;
+package com.heyditto.app;
 
 import com.getcapacitor.BridgeActivity;
 

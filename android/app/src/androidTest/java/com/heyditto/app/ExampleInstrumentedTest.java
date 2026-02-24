@@ -1,4 +1,4 @@
-package com.dittoassistant.app;
+package com.heyditto.app;
 
 import static org.junit.Assert.*;
 
@@ -21,6 +21,6 @@ public class ExampleInstrumentedTest {
         // Context of the app under test.
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
-        assertEquals("com.dittoassistant.app", appContext.getPackageName());
+        assertEquals("com.heyditto.app", appContext.getPackageName());
     }
 }
