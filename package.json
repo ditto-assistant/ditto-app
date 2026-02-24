@@ -34,9 +34,9 @@
     "cap:open:android": "cap open android",
     "cap:run:ios": "cap run ios",
     "cap:run:android": "cap run android",
-    "cap:run:ios:fresh": "vite build && cap sync && cap run ios",
-    "cap:run:android:fresh": "vite build && cap sync && cap run android",
-    "cap:build": "vite build && cap sync"
+    "cap:run:ios:fresh": "vite build --mode capacitor && cap sync && cap run ios",
+    "cap:run:android:fresh": "vite build --mode capacitor && cap sync && cap run android",
+    "cap:build": "vite build --mode capacitor && cap sync"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.1.0",
