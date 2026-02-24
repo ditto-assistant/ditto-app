@@ -210,8 +210,12 @@ const Login = () => {
         const credential = OAuthProvider.credentialFromError(error)
         if (credential) {
           setPendingCred(credential)
+          const conflictEmail =
+            (error.customData?.email as string | undefined) ?? ""
           toast.error(
-            "An account with this email already exists. Please sign in with your original method to link your accounts."
+            conflictEmail
+              ? `An account with ${conflictEmail} already exists. Please sign in with your original method to link your accounts.`
+              : "An account with this email already exists. Please sign in with your original method to link your accounts."
           )
           return
         }
