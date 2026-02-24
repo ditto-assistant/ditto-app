@@ -113,8 +113,6 @@ const Login = () => {
         return
       }
 
-      // Store user ID for session
-      localStorage.setItem("userID", user.uid)
       track("login", { method: "email" })
       // The navigation will be handled by the createEffect hook
     } catch (error) {
@@ -174,8 +172,6 @@ const Login = () => {
 
       const userID = user.uid
       const email = user.email
-
-      localStorage.setItem("userID", user.uid)
 
       if (email) {
         const createUserResult = await createUser({
