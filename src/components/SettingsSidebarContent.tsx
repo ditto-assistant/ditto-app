@@ -87,6 +87,9 @@ const SettingsSidebarContent: Component = () => {
   const [linkingProvider, setLinkingProvider] = createSignal<string | null>(
     null
   )
+  // Firebase mutates User in place on link/unlink but doesn't fire onAuthStateChanged.
+  // Bump this to force SolidJS to re-evaluate derived provider signals.
+  const [providerVersion, setProviderVersion] = createSignal(0)
 
   const handleLogout = () => {
     const hasSeenTOS = localStorage.getItem("hasSeenTOS")
@@ -266,11 +269,18 @@ const SettingsSidebarContent: Component = () => {
               <For each={SIDEBAR_AUTH_PROVIDERS}>
                 {(authProvider) => {
                   const Icon = authProvider.icon
-                  const linked = () =>
-                    user()
-                      ?.providerData.map((p) => p.providerId)
-                      .includes(authProvider.id) ?? false
-                  const totalLinked = () => user()?.providerData.length ?? 0
+                  const linked = () => {
+                    providerVersion() // subscribe to version changes
+                    return (
+                      user()
+                        ?.providerData.map((p) => p.providerId)
+                        .includes(authProvider.id) ?? false
+                    )
+                  }
+                  const totalLinked = () => {
+                    providerVersion()
+                    return user()?.providerData.length ?? 0
+                  }
 
                   const handleLink = async () => {
                     const currentUser = user()
@@ -278,6 +288,7 @@ const SettingsSidebarContent: Component = () => {
                     setLinkingProvider(authProvider.id)
                     try {
                       await linkWithPopup(currentUser, authProvider.provider())
+                      setProviderVersion((v) => v + 1)
                       toast.success(`${authProvider.name} linked!`)
                     } catch (error) {
                       if (
@@ -303,6 +314,7 @@ const SettingsSidebarContent: Component = () => {
                     }
                     try {
                       await unlink(currentUser, authProvider.id)
+                      setProviderVersion((v) => v + 1)
                       toast.success(`${authProvider.name} unlinked!`)
                     } catch (error) {
                       console.error("Error unlinking provider:", error)

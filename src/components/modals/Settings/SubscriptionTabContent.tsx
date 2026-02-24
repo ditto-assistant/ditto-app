@@ -151,9 +151,15 @@ const LinkedAccountsCard: Component = () => {
   const [linkingProvider, setLinkingProvider] = createSignal<string | null>(
     null
   )
+  // Firebase mutates the User object in place when providers are linked/unlinked,
+  // but doesn't fire onAuthStateChanged, so the user() signal reference stays the same.
+  // Bump this counter after each operation to force SolidJS to re-evaluate derived signals.
+  const [providerVersion, setProviderVersion] = createSignal(0)
 
-  const linkedProviderIds = () =>
-    user()?.providerData.map((p) => p.providerId) ?? []
+  const linkedProviderIds = () => {
+    providerVersion() // subscribe to version changes
+    return user()?.providerData.map((p) => p.providerId) ?? []
+  }
 
   const isLinked = (providerId: string) =>
     linkedProviderIds().includes(providerId)
@@ -174,6 +180,7 @@ const LinkedAccountsCard: Component = () => {
     setLinkingProvider(providerId)
     try {
       await linkWithPopup(currentUser, providerFactory())
+      setProviderVersion((v) => v + 1)
       toast.success("Account linked successfully!")
     } catch (error) {
       if (
@@ -201,6 +208,7 @@ const LinkedAccountsCard: Component = () => {
 
     try {
       await unlink(currentUser, providerId)
+      setProviderVersion((v) => v + 1)
       toast.success("Account unlinked successfully!")
     } catch (error) {
       console.error("Error unlinking provider:", error)
