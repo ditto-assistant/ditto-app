@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from "@capacitor/cli"
 
 const config: CapacitorConfig = {
-  appId: "com.heyditto.app",
+  appId: "ai.heyditto.assistant",
   appName: "Ditto",
   webDir: "build",
   server: {

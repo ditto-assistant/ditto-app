@@ -1,4 +1,4 @@
-package com.heyditto.app;
+package ai.heyditto.assistant;
 
 import static org.junit.Assert.*;
 
