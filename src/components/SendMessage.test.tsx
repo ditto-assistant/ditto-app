@@ -285,15 +285,14 @@ vi.mock("@/components/modals/ModelSwitchModal", () => ({
   ),
 }))
 
-vi.mock("@/components/modals/VoiceInputModal", () => ({
+vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
-    isOpen: boolean
-    onClose: () => void
-    onRecordingComplete: (file: File) => void
+    onAttachAudio: (file: File) => void
+    onTranscribe: (text: string) => void
+    onCancel: () => void
   }) => (
     <div
-      data-testid="voice-input-modal"
-      data-open={props.isOpen}
+      data-testid="inline-voice-recorder"
       onClick={() => {
         const audioFile = new File(["audio"], "recording.wav", {
           type: "audio/wav",
@@ -302,7 +301,7 @@ vi.mock("@/components/modals/VoiceInputModal", () => ({
           value: 1024,
           writable: false,
         })
-        props.onRecordingComplete(audioFile)
+        props.onAttachAudio(audioFile)
       }}
     />
   ),
@@ -677,9 +676,9 @@ describe("SendMessage", () => {
 
     it("adds audio file on voice recording complete", () => {
       renderSendMessage()
-      // The mock VoiceInputModal triggers onRecordingComplete on click
-      const voiceModal = screen.getByTestId("voice-input-modal")
-      fireEvent.click(voiceModal)
+      // The mock InlineVoiceRecorder triggers onAttachAudio on click
+      const voiceRecorder = screen.getByTestId("inline-voice-recorder")
+      fireEvent.click(voiceRecorder)
 
       // Should track the recording
       expect(mockTrack).toHaveBeenCalledWith("compose", {
