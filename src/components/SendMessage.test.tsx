@@ -676,6 +676,9 @@ describe("SendMessage", () => {
 
     it("adds audio file on voice recording complete", () => {
       renderSendMessage()
+      // Click mic button to enter recording mode, which shows the InlineVoiceRecorder
+      const voiceBtn = screen.getByLabelText("Voice input")
+      fireEvent.click(voiceBtn)
       // The mock InlineVoiceRecorder triggers onAttachAudio on click
       const voiceRecorder = screen.getByTestId("inline-voice-recorder")
       fireEvent.click(voiceRecorder)

@@ -198,7 +198,7 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
 
     setPhase({ state: "idle" })
     cleanupRecording()
-    return result.ok.text
+    return result.ok?.text ?? null
   }
 
   onCleanup(() => {
