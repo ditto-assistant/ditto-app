@@ -249,9 +249,11 @@ const Login = () => {
     if (Capacitor.isNativePlatform()) {
       try {
         const result = await FirebaseAuthentication.signInWithGithub()
-        const credential = GithubAuthProvider.credential(
-          result.credential?.accessToken
-        )
+        const accessToken = result.credential?.accessToken
+        if (!accessToken) {
+          throw new Error("GitHub sign-in failed: no access token received")
+        }
+        const credential = GithubAuthProvider.credential(accessToken)
         const { user } = await signInWithCredential(auth, credential)
         await handlePostSocialSignIn(user, "github")
       } catch (error) {
