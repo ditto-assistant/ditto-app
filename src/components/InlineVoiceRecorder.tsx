@@ -1,5 +1,5 @@
 import { FileAudio, Loader2, Square, Type, X } from "lucide-solid"
-import { createEffect, createMemo, For, Match, on, Switch } from "solid-js"
+import { createMemo, For, Match, onMount, Switch } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -21,18 +21,11 @@ interface InlineVoiceRecorderProps {
 export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
   const recorder = useVoiceRecorder()
 
-  // Auto-start recording when mounted
-  createEffect(
-    on(
-      () => recorder.phase().state,
-      (state) => {
-        if (state === "idle" && !recorder.error()) {
-          track("compose", { action: "record_start", context: "voice" })
-          recorder.startRecording()
-        }
-      }
-    )
-  )
+  // Auto-start recording once when mounted
+  onMount(() => {
+    track("compose", { action: "record_start", context: "voice" })
+    recorder.startRecording()
+  })
 
   const bars = createMemo(() => {
     const data = recorder.frequencyData()
