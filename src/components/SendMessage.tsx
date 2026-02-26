@@ -830,17 +830,17 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleVoiceAttachAudio = (audioFile: File) => {
+    setIsVoiceRecording(false)
     if (!validateFileSizeCallback(audioFile)) return
     track("compose", { action: "attach", context: "voice_recording" })
     setAudios((prev) => [...prev, audioFile])
     toast.success("Voice recording added")
-    setIsVoiceRecording(false)
   }
 
   const handleVoiceTranscribe = (text: string) => {
+    setIsVoiceRecording(false)
     track("compose", { action: "transcribe", context: "voice_recording" })
     appendToMessage(text)
-    setIsVoiceRecording(false)
   }
 
   const handleExpandClick = (e: MouseEvent) => {
