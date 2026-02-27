@@ -869,10 +869,19 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
-  // Auto-focus textarea on mount (desktop only - mobile would show keyboard)
+  // Auto-focus textarea on mount and when app returns to foreground (desktop only)
   onMount(() => {
     if (!isMobile && textAreaRef) {
       textAreaRef.focus()
+      const onVisible = () => {
+        if (document.visibilityState === "visible") {
+          textAreaRef.focus()
+        }
+      }
+      document.addEventListener("visibilitychange", onVisible)
+      onCleanup(() =>
+        document.removeEventListener("visibilitychange", onVisible)
+      )
     }
   })
 
