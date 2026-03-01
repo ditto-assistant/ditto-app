@@ -936,9 +936,7 @@ describe("SendMessage", () => {
       })
 
       expect(mockSetMessage).toHaveBeenCalledWith("retry me")
-      expect(toast.info).toHaveBeenCalledWith(
-        "Your message text has been restored."
-      )
+      expect(toast.info).not.toHaveBeenCalled()
     })
 
     it("handles cancellation error without showing toast", async () => {

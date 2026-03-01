@@ -554,12 +554,7 @@ export default function SendMessage(props: SendMessageProps) {
         toast.error(errorMessage)
 
         // Rollback optimistic message and restore the user's input
-        const restoreResult = restoreInputAfterError()
-        if (restoreResult === "full") {
-          toast.info("Your message has been restored.")
-        } else if (restoreResult === "text") {
-          toast.info("Your message text has been restored.")
-        }
+        restoreInputAfterError()
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
