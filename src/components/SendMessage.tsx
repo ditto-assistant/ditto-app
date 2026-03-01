@@ -869,20 +869,49 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
-  // Auto-focus textarea on mount and when app returns to foreground (desktop only)
+  // Auto-focus textarea on desktop for mount, reload, BFCache restore, and tab/app foregrounding.
   onMount(() => {
-    if (!isMobile && textAreaRef) {
-      textAreaRef.focus()
-      const onVisible = () => {
-        if (document.visibilityState === "visible") {
-          textAreaRef.focus()
-        }
-      }
-      document.addEventListener("visibilitychange", onVisible)
-      onCleanup(() =>
-        document.removeEventListener("visibilitychange", onVisible)
-      )
+    if (isMobile || !textAreaRef) return
+
+    const pendingTimeouts = new Set<number>()
+
+    const focusTextarea = () => {
+      if (!textAreaRef || isUploading() || showSalesPitch()) return
+      if (document.visibilityState === "hidden") return
+      textAreaRef.focus({ preventScroll: true })
     }
+
+    const scheduleFocus = () => {
+      requestAnimationFrame(focusTextarea)
+      for (const delay of [0, 120, 320]) {
+        const timeoutId = window.setTimeout(() => {
+          pendingTimeouts.delete(timeoutId)
+          focusTextarea()
+        }, delay)
+        pendingTimeouts.add(timeoutId)
+      }
+    }
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        scheduleFocus()
+      }
+    }
+
+    scheduleFocus()
+    document.addEventListener("visibilitychange", onVisible)
+    window.addEventListener("focus", scheduleFocus)
+    window.addEventListener("pageshow", scheduleFocus)
+
+    onCleanup(() => {
+      document.removeEventListener("visibilitychange", onVisible)
+      window.removeEventListener("focus", scheduleFocus)
+      window.removeEventListener("pageshow", scheduleFocus)
+      for (const timeoutId of pendingTimeouts) {
+        window.clearTimeout(timeoutId)
+      }
+      pendingTimeouts.clear()
+    })
   })
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
