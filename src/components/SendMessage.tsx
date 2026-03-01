@@ -488,7 +488,13 @@ export default function SendMessage(props: SendMessageProps) {
         track("payment_required", { context: "send_message" })
         toast.error("Please upgrade to a paid plan to continue")
         setPaymentError(true)
-        rollbackOptimisticMessage() // Remove pending message and clear streaming state
+        const restoredData = rollbackOptimisticMessage()
+        if (restoredData) {
+          setMessage(restoredData.messageText)
+          setImages(restoredData.images)
+          setDocuments(restoredData.documents)
+          setAudios(restoredData.audios)
+        }
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
@@ -534,18 +540,15 @@ export default function SendMessage(props: SendMessageProps) {
 
         toast.error(errorMessage)
 
-        // Clear attachment state on upload error to prevent corrupted state
-        // This allows users to retry without needing to restart the app
-        setImages([])
-        setDocuments([])
-        setAudios([])
-        // Clean up blob URLs
-        blobUrlsRef.forEach((url) => {
-          URL.revokeObjectURL(url)
-        })
-        blobUrlsRef.clear()
-        // Reset waiting state on error (but not on cancellation)
-        rollbackOptimisticMessage() // Remove pending message and clear streaming state
+        // Rollback optimistic message and restore the user's input
+        const restoredData = rollbackOptimisticMessage()
+        if (restoredData) {
+          setMessage(restoredData.messageText)
+          setImages(restoredData.images)
+          setDocuments(restoredData.documents)
+          setAudios(restoredData.audios)
+          toast.info("Your message has been restored.")
+        }
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
