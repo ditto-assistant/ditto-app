@@ -799,6 +799,9 @@ describe("SendMessage", () => {
       expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
         action: "created",
       })
+
+      // 7. Clears rollback data after successful completion
+      expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
     })
 
     it("sends default text when only attachments are provided", async () => {
@@ -915,6 +918,27 @@ describe("SendMessage", () => {
           "Network connection lost. Please check your internet."
         )
       })
+    })
+
+    it("restores message text when rollback data is unavailable", async () => {
+      mockMessage[1]("retry me")
+      mockRollbackOptimisticMessage.mockReturnValue(null)
+      mockPrompt.mockRejectedValue(new Error("Failed to fetch"))
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          "Network connection lost. Please check your internet."
+        )
+      })
+
+      expect(mockSetMessage).toHaveBeenCalledWith("retry me")
+      expect(toast.info).toHaveBeenCalledWith(
+        "Your message text has been restored."
+      )
     })
 
     it("handles cancellation error without showing toast", async () => {
