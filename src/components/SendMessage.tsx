@@ -347,6 +347,24 @@ export default function SendMessage(props: SendMessageProps) {
     setIsLocalStreamActive(true)
     const messageText = message()
 
+    const restoreInputAfterError = (): "full" | "text" | "none" => {
+      const restoredData = rollbackOptimisticMessage()
+      if (restoredData) {
+        setMessage(restoredData.messageText)
+        setImages(restoredData.images)
+        setDocuments(restoredData.documents)
+        setAudios(restoredData.audios)
+        return "full"
+      }
+
+      if (messageText.trim().length > 0) {
+        setMessage(messageText)
+        return "text"
+      }
+
+      return "none"
+    }
+
     // Store rollback data IMMEDIATELY (before any async ops like upload)
     // This enables rollback even if user stops during upload phase
     setRollbackData({
@@ -480,6 +498,7 @@ export default function SendMessage(props: SendMessageProps) {
       // Immediately reset waiting state when prompt completes
       setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
+      setRollbackData(null)
 
       // Invalidate conversation count so frontend stays in sync
       dispatchMemoryUpdated({ action: "created" })
@@ -488,13 +507,7 @@ export default function SendMessage(props: SendMessageProps) {
         track("payment_required", { context: "send_message" })
         toast.error("Please upgrade to a paid plan to continue")
         setPaymentError(true)
-        const restoredData = rollbackOptimisticMessage()
-        if (restoredData) {
-          setMessage(restoredData.messageText)
-          setImages(restoredData.images)
-          setDocuments(restoredData.documents)
-          setAudios(restoredData.audios)
-        }
+        restoreInputAfterError()
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
@@ -541,13 +554,11 @@ export default function SendMessage(props: SendMessageProps) {
         toast.error(errorMessage)
 
         // Rollback optimistic message and restore the user's input
-        const restoredData = rollbackOptimisticMessage()
-        if (restoredData) {
-          setMessage(restoredData.messageText)
-          setImages(restoredData.images)
-          setDocuments(restoredData.documents)
-          setAudios(restoredData.audios)
+        const restoreResult = restoreInputAfterError()
+        if (restoreResult === "full") {
           toast.info("Your message has been restored.")
+        } else if (restoreResult === "text") {
+          toast.info("Your message text has been restored.")
         }
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
