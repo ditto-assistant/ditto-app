@@ -873,6 +873,8 @@ export default function SendMessage(props: SendMessageProps) {
   onMount(() => {
     if (isMobile || !textAreaRef) return
 
+    const pendingTimeouts = new Set<number>()
+
     const focusTextarea = () => {
       if (!textAreaRef || isUploading() || showSalesPitch()) return
       if (document.visibilityState === "hidden") return
@@ -881,6 +883,13 @@ export default function SendMessage(props: SendMessageProps) {
 
     const scheduleFocus = () => {
       requestAnimationFrame(focusTextarea)
+      for (const delay of [0, 120, 320]) {
+        const timeoutId = window.setTimeout(() => {
+          pendingTimeouts.delete(timeoutId)
+          focusTextarea()
+        }, delay)
+        pendingTimeouts.add(timeoutId)
+      }
     }
 
     const onVisible = () => {
@@ -898,6 +907,10 @@ export default function SendMessage(props: SendMessageProps) {
       document.removeEventListener("visibilitychange", onVisible)
       window.removeEventListener("focus", scheduleFocus)
       window.removeEventListener("pageshow", scheduleFocus)
+      for (const timeoutId of pendingTimeouts) {
+        window.clearTimeout(timeoutId)
+      }
+      pendingTimeouts.clear()
     })
   })
 
