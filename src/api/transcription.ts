@@ -16,7 +16,7 @@ export async function transcribeAudio(
     formData.append("audio", audioFile)
 
     const response = await fetchWithDittoHeaders(
-      (userID) => `/api/v2/users/${userID}/transcribe`,
+      (userID) => `/api/v4/users/${userID}/transcribe`,
       { method: "POST", body: formData }
     )
 
