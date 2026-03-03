@@ -3,22 +3,33 @@ import {
   BookmarkCheck,
   Check,
   Copy,
+  EllipsisVertical,
+  Loader2,
   MessageSquarePlus,
   Network,
   ThumbsDown,
   ThumbsUp,
   Trash,
+  Volume,
+  Volume2,
 } from "lucide-solid"
 import { Accessor, Component, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useBookmarkContext } from "@/contexts/BookmarkContext"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
+import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
-import ReadAloudButton from "../ReadAloudButton"
 import FeedbackCommentDialog from "./FeedbackCommentDialog"
 
 interface MessageActionsProps {
@@ -69,7 +80,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
       </div>,
       {
         duration: 5000,
-        // Don't show close button since we have action button
         dismissible: true,
       }
     )
@@ -89,6 +99,19 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const bookmarks = useBookmarkContext({ optional: true })
   const isBookmarked = () => bookmarks.isBookmarked(props.pairID)
 
+  // Read aloud from shared context
+  const readAloud = useReadAloud()
+  const readTarget = (): "prompt" | "response" =>
+    props.isUser ? "prompt" : "response"
+  const isThisPlaying = () =>
+    readAloud.currentPairId() === props.pairID &&
+    readAloud.currentTarget() === readTarget() &&
+    readAloud.isPlaying()
+  const isThisLoading = () =>
+    readAloud.currentPairId() === props.pairID &&
+    readAloud.currentTarget() === readTarget() &&
+    readAloud.isLoading()
+
   const handleCopy = async () => {
     triggerLightHaptic()
     track("conversation", { action: "copy" })
@@ -101,7 +124,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
 
   const handleFeedbackClick = (type: FeedbackType) => {
     triggerLightHaptic()
-    // Submit feedback immediately - toggleFeedback handles both add and remove
     feedback.toggleFeedback(type)
   }
 
@@ -113,25 +135,25 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     }
   }
 
+  const handleReadAloud = () => {
+    triggerLightHaptic()
+    if (isThisPlaying()) {
+      readAloud.pause()
+    } else {
+      track("media", { action: "play", context: "read_aloud" })
+      void readAloud.play(props.pairID, readTarget())
+    }
+  }
+
   return (
     <div class={cn("flex flex-col gap-2 w-full", props.isUser && "items-end")}>
       <div
         class={cn(
-          "flex items-center gap-1.5",
+          "flex items-center gap-1",
           props.isUser && "flex-row-reverse"
         )}
       >
-        {/* Read Aloud button - disabled when optimistic */}
-        <ReadAloudButton
-          pairID={props.pairID}
-          target={props.isUser ? "prompt" : "response"}
-          size="md"
-          variant="ghost"
-          class="h-8 w-8"
-          disabled={props.isOptimistic}
-        />
-
-        {/* Copy button - always enabled, even when optimistic */}
+        {/* Copy button - always visible, always enabled */}
         <Button
           variant="ghost"
           size="icon"
@@ -144,29 +166,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Show>
         </Button>
 
-        {/* Bookmark button - saves conversation pairs for later reference */}
-        <Button
-          variant="ghost"
-          size="icon"
-          class={cn(
-            "h-8 w-8 transition-all duration-200",
-            isBookmarked()
-              ? "text-amber-500 hover:text-amber-600 hover:bg-amber-500/10"
-              : "text-foreground/70 hover:text-amber-500 hover:bg-background/20",
-            props.isOptimistic && "opacity-40 pointer-events-none"
-          )}
-          onClick={() => bookmarks.toggleBookmark(props.pairID)}
-          disabled={props.isOptimistic}
-          aria-label={
-            isBookmarked() ? "Remove bookmark" : "Bookmark this conversation"
-          }
-        >
-          <Show when={isBookmarked()} fallback={<Bookmark class="h-5 w-5" />}>
-            <BookmarkCheck class="h-5 w-5 fill-current" />
-          </Show>
-        </Button>
-
-        {/* Feedback buttons - only for assistant messages, hidden when optimistic */}
+        {/* Feedback buttons - only for assistant messages, inline for quick access */}
         <Show when={!props.isUser && !props.hideActions.feedback}>
           <Button
             variant="ghost"
@@ -216,45 +216,101 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Button>
         </Show>
 
-        {/* Memories button - invisible when hidden, disabled when optimistic */}
-        <Button
-          variant="ghost"
-          size="icon"
-          class={cn(
-            "h-8 w-8 text-foreground/70 hover:bg-background/20",
-            props.hideActions.memories && "invisible",
-            props.isOptimistic && "opacity-40 pointer-events-none"
-          )}
-          onClick={() => {
-            triggerLightHaptic()
-            track("memory_graph", { action: "view", entry: "inline" })
-            props.onShowMemories()
-          }}
-          disabled={props.hideActions.memories || props.isOptimistic}
-          aria-label="Show memory graph"
-        >
-          <Network class="h-5 w-5" />
-        </Button>
+        {/* Overflow menu - secondary actions */}
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger
+            as={Button}
+            variant="ghost"
+            size="icon"
+            class="h-8 w-8 text-foreground/70 hover:bg-background/20"
+            disabled={props.isOptimistic}
+            aria-label="More actions"
+          >
+            <EllipsisVertical class="h-5 w-5" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align={props.isUser ? "end" : "start"}
+            class="min-w-[160px]"
+          >
+            {/* Read Aloud */}
+            <Show when={readAloud.isSupported()}>
+              <DropdownMenuItem
+                class="gap-2"
+                closeOnSelect={false}
+                disabled={isThisLoading() || props.isOptimistic}
+                onSelect={handleReadAloud}
+              >
+                <Show
+                  when={isThisLoading()}
+                  fallback={
+                    <Show
+                      when={isThisPlaying()}
+                      fallback={<Volume class="h-4 w-4" />}
+                    >
+                      <Volume2 class="h-4 w-4 text-blue-500" />
+                    </Show>
+                  }
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+                <span>
+                  {isThisPlaying() ? "Pause read aloud" : "Read aloud"}
+                </span>
+              </DropdownMenuItem>
+            </Show>
 
-        {/* Delete button - invisible when hidden, disabled when optimistic */}
-        <Button
-          variant="ghost"
-          size="icon"
-          class={cn(
-            "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-destructive",
-            props.hideActions.delete && "invisible",
-            props.isOptimistic && "opacity-40 pointer-events-none"
-          )}
-          onClick={() => {
-            triggerLightHaptic()
-            track("conversation", { action: "delete" })
-            props.onDelete()
-          }}
-          disabled={props.hideActions.delete || props.isOptimistic}
-          aria-label="Delete message"
-        >
-          <Trash class="h-5 w-5" />
-        </Button>
+            {/* Bookmark */}
+            <DropdownMenuItem
+              class="gap-2"
+              disabled={props.isOptimistic}
+              onSelect={() => {
+                triggerLightHaptic()
+                bookmarks.toggleBookmark(props.pairID)
+              }}
+            >
+              <Show
+                when={isBookmarked()}
+                fallback={<Bookmark class="h-4 w-4" />}
+              >
+                <BookmarkCheck class="h-4 w-4 text-amber-500 fill-current" />
+              </Show>
+              <span>{isBookmarked() ? "Remove bookmark" : "Bookmark"}</span>
+            </DropdownMenuItem>
+
+            {/* Memories */}
+            <Show when={!props.hideActions.memories}>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic}
+                onSelect={() => {
+                  triggerLightHaptic()
+                  track("memory_graph", { action: "view", entry: "inline" })
+                  props.onShowMemories()
+                }}
+              >
+                <Network class="h-4 w-4" />
+                <span>Show memories</span>
+              </DropdownMenuItem>
+            </Show>
+
+            <Show when={!props.hideActions.delete}>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                class="gap-2"
+                disabled={props.isOptimistic}
+                onSelect={() => {
+                  triggerLightHaptic()
+                  track("conversation", { action: "delete" })
+                  props.onDelete()
+                }}
+              >
+                <Trash class="h-4 w-4" />
+                <span>Delete</span>
+              </DropdownMenuItem>
+            </Show>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       {/* Comment dialog - shown after user clicks "Add comment" in toast */}
