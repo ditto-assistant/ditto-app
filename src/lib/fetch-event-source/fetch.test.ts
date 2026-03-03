@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  type FetchEventSourceInit,
   EventStreamContentType,
   fetchEventSource,
+  type FetchEventSourceInit,
 } from "./fetch"
 
 type FetchFn = NonNullable<FetchEventSourceInit["fetch"]>

@@ -1,4 +1,4 @@
-import { FileAudio, Loader2, Square, Type, X } from "lucide-solid"
+import { AudioWaveform, Loader2, PenLine, Square, X } from "lucide-solid"
 import {
   createEffect,
   createMemo,
@@ -19,6 +19,8 @@ import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 
 const BAR_COUNT = 24
+const NOISE_FLOOR = 0.06
+const VISUAL_GAIN = 2.4
 
 interface InlineVoiceRecorderProps {
   onAttachAudio: (file: File) => void
@@ -38,7 +40,7 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
   })
 
   // Auto-dismiss when phase returns to idle (recording flow complete)
-  // Skip the initial idle state before recording starts
+  // defer: true = only run on changes, never on initial mount (avoids dismissing before recording starts)
   createEffect(
     on(
       () => recorder.phase().state,
@@ -46,7 +48,8 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
         if (hasStarted && state === "idle" && !recorder.error()) {
           props.onCancel()
         }
-      }
+      },
+      { defer: true }
     )
   )
 
@@ -57,8 +60,23 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
     }
     const step = Math.max(1, Math.floor(data.length / BAR_COUNT))
     return Array.from({ length: BAR_COUNT }, (_, i) => {
-      const value = data[i * step] || 0
-      return Math.max(4, (value / 255) * 100)
+      const start = i * step
+      const end = Math.min(data.length, start + step)
+
+      // Use peak energy in each segment instead of a single sparse bin,
+      // then apply a noise floor + gain so speaking is clearly visible.
+      let peak = 0
+      for (let idx = start; idx < end; idx += 1) {
+        if (data[idx] > peak) peak = data[idx]
+      }
+
+      const normalized = peak / 255
+      const gated = Math.max(0, normalized - NOISE_FLOOR)
+      const boosted = Math.min(1, gated * VISUAL_GAIN)
+
+      // Nonlinear curve gives more movement for quiet-to-normal speech.
+      const eased = Math.pow(boosted, 0.7)
+      return Math.max(4, eased * 100)
     })
   })
 
@@ -101,8 +119,18 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
   }
 
   return (
-    <div class="flex items-center w-full relative">
-      <Switch>
+    <div
+      class="flex items-center w-full relative min-h-12 flex-shrink-0 rounded-lg border border-border bg-card px-3 py-2"
+      data-testid="inline-voice-recorder"
+    >
+      <Switch
+        fallback={
+          <div class="flex items-center gap-2 w-full justify-center text-sm text-foreground">
+            <Loader2 class="h-5 w-5 animate-spin shrink-0 text-primary" />
+            <span>Requesting microphone access...</span>
+          </div>
+        }
+      >
         {/* Error state */}
         <Match when={recorder.error()}>
           <div class="flex items-center gap-2 w-full">
@@ -182,36 +210,36 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
 
         {/* Post-recording state */}
         <Match when={recorder.phase().state === "post-recording"}>
-          <div class="flex items-center justify-center gap-1.5 w-full">
-            {/* Attach Audio */}
+          <div class="flex items-center justify-center gap-2 w-full">
+            {/* Keep as audio */}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon"
-                  class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all"
+                  class="h-11 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-[1.03] hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all px-3 gap-2"
                   onClick={handleAttach}
                   aria-label="Attach audio recording"
                   onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                 >
-                  <FileAudio class="h-5 w-5" />
+                  <AudioWaveform class="h-4 w-4" />
+                  <span class="text-sm font-medium">Audio</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Attach audio</TooltipContent>
             </Tooltip>
 
-            {/* Transcribe */}
+            {/* Convert to text */}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon"
-                  class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all"
+                  class="h-11 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-[1.03] hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all px-3 gap-2"
                   onClick={handleTranscribe}
                   aria-label="Transcribe to text"
                   onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                 >
-                  <Type class="h-5 w-5" />
+                  <PenLine class="h-4 w-4" />
+                  <span class="text-sm font-medium">Text</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Transcribe to text</TooltipContent>

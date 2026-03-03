@@ -2,11 +2,11 @@ import { useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
   type AuthProvider,
-  type OAuthCredential,
   createUserWithEmailAndPassword,
   GithubAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
+  type OAuthCredential,
   OAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
