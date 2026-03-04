@@ -108,6 +108,10 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     window.addEventListener("pointerup", onUp)
   }
 
+  // Sidebar view: dashboard (home/search/subject-profile), graph, personality
+  type SidebarView = "dashboard" | "graph" | "personality"
+  const [sidebarView, setSidebarView] = createSignal<SidebarView>("dashboard")
+
   const handleArtifacts = () => {
     track("artifacts", { action: "view", entry: "drawer" })
     modal.createOpenHandler(ModalId.artifacts)()
@@ -115,12 +119,9 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   const handlePersonality = () => {
     track("personality_dashboard", { action: "view", entry: "drawer" })
-    modal.createOpenHandler(ModalId.personalityAssessments)()
+    setSidebarView("personality")
+    setSidebarOpen(true)
   }
-
-  // Sidebar view: dashboard (home/search/subject-profile), graph, personality
-  type SidebarView = "dashboard" | "graph" | "personality"
-  const [sidebarView, setSidebarView] = createSignal<SidebarView>("dashboard")
 
   // Dashboard view state (for the MemoriesDashboardContent component)
   const [dashboardView, setDashboardView] = createSignal<DashboardView>({
