@@ -425,36 +425,33 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                   </div>
                 </div>
 
-                {/* Threads section — height controlled by drag */}
-                <div
-                  style={{
-                    height: `${threadsHeightPct()}%`,
-                    transition: "height 0.1s ease",
-                  }}
-                  class="min-h-0 overflow-hidden border-b border-border"
-                >
-                  <ThreadSidebarContent />
-                </div>
+                {/* Content area — flex-1 fills remaining space after header */}
+                <div class="flex-1 flex flex-col min-h-0">
+                  {/* Threads section — height controlled by drag */}
+                  <div
+                    style={{
+                      flex: `0 0 ${threadsHeightPct()}%`,
+                      transition: "flex-basis 0.1s ease",
+                    }}
+                    class="min-h-0 overflow-hidden border-b border-border"
+                  >
+                    <ThreadSidebarContent />
+                  </div>
 
-                {/* Drag handle */}
-                <div
-                  class="h-2 bg-border cursor-row-resize hover:bg-primary/40 transition-colors flex items-center justify-center shrink-0"
-                  onPointerDown={startLeftDrag}
-                  aria-label="Drag to resize sections"
-                  role="separator"
-                >
-                  <div class="w-8 h-0.5 rounded-full bg-muted-foreground/40" />
-                </div>
+                  {/* Drag handle */}
+                  <div
+                    class="h-2 bg-border cursor-row-resize hover:bg-primary/40 transition-colors flex items-center justify-center shrink-0"
+                    onPointerDown={startLeftDrag}
+                    aria-label="Drag to resize sections"
+                    role="separator"
+                  >
+                    <div class="w-8 h-0.5 rounded-full bg-muted-foreground/40" />
+                  </div>
 
-                {/* Settings section — fills remaining height */}
-                <div
-                  style={{
-                    height: `${100 - threadsHeightPct()}%`,
-                    transition: "height 0.1s ease",
-                  }}
-                  class="min-h-0 overflow-y-auto"
-                >
-                  <SettingsSidebarContent />
+                  {/* Settings section — fills remaining height */}
+                  <div class="flex-1 min-h-0 overflow-y-auto">
+                    <SettingsSidebarContent />
+                  </div>
                 </div>
               </Show>
             </div>

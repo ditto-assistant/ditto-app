@@ -260,7 +260,7 @@ export function NewThreadModal() {
     <Modal
       id={ModalId.newThread}
       title={isEditing() ? "Edit Thread" : "New Thread"}
-      initialSize={{ width: 520, height: 640 }}
+      initialSize={{ width: 620, height: 740 }}
       fixedCentered={isWidescreen()}
     >
       <div class="flex flex-col gap-5 p-4 h-full overflow-y-auto">

@@ -532,9 +532,6 @@
 }
 
 /* Left sidebar uses its own header styling - no widescreen-sidebar-header needed */
-.widescreen-left-sidebar-content > div {
-  height: 100%;
-}
 
 /* Left Resize Handle - positioned on right edge of left sidebar */
 .widescreen-resize-handle-left {
