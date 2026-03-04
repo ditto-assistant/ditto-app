@@ -158,7 +158,30 @@ export function NewThreadModal() {
         await updateThread(session.id, { title: title() || undefined })
 
         const uid = user()?.uid
-        const ttId = thoughtTrainId()
+        let ttId = thoughtTrainId()
+
+        // If no thought train exists yet but user added items, create one
+        if (uid && !ttId && allItems().length > 0) {
+          const createRes = await fetchWithDittoHeaders(
+            `${BASE_URL}/api/v4/users/${uid}/thought-trains`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: title() || session.title || "Thread",
+              }),
+            }
+          )
+          if (createRes.ok) {
+            const trainData = (await createRes.json()) as { id: number }
+            ttId = trainData.id
+            // Update session metadata with the new thought_train_id
+            await updateThread(session.id, {
+              metadata: { thought_train_id: ttId },
+            })
+          }
+        }
+
         if (uid && ttId) {
           // Remove items that were in original but not in current
           const currentRefIds = new Set(allItems().map((i) => i.referenceId))

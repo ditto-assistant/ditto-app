@@ -37,6 +37,7 @@ export type CreateSessionParams = {
 export type UpdateSessionParams = {
   title?: string
   status?: string
+  metadata?: Record<string, unknown>
 }
 
 export async function createSession(
