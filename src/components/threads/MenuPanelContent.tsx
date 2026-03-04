@@ -109,7 +109,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         </div>
         <Show
           when={settingsExpanded()}
-          fallback={<ChevronUp class="h-4 w-4 text-muted-foreground shrink-0" />}
+          fallback={
+            <ChevronUp class="h-4 w-4 text-muted-foreground shrink-0" />
+          }
         >
           <ChevronDown class="h-4 w-4 text-muted-foreground shrink-0" />
         </Show>
@@ -122,7 +124,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         }}
         class="overflow-y-auto overflow-x-hidden transition-all duration-300 ease-in-out shrink-0"
       >
-        <SettingsSidebarContent onModalOpen={props.onClose} />
+        <SettingsSidebarContent onModalOpen={props.onClose} hideProfile />
       </div>
     </div>
   )

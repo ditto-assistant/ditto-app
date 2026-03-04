@@ -71,6 +71,7 @@ const SIDEBAR_AUTH_PROVIDERS = [
  */
 interface SettingsSidebarContentProps {
   onModalOpen?: () => void
+  hideProfile?: boolean
 }
 
 const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
@@ -135,26 +136,28 @@ const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
     <div class="flex flex-col h-full overflow-hidden bg-background">
       {/* Scrollable Content */}
       <div class="flex-1 overflow-y-auto">
-        {/* Profile Section - Display only */}
-        <div class="p-4 border-b border-border">
-          <div class="flex items-center gap-3">
-            <img
-              src={userAvatar || undefined}
-              alt="User Avatar"
-              class="h-10 w-10 rounded-full flex-shrink-0"
-            />
-            <div class="flex-1 min-w-0">
-              <div class="font-medium truncate">
-                {userQuery.data?.firstName && userQuery.data?.lastName
-                  ? `${userQuery.data.firstName} ${userQuery.data.lastName}`
-                  : user()?.displayName || "User"}
-              </div>
-              <div class="text-xs text-muted-foreground truncate">
-                {user()?.email}
+        {/* Profile Section - Display only (hidden when shown in toggle tab) */}
+        <Show when={!props.hideProfile}>
+          <div class="p-4 border-b border-border">
+            <div class="flex items-center gap-3">
+              <img
+                src={userAvatar || undefined}
+                alt="User Avatar"
+                class="h-10 w-10 rounded-full flex-shrink-0"
+              />
+              <div class="flex-1 min-w-0">
+                <div class="font-medium truncate">
+                  {userQuery.data?.firstName && userQuery.data?.lastName
+                    ? `${userQuery.data.firstName} ${userQuery.data.lastName}`
+                    : user()?.displayName || "User"}
+                </div>
+                <div class="text-xs text-muted-foreground truncate">
+                  {user()?.email}
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        </Show>
 
         {/* Subscription Status - Static display with optional upgrade badge */}
         <div class="p-4 border-b border-border">
