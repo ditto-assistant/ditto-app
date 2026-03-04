@@ -1,10 +1,12 @@
 import {
   Brain,
+  Briefcase,
   ChevronLeft,
   ChevronRight,
   GripVertical,
   Network,
   UserCheck,
+  X,
 } from "lucide-solid"
 import {
   createEffect,
@@ -78,6 +80,43 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   const [isResizingLeft, setIsResizingLeft] = createSignal(false)
   let leftSidebarRef!: HTMLElement
   let leftResizeHandleRef!: HTMLDivElement
+
+  // Draggable split between threads and settings (matching mobile drawer)
+  const [threadsHeightPct, setThreadsHeightPct] = createSignal(45)
+
+  const startLeftDrag = (e: PointerEvent) => {
+    e.preventDefault()
+    const sidebarEl = leftSidebarRef
+    if (!sidebarEl) return
+    const startY = e.clientY
+    const startPct = threadsHeightPct()
+
+    const onMove = (ev: PointerEvent) => {
+      const delta = ev.clientY - startY
+      const sidebarH = sidebarEl.clientHeight
+      const newPct = Math.min(
+        75,
+        Math.max(20, startPct + (delta / sidebarH) * 100)
+      )
+      setThreadsHeightPct(newPct)
+    }
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove)
+      window.removeEventListener("pointerup", onUp)
+    }
+    window.addEventListener("pointermove", onMove)
+    window.addEventListener("pointerup", onUp)
+  }
+
+  const handleArtifacts = () => {
+    track("artifacts", { action: "view", entry: "drawer" })
+    modal.createOpenHandler(ModalId.artifacts)()
+  }
+
+  const handlePersonality = () => {
+    track("personality_dashboard", { action: "view", entry: "drawer" })
+    modal.createOpenHandler(ModalId.personalityAssessments)()
+  }
 
   // Sidebar view: dashboard (home/search/subject-profile), graph, personality
   type SidebarView = "dashboard" | "graph" | "personality"
@@ -355,12 +394,65 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               data-theme={effectiveTheme()}
             >
               <Show when={leftSidebarOpen()}>
-                {/* Threads section - takes ~50% */}
-                <div class="flex-[0_0_50%] min-h-0 overflow-hidden border-b border-border">
+                {/* Header: Menu label + Artifacts + Personality + Close */}
+                <div class="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
+                  <span class="font-semibold text-sm">Menu</span>
+                  <div class="flex items-center gap-2">
+                    <button
+                      onClick={handleArtifacts}
+                      class="p-1.5 hover:bg-muted rounded-md transition-colors"
+                      aria-label="Open Artifacts"
+                      title="Artifacts"
+                    >
+                      <Briefcase class="h-4 w-4 text-blue-400" />
+                    </button>
+                    <button
+                      onClick={handlePersonality}
+                      class="p-1.5 hover:bg-muted rounded-md transition-colors"
+                      aria-label="Open Personality"
+                      title="My Personality"
+                    >
+                      <UserCheck class="h-4 w-4 text-purple-400" />
+                    </button>
+                    <button
+                      onClick={() => setLeftSidebarOpen(false)}
+                      class="p-1 hover:bg-muted rounded-md transition-colors"
+                      aria-label="Close menu"
+                    >
+                      <X class="h-5 w-5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Threads section — height controlled by drag */}
+                <div
+                  style={{
+                    height: `${threadsHeightPct()}%`,
+                    transition: "height 0.1s ease",
+                  }}
+                  class="min-h-0 overflow-hidden border-b border-border"
+                >
                   <ThreadSidebarContent />
                 </div>
-                {/* Settings section - takes ~50% */}
-                <div class="flex-[0_0_50%] min-h-0 overflow-y-auto">
+
+                {/* Drag handle */}
+                <div
+                  class="h-2 bg-border cursor-row-resize hover:bg-primary/40 transition-colors flex items-center justify-center shrink-0"
+                  onPointerDown={startLeftDrag}
+                  aria-label="Drag to resize sections"
+                  role="separator"
+                >
+                  <div class="w-8 h-0.5 rounded-full bg-muted-foreground/40" />
+                </div>
+
+                {/* Settings section — fills remaining height */}
+                <div
+                  style={{
+                    height: `${100 - threadsHeightPct()}%`,
+                    transition: "height 0.1s ease",
+                  }}
+                  class="min-h-0 overflow-y-auto"
+                >
                   <SettingsSidebarContent />
                 </div>
               </Show>
