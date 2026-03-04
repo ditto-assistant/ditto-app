@@ -194,7 +194,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     const containerRect = container.getBoundingClientRect()
     const newWidth = containerRect.right - e.clientX
     const minWidth = 350
-    const maxWidth = Math.min(800, containerRect.width * 0.5)
+    const maxWidth = Math.min(1200, containerRect.width * 0.65)
     const clampedWidth = Math.max(minWidth, Math.min(maxWidth, newWidth))
     setSidebarWidth(clampedWidth)
   }
