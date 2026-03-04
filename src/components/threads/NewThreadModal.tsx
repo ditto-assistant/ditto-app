@@ -89,9 +89,9 @@ export function NewThreadModal() {
       )
       if (!res.ok) return
       const data = (await res.json()) as {
-        thoughtTrains: ThoughtTrainFromAPI[]
+        thought_trains: ThoughtTrainFromAPI[]
       }
-      const train = data.thoughtTrains?.find(
+      const train = data.thought_trains?.find(
         (t: ThoughtTrainFromAPI) => t.id === trainId
       )
       if (!train?.items) return
@@ -198,7 +198,9 @@ export function NewThreadModal() {
       setNotes([])
       setSearchTerm("")
     } catch {
-      toast.error(isEditing() ? "Failed to update thread" : "Failed to create thread")
+      toast.error(
+        isEditing() ? "Failed to update thread" : "Failed to create thread"
+      )
     } finally {
       setIsSaving(false)
     }
@@ -457,9 +459,7 @@ export function NewThreadModal() {
                           <For each={search.subjects}>
                             {(s) => {
                               const isAdded = () =>
-                                subjects().some(
-                                  (x) => x.referenceId === s.id
-                                )
+                                subjects().some((x) => x.referenceId === s.id)
                               return (
                                 <button
                                   onClick={() => addSubjectFromResult(s)}
@@ -478,8 +478,7 @@ export function NewThreadModal() {
                     {/* Divider between sections */}
                     <Show
                       when={
-                        search.subjects.length > 0 &&
-                        search.memories.length > 0
+                        search.subjects.length > 0 && search.memories.length > 0
                       }
                     >
                       <div class="h-px bg-border/60" />
@@ -502,9 +501,7 @@ export function NewThreadModal() {
                             {(m) => {
                               const detail = () => search.pairDetails[m.id]
                               const isAdded = () =>
-                                memories().some(
-                                  (x) => x.referenceId === m.id
-                                )
+                                memories().some((x) => x.referenceId === m.id)
                               const subjectTags = () =>
                                 detail()
                                   ?.subjects?.slice(0, 4)
