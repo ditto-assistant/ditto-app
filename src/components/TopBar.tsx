@@ -6,6 +6,7 @@ import {
   LucideIcon,
   Menu,
   Pencil,
+  Plus,
 } from "lucide-solid"
 import { Component, createMemo, JSX, Show } from "solid-js"
 import { useTheme } from "@/components/theme-provider"
@@ -48,6 +49,11 @@ const TopBar: Component = () => {
     const session = activeSession()
     if (!session) return
     setEditingSession(session)
+    modal.createOpenHandler(ModalIdEnum.newThread)()
+  }
+
+  const handleNewThread = () => {
+    setEditingSession(null)
     modal.createOpenHandler(ModalIdEnum.newThread)()
   }
 
@@ -126,9 +132,41 @@ const TopBar: Component = () => {
           />
         </TopBarButtonGroup>
 
-        {/* Center - Logo or thread indicator */}
+        {/* Center - Thread indicator (consistent for main and named threads) */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
-          <Show when={activeSession()} fallback={<TopBarLogo />}>
+          <Show
+            when={activeSession()}
+            fallback={
+              <div class="flex items-center gap-1.5">
+                {/* Main thread badge */}
+                <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
+                  <img
+                    src="/icons/clear/ditto-icon-192x192.png"
+                    alt=""
+                    class="h-5 w-5"
+                  />
+                  <span class="text-sm font-medium text-foreground">
+                    Main Thread
+                  </span>
+                </div>
+                {/* New thread button */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="h-7 w-7 rounded-full"
+                      onClick={handleNewThread}
+                      aria-label="New thread"
+                    >
+                      <Plus class="h-3.5 w-3.5 text-muted-foreground" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">New thread</TooltipContent>
+                </Tooltip>
+              </div>
+            }
+          >
             <div class="flex items-center gap-1.5">
               {/* Back to main */}
               <Tooltip>

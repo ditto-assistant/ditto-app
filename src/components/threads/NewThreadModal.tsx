@@ -1,5 +1,6 @@
 import { Brain, FileText, Lightbulb, Search, Tag, X } from "lucide-solid"
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "sonner-solid"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
 import Modal from "@/components/modals/Modal"
@@ -36,6 +37,7 @@ export function NewThreadModal() {
   const topSubjectsResult = useTopSubjects()
   const search = useUnifiedMemorySearch()
   const { user } = useAuth()
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
   const [title, setTitle] = createSignal("")
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -259,6 +261,7 @@ export function NewThreadModal() {
       id={ModalId.newThread}
       title={isEditing() ? "Edit Thread" : "New Thread"}
       initialSize={{ width: 520, height: 640 }}
+      fixedCentered={isWidescreen()}
     >
       <div class="flex flex-col gap-5 p-4 h-full overflow-y-auto">
         {/* Title */}
