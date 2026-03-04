@@ -150,8 +150,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           </div>
         </Show>
 
-        {/* Empty state — loaded successfully with 0 threads */}
-        <Show when={!isPending() && sessions().length === 0}>
+        {/* Empty state — only after fetch completes with 0 threads */}
+        <Show when={!isPending() && !isFetching() && sessions().length === 0}>
           <div class="flex flex-col items-center gap-2 px-4 py-6 text-center">
             <MessageSquarePlus class="h-8 w-8 text-muted-foreground/50" />
             <div class="space-y-1">
