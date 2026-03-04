@@ -20,6 +20,8 @@ import { useAuth } from "@/hooks/useAuth"
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
   setActiveThreadId: (id: string | null) => void
+  editingSession: Accessor<Session | null>
+  setEditingSession: (session: Session | null) => void
   sessions: Accessor<Session[]>
   isLoading: boolean
   createThread: (params: CreateSessionParams) => Promise<Session>
@@ -36,6 +38,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   const [activeThreadId, setActiveThreadIdSignal] = createSignal<string | null>(
     null
   )
+  const [editingSession, setEditingSession] = createSignal<Session | null>(null)
   const queryClient = useQueryClient()
   const { user } = useAuth()
 
@@ -114,6 +117,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       value={{
         activeThreadId,
         setActiveThreadId,
+        editingSession,
+        setEditingSession,
         sessions: () =>
           sessionsQuery.isLoading ? [] : (sessionsQuery.data?.items ?? []),
         get isLoading() {

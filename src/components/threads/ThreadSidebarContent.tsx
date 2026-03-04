@@ -1,5 +1,5 @@
 import { Home, Plus } from "lucide-solid"
-import { createSignal, For, Show } from "solid-js"
+import { For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Session } from "@/api/sessions"
 import { ThreadItem } from "./ThreadItem"
@@ -18,16 +18,13 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const {
     activeThreadId,
     setActiveThreadId,
+    setEditingSession,
     sessions,
     isLoading,
     deleteThread,
   } = useThreads()
   const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
-
-  const [_editingSession, setEditingSession] = createSignal<Session | null>(
-    null
-  )
 
   const handleNewThread = () => {
     setEditingSession(null)
