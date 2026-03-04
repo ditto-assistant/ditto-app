@@ -61,8 +61,7 @@ export function NewThreadModal() {
 
   const isEditing = () => !!editingSession()
   const allItems = () => [...subjects(), ...memories(), ...notes()]
-  const hasSelected = () =>
-    subjects().length > 0 || memories().length > 0 || notes().length > 0
+  const hasSelected = () => subjects().length > 0 || memories().length > 0
 
   // Load existing data when editing
   createEffect(() => {
@@ -364,25 +363,6 @@ export function NewThreadModal() {
                         }
                         class="ml-0.5 hover:text-destructive flex-shrink-0 transition-colors"
                         aria-label={`Remove memory ${item.label}`}
-                      >
-                        <X class="h-3 w-3" />
-                      </button>
-                    </span>
-                  )}
-                </For>
-                <For each={notes()}>
-                  {(item, i) => (
-                    <span class="flex items-center gap-1 px-2 py-0.5 bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/20 rounded-full text-xs font-medium max-w-[200px]">
-                      <FileText class="h-2.5 w-2.5 flex-shrink-0" />
-                      <span class="truncate">{item.label}</span>
-                      <button
-                        onClick={() =>
-                          setNotes((prev) =>
-                            prev.filter((_, idx) => idx !== i())
-                          )
-                        }
-                        class="ml-0.5 hover:text-destructive flex-shrink-0 transition-colors"
-                        aria-label={`Remove note ${item.label}`}
                       >
                         <X class="h-3 w-3" />
                       </button>
