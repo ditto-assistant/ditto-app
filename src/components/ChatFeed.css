@@ -58,7 +58,7 @@
   color: white;
   border-radius: 9999px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
-  z-index: 19; /* Below sticky SendMessage (z-20) but above messages */
+  z-index: 21; /* Above sticky SendMessage (z-20) */
   cursor: pointer;
   opacity: 0.9;
   border: none;
@@ -71,7 +71,9 @@
   -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
   padding: 0 !important;
   margin: 0 !important;
-  transition: opacity 0.2s, transform 0.2s !important;
+  transition:
+    opacity 0.2s,
+    transform 0.2s !important;
 }
 
 /* Position follow button relative to chat feed container in widescreen layout */
