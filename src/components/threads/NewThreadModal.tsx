@@ -15,6 +15,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { BASE_URL } from "@/firebaseConfig"
 import { Subject } from "@/types/common"
 import { Memory } from "@/types/memory"
+import { track } from "@/lib/analytics"
 
 type ThoughtTrainItemFromAPI = {
   id: number
@@ -251,6 +252,10 @@ export function NewThreadModal() {
           }
         }
 
+        track("threads", {
+          action: "update",
+          context: allItems().length > 0 ? "seeded" : "title_only",
+        })
         toast.success("Thread updated")
       } else {
         const newSession = await createThread({
@@ -258,6 +263,10 @@ export function NewThreadModal() {
           thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
         })
         setActiveThreadId(newSession.id)
+        track("threads", {
+          action: "create",
+          context: allItems().length > 0 ? "seeded" : "empty",
+        })
         toast.success("Thread created")
       }
       handleClose()
