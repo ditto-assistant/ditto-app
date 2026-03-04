@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useThreads } from "@/hooks/useThreads"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
 interface ThreadSidebarContentProps {
@@ -27,17 +28,24 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const modal = useModal()
 
   const handleNewThread = () => {
+    track("threads", { action: "open_create", entry: "sidebar" })
     setEditingSession(null)
     modal.createOpenHandler(ModalId.newThread)()
     props.onClose?.()
   }
 
   const handleSwitch = (sessionId: string | null) => {
+    track("threads", {
+      action: "switch",
+      context: sessionId ? "named" : "main",
+      entry: "sidebar",
+    })
     setActiveThreadId(sessionId)
     props.onClose?.()
   }
 
   const handleEdit = (session: Session) => {
+    track("threads", { action: "open_edit", entry: "sidebar" })
     setEditingSession(session)
     modal.createOpenHandler(ModalId.newThread)()
   }
@@ -53,6 +61,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       onConfirm: async () => {
         try {
           await deleteThread(session.id)
+          track("threads", { action: "delete", entry: "sidebar" })
           toast.success("Thread deleted")
         } catch {
           toast.error("Failed to delete thread")

@@ -42,16 +42,21 @@ const TopBar: Component = () => {
   })
   const activeThreadName = () => activeSession()?.title || "Thread"
 
-  const handleBackToMain = () => setActiveThreadId(null)
+  const handleBackToMain = () => {
+    track("threads", { action: "switch", context: "main", entry: "topbar" })
+    setActiveThreadId(null)
+  }
 
   const handleEditThread = () => {
     const session = activeSession()
     if (!session) return
+    track("threads", { action: "open_edit", entry: "topbar" })
     setEditingSession(session)
     modal.createOpenHandler(ModalIdEnum.newThread)()
   }
 
   const handleNewThread = () => {
+    track("threads", { action: "open_create", entry: "topbar" })
     setEditingSession(null)
     modal.createOpenHandler(ModalIdEnum.newThread)()
   }
