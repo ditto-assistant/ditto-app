@@ -146,13 +146,13 @@ const TopBar: Component = () => {
                 <TooltipContent side="bottom">Back to main</TooltipContent>
               </Tooltip>
               {/* Thread badge */}
-              <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20">
+              <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20">
                 <img
                   src="/icons/clear/ditto-icon-192x192.png"
                   alt=""
-                  class="h-4 w-4"
+                  class="h-5 w-5"
                 />
-                <span class="text-xs font-medium text-primary truncate max-w-[100px] sm:max-w-[180px]">
+                <span class="text-sm font-medium text-primary truncate max-w-[120px] sm:max-w-[200px]">
                   {activeThreadName()}
                 </span>
               </div>
