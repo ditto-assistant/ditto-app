@@ -1,12 +1,10 @@
 import {
   Brain,
-  Briefcase,
   ChevronLeft,
   ChevronRight,
   GripVertical,
   Network,
   UserCheck,
-  X,
 } from "lucide-solid"
 import {
   createEffect,
@@ -24,8 +22,7 @@ import MemoriesDashboardContent, {
 } from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
-import SettingsSidebarContent from "@/components/SettingsSidebarContent"
-import { ThreadSidebarContent } from "@/components/threads/ThreadSidebarContent"
+import { MenuPanelContent } from "@/components/threads/MenuPanelContent"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
@@ -81,46 +78,16 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let leftSidebarRef!: HTMLElement
   let leftResizeHandleRef!: HTMLDivElement
 
-  // Draggable split between threads and settings (matching mobile drawer)
-  const [threadsHeightPct, setThreadsHeightPct] = createSignal(45)
-
-  const startLeftDrag = (e: PointerEvent) => {
-    e.preventDefault()
-    const sidebarEl = leftSidebarRef
-    if (!sidebarEl) return
-    const startY = e.clientY
-    const startPct = threadsHeightPct()
-
-    const onMove = (ev: PointerEvent) => {
-      const delta = ev.clientY - startY
-      const sidebarH = sidebarEl.clientHeight
-      const newPct = Math.min(
-        75,
-        Math.max(20, startPct + (delta / sidebarH) * 100)
-      )
-      setThreadsHeightPct(newPct)
-    }
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove)
-      window.removeEventListener("pointerup", onUp)
-    }
-    window.addEventListener("pointermove", onMove)
-    window.addEventListener("pointerup", onUp)
-  }
-
   // Sidebar view: dashboard (home/search/subject-profile), graph, personality
   type SidebarView = "dashboard" | "graph" | "personality"
   const [sidebarView, setSidebarView] = createSignal<SidebarView>("dashboard")
 
-  const handleArtifacts = () => {
-    track("artifacts", { action: "view", entry: "drawer" })
-    modal.createOpenHandler(ModalId.artifacts)()
-  }
-
-  const handlePersonality = () => {
+  // Desktop personality handler: opens right sidebar tab instead of modal
+  const handleDesktopPersonality = () => {
     track("personality_dashboard", { action: "view", entry: "drawer" })
     setSidebarView("personality")
     setSidebarOpen(true)
+    setLeftSidebarOpen(false)
   }
 
   // Dashboard view state (for the MemoriesDashboardContent component)
@@ -392,68 +359,14 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             }}
           >
             <div
-              class="widescreen-left-sidebar-content flex flex-col"
+              class="widescreen-left-sidebar-content"
               data-theme={effectiveTheme()}
             >
               <Show when={leftSidebarOpen()}>
-                {/* Header: Menu label + Artifacts + Personality + Close */}
-                <div class="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
-                  <span class="font-semibold text-sm">Menu</span>
-                  <div class="flex items-center gap-2">
-                    <button
-                      onClick={handleArtifacts}
-                      class="p-1.5 hover:bg-muted rounded-md transition-colors"
-                      aria-label="Open Artifacts"
-                      title="Artifacts"
-                    >
-                      <Briefcase class="h-4 w-4 text-blue-400" />
-                    </button>
-                    <button
-                      onClick={handlePersonality}
-                      class="p-1.5 hover:bg-muted rounded-md transition-colors"
-                      aria-label="Open Personality"
-                      title="My Personality"
-                    >
-                      <UserCheck class="h-4 w-4 text-purple-400" />
-                    </button>
-                    <button
-                      onClick={() => setLeftSidebarOpen(false)}
-                      class="p-1 hover:bg-muted rounded-md transition-colors"
-                      aria-label="Close menu"
-                    >
-                      <X class="h-5 w-5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Content area — flex-1 fills remaining space after header */}
-                <div class="flex-1 flex flex-col min-h-0">
-                  {/* Threads section — height controlled by drag */}
-                  <div
-                    style={{
-                      flex: `0 0 ${threadsHeightPct()}%`,
-                      transition: "flex-basis 0.1s ease",
-                    }}
-                    class="min-h-0 overflow-hidden border-b border-border"
-                  >
-                    <ThreadSidebarContent />
-                  </div>
-
-                  {/* Drag handle */}
-                  <div
-                    class="h-2 bg-border cursor-row-resize hover:bg-primary/40 transition-colors flex items-center justify-center shrink-0"
-                    onPointerDown={startLeftDrag}
-                    aria-label="Drag to resize sections"
-                    role="separator"
-                  >
-                    <div class="w-8 h-0.5 rounded-full bg-muted-foreground/40" />
-                  </div>
-
-                  {/* Settings section — fills remaining height */}
-                  <div class="flex-1 min-h-0 overflow-y-auto">
-                    <SettingsSidebarContent />
-                  </div>
-                </div>
+                <MenuPanelContent
+                  onClose={() => setLeftSidebarOpen(false)}
+                  onPersonality={handleDesktopPersonality}
+                />
               </Show>
             </div>
           </aside>
