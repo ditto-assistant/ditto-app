@@ -270,6 +270,10 @@ vi.mock("@/types/errors", () => ({
   ErrorPaymentRequired: new Error("Payment Required"),
 }))
 
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => null }),
+}))
+
 // Mock child components to avoid deep dependency chains
 vi.mock("@/components/AudioControlsOverlay", () => ({
   default: () => <div data-testid="audio-controls-overlay" />,
