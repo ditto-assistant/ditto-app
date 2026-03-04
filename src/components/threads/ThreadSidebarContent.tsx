@@ -43,6 +43,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   const handleDelete = (session: Session) => {
+    props.onClose?.()
     showConfirmationDialog({
       title: "Delete Thread",
       content: `Delete "${session.title || "Untitled Thread"}"? This cannot be undone.`,

@@ -32,8 +32,13 @@ type ThoughtTrainFromAPI = {
 
 export function NewThreadModal() {
   const modal = useModal()
-  const { createThread, updateThread, editingSession, setEditingSession } =
-    useThreads()
+  const {
+    createThread,
+    updateThread,
+    editingSession,
+    setEditingSession,
+    setActiveThreadId,
+  } = useThreads()
   const topSubjectsResult = useTopSubjects()
   const search = useUnifiedMemorySearch()
   const { user } = useAuth()
@@ -187,10 +192,11 @@ export function NewThreadModal() {
 
         toast.success("Thread updated")
       } else {
-        await createThread({
+        const newSession = await createThread({
           title: title() || undefined,
           thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
         })
+        setActiveThreadId(newSession.id)
         toast.success("Thread created")
       }
       handleClose()

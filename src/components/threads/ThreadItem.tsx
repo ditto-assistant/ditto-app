@@ -60,10 +60,7 @@ export function ThreadItem(props: ThreadItemProps) {
         </div>
       </div>
       <div
-        class={cn(
-          "flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity",
-          "shrink-0"
-        )}
+        class="flex gap-0.5 shrink-0"
       >
         <Button
           variant="ghost"
