@@ -189,7 +189,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
         </Switch>
         {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
-        <div class="sticky bottom-0 z-20 bg-background">
+        {/* mt-auto pushes to bottom when messages don't fill the scroll view */}
+        <div class="sticky bottom-0 z-20 bg-background mt-auto">
           {props.sendMessage}
         </div>
       </CustomScrollToBottom>
