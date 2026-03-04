@@ -1,9 +1,11 @@
 import {
+  ArrowLeft,
   Brain,
   ChevronLeft,
   ChevronRight,
   LucideIcon,
   Menu,
+  Pencil,
 } from "lucide-solid"
 import { Component, createMemo, JSX, Show } from "solid-js"
 import { useTheme } from "@/components/theme-provider"
@@ -30,13 +32,24 @@ const TopBar: Component = () => {
   const { leftSidebarOpen, setLeftSidebarOpen, setMobileDrawerOpen } =
     useSettingsSidebar()
   const modal = useModal()
-  const { activeThreadId, sessions } = useThreads()
+  const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
+    useThreads()
 
-  const activeThreadName = createMemo(() => {
+  const activeSession = createMemo(() => {
     const id = activeThreadId()
     if (!id) return null
-    return sessions().find((s) => s.id === id)?.title || "Thread"
+    return sessions().find((s) => s.id === id) ?? null
   })
+  const activeThreadName = () => activeSession()?.title || "Thread"
+
+  const handleBackToMain = () => setActiveThreadId(null)
+
+  const handleEditThread = () => {
+    const session = activeSession()
+    if (!session) return
+    setEditingSession(session)
+    modal.createOpenHandler(ModalIdEnum.newThread)()
+  }
 
   // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
   const handleBrainClick = () => {
@@ -115,16 +128,49 @@ const TopBar: Component = () => {
 
         {/* Center - Logo or thread indicator */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
-          <Show when={activeThreadName()} fallback={<TopBarLogo />}>
-            <div class="flex items-center gap-2">
-              <img
-                src="/icons/clear/ditto-icon-192x192.png"
-                alt="Ditto"
-                class="h-7 w-7 sm:h-8 sm:w-8 rounded-full"
-              />
-              <span class="px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-xs font-medium text-primary truncate max-w-[140px] sm:max-w-[220px]">
-                {activeThreadName()}
-              </span>
+          <Show when={activeSession()} fallback={<TopBarLogo />}>
+            <div class="flex items-center gap-1.5">
+              {/* Back to main */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="h-7 w-7 rounded-full"
+                    onClick={handleBackToMain}
+                    aria-label="Back to main thread"
+                  >
+                    <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Back to main</TooltipContent>
+              </Tooltip>
+              {/* Thread badge */}
+              <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20">
+                <img
+                  src="/icons/clear/ditto-icon-192x192.png"
+                  alt=""
+                  class="h-4 w-4"
+                />
+                <span class="text-xs font-medium text-primary truncate max-w-[100px] sm:max-w-[180px]">
+                  {activeThreadName()}
+                </span>
+              </div>
+              {/* Edit button */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="h-7 w-7 rounded-full"
+                    onClick={handleEditThread}
+                    aria-label="Edit thread"
+                  >
+                    <Pencil class="h-3 w-3 text-muted-foreground" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Edit thread</TooltipContent>
+              </Tooltip>
             </div>
           </Show>
         </div>
