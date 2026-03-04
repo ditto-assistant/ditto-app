@@ -5,7 +5,7 @@ import {
   LucideIcon,
   Menu,
 } from "lucide-solid"
-import { Component, JSX, Show } from "solid-js"
+import { Component, createMemo, JSX, Show } from "solid-js"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
@@ -17,6 +17,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
@@ -29,6 +30,13 @@ const TopBar: Component = () => {
   const { leftSidebarOpen, setLeftSidebarOpen, setMobileDrawerOpen } =
     useSettingsSidebar()
   const modal = useModal()
+  const { activeThreadId, sessions } = useThreads()
+
+  const activeThreadName = createMemo(() => {
+    const id = activeThreadId()
+    if (!id) return null
+    return sessions().find((s) => s.id === id)?.title || "Thread"
+  })
 
   // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
   const handleBrainClick = () => {
@@ -105,9 +113,14 @@ const TopBar: Component = () => {
           />
         </TopBarButtonGroup>
 
-        {/* Center - Logo (always visible, audio controls moved to bottom overlay) */}
-        <div class="flex-1 flex items-center justify-center min-w-0 px-4">
+        {/* Center - Logo + thread name */}
+        <div class="flex-1 flex items-center justify-center min-w-0 px-4 gap-2">
           <TopBarLogo />
+          <Show when={activeThreadName()}>
+            <span class="text-xs font-medium text-muted-foreground truncate max-w-[120px] sm:max-w-[200px]">
+              {activeThreadName()}
+            </span>
+          </Show>
         </div>
 
         {/* Right - Memories button */}

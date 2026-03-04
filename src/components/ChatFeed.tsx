@@ -22,6 +22,7 @@ import {
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
@@ -41,6 +42,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
+  const { activeThreadId } = useThreads()
 
   // Scroll preservation for "Load more messages" pagination
   const { preserveScrollPosition } = useScrollPreservation({
@@ -114,6 +116,18 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       setHasEverHadContent(true)
     }
   })
+
+  // Reset scroll latch when switching threads so the new thread scrolls to bottom
+  createEffect(
+    on(
+      () => activeThreadId(),
+      (_id, prevId) => {
+        if (_id !== prevId) {
+          setHasEverHadContent(false)
+        }
+      }
+    )
+  )
 
   const handleShowMemories = (message: Memory) => {
     try {
