@@ -23,7 +23,9 @@ interface ThreadContextType {
   editingSession: Accessor<Session | null>
   setEditingSession: (session: Session | null) => void
   sessions: Accessor<Session[]>
+  isPending: boolean
   isLoading: boolean
+  isFetching: boolean
   createThread: (params: CreateSessionParams) => Promise<Session>
   updateThread: (
     sessionId: string,
@@ -120,9 +122,15 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         editingSession,
         setEditingSession,
         sessions: () =>
-          sessionsQuery.isLoading ? [] : (sessionsQuery.data?.items ?? []),
+          sessionsQuery.isPending ? [] : (sessionsQuery.data?.items ?? []),
+        get isPending() {
+          return sessionsQuery.isPending
+        },
         get isLoading() {
           return sessionsQuery.isLoading
+        },
+        get isFetching() {
+          return sessionsQuery.isFetching
         },
         createThread,
         updateThread,

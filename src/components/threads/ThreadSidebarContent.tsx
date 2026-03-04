@@ -1,4 +1,4 @@
-import { Home, Plus } from "lucide-solid"
+import { Home, LoaderCircle, Plus } from "lucide-solid"
 import { For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Session } from "@/api/sessions"
@@ -21,7 +21,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     setActiveThreadId,
     setEditingSession,
     sessions,
+    isPending,
     isLoading,
+    isFetching,
     deleteThread,
   } = useThreads()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -124,16 +126,27 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </div>
 
         {/* Separator */}
-        <Show when={!isLoading && sessions().length > 0}>
+        <Show when={!isPending && sessions().length > 0}>
           <div class="mx-3 my-1 border-t border-border/50" />
         </Show>
 
-        {/* Loading skeletons */}
-        <Show when={isLoading}>
+        {/* Initial load states */}
+        <Show when={isPending}>
           <div class="space-y-1 px-1 mt-1">
+            <div class="px-2 py-1 text-xs text-muted-foreground">
+              {isLoading ? "Loading threads..." : "Preparing threads..."}
+            </div>
             <Skeleton class="h-10 w-full rounded-md" />
             <Skeleton class="h-10 w-full rounded-md" />
             <Skeleton class="h-10 w-full rounded-md" />
+          </div>
+        </Show>
+
+        {/* Background refresh state */}
+        <Show when={isFetching && !isPending}>
+          <div class="flex items-center gap-1.5 px-3 py-1 text-xs text-muted-foreground">
+            <LoaderCircle class="h-3 w-3 animate-spin" />
+            <span>Refreshing threads...</span>
           </div>
         </Show>
 
