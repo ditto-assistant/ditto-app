@@ -126,15 +126,15 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </div>
 
         {/* Separator */}
-        <Show when={!isPending && sessions().length > 0}>
+        <Show when={!isPending() && sessions().length > 0}>
           <div class="mx-3 my-1 border-t border-border/50" />
         </Show>
 
         {/* Initial load states */}
-        <Show when={isPending}>
+        <Show when={isPending()}>
           <div class="space-y-1 px-1 mt-1">
             <div class="px-2 py-1 text-xs text-muted-foreground">
-              {isLoading ? "Loading threads..." : "Preparing threads..."}
+              {isLoading() ? "Loading threads..." : "Preparing threads..."}
             </div>
             <Skeleton class="h-10 w-full rounded-md" />
             <Skeleton class="h-10 w-full rounded-md" />
@@ -143,7 +143,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </Show>
 
         {/* Background refresh state */}
-        <Show when={isFetching && !isPending}>
+        <Show when={isFetching() && !isPending()}>
           <div class="flex items-center gap-1.5 px-3 py-1 text-xs text-muted-foreground">
             <LoaderCircle class="h-3 w-3 animate-spin" />
             <span>Refreshing threads...</span>

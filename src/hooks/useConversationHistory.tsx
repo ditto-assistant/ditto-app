@@ -70,10 +70,14 @@ export interface StreamingAssistant {
 interface ConversationContextType {
   messages: Accessor<Memory[]>
   streamingAssistant: Accessor<StreamingAssistant | null>
-  isLoading: InfiniteQueryResult["isLoading"]
-  isFetchingNextPage: InfiniteQueryResult["isFetchingNextPage"]
-  hasNextPage: boolean
-  hasUnrevealedPages: boolean
+  /** First load with no cached data, actively fetching */
+  isLoading: Accessor<boolean>
+  /** Currently fetching the next page of older messages */
+  isFetchingNextPage: Accessor<boolean>
+  /** Has more pages to load (cached or from server) */
+  hasNextPage: Accessor<boolean>
+  /** Has cached pages not yet revealed (progressive reveal) */
+  hasUnrevealedPages: Accessor<boolean>
   fetchNextPage: () => void
   refetch: InfiniteQueryResult["refetch"]
   setRollbackData: (data: RollbackData | null) => void
@@ -851,23 +855,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
-  // Use getters for query properties to maintain SolidJS reactivity
+  // Use accessor functions for query properties to maintain SolidJS reactivity.
+  // Getters lose reactivity when destructured; accessors are safe in all contexts.
   const value = {
     messages,
     streamingAssistant,
-    get isLoading() {
-      return query.isLoading
-    },
-    get isFetchingNextPage() {
-      return query.isFetchingNextPage
-    },
-    get hasNextPage() {
-      // Compute fresh: has unrevealed cached pages OR has more on server
+    isLoading: () => query.isLoading,
+    isFetchingNextPage: () => query.isFetchingNextPage,
+    hasNextPage: () => {
+      // Has unrevealed cached pages OR has more on server
       const totalPages = query.data?.pages.length ?? 0
       return visiblePageCount() < totalPages || query.hasNextPage
     },
-    get hasUnrevealedPages() {
-      // Compute fresh: more cached pages than currently visible
+    hasUnrevealedPages: () => {
+      // More cached pages than currently visible
       const totalPages = query.data?.pages.length ?? 0
       return visiblePageCount() < totalPages
     },
