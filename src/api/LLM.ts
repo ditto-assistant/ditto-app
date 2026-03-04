@@ -106,7 +106,7 @@ export async function prompt(opts: {
       memoryStats: opts.memoryStats ?? "",
     }
     if (opts.sessionId) {
-      body.session_id = opts.sessionId
+      body.sessionID = opts.sessionId
     }
 
     await fetchEventSource(routes.promptV2, {
