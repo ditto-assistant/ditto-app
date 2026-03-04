@@ -30,8 +30,7 @@ const TopBar: Component = () => {
   const { effectiveTheme } = useTheme()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { sidebarOpen, setSidebarOpen } = useMemoryNetwork()
-  const { leftSidebarOpen, setLeftSidebarOpen, setMobileDrawerOpen } =
-    useSettingsSidebar()
+  const { setMobileDrawerOpen } = useSettingsSidebar()
   const modal = useModal()
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
@@ -70,17 +69,10 @@ const TopBar: Component = () => {
     }
   }
 
-  // Settings/Menu button handler: toggle left sidebar on widescreen, open drawer on mobile/tablet
+  // Menu button handler: always open the overlay drawer (same on all screen sizes)
   const handleSettingsClick = () => {
-    if (isWidescreen()) {
-      if (!leftSidebarOpen()) {
-        track("settings", { action: "view", entry: "nav" })
-      }
-      withScrollPreservation(() => setLeftSidebarOpen(!leftSidebarOpen()))
-    } else {
-      track("settings", { action: "view", entry: "nav" })
-      setMobileDrawerOpen(true)
-    }
+    track("settings", { action: "view", entry: "nav" })
+    setMobileDrawerOpen(true)
   }
 
   return (
@@ -106,29 +98,10 @@ const TopBar: Component = () => {
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={Menu}
-            tooltip={
-              isWidescreen()
-                ? leftSidebarOpen()
-                  ? "Close Side Panel"
-                  : "Open Side Panel"
-                : "Open menu"
-            }
+            tooltip="Open menu"
             onClick={handleSettingsClick}
-            ariaLabel={
-              isWidescreen()
-                ? leftSidebarOpen()
-                  ? "Close side panel"
-                  : "Open side panel"
-                : "Open menu"
-            }
+            ariaLabel="Open menu"
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
-            showChevron={
-              isWidescreen()
-                ? leftSidebarOpen()
-                  ? "left"
-                  : "right"
-                : undefined
-            }
           />
         </TopBarButtonGroup>
 

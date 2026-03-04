@@ -1,6 +1,5 @@
 import {
   Brain,
-  ChevronLeft,
   ChevronRight,
   GripVertical,
   Network,
@@ -22,7 +21,7 @@ import MemoriesDashboardContent, {
 } from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
-import { MenuPanelContent } from "@/components/threads/MenuPanelContent"
+import { ThreadDrawer } from "@/components/threads/ThreadDrawer"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
@@ -67,16 +66,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let sidebarRef!: HTMLElement
   let resizeHandleRef!: HTMLDivElement
 
-  // Left sidebar state (Settings)
-  const {
-    leftSidebarOpen,
-    setLeftSidebarOpen,
-    leftSidebarWidth,
-    setLeftSidebarWidth,
-  } = useSettingsSidebar()
-  const [isResizingLeft, setIsResizingLeft] = createSignal(false)
-  let leftSidebarRef!: HTMLElement
-  let leftResizeHandleRef!: HTMLDivElement
+  // Left menu drawer (same overlay as mobile)
+  const { mobileDrawerOpen, setMobileDrawerOpen } = useSettingsSidebar()
 
   // Sidebar view: dashboard (home/search/subject-profile), graph, personality
   type SidebarView = "dashboard" | "graph" | "personality"
@@ -87,7 +78,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     track("personality_dashboard", { action: "view", entry: "drawer" })
     setSidebarView("personality")
     setSidebarOpen(true)
-    setLeftSidebarOpen(false)
+    setMobileDrawerOpen(false)
   }
 
   // Dashboard view state (for the MemoriesDashboardContent component)
@@ -238,54 +229,6 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     })
   }
 
-  const toggleLeftCollapse = () => {
-    withScrollPreservation(() => {
-      setLeftSidebarOpen((prev) => !prev)
-    })
-  }
-
-  // Left sidebar resize handlers
-  const handleLeftResizeStart = (e: MouseEvent) => {
-    e.preventDefault()
-    setIsResizingLeft(true)
-  }
-
-  const handleLeftResize = (e: MouseEvent) => {
-    if (!isResizingLeft() || !leftSidebarRef) return
-    const container = leftSidebarRef.closest(".widescreen-chat-container")
-    if (!container) return
-    const containerRect = container.getBoundingClientRect()
-    const newWidth = e.clientX - containerRect.left
-    const minWidth = 350
-    const maxWidth = Math.min(600, containerRect.width * 0.4)
-    const clampedWidth = Math.max(minWidth, Math.min(maxWidth, newWidth))
-    setLeftSidebarWidth(clampedWidth)
-  }
-
-  const cleanupLeftResize = () => {
-    document.removeEventListener("mousemove", handleLeftResize)
-    document.removeEventListener("mouseup", handleLeftResizeEnd)
-    document.body.style.cursor = ""
-    document.body.style.userSelect = ""
-  }
-
-  const handleLeftResizeEnd = () => {
-    cleanupLeftResize()
-    setIsResizingLeft(false)
-  }
-
-  createEffect(() => {
-    if (isResizingLeft()) {
-      document.addEventListener("mousemove", handleLeftResize)
-      document.addEventListener("mouseup", handleLeftResizeEnd)
-      document.body.style.cursor = "col-resize"
-      document.body.style.userSelect = "none"
-      onCleanup(cleanupLeftResize)
-    }
-  })
-
-  onCleanup(cleanupLeftResize)
-
   // Root node config for graph view
   const rootNodeConfig = () => {
     const currentMem = currentRootMemory()
@@ -342,62 +285,12 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       {/* Main content area */}
       <div class="widescreen-main flex-1 min-w-0">
         <div class="widescreen-chat-container">
-          {/* Left Sidebar - Settings */}
-          <aside
-            ref={leftSidebarRef}
-            aria-label="Side panel"
-            class={cn(
-              "widescreen-left-sidebar",
-              !leftSidebarOpen() && "widescreen-left-sidebar-collapsed",
-              isResizingLeft() && "no-transition"
-            )}
-            style={{
-              width: !leftSidebarOpen() ? "0px" : `${leftSidebarWidth()}px`,
-              "min-width": !leftSidebarOpen()
-                ? "0px"
-                : `${leftSidebarWidth()}px`,
-            }}
-          >
-            <div
-              class="widescreen-left-sidebar-content"
-              data-theme={effectiveTheme()}
-            >
-              <Show when={leftSidebarOpen()}>
-                <MenuPanelContent
-                  onClose={() => setLeftSidebarOpen(false)}
-                  onPersonality={handleDesktopPersonality}
-                />
-              </Show>
-            </div>
-          </aside>
-
-          {/* Left Resize Handle */}
-          <Show when={leftSidebarOpen()}>
-            <div
-              ref={leftResizeHandleRef}
-              class={cn(
-                "widescreen-resize-handle-left",
-                isResizingLeft() && "widescreen-resize-handle-left-active"
-              )}
-              onMouseDown={handleLeftResizeStart}
-              style={{ cursor: "col-resize" }}
-            >
-              <div class="widescreen-resize-handle-grip">
-                <GripVertical class="h-4 w-4" />
-              </div>
-              <button
-                class="widescreen-resize-handle-collapse"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  triggerHaptic(HapticPattern.Light)
-                  toggleLeftCollapse()
-                }}
-                aria-label="Collapse side panel"
-              >
-                <ChevronLeft class="h-4 w-4" />
-              </button>
-            </div>
-          </Show>
+          {/* Left menu drawer — same overlay as mobile */}
+          <ThreadDrawer
+            open={mobileDrawerOpen()}
+            onClose={() => setMobileDrawerOpen(false)}
+            onPersonality={handleDesktopPersonality}
+          />
 
           <main id="main-content" class="widescreen-chat-content">
             {props.topBar}
