@@ -47,7 +47,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Scroll preservation for "Load more messages" pagination
   const { preserveScrollPosition } = useScrollPreservation({
     containerSelector: ".messages-scroll-view",
-    isFetching: () => conversationHistory.isFetchingNextPage,
+    isFetching: conversationHistory.isFetchingNextPage,
   })
 
   const fetchNextPageWithScrollPreservation = () => {
@@ -102,7 +102,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const displayMessages = createMemo(() => messages().slice().reverse())
 
   const isLoading = createMemo(
-    () => isAuthLoading() || conversationHistory.isLoading
+    () => isAuthLoading() || conversationHistory.isLoading()
   )
   const hasContent = createMemo(() => messages().length > 0)
 
@@ -172,9 +172,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             {/* With normal column flow: DOM order = visual order (top to bottom) */}
             {/* 1. LoadMoreButton - first in DOM = visual TOP */}
             <LoadMoreButton
-              hasNextPage={conversationHistory.hasNextPage}
-              isLoading={conversationHistory.isLoading}
-              isFetchingNextPage={conversationHistory.isFetchingNextPage}
+              hasNextPage={conversationHistory.hasNextPage()}
+              isLoading={conversationHistory.isLoading()}
+              isFetchingNextPage={conversationHistory.isFetchingNextPage()}
               fetchNextPage={fetchNextPageWithScrollPreservation}
             />
             {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
