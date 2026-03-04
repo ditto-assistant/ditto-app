@@ -117,13 +117,21 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   })
 
-  // Reset scroll latch when switching threads so the new thread scrolls to bottom
+  // Scroll to bottom when switching threads
   createEffect(
     on(
       () => activeThreadId(),
       (_id, prevId) => {
         if (_id !== prevId) {
-          setHasEverHadContent(false)
+          // Wait for DOM to update with new thread's messages, then scroll to bottom
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const el = document.querySelector(
+                ".messages-scroll-view"
+              ) as HTMLElement
+              if (el) el.scrollTop = el.scrollHeight
+            })
+          })
         }
       }
     )
