@@ -50,57 +50,48 @@
   justify-content: center;
   position: fixed;
   bottom: 90px;
-  right: 20px;
-  width: 40px;
-  height: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 32px;
+  height: 32px;
   background-color: var(--primary, #4752c4);
   color: white;
-  border-radius: 50%;
+  border-radius: 9999px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
-  z-index: 1500; /* Higher z-index to ensure visibility */
+  z-index: 21; /* Above sticky SendMessage (z-20) */
   cursor: pointer;
-  opacity: 0.9; /* Increased opacity for better visibility */
-  transition:
-    opacity 0.2s,
-    transform 0.2s;
+  opacity: 0.9;
   border: none;
-  /* Force hardware acceleration and prevent rendering issues */
-  transform: translateZ(0);
-  -webkit-transform: translateZ(0);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
   will-change: transform;
-
-  /* Apply best practices from research to prevent scroll interference */
   pointer-events: auto;
-  touch-action: none; /* Don't interfere with scrolling gestures */
-  -webkit-touch-callout: none; /* Disable callout */
-  -webkit-user-select: none; /* Disable selection */
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
   user-select: none;
-  /* Disable all manipulation of the button except explicit taps */
-  -webkit-tap-highlight-color: rgba(0, 0, 0, 0); /* Remove tap highlight */
-  cursor: pointer !important;
-  /* Create a larger invisible padding for easier tapping without scrolling interference */
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
   padding: 0 !important;
   margin: 0 !important;
-  /* Add a slight delay to ensure button taps don't interfere with scrolling */
-  transition: transform 0.1s linear !important;
+  transition:
+    opacity 0.2s,
+    transform 0.2s !important;
 }
 
 /* Position follow button relative to chat feed container in widescreen layout */
 .widescreen-chat-content .messages-container .follow-button {
   position: absolute;
   bottom: 90px;
-  right: 20px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
 }
 
 .follow-button:hover {
   opacity: 1;
-  transform: scale(1.05);
+  transform: translateX(-50%) scale(1.05);
 }
 
 .follow-button:active {
-  transform: scale(0.95);
+  transform: translateX(-50%) scale(0.95);
 }
 
 /* Custom ScrollToBottom scroll view container */

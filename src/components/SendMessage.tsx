@@ -64,6 +64,7 @@ import {
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
@@ -122,6 +123,7 @@ export default function SendMessage(props: SendMessageProps) {
     setReasoningComplete,
     addSeedMemories,
   } = useConversationHistory()
+  const { activeThreadId } = useThreads()
   const {
     message,
     setMessage,
@@ -455,6 +457,7 @@ export default function SendMessage(props: SendMessageProps) {
 
       await prompt({
         input,
+        sessionId: activeThreadId(),
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
           finalizeOptimisticMessage(id)

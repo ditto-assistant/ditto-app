@@ -22,6 +22,7 @@ import {
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
@@ -41,6 +42,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
+  const { activeThreadId } = useThreads()
 
   // Scroll preservation for "Load more messages" pagination
   const { preserveScrollPosition } = useScrollPreservation({
@@ -115,6 +117,26 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   })
 
+  // Scroll to bottom when switching threads
+  createEffect(
+    on(
+      () => activeThreadId(),
+      (_id, prevId) => {
+        if (_id !== prevId) {
+          // Wait for DOM to update with new thread's messages, then scroll to bottom
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const el = document.querySelector(
+                ".messages-scroll-view"
+              ) as HTMLElement
+              if (el) el.scrollTop = el.scrollHeight
+            })
+          })
+        }
+      }
+    )
+  )
+
   const handleShowMemories = (message: Memory) => {
     try {
       showMemoryNetwork(message)
@@ -167,7 +189,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
         </Switch>
         {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
-        <div class="sticky bottom-0 z-20 bg-background">
+        {/* mt-auto pushes to bottom when messages don't fill the scroll view */}
+        <div class="sticky bottom-0 z-20 bg-background mt-auto">
           {props.sendMessage}
         </div>
       </CustomScrollToBottom>
