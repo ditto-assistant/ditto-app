@@ -113,13 +113,22 @@ const TopBar: Component = () => {
           />
         </TopBarButtonGroup>
 
-        {/* Center - Logo + thread name */}
-        <div class="flex-1 flex items-center justify-center min-w-0 px-4 gap-2">
-          <TopBarLogo />
-          <Show when={activeThreadName()}>
-            <span class="text-xs font-medium text-muted-foreground truncate max-w-[120px] sm:max-w-[200px]">
-              {activeThreadName()}
-            </span>
+        {/* Center - Logo or thread indicator */}
+        <div class="flex-1 flex items-center justify-center min-w-0 px-4">
+          <Show
+            when={activeThreadName()}
+            fallback={<TopBarLogo />}
+          >
+            <div class="flex items-center gap-2">
+              <img
+                src="/icons/round/ditto-avatar-192x192.png"
+                alt="Ditto"
+                class="h-7 w-7 sm:h-8 sm:w-8 rounded-full"
+              />
+              <span class="px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-xs font-medium text-primary truncate max-w-[140px] sm:max-w-[220px]">
+                {activeThreadName()}
+              </span>
+            </div>
           </Show>
         </div>
 
