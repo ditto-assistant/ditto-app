@@ -1,6 +1,7 @@
-import { Briefcase, UserCheck, X } from "lucide-solid"
-import { createSignal } from "solid-js"
+import { Briefcase, ChevronDown, ChevronUp, UserCheck, X } from "lucide-solid"
+import { createSignal, Show } from "solid-js"
 import SettingsSidebarContent from "@/components/SettingsSidebarContent"
+import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { ThreadSidebarContent } from "./ThreadSidebarContent"
@@ -17,33 +18,10 @@ interface MenuPanelContentProps {
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
   const modal = useModal()
-  const [threadsHeightPct, setThreadsHeightPct] = createSignal(45)
+  const { user } = useAuth()
+  const [settingsExpanded, setSettingsExpanded] = createSignal(false)
 
-  const startDrag = (e: PointerEvent) => {
-    e.preventDefault()
-    const panelEl = (e.currentTarget as HTMLElement).closest(
-      "[data-menu-panel]"
-    ) as HTMLElement
-    if (!panelEl) return
-    const startY = e.clientY
-    const startPct = threadsHeightPct()
-
-    const onMove = (ev: PointerEvent) => {
-      const delta = ev.clientY - startY
-      const panelH = panelEl.clientHeight
-      const newPct = Math.min(
-        75,
-        Math.max(20, startPct + (delta / panelH) * 100)
-      )
-      setThreadsHeightPct(newPct)
-    }
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove)
-      window.removeEventListener("pointerup", onUp)
-    }
-    window.addEventListener("pointermove", onMove)
-    window.addEventListener("pointerup", onUp)
-  }
+  const toggleSettings = () => setSettingsExpanded((prev) => !prev)
 
   const handleArtifacts = () => {
     track("artifacts", { action: "view", entry: "drawer" })
@@ -93,34 +71,56 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         </div>
       </div>
 
-      {/* Threads section — height controlled by drag */}
-      <div
-        style={{
-          height: `${threadsHeightPct()}%`,
-          transition: "height 0.1s ease",
-        }}
-        class="min-h-0 overflow-hidden border-b border-border"
-      >
+      {/* Threads section — takes all remaining space */}
+      <div class="flex-1 min-h-0 overflow-hidden border-b border-border">
         <ThreadSidebarContent onClose={props.onClose} />
       </div>
 
-      {/* Drag handle */}
-      <div
-        class="h-2 bg-border cursor-row-resize hover:bg-primary/40 transition-colors flex items-center justify-center shrink-0"
-        onPointerDown={startDrag}
-        aria-label="Drag to resize sections"
-        role="separator"
+      {/* Profile tab — always visible, toggles settings */}
+      <button
+        onClick={toggleSettings}
+        class="flex items-center gap-3 px-4 py-3 border-t border-border shrink-0 hover:bg-muted/50 transition-colors w-full text-left"
+        aria-expanded={settingsExpanded()}
+        aria-label={settingsExpanded() ? "Hide settings" : "Show settings"}
       >
-        <div class="w-8 h-0.5 rounded-full bg-muted-foreground/40" />
-      </div>
+        <Show
+          when={user()?.photoURL}
+          fallback={
+            <div class="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+              <span class="text-xs font-medium text-muted-foreground">
+                {(user()?.displayName || "U").charAt(0).toUpperCase()}
+              </span>
+            </div>
+          }
+        >
+          <img
+            src={user()!.photoURL!}
+            alt=""
+            class="h-8 w-8 rounded-full shrink-0"
+          />
+        </Show>
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium truncate">
+            {user()?.displayName || "User"}
+          </div>
+          <div class="text-xs text-muted-foreground truncate">
+            {user()?.email}
+          </div>
+        </div>
+        <Show
+          when={settingsExpanded()}
+          fallback={<ChevronUp class="h-4 w-4 text-muted-foreground shrink-0" />}
+        >
+          <ChevronDown class="h-4 w-4 text-muted-foreground shrink-0" />
+        </Show>
+      </button>
 
-      {/* Settings section — fills remaining height */}
+      {/* Settings panel — animated slide up/down */}
       <div
         style={{
-          height: `${100 - threadsHeightPct()}%`,
-          transition: "height 0.1s ease",
+          "max-height": settingsExpanded() ? "60vh" : "0px",
         }}
-        class="min-h-0 overflow-y-auto"
+        class="overflow-y-auto overflow-x-hidden transition-all duration-300 ease-in-out shrink-0"
       >
         <SettingsSidebarContent onModalOpen={props.onClose} />
       </div>
