@@ -115,13 +115,10 @@ const TopBar: Component = () => {
 
         {/* Center - Logo or thread indicator */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
-          <Show
-            when={activeThreadName()}
-            fallback={<TopBarLogo />}
-          >
+          <Show when={activeThreadName()} fallback={<TopBarLogo />}>
             <div class="flex items-center gap-2">
               <img
-                src="/icons/round/ditto-avatar-192x192.png"
+                src="/icons/clear/ditto-icon-192x192.png"
                 alt="Ditto"
                 class="h-7 w-7 sm:h-8 sm:w-8 rounded-full"
               />
