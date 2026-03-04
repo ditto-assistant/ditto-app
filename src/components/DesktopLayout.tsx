@@ -381,7 +381,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             aria-label="Side panel"
             class={cn(
               "widescreen-left-sidebar",
-              !leftSidebarOpen() && "widescreen-left-sidebar-collapsed"
+              !leftSidebarOpen() && "widescreen-left-sidebar-collapsed",
+              isResizingLeft() && "no-transition"
             )}
             style={{
               width: !leftSidebarOpen() ? "0px" : `${leftSidebarWidth()}px`,
@@ -524,7 +525,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             aria-label="Memory network"
             class={cn(
               "widescreen-sidebar",
-              !sidebarOpen() && "widescreen-sidebar-collapsed"
+              !sidebarOpen() && "widescreen-sidebar-collapsed",
+              isResizing() && "no-transition"
             )}
             style={{
               width: !sidebarOpen() ? "0px" : `${sidebarWidth()}px`,
