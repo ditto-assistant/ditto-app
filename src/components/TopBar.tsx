@@ -1,12 +1,9 @@
 import {
   Brain,
-  Briefcase,
   ChevronLeft,
   ChevronRight,
   LucideIcon,
   Menu,
-  Settings,
-  UserCheck,
 } from "lucide-solid"
 import { Component, JSX, Show } from "solid-js"
 import { useTheme } from "@/components/theme-provider"
@@ -59,17 +56,6 @@ const TopBar: Component = () => {
     }
   }
 
-  // Personality button handler (mobile only)
-  const handlePersonalityClick = () => {
-    track("personality_dashboard", { action: "view", entry: "nav" })
-    modal.createOpenHandler(ModalIdEnum.personalityAssessments)()
-  }
-
-  const handleArtifactsClick = () => {
-    track("artifacts", { action: "view", entry: "nav" })
-    modal.createOpenHandler(ModalIdEnum.artifacts)()
-  }
-
   return (
     <header
       role="banner"
@@ -89,16 +75,16 @@ const TopBar: Component = () => {
         aria-label="Main navigation"
         class="flex items-center justify-between w-full"
       >
-        {/* Left side - Menu/Settings and Library buttons */}
+        {/* Left side - Menu/Settings button */}
         <TopBarButtonGroup>
           <TopBarIconButton
-            icon={isWidescreen() ? Menu : Settings}
+            icon={Menu}
             tooltip={
               isWidescreen()
                 ? leftSidebarOpen()
                   ? "Close Side Panel"
                   : "Open Side Panel"
-                : "Settings"
+                : "Open menu"
             }
             onClick={handleSettingsClick}
             ariaLabel={
@@ -106,7 +92,7 @@ const TopBar: Component = () => {
                 ? leftSidebarOpen()
                   ? "Close side panel"
                   : "Open side panel"
-                : "Open settings"
+                : "Open menu"
             }
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
             showChevron={
@@ -117,16 +103,6 @@ const TopBar: Component = () => {
                 : undefined
             }
           />
-          {/* Artifacts button - only shown on mobile/tablet, moved to left sidebar on widescreen */}
-          <Show when={!isWidescreen()}>
-            <TopBarIconButton
-              icon={Briefcase}
-              tooltip="Artifacts"
-              onClick={handleArtifactsClick}
-              ariaLabel="Open artifacts hub"
-              iconClass="h-5 w-5 text-black dark:text-blue-400 group-hover:text-gray-800 dark:group-hover:text-blue-300 transition-colors"
-            />
-          </Show>
         </TopBarButtonGroup>
 
         {/* Center - Logo (always visible, audio controls moved to bottom overlay) */}
@@ -134,18 +110,8 @@ const TopBar: Component = () => {
           <TopBarLogo />
         </div>
 
-        {/* Right - Personality (mobile only) and Memories buttons */}
+        {/* Right - Memories button */}
         <TopBarButtonGroup>
-          {/* Personality button - only shown on mobile/tablet, moved to left sidebar on widescreen */}
-          <Show when={!isWidescreen()}>
-            <TopBarIconButton
-              icon={UserCheck}
-              tooltip="My Personality"
-              onClick={handlePersonalityClick}
-              ariaLabel="View personality assessments"
-              iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
-            />
-          </Show>
           {/* Brain button - with chevron indicator in widescreen to show it controls sidebar */}
           <TopBarIconButton
             icon={Brain}

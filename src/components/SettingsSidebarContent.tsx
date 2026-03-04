@@ -69,7 +69,13 @@ const SIDEBAR_AUTH_PROVIDERS = [
  * Uses collapsible sections for inline controls, with Settings button
  * for access to full settings modal.
  */
-const SettingsSidebarContent: Component = () => {
+interface SettingsSidebarContentProps {
+  onModalOpen?: () => void
+}
+
+const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
+  props
+) => {
   const { signOut, user } = useAuth()
   const { setLeftSidebarOpen } = useSettingsSidebar()
   const { effectiveTheme, setTheme } = useTheme()
@@ -102,6 +108,7 @@ const SettingsSidebarContent: Component = () => {
   }
 
   const openSettingsModal = (tabId?: string) => {
+    props.onModalOpen?.()
     modal.createOpenHandler(ModalId.settings, tabId)()
   }
 
@@ -198,6 +205,7 @@ const SettingsSidebarContent: Component = () => {
         <button
           class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
           onClick={() => {
+            props.onModalOpen?.()
             modal.createOpenHandler(ModalId.tokenCheckout)()
           }}
         >
@@ -228,6 +236,7 @@ const SettingsSidebarContent: Component = () => {
         <button
           class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
           onClick={() => {
+            props.onModalOpen?.()
             track("artifacts", { action: "view", entry: "sidebar" })
             modal.createOpenHandler(ModalId.artifacts)()
           }}
