@@ -1,4 +1,6 @@
 import { JSX } from "solid-js"
+import { ThreadDrawer } from "@/components/threads/ThreadDrawer"
+import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 
 interface MobileLayoutProps {
   topBar: JSX.Element
@@ -11,6 +13,8 @@ interface MobileLayoutProps {
  * SendMessage is now inside ChatFeed as sticky element (ChatGPT architecture).
  */
 export default function MobileLayout(props: MobileLayoutProps) {
+  const { mobileDrawerOpen, setMobileDrawerOpen } = useSettingsSidebar()
+
   return (
     <div class="app fixed inset-0 touch-pan-y flex flex-col">
       {/* Skip to main content link for keyboard navigation */}
@@ -20,6 +24,12 @@ export default function MobileLayout(props: MobileLayoutProps) {
       >
         Skip to main content
       </a>
+
+      {/* Mobile thread/settings drawer */}
+      <ThreadDrawer
+        open={mobileDrawerOpen()}
+        onClose={() => setMobileDrawerOpen(false)}
+      />
 
       {/* TopBar - fixed height */}
       <div class="shrink-0">{props.topBar}</div>

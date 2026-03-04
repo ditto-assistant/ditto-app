@@ -23,6 +23,7 @@ import MemoriesDashboardContent, {
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 import SettingsSidebarContent from "@/components/SettingsSidebarContent"
+import { ThreadSidebarContent } from "@/components/threads/ThreadSidebarContent"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
@@ -350,11 +351,18 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             }}
           >
             <div
-              class="widescreen-left-sidebar-content"
+              class="widescreen-left-sidebar-content flex flex-col"
               data-theme={effectiveTheme()}
             >
               <Show when={leftSidebarOpen()}>
-                <SettingsSidebarContent />
+                {/* Threads section - takes ~50% */}
+                <div class="flex-[0_0_50%] min-h-0 overflow-hidden border-b border-border">
+                  <ThreadSidebarContent />
+                </div>
+                {/* Settings section - takes ~50% */}
+                <div class="flex-[0_0_50%] min-h-0 overflow-y-auto">
+                  <SettingsSidebarContent />
+                </div>
               </Show>
             </div>
           </aside>

@@ -29,7 +29,8 @@ const TopBar: Component = () => {
   const { effectiveTheme } = useTheme()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { sidebarOpen, setSidebarOpen } = useMemoryNetwork()
-  const { leftSidebarOpen, setLeftSidebarOpen } = useSettingsSidebar()
+  const { leftSidebarOpen, setLeftSidebarOpen, setMobileDrawerOpen } =
+    useSettingsSidebar()
   const modal = useModal()
 
   // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
@@ -45,7 +46,7 @@ const TopBar: Component = () => {
     }
   }
 
-  // Settings/Menu button handler: toggle left sidebar on widescreen, open modal on mobile/tablet
+  // Settings/Menu button handler: toggle left sidebar on widescreen, open drawer on mobile/tablet
   const handleSettingsClick = () => {
     if (isWidescreen()) {
       if (!leftSidebarOpen()) {
@@ -54,7 +55,7 @@ const TopBar: Component = () => {
       withScrollPreservation(() => setLeftSidebarOpen(!leftSidebarOpen()))
     } else {
       track("settings", { action: "view", entry: "nav" })
-      modal.createOpenHandler(ModalIdEnum.settings)()
+      setMobileDrawerOpen(true)
     }
   }
 

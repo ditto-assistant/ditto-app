@@ -25,6 +25,7 @@ import {
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
 import { useAuth } from "./useAuth"
+import { useThreads } from "./useThreads"
 
 // Zod schema for conversation list response
 // Note: nextCursor uses omitempty in Go, so it's omitted when empty (no more pages)
@@ -36,7 +37,8 @@ type ConversationResponse = z.infer<typeof ConversationResponseSchema>
 
 // Query key factory for consistent cache keys
 const conversationKeys = {
-  list: (uid: string) => ["conversations", uid] as const,
+  list: (uid: string, sessionId: string) =>
+    ["conversations", uid, sessionId] as const,
 } as const
 
 // Data needed to restore user input when stopping a stream
@@ -113,6 +115,7 @@ const ConversationContext = createContext<ConversationContextType | null>(null)
 export function ConversationProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const { activeThreadId } = useThreads()
 
   // Streaming assistant store - tracks only the streaming output,
   // the user message is already in the query cache
@@ -143,7 +146,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Note: Token removed from queryKey to prevent query invalidation when Firebase refreshes token.
   // Token is still used in queryFn for authorization.
   const query = useInfiniteQuery<ConversationResponse>(() => ({
-    queryKey: conversationKeys.list(user()?.uid ?? ""),
+    queryKey: conversationKeys.list(
+      user()?.uid ?? "",
+      activeThreadId() ?? "main"
+    ),
     queryFn: async ({ pageParam }) => {
       const uid = user()?.uid
       if (!uid) {
@@ -152,6 +158,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const params = new URLSearchParams({ limit: "5" })
       if (pageParam) {
         params.set("cursor", pageParam as string)
+      }
+      const sessionId = activeThreadId()
+      if (sessionId) {
+        params.set("session_id", sessionId)
       }
       return fetchDittoAPIOrThrow(
         () => `/api/v2/users/${uid}/conversations?${params}`,
@@ -227,7 +237,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (!memoryId || !uid) return
 
       queryClient.setQueryData(
-        conversationKeys.list(uid),
+        conversationKeys.list(uid, activeThreadId() ?? "main"),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -273,7 +283,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     // Add to query cache immediately - user message is now stable DOM
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? ""),
+      conversationKeys.list(user()?.uid ?? "", activeThreadId() ?? "main"),
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         if (!oldData) {
           // Create first page with pending message
@@ -326,7 +336,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Remove pending message from cache
     if (pendingId) {
       queryClient.setQueryData(
-        conversationKeys.list(user()?.uid ?? ""),
+        conversationKeys.list(user()?.uid ?? "", activeThreadId() ?? "main"),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -417,7 +427,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     // Update the pending message in-place: change ID to final pairId and set output
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? ""),
+      conversationKeys.list(user()?.uid ?? "", activeThreadId() ?? "main"),
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         if (!oldData) return oldData
 
