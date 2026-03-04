@@ -182,6 +182,45 @@ export function NewThreadModal() {
         }
 
         if (uid && ttId) {
+          // Verify the thought train exists in this environment's DB.
+          // Session metadata may reference a thought train from a different
+          // environment (staging vs prod share the same S3 bucket).
+          const verifyRes = await fetchWithDittoHeaders(
+            `${BASE_URL}/api/v4/users/${uid}/thought-trains`
+          )
+          let trainExists = false
+          if (verifyRes.ok) {
+            const data = (await verifyRes.json()) as {
+              thought_trains: { id: number }[]
+            }
+            trainExists = data.thought_trains?.some(
+              (t: { id: number }) => t.id === ttId
+            )
+          }
+
+          // Recreate thought train if it doesn't exist in this environment
+          if (!trainExists) {
+            const createRes = await fetchWithDittoHeaders(
+              `${BASE_URL}/api/v4/users/${uid}/thought-trains`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  name: title() || session.title || "Thread",
+                }),
+              }
+            )
+            if (createRes.ok) {
+              const trainData = (await createRes.json()) as { id: number }
+              ttId = trainData.id
+              await updateThread(session.id, {
+                metadata: { thought_train_id: ttId },
+              })
+              // All items are new since we recreated the train
+              setOriginalItemIds(new Map())
+            }
+          }
+
           // Remove items that were in original but not in current
           const currentRefIds = new Set(allItems().map((i) => i.referenceId))
           for (const [refId, itemId] of originalItemIds()) {
