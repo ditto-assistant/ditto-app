@@ -1,4 +1,4 @@
-import { Home, LoaderCircle, Plus } from "lucide-solid"
+import { Home, LoaderCircle, MessageSquarePlus, Plus } from "lucide-solid"
 import { For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Session } from "@/api/sessions"
@@ -147,6 +147,28 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           <div class="flex items-center gap-1.5 px-3 py-1 text-xs text-muted-foreground">
             <LoaderCircle class="h-3 w-3 animate-spin" />
             <span>Refreshing threads...</span>
+          </div>
+        </Show>
+
+        {/* Empty state — loaded successfully with 0 threads */}
+        <Show when={!isPending() && sessions().length === 0}>
+          <div class="flex flex-col items-center gap-2 px-4 py-6 text-center">
+            <MessageSquarePlus class="h-8 w-8 text-muted-foreground/50" />
+            <div class="space-y-1">
+              <p class="text-sm text-muted-foreground">No threads yet</p>
+              <p class="text-xs text-muted-foreground/70">
+                Create a thread to organize conversations by topic
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              class="mt-1"
+              onClick={handleNewThread}
+            >
+              <Plus class="h-3.5 w-3.5 mr-1.5" />
+              New Thread
+            </Button>
           </div>
         </Show>
 
