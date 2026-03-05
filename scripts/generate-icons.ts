@@ -1,4 +1,5 @@
 import { $ } from "bun"
+import { existsSync } from "fs"
 
 // Directory paths
 const baseIconsDir = "public/icons"
@@ -8,6 +9,11 @@ const clearIconsDir = `${baseIconsDir}/clear`
 const placeholdersDir = "public/placeholders"
 const logosDir = "public/assets/logos"
 const originalsDir = "public/assets/originals"
+
+// Mobile directories
+const androidResDir = "android/app/src/main/res"
+const iosAppIconDir = "ios/App/App/Assets.xcassets/AppIcon.appiconset"
+const iosSplashDir = "ios/App/App/Assets.xcassets/Splash.imageset"
 
 // Source files
 const ultimateSource = `${originalsDir}/heyditto-icon-words.png`
@@ -31,7 +37,7 @@ if (!(await Bun.file(ultimateSource).exists())) {
   process.exit(1)
 }
 
-console.log(`🎯 Using ultimate high-quality source: ${ultimateSource}`)
+console.log(`Using ultimate high-quality source: ${ultimateSource}`)
 
 // Helper to run ffmpeg with common flags
 const ffmpeg = (
@@ -143,11 +149,119 @@ await Promise.all([
   ),
 ])
 
-console.log("\n✨ Icon generation completed!")
-console.log("🎯 All icons generated from:", ultimateSource)
-console.log("\nGenerated icons are organized in:")
-console.log(`- ${roundIconsDir} - Android icons & favicons`)
-console.log(`- ${squareIconsDir} - Apple touch icons`)
-console.log(`- ${clearIconsDir} - Clear background variants`)
-console.log(`- ${logosDir} - Logo variants for UI components`)
-console.log(`- ${originalsDir} - Original source images`)
+console.log("\n✨ Web icon generation completed!")
+
+// ==========================================
+// MOBILE APP ICONS (Android + iOS)
+// ==========================================
+
+const hasAndroid = existsSync(androidResDir)
+const hasIos = existsSync(iosAppIconDir)
+
+if (!hasAndroid && !hasIos) {
+  console.log("\nNo mobile directories found, skipping mobile icon generation.")
+  process.exit(0)
+}
+
+console.log("\nGenerating mobile app icons...")
+
+// Scale a square icon to an exact size
+const scaleSquare = (size: number, output: string) =>
+  $`ffmpeg -i ${originalDittoSquare} -vf scale=${size}:${size}:flags=lanczos ${output} -y`.quiet()
+
+// Circular-cropped icon (uses round ditto icon, clips to circle)
+const roundIcon = (size: number, output: string) => {
+  const vf = `scale=${size}:${size}:flags=lanczos,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lte(hypot(X-(W/2),Y-(H/2)),min(W,H)/2),255,0)'`
+  return $`ffmpeg -i ${originalDittoIcon} -vf ${vf} ${output} -y`.quiet()
+}
+
+// Adaptive icon foreground: icon scaled to 2/3 safe zone, centered on transparent canvas
+const foregroundIcon = (canvasSize: number, output: string) => {
+  const safeSize = Math.round((canvasSize * 2) / 3)
+  const vf = `scale=${safeSize}:${safeSize}:flags=lanczos,format=rgba,pad=${canvasSize}:${canvasSize}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
+  return $`ffmpeg -i ${originalDittoClear} -vf ${vf} ${output} -y`.quiet()
+}
+
+// Splash screen: white background with icon centered at 35% of shorter dimension
+const splashScreen = (w: number, h: number, output: string) => {
+  const iconSize = Math.round(Math.min(w, h) * 0.35)
+  const lavfi = `color=c=white:s=${w}x${h}:r=1`
+  const fc = `[1:v]scale=${iconSize}:${iconSize}:flags=lanczos[icon];[0:v][icon]overlay=(W-w)/2:(H-h)/2:shortest=1`
+  return $`ffmpeg -f lavfi -i ${lavfi} -i ${originalDittoSquare} -filter_complex ${fc} -frames:v 1 ${output} -y`.quiet()
+}
+
+const mobileJobs: Promise<unknown>[] = []
+
+if (hasAndroid) {
+  // Android mipmap app icons
+  const mipmapSizes = [
+    { dir: "mipmap-mdpi", launcher: 48, foreground: 108 },
+    { dir: "mipmap-hdpi", launcher: 72, foreground: 162 },
+    { dir: "mipmap-xhdpi", launcher: 96, foreground: 216 },
+    { dir: "mipmap-xxhdpi", launcher: 144, foreground: 324 },
+    { dir: "mipmap-xxxhdpi", launcher: 192, foreground: 432 },
+  ]
+
+  for (const { dir, launcher, foreground } of mipmapSizes) {
+    const base = `${androidResDir}/${dir}`
+    mobileJobs.push(
+      scaleSquare(launcher, `${base}/ic_launcher.png`),
+      roundIcon(launcher, `${base}/ic_launcher_round.png`),
+      foregroundIcon(foreground, `${base}/ic_launcher_foreground.png`)
+    )
+  }
+
+  // Android splash screens (portrait + landscape per density)
+  const splashSizes = [
+    { dir: "drawable", w: 480, h: 320 },
+    { dir: "drawable-port-mdpi", w: 320, h: 480 },
+    { dir: "drawable-port-hdpi", w: 480, h: 800 },
+    { dir: "drawable-port-xhdpi", w: 720, h: 1280 },
+    { dir: "drawable-port-xxhdpi", w: 960, h: 1600 },
+    { dir: "drawable-port-xxxhdpi", w: 1280, h: 1920 },
+    { dir: "drawable-land-mdpi", w: 480, h: 320 },
+    { dir: "drawable-land-hdpi", w: 800, h: 480 },
+    { dir: "drawable-land-xhdpi", w: 1280, h: 720 },
+    { dir: "drawable-land-xxhdpi", w: 1600, h: 960 },
+    { dir: "drawable-land-xxxhdpi", w: 1920, h: 1280 },
+  ]
+
+  for (const { dir, w, h } of splashSizes) {
+    mobileJobs.push(splashScreen(w, h, `${androidResDir}/${dir}/splash.png`))
+  }
+}
+
+if (hasIos) {
+  // iOS app icon: single 1024x1024 (AppIcon-512@2x)
+  mobileJobs.push(scaleSquare(1024, `${iosAppIconDir}/AppIcon-512@2x.png`))
+
+  // iOS splash screens: 2732x2732 at 1x/2x/3x (all same image, Capacitor convention)
+  const iosSplashSize = 2732
+  const iosSplashIconSize = Math.round(iosSplashSize * 0.35)
+  const iosSplashLavfi = `color=c=white:s=${iosSplashSize}x${iosSplashSize}:r=1`
+  const iosSplashFc = `[1:v]scale=${iosSplashIconSize}:${iosSplashIconSize}:flags=lanczos[icon];[0:v][icon]overlay=(W-w)/2:(H-h)/2:shortest=1`
+
+  for (const filename of [
+    "splash-2732x2732.png",
+    "splash-2732x2732-1.png",
+    "splash-2732x2732-2.png",
+  ]) {
+    mobileJobs.push(
+      $`ffmpeg -f lavfi -i ${iosSplashLavfi} -i ${originalDittoSquare} -filter_complex ${iosSplashFc} -frames:v 1 ${iosSplashDir}/${filename} -y`.quiet()
+    )
+  }
+}
+
+await Promise.all(mobileJobs)
+
+console.log("✨ Mobile icon generation completed!")
+if (hasAndroid) {
+  console.log(
+    `- ${androidResDir}/mipmap-*/  (ic_launcher, ic_launcher_round, ic_launcher_foreground)`
+  )
+  console.log(`- ${androidResDir}/drawable*/  (splash screens)`)
+}
+if (hasIos) {
+  console.log(`- ${iosAppIconDir}/  (AppIcon-512@2x.png)`)
+  console.log(`- ${iosSplashDir}/  (splash-2732x2732*.png)`)
+}

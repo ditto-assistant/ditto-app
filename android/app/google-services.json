@@ -1,0 +1,98 @@
+{
+  "project_info": {
+    "project_number": "22790208601",
+    "project_id": "ditto-app-dev",
+    "storage_bucket": "ditto-app-dev.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:22790208601:android:29c67e41ffc3cd861a0548",
+        "android_client_info": {
+          "package_name": "ai.heyditto.assistant"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "22790208601-r64j71rqtr5sbco6b7minmgh54o5ro3c.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "ai.heyditto.assistant",
+            "certificate_hash": "cc4aca123edfffe259ddf4fe205450b49364520b"
+          }
+        },
+        {
+          "client_id": "22790208601-uasosnlfif7aasi8s68ft6r288732qoh.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBvrHO_jQTHE0kyBEO6_LB1_njHbQdX0Go"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "22790208601-l9sh9ngsevl8n5ce84v9qlgro41u4pb5.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "22790208601-2qhdek0f32k3qvac0casecrcme11tlk9.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "ai.heyditto.assistant"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:22790208601:android:e082def7c76e330b1a0548",
+        "android_client_info": {
+          "package_name": "com.heyditto.assistant"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "22790208601-5nfbl7c0sgogqjr1dth6isrtogdmtdvd.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.heyditto.assistant",
+            "certificate_hash": "3a2392885b5a1cf1c93e398c909cfecada2229d8"
+          }
+        },
+        {
+          "client_id": "22790208601-uasosnlfif7aasi8s68ft6r288732qoh.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBvrHO_jQTHE0kyBEO6_LB1_njHbQdX0Go"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "22790208601-l9sh9ngsevl8n5ce84v9qlgro41u4pb5.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "22790208601-2qhdek0f32k3qvac0casecrcme11tlk9.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "ai.heyditto.assistant"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

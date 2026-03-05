@@ -28,9 +28,21 @@
     "typecheck": "bun install --force && tsgo -p .",
     "typecheck:watch": "tsgo -p . --watch",
     "typecheck:diagnostics": "tsgo -p . --extendedDiagnostics",
-    "prepare": "husky"
+    "prepare": "husky",
+    "cap:sync": "cap sync",
+    "cap:open:ios": "cap open ios",
+    "cap:open:android": "cap open android",
+    "cap:run:ios": "cap run ios",
+    "cap:run:android": "cap run android",
+    "cap:run:ios:fresh": "vite build --mode capacitor && cap sync && cap run ios",
+    "cap:run:android:fresh": "vite build --mode capacitor && cap sync && cap run android",
+    "cap:build": "vite build --mode capacitor && cap sync"
   },
   "dependencies": {
+    "@capacitor-firebase/authentication": "^8.1.0",
+    "@capacitor/android": "^8.1.0",
+    "@capacitor/core": "^8.1.0",
+    "@capacitor/ios": "^8.1.0",
     "@kobalte/core": "^0.13.11",
     "@lobehub/icons-static-svg": "1.79.0",
     "@solidjs/router": "^0.15.4",
@@ -55,6 +67,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.1.0",
     "@solidjs/testing-library": "^0.8.10",
     "@tailwindcss/postcss": "^4.1.18",
     "@tailwindcss/typography": "^0.5.19",

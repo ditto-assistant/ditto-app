@@ -1,3 +1,5 @@
+import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
+import { Capacitor } from "@capacitor/core"
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
@@ -10,8 +12,10 @@ import {
   OAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
+  type User,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
 import { createEffect, createSignal, Match, Show, Switch } from "solid-js"
@@ -139,94 +143,126 @@ const Login = () => {
     }
   }
 
+  // Shared post-signin logic for all social providers
+  const handlePostSocialSignIn = async (user: User, method: string) => {
+    // Link any pending credential from a previous account-exists error
+    const cred = pendingCred()
+    if (cred) {
+      try {
+        await linkWithCredential(user, cred)
+      } catch (linkError) {
+        if (
+          !(linkError instanceof FirebaseError) ||
+          linkError.code !== "auth/provider-already-linked"
+        ) {
+          console.error("Error linking credential:", linkError)
+        }
+      }
+      setPendingCred(null)
+    }
+
+    const userResult = await getUser()
+    const isNewUser = userResult.err || !userResult.ok
+
+    if (isNewUser) {
+      localStorage.removeItem("hasSeenTOS")
+    }
+
+    const email = user.email
+    if (email) {
+      const createUserResult = await createUser({
+        userID: user.uid,
+        email: email,
+        firstName: user.displayName?.split(" ")[0] || "",
+        lastName: user.displayName?.split(" ")[1] || "",
+      })
+      if (createUserResult.err) {
+        console.error("Error saving user to backend:", createUserResult.err)
+      }
+    }
+
+    if (isNewUser) {
+      track("signup_completed", { method })
+      setIsNewSocialUser(true)
+      setShowTOS(true)
+      return
+    }
+
+    track("login", { method })
+    navigate(redirectTo())
+  }
+
+  const handleSocialSignInError = (error: unknown, method: string) => {
+    // Handle account-exists-with-different-credential:
+    // User tried to sign in with Provider B but already has an account
+    // under Provider A with the same email. Save the pending credential
+    // so it can be linked after they sign in with their existing provider.
+    if (
+      error instanceof FirebaseError &&
+      error.code === "auth/account-exists-with-different-credential"
+    ) {
+      const credential = OAuthProvider.credentialFromError(error)
+      if (credential) {
+        setPendingCred(credential)
+        const conflictEmail =
+          (error.customData?.email as string | undefined) ?? ""
+        toast.error(
+          conflictEmail
+            ? `An account with ${conflictEmail} already exists. Please sign in with your original method to link your accounts.`
+            : "An account with this email already exists. Please sign in with your original method to link your accounts."
+        )
+        return
+      }
+    }
+    console.error(`Error signing in with ${method}:`, error)
+    track("login_failed", { method })
+    toast.error(`Error signing in with ${method}. Please try again.`)
+  }
+
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
     try {
       const result = await signInWithPopup(auth, provider)
-      const user = result.user
-
-      // If there's a pending credential from a previous linking error,
-      // link the new provider to this account now.
-      const cred = pendingCred()
-      if (cred) {
-        try {
-          await linkWithCredential(user, cred)
-        } catch (linkError) {
-          // auth/provider-already-linked means it's already linked, safe to ignore
-          if (
-            !(linkError instanceof FirebaseError) ||
-            linkError.code !== "auth/provider-already-linked"
-          ) {
-            console.error("Error linking credential:", linkError)
-          }
-        }
-        setPendingCred(null)
-      }
-
-      // Check if this is the first time signing in
-      const userResult = await getUser()
-      const isNewUser = userResult.err || !userResult.ok
-
-      if (isNewUser) {
-        localStorage.removeItem("hasSeenTOS")
-      }
-
-      const userID = user.uid
-      const email = user.email
-
-      if (email) {
-        const createUserResult = await createUser({
-          userID: userID,
-          email: email,
-          firstName: user.displayName?.split(" ")[0] || "",
-          lastName: user.displayName?.split(" ")[1] || "",
-        })
-        if (createUserResult.err) {
-          console.error("Error saving user to backend:", createUserResult.err)
-        }
-      }
-
-      if (isNewUser) {
-        track("signup_completed", { method })
-        setIsNewSocialUser(true)
-        setShowTOS(true)
-        return
-      }
-
-      track("login", { method })
-      navigate(redirectTo())
+      await handlePostSocialSignIn(result.user, method)
     } catch (error) {
-      // Handle account-exists-with-different-credential:
-      // User tried to sign in with Provider B but already has an account
-      // under Provider A with the same email. Save the pending credential
-      // so it can be linked after they sign in with their existing provider.
-      if (
-        error instanceof FirebaseError &&
-        error.code === "auth/account-exists-with-different-credential"
-      ) {
-        const credential = OAuthProvider.credentialFromError(error)
-        if (credential) {
-          setPendingCred(credential)
-          const conflictEmail =
-            (error.customData?.email as string | undefined) ?? ""
-          toast.error(
-            conflictEmail
-              ? `An account with ${conflictEmail} already exists. Please sign in with your original method to link your accounts.`
-              : "An account with this email already exists. Please sign in with your original method to link your accounts."
-          )
-          return
-        }
-      }
-      console.error(`Error signing in with ${method}:`, error)
-      track("login_failed", { method })
-      toast.error(`Error signing in with ${method}. Please try again.`)
+      handleSocialSignInError(error, method)
     }
   }
 
-  const handleGoogleSignIn = () =>
-    handleSocialSignIn(new GoogleAuthProvider(), "google")
+  const handleGoogleSignIn = async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const result = await FirebaseAuthentication.signInWithGoogle()
+        const credential = GoogleAuthProvider.credential(
+          result.credential?.idToken
+        )
+        const { user } = await signInWithCredential(auth, credential)
+        await handlePostSocialSignIn(user, "google")
+      } catch (error) {
+        handleSocialSignInError(error, "google")
+      }
+    } else {
+      await handleSocialSignIn(new GoogleAuthProvider(), "google")
+    }
+  }
 
-  const handleGithubSignIn = () =>
-    handleSocialSignIn(new GithubAuthProvider(), "github")
+  const handleGithubSignIn = async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const result = await FirebaseAuthentication.signInWithGithub()
+        const accessToken = result.credential?.accessToken
+        if (!accessToken) {
+          throw new Error("GitHub sign-in failed: no access token received")
+        }
+        const credential = GithubAuthProvider.credential(accessToken)
+        const { user } = await signInWithCredential(auth, credential)
+        await handlePostSocialSignIn(user, "github")
+      } catch (error) {
+        handleSocialSignInError(error, "github")
+      }
+    } else {
+      await handleSocialSignIn(new GithubAuthProvider(), "github")
+    }
+  }
 
   const handleResendVerification = async () => {
     if (!auth.currentUser) {
