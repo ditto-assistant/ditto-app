@@ -109,15 +109,9 @@ const sections: Section[] = [
     features: [
       {
         type: "new",
-        title: "Goals That Stick",
-        description:
-          "Set goals that Ditto remembers across sessions. They sync to the cloud so your priorities are always available, no matter which device you're on.",
-      },
-      {
-        type: "new",
         title: "Artifacts Hub",
         description:
-          "Your Library and Goals now live together in a single Artifacts button in the top bar. One tap to access everything you've saved.",
+          "Your Library now lives in a single Artifacts button in the top bar. One tap to access everything you've saved.",
       },
     ],
   },
