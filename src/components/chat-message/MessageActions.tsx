@@ -10,7 +10,6 @@ import {
   ThumbsDown,
   ThumbsUp,
   Trash,
-  Volume,
   Volume2,
 } from "lucide-solid"
 import { Accessor, Component, createSignal, Show } from "solid-js"
@@ -245,7 +244,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                   fallback={
                     <Show
                       when={isThisPlaying()}
-                      fallback={<Volume class="h-4 w-4" />}
+                      fallback={<Volume2 class="h-4 w-4" />}
                     >
                       <Volume2 class="h-4 w-4 text-blue-500" />
                     </Show>
