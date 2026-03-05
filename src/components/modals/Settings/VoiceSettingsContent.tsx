@@ -6,58 +6,68 @@ import { useVoicePreference } from "@/hooks/useVoicePreference"
 import { useVoices } from "@/hooks/useVoices"
 import { cn } from "@/lib/utils"
 
-/** Extract a friendly display name from a GCP voice ID like "en-US-Chirp3-HD-Charon" */
-function displayName(voiceName: string): string {
-  const parts = voiceName.split("-")
-  // Last segment is the name, e.g. "Charon"
-  if (parts.length >= 4) return parts.slice(3).join("-")
-  return voiceName
+/** Friendly display names for Chirp 3 HD voices */
+const VOICE_META: Record<string, { label: string; description: string }> = {
+  Aoede: { label: "Aoede", description: "Warm and expressive" },
+  Charon: { label: "Charon", description: "Deep and calm" },
+  Fenrir: { label: "Fenrir", description: "Bold and clear" },
+  Kore: { label: "Kore", description: "Bright and natural" },
+  Leda: { label: "Leda", description: "Soft and smooth" },
+  Orus: { label: "Orus", description: "Rich and steady" },
+  Puck: { label: "Puck", description: "Friendly and upbeat" },
+  Zephyr: { label: "Zephyr", description: "Light and airy" },
+  Achernar: { label: "Achernar", description: "Crisp and articulate" },
+  Achird: { label: "Achird", description: "Gentle and warm" },
+  Algenib: { label: "Algenib", description: "Strong and resonant" },
+  Algieba: { label: "Algieba", description: "Mellow and soothing" },
+  Alnilam: { label: "Alnilam", description: "Clear and confident" },
+  Autonoe: { label: "Autonoe", description: "Elegant and poised" },
+  Callirrhoe: { label: "Callirrhoe", description: "Melodic and flowing" },
+  Despina: { label: "Despina", description: "Lively and cheerful" },
+  Enceladus: { label: "Enceladus", description: "Composed and refined" },
+  Erinome: { label: "Erinome", description: "Delicate and precise" },
+  Gacrux: { label: "Gacrux", description: "Grounded and steady" },
+  Iapetus: { label: "Iapetus", description: "Measured and thoughtful" },
+  Laomedeia: { label: "Laomedeia", description: "Graceful and clear" },
+  Pulcherrima: { label: "Pulcherrima", description: "Polished and radiant" },
+  Rasalgethi: { label: "Rasalgethi", description: "Warm and authoritative" },
+  Sadachbia: { label: "Sadachbia", description: "Friendly and reassuring" },
+  Sadaltager: { label: "Sadaltager", description: "Calm and inviting" },
+  Schedar: { label: "Schedar", description: "Vivid and engaging" },
+  Sulafat: { label: "Sulafat", description: "Smooth and relaxed" },
+  Umbriel: { label: "Umbriel", description: "Quiet and contemplative" },
+  Vindemiatrix: { label: "Vindemiatrix", description: "Bright and spirited" },
+  Zubenelgenubi: {
+    label: "Zubenelgenubi",
+    description: "Balanced and versatile",
+  },
 }
 
-/** Extract the tier from a voice name, e.g. "Chirp3-HD", "Neural2", "WaveNet" */
-function voiceTier(voiceName: string): string {
+/** Extract the short name from a voice ID like "en-US-Chirp3-HD-Charon" */
+function shortName(voiceName: string): string {
   const parts = voiceName.split("-")
-  if (parts.length >= 4) return parts.slice(2, -1).join("-")
-  if (parts.length === 3) return parts[2]
-  return "Standard"
+  return parts.length >= 5 ? parts.slice(4).join("-") : voiceName
 }
 
 function genderLabel(gender: string): string {
-  switch (gender) {
-    case "MALE":
-      return "Male"
-    case "FEMALE":
-      return "Female"
-    default:
-      return gender
-  }
+  return gender === "MALE" ? "Male" : gender === "FEMALE" ? "Female" : gender
 }
 
 const VoiceSettingsContent: Component = () => {
   const query = useVoices()
   const { voice: selectedVoice, setVoice } = useVoicePreference()
 
-  const voices = createMemo((): Voice[] => {
-    if (query.isLoading) return []
-    return query.data?.voices ?? []
-  })
-
-  /** Group voices by tier, sorted so Chirp3-HD comes first */
-  const groupedVoices = createMemo(() => {
-    const groups: Record<string, Voice[]> = {}
-    for (const v of voices()) {
-      const tier = voiceTier(v.name)
-      if (!groups[tier]) groups[tier] = []
-      groups[tier].push(v)
+  /** Only Chirp 3 HD voices, grouped by gender */
+  const voicesByGender = createMemo(() => {
+    if (query.isLoading) return { Male: [] as Voice[], Female: [] as Voice[] }
+    const all = query.data?.voices ?? []
+    const chirp = all.filter((v) => v.name.includes("Chirp3-HD"))
+    const groups: Record<string, Voice[]> = { Female: [], Male: [] }
+    for (const v of chirp) {
+      const g = v.ssmlGender === "MALE" ? "Male" : "Female"
+      groups[g].push(v)
     }
-    // Sort tiers: Chirp3-HD first, then Neural2, then others
-    const tierOrder = ["Chirp3-HD", "Neural2", "WaveNet", "Standard"]
-    const sorted = Object.entries(groups).sort(([a], [b]) => {
-      const ai = tierOrder.indexOf(a)
-      const bi = tierOrder.indexOf(b)
-      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi)
-    })
-    return sorted
+    return groups
   })
 
   return (
@@ -65,8 +75,7 @@ const VoiceSettingsContent: Component = () => {
       <div class="space-y-1">
         <h3 class="text-sm font-medium text-foreground">Read Aloud Voice</h3>
         <p class="text-xs text-muted-foreground">
-          Choose a voice for the read aloud feature. Chirp 3 HD voices offer the
-          highest quality.
+          Pick a voice for Ditto to read messages aloud.
         </p>
       </div>
 
@@ -84,53 +93,68 @@ const VoiceSettingsContent: Component = () => {
         <Show
           when={!query.isError}
           fallback={
-            <p class="text-sm text-destructive">Failed to load voices.</p>
+            <p class="text-sm text-destructive">
+              Couldn't load voices. Try again later.
+            </p>
           }
         >
-          <div class="space-y-6">
-            <For each={groupedVoices()}>
-              {([tier, tierVoices]) => (
-                <div class="space-y-2">
-                  <h4 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    {tier}
-                  </h4>
-                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    <For each={tierVoices}>
-                      {(v) => {
-                        const isSelected = () => selectedVoice() === v.name
-                        return (
-                          <Button
-                            variant={isSelected() ? "default" : "outline"}
-                            class={cn(
-                              "h-auto py-2 px-3 justify-start gap-2",
-                              isSelected() &&
-                                "ring-2 ring-primary ring-offset-1"
-                            )}
-                            onClick={() => setVoice(v.name)}
-                            aria-pressed={isSelected()}
-                          >
-                            <Show
-                              when={isSelected()}
-                              fallback={
-                                <Volume2 class="h-4 w-4 shrink-0 opacity-50" />
-                              }
+          <div class="space-y-5">
+            <For each={Object.entries(voicesByGender())}>
+              {([gender, genderVoices]) => (
+                <Show when={genderVoices.length > 0}>
+                  <div class="space-y-2">
+                    <h4 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      {gender} voices
+                    </h4>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      <For each={genderVoices}>
+                        {(v) => {
+                          const name = shortName(v.name)
+                          const meta = VOICE_META[name]
+                          const isSelected = () => selectedVoice() === v.name
+                          return (
+                            <button
+                              class={cn(
+                                "flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-all",
+                                "hover:bg-accent/50",
+                                isSelected()
+                                  ? "border-primary bg-primary/5 shadow-sm"
+                                  : "border-border"
+                              )}
+                              onClick={() => setVoice(v.name)}
+                              aria-pressed={isSelected()}
                             >
-                              <Check class="h-4 w-4 shrink-0" />
-                            </Show>
-                            <div class="flex flex-col items-start text-left">
-                              <span class="text-sm font-medium">
-                                {displayName(v.name)}
-                              </span>
-                              <span class="text-[10px] opacity-60">
-                                {genderLabel(v.ssmlGender)}
-                              </span>
-                            </div>
-                          </Button>
-                        )
-                      }}
-                    </For>
+                              <div
+                                class={cn(
+                                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                                  isSelected()
+                                    ? "bg-primary text-primary-foreground"
+                                    : "bg-muted text-muted-foreground"
+                                )}
+                              >
+                                <Show
+                                  when={isSelected()}
+                                  fallback={<Volume2 class="h-4 w-4" />}
+                                >
+                                  <Check class="h-4 w-4" />
+                                </Show>
+                              </div>
+                              <div class="min-w-0">
+                                <div class="text-sm font-medium truncate">
+                                  {meta?.label ?? name}
+                                </div>
+                                <div class="text-[11px] text-muted-foreground truncate">
+                                  {meta?.description ??
+                                    genderLabel(v.ssmlGender)}
+                                </div>
+                              </div>
+                            </button>
+                          )
+                        }}
+                      </For>
+                    </div>
                   </div>
-                </div>
+                </Show>
               )}
             </For>
           </div>
