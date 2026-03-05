@@ -40,7 +40,7 @@ export default function Settings() {
 
   const handleLogout = () => {
     // Preserve keys that should survive logout (user prefs and local-only data)
-    const keysToPreserve = ["hasSeenTOS", "ditto:goals"]
+    const keysToPreserve = ["hasSeenTOS"]
     const preserved: Record<string, string> = {}
     for (const key of keysToPreserve) {
       const value = localStorage.getItem(key)

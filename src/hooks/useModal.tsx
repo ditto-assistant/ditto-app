@@ -21,7 +21,7 @@ export const ModalId = {
   tokenCheckout: 6,
   memories: 7,
   personalityAssessments: 8,
-  artifacts: 9, // Artifacts hub (Library + Goals tabs)
+  artifacts: 9, // Artifacts hub (Library tab)
   newThread: 10,
 } as const
 
