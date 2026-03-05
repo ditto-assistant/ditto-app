@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "0.26.0",
+  "version": "0.28.0",
   "private": true,
   "type": "module",
   "module": "src/index.jsx",
@@ -25,7 +25,7 @@
     "generate:icons": "bun scripts/generate-icons.ts",
     "test:login": "bun scripts/tests/playwright-login.ts",
     "browsertools": "bun scripts/browsertools.ts",
-    "typecheck": "tsgo -p .",
+    "typecheck": "bun install --force && tsgo -p .",
     "typecheck:watch": "tsgo -p . --watch",
     "typecheck:diagnostics": "tsgo -p . --extendedDiagnostics",
     "prepare": "husky",

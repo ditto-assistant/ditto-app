@@ -69,7 +69,14 @@ const SIDEBAR_AUTH_PROVIDERS = [
  * Uses collapsible sections for inline controls, with Settings button
  * for access to full settings modal.
  */
-const SettingsSidebarContent: Component = () => {
+interface SettingsSidebarContentProps {
+  onModalOpen?: () => void
+  hideProfile?: boolean
+}
+
+const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
+  props
+) => {
   const { signOut, user } = useAuth()
   const { setLeftSidebarOpen } = useSettingsSidebar()
   const { effectiveTheme, setTheme } = useTheme()
@@ -102,6 +109,7 @@ const SettingsSidebarContent: Component = () => {
   }
 
   const openSettingsModal = (tabId?: string) => {
+    props.onModalOpen?.()
     modal.createOpenHandler(ModalId.settings, tabId)()
   }
 
@@ -128,26 +136,28 @@ const SettingsSidebarContent: Component = () => {
     <div class="flex flex-col h-full overflow-hidden bg-background">
       {/* Scrollable Content */}
       <div class="flex-1 overflow-y-auto">
-        {/* Profile Section - Display only */}
-        <div class="p-4 border-b border-border">
-          <div class="flex items-center gap-3">
-            <img
-              src={userAvatar || undefined}
-              alt="User Avatar"
-              class="h-10 w-10 rounded-full flex-shrink-0"
-            />
-            <div class="flex-1 min-w-0">
-              <div class="font-medium truncate">
-                {userQuery.data?.firstName && userQuery.data?.lastName
-                  ? `${userQuery.data.firstName} ${userQuery.data.lastName}`
-                  : user()?.displayName || "User"}
-              </div>
-              <div class="text-xs text-muted-foreground truncate">
-                {user()?.email}
+        {/* Profile Section - Display only (hidden when shown in toggle tab) */}
+        <Show when={!props.hideProfile}>
+          <div class="p-4 border-b border-border">
+            <div class="flex items-center gap-3">
+              <img
+                src={userAvatar || undefined}
+                alt="User Avatar"
+                class="h-10 w-10 rounded-full flex-shrink-0"
+              />
+              <div class="flex-1 min-w-0">
+                <div class="font-medium truncate">
+                  {userQuery.data?.firstName && userQuery.data?.lastName
+                    ? `${userQuery.data.firstName} ${userQuery.data.lastName}`
+                    : user()?.displayName || "User"}
+                </div>
+                <div class="text-xs text-muted-foreground truncate">
+                  {user()?.email}
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        </Show>
 
         {/* Subscription Status - Static display with optional upgrade badge */}
         <div class="p-4 border-b border-border">
@@ -198,6 +208,7 @@ const SettingsSidebarContent: Component = () => {
         <button
           class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
           onClick={() => {
+            props.onModalOpen?.()
             modal.createOpenHandler(ModalId.tokenCheckout)()
           }}
         >
@@ -228,6 +239,7 @@ const SettingsSidebarContent: Component = () => {
         <button
           class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
           onClick={() => {
+            props.onModalOpen?.()
             track("artifacts", { action: "view", entry: "sidebar" })
             modal.createOpenHandler(ModalId.artifacts)()
           }}

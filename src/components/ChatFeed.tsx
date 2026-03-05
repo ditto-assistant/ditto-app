@@ -7,6 +7,7 @@ import {
   type JSX,
   Match,
   on,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -22,6 +23,7 @@ import {
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
@@ -41,11 +43,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
+  const { activeThreadId } = useThreads()
 
   // Scroll preservation for "Load more messages" pagination
   const { preserveScrollPosition } = useScrollPreservation({
     containerSelector: ".messages-scroll-view",
-    isFetching: () => conversationHistory.isFetchingNextPage,
+    isFetching: conversationHistory.isFetchingNextPage,
   })
 
   const fetchNextPageWithScrollPreservation = () => {
@@ -100,7 +103,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const displayMessages = createMemo(() => messages().slice().reverse())
 
   const isLoading = createMemo(
-    () => isAuthLoading() || conversationHistory.isLoading
+    () => isAuthLoading() || conversationHistory.isLoading()
   )
   const hasContent = createMemo(() => messages().length > 0)
 
@@ -114,6 +117,26 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       setHasEverHadContent(true)
     }
   })
+
+  // Scroll to bottom when switching threads
+  createEffect(
+    on(
+      () => activeThreadId(),
+      (_id, prevId) => {
+        if (_id !== prevId) {
+          // Wait for DOM to update with new thread's messages, then scroll to bottom
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const el = document.querySelector(
+                ".messages-scroll-view"
+              ) as HTMLElement
+              if (el) el.scrollTop = el.scrollHeight
+            })
+          })
+        }
+      }
+    )
+  )
 
   const handleShowMemories = (message: Memory) => {
     try {
@@ -150,9 +173,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             {/* With normal column flow: DOM order = visual order (top to bottom) */}
             {/* 1. LoadMoreButton - first in DOM = visual TOP */}
             <LoadMoreButton
-              hasNextPage={conversationHistory.hasNextPage}
-              isLoading={conversationHistory.isLoading}
-              isFetchingNextPage={conversationHistory.isFetchingNextPage}
+              hasNextPage={conversationHistory.hasNextPage()}
+              isLoading={conversationHistory.isLoading()}
+              isFetchingNextPage={conversationHistory.isFetchingNextPage()}
               fetchNextPage={fetchNextPageWithScrollPreservation}
             />
             {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
@@ -167,7 +190,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
         </Switch>
         {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
-        <div class="sticky bottom-0 z-20 bg-background">
+        {/* mt-auto pushes to bottom when messages don't fill the scroll view */}
+        <div class="sticky bottom-0 z-20 bg-background mt-auto">
           {props.sendMessage}
         </div>
       </CustomScrollToBottom>
@@ -314,17 +338,46 @@ interface MessagesListProps {
 
 const MessagesList: Component<MessagesListProps> = (props) => {
   let containerRef!: HTMLDivElement
-  let bufferActivated = false
+  let collapseTimer: ReturnType<typeof setTimeout> | undefined
 
-  // Activate gesture buffer on first stream (once only, never unset)
-  createEffect(() => {
-    if (props.isStreaming && !bufferActivated && containerRef) {
-      containerRef.style.setProperty(
-        "--gesture-buffer",
-        "clamp(320px, 50vh, 640px)"
-      )
-      bufferActivated = true
-    }
+  // Activate gesture buffer on stream start, collapse on stream end
+  createEffect(
+    on(
+      () => props.isStreaming,
+      (isStreaming, wasStreaming) => {
+        if (!containerRef) return
+
+        if (isStreaming) {
+          // Stream started: activate buffer instantly (no transition)
+          if (collapseTimer) {
+            clearTimeout(collapseTimer)
+            collapseTimer = undefined
+          }
+          containerRef.style.setProperty("transition", "none")
+          containerRef.style.setProperty(
+            "--gesture-buffer",
+            "clamp(320px, 50vh, 640px)"
+          )
+          // Re-enable transition after buffer is applied
+          requestAnimationFrame(() => {
+            if (containerRef) {
+              containerRef.style.removeProperty("transition")
+            }
+          })
+        } else if (wasStreaming) {
+          // Stream ended: collapse smoothly after finalization settles
+          collapseTimer = setTimeout(() => {
+            collapseTimer = undefined
+            if (!containerRef) return
+            containerRef.style.setProperty("--gesture-buffer", "0px")
+          }, 600)
+        }
+      }
+    )
+  )
+
+  onCleanup(() => {
+    if (collapseTimer) clearTimeout(collapseTimer)
   })
 
   return (

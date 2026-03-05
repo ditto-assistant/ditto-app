@@ -15,6 +15,10 @@ interface SettingsSidebarContextType {
   // Sidebar width for resizing
   leftSidebarWidth: Accessor<number>
   setLeftSidebarWidth: Setter<number>
+
+  // Mobile drawer open/close state
+  mobileDrawerOpen: Accessor<boolean>
+  setMobileDrawerOpen: Setter<boolean>
 }
 
 const SettingsSidebarContext = createContext<
@@ -28,6 +32,9 @@ export function SettingsSidebarProvider(props: { children: JSX.Element }) {
   // Sidebar width for resizing - default 400px
   const [leftSidebarWidth, setLeftSidebarWidth] = createSignal(400)
 
+  // Mobile drawer open state - default closed
+  const [mobileDrawerOpen, setMobileDrawerOpen] = createSignal(false)
+
   return (
     <SettingsSidebarContext.Provider
       value={{
@@ -35,6 +42,8 @@ export function SettingsSidebarProvider(props: { children: JSX.Element }) {
         setLeftSidebarOpen,
         leftSidebarWidth,
         setLeftSidebarWidth,
+        mobileDrawerOpen,
+        setMobileDrawerOpen,
       }}
     >
       {props.children}
