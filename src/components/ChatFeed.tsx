@@ -7,6 +7,7 @@ import {
   type JSX,
   Match,
   on,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -337,17 +338,46 @@ interface MessagesListProps {
 
 const MessagesList: Component<MessagesListProps> = (props) => {
   let containerRef!: HTMLDivElement
-  let bufferActivated = false
+  let collapseTimer: ReturnType<typeof setTimeout> | undefined
 
-  // Activate gesture buffer on first stream (once only, never unset)
-  createEffect(() => {
-    if (props.isStreaming && !bufferActivated && containerRef) {
-      containerRef.style.setProperty(
-        "--gesture-buffer",
-        "clamp(320px, 50vh, 640px)"
-      )
-      bufferActivated = true
-    }
+  // Activate gesture buffer on stream start, collapse on stream end
+  createEffect(
+    on(
+      () => props.isStreaming,
+      (isStreaming, wasStreaming) => {
+        if (!containerRef) return
+
+        if (isStreaming) {
+          // Stream started: activate buffer instantly (no transition)
+          if (collapseTimer) {
+            clearTimeout(collapseTimer)
+            collapseTimer = undefined
+          }
+          containerRef.style.setProperty("transition", "none")
+          containerRef.style.setProperty(
+            "--gesture-buffer",
+            "clamp(320px, 50vh, 640px)"
+          )
+          // Re-enable transition after buffer is applied
+          requestAnimationFrame(() => {
+            if (containerRef) {
+              containerRef.style.removeProperty("transition")
+            }
+          })
+        } else if (wasStreaming) {
+          // Stream ended: collapse smoothly after finalization settles
+          collapseTimer = setTimeout(() => {
+            collapseTimer = undefined
+            if (!containerRef) return
+            containerRef.style.setProperty("--gesture-buffer", "0px")
+          }, 600)
+        }
+      }
+    )
+  )
+
+  onCleanup(() => {
+    if (collapseTimer) clearTimeout(collapseTimer)
   })
 
   return (
