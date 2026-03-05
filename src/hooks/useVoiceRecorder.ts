@@ -186,16 +186,18 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
     if (current.state !== "post-recording") return null
 
     const audioFile = current.audioFile
+    setError(null)
     setPhase({ state: "transcribing", audioFile })
 
     const result = await transcribeAudio(audioFile)
 
     if (result.err) {
-      setError(result.err)
+      setError(`Transcription failed. Your audio has been saved. ${result.err}`)
       setPhase({ state: "post-recording", audioFile })
       return null
     }
 
+    setError(null)
     setPhase({ state: "idle" })
     cleanupRecording()
     return result.ok?.text ?? null
