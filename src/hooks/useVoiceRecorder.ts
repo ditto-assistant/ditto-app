@@ -38,6 +38,14 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
   let analyserRef: AnalyserNode | null = null
   let mimeTypeRef = "audio/webm"
 
+  const getRecoverableTranscriptionError = (message: string): string => {
+    if (/attach and send the recording/i.test(message)) {
+      return message
+    }
+
+    return `${message} Your audio has been saved. You can retry transcription or attach the recording.`
+  }
+
   const startRecording = async () => {
     try {
       setError(null)
@@ -186,16 +194,18 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
     if (current.state !== "post-recording") return null
 
     const audioFile = current.audioFile
+    setError(null)
     setPhase({ state: "transcribing", audioFile })
 
     const result = await transcribeAudio(audioFile)
 
     if (result.err) {
-      setError(result.err)
+      setError(getRecoverableTranscriptionError(result.err))
       setPhase({ state: "post-recording", audioFile })
       return null
     }
 
+    setError(null)
     setPhase({ state: "idle" })
     cleanupRecording()
     return result.ok?.text ?? null

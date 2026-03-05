@@ -21,8 +21,20 @@ export async function transcribeAudio(
     )
 
     if (!response.ok) {
-      const errorText = await response.text()
-      return { err: `Transcription failed: ${errorText}` }
+      const errorText = (await response.text()).trim()
+
+      if (
+        response.status === 400 &&
+        /too long|more than 60s|60s|60 seconds/i.test(errorText)
+      ) {
+        return {
+          err: "Audio is too long to transcribe. You can still attach and send the recording.",
+        }
+      }
+
+      return {
+        err: "Transcription failed. You can still attach and send the recording.",
+      }
     }
 
     const contentType = response.headers.get("content-type") || ""

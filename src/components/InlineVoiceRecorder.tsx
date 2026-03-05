@@ -6,6 +6,7 @@ import {
   Match,
   on,
   onMount,
+  Show,
   Switch,
 } from "solid-js"
 import { Button } from "@/components/ui/button"
@@ -132,7 +133,9 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
         }
       >
         {/* Error state */}
-        <Match when={recorder.error()}>
+        <Match
+          when={recorder.error() && recorder.phase().state !== "post-recording"}
+        >
           <div class="flex items-center gap-2 w-full">
             <div class="flex-1 text-sm text-destructive truncate">
               {recorder.error()}
@@ -210,57 +213,65 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
 
         {/* Post-recording state */}
         <Match when={recorder.phase().state === "post-recording"}>
-          <div class="flex items-center justify-center gap-2 w-full">
-            {/* Keep as audio */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  class="h-11 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-[1.03] hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all px-3 gap-2"
-                  onClick={handleAttach}
-                  aria-label="Attach audio recording"
-                  onPointerDown={() => triggerHaptic(HapticPattern.Light)}
-                >
-                  <AudioWaveform class="h-4 w-4" />
-                  <span class="text-sm font-medium">Audio</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Attach audio</TooltipContent>
-            </Tooltip>
+          <div class="flex flex-col gap-2 w-full">
+            <Show when={recorder.error()}>
+              <div class="text-sm text-destructive text-center">
+                {recorder.error()}
+              </div>
+            </Show>
 
-            {/* Convert to text */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  class="h-11 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-[1.03] hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all px-3 gap-2"
-                  onClick={handleTranscribe}
-                  aria-label="Transcribe to text"
-                  onPointerDown={() => triggerHaptic(HapticPattern.Light)}
-                >
-                  <PenLine class="h-4 w-4" />
-                  <span class="text-sm font-medium">Text</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Transcribe to text</TooltipContent>
-            </Tooltip>
+            <div class="flex items-center justify-center gap-2 w-full">
+              {/* Keep as audio */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    class="h-11 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-[1.03] hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all px-3 gap-2"
+                    onClick={handleAttach}
+                    aria-label="Attach audio recording"
+                    onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                  >
+                    <AudioWaveform class="h-4 w-4" />
+                    <span class="text-sm font-medium">Audio</span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Attach audio</TooltipContent>
+              </Tooltip>
 
-            {/* Cancel */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="h-10 w-10 shrink-0 rounded-full"
-                  onClick={handleCancel}
-                  aria-label="Discard recording"
-                  onPointerDown={() => triggerHaptic(HapticPattern.Light)}
-                >
-                  <X class="h-5 w-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Discard</TooltipContent>
-            </Tooltip>
+              {/* Convert to text */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    class="h-11 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-[1.03] hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all px-3 gap-2"
+                    onClick={handleTranscribe}
+                    aria-label="Transcribe to text"
+                    onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                  >
+                    <PenLine class="h-4 w-4" />
+                    <span class="text-sm font-medium">Text</span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Transcribe to text</TooltipContent>
+              </Tooltip>
+
+              {/* Cancel */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="h-10 w-10 shrink-0 rounded-full"
+                    onClick={handleCancel}
+                    aria-label="Discard recording"
+                    onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                  >
+                    <X class="h-5 w-5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Discard</TooltipContent>
+              </Tooltip>
+            </div>
           </div>
         </Match>
 
