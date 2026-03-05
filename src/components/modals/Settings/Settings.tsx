@@ -8,6 +8,7 @@ import {
   Settings as SettingsIcon,
   Skull,
   SlidersHorizontal,
+  Volume2,
 } from "lucide-solid"
 import { toast } from "sonner-solid"
 // Internal utilities & hooks
@@ -18,6 +19,7 @@ import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
+import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 // Settings Components
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
@@ -176,6 +178,12 @@ export default function Settings() {
       label: "Memory",
       content: <MemoryControlsModal />,
       icon: <MemoryStick size={16} />,
+    },
+    {
+      id: "voice",
+      label: "Voice",
+      content: <VoiceSettingsContent />,
+      icon: <Volume2 size={16} />,
     },
     {
       id: "mcp",

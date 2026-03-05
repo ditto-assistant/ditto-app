@@ -11,6 +11,7 @@ import {
 } from "solid-js"
 import { ReadTarget, requestReadAloud } from "@/api/readAloud"
 import { useAuth } from "@/hooks/useAuth"
+import { useVoicePreference } from "@/hooks/useVoicePreference"
 
 export interface UseReadAloud {
   isSupported: Accessor<boolean>
@@ -42,6 +43,7 @@ interface ReadAloudProviderProps {
 
 export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const { user } = useAuth()
+  const { voice } = useVoicePreference()
   const [audioRef, setAudioRef] = createSignal<HTMLAudioElement | null>(null)
   const [isLoading, setIsLoading] = createSignal(false)
   const [isPlaying, setIsPlaying] = createSignal(false)
@@ -207,7 +209,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     abortRef = abort
 
     try {
-      const res = await requestReadAloud(pairID, target, abort.signal)
+      const res = await requestReadAloud(pairID, target, abort.signal, voice())
 
       // Backend now always returns JSON with URL and optional transcript
       const data = (await res.json()) as { url?: string; transcript?: string }
