@@ -49,7 +49,7 @@
   align-items: center;
   justify-content: center;
   position: fixed;
-  bottom: 90px;
+  bottom: 140px;
   left: 50%;
   transform: translateX(-50%);
   width: 32px;
@@ -79,7 +79,7 @@
 /* Position follow button relative to chat feed container in widescreen layout */
 .widescreen-chat-content .messages-container .follow-button {
   position: absolute;
-  bottom: 90px;
+  bottom: 140px;
   left: 50%;
   right: auto;
   transform: translateX(-50%);
@@ -107,10 +107,11 @@
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
 
-/* Message list wrapper - gesture buffer activates on first stream, stays forever */
-/* Default 0 on load, set via --gesture-buffer when streaming starts */
+/* Message list wrapper - gesture buffer activates during streaming, collapses after */
+/* Default 0 on load, set via --gesture-buffer when streaming starts, reset when it ends */
 .messages-list {
   padding-bottom: var(--gesture-buffer, 0);
+  transition: padding-bottom 0.4s ease-out;
 }
 
 .messages-scroll-view::-webkit-scrollbar,
