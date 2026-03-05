@@ -6,11 +6,13 @@ export type ReadTarget = "prompt" | "response"
 export async function requestReadAloud(
   pairID: string,
   target: ReadTarget = "response",
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  voice?: string
 ): Promise<Response> {
+  const voiceParam = voice ? `?voice=${encodeURIComponent(voice)}` : ""
   const res = await fetchWithDittoHeaders(
     (userID) =>
-      `/api/v3/users/${encodeURIComponent(userID)}/conversations/${encodeURIComponent(pairID)}/${target}/readaloud`,
+      `/api/v3/users/${encodeURIComponent(userID)}/conversations/${encodeURIComponent(pairID)}/${target}/readaloud${voiceParam}`,
     {
       method: "GET",
       headers: { Accept: "*/*" },
