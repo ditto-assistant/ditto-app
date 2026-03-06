@@ -1,6 +1,6 @@
 import { Route, Router } from "@solidjs/router"
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
-import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
+import { QueryClientProvider } from "@tanstack/solid-query"
 import {
   Brain,
   Briefcase,
@@ -49,7 +49,7 @@ import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import Layout from "./components/ui/Layout"
 import { ConversationProvider } from "./hooks/useConversationHistory"
-import { persistOptions, queryClient } from "./lib/queryClient"
+import { queryClient } from "./lib/queryClient"
 
 // Defer service worker registration to avoid blocking Firebase auth
 // Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
@@ -300,10 +300,7 @@ function App() {
   })
 
   return (
-    <PersistQueryClientProvider
-      client={queryClient}
-      persistOptions={persistOptions}
-    >
+    <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <ImageViewerProvider>
           <ThemeProvider>
@@ -403,7 +400,7 @@ function App() {
         </ImageViewerProvider>
       </AuthProvider>
       <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
-    </PersistQueryClientProvider>
+    </QueryClientProvider>
   )
 }
 
