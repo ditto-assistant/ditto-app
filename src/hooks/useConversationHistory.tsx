@@ -29,10 +29,43 @@ import { useThreads } from "./useThreads"
 
 // Zod schema for conversation list response
 // Note: nextCursor uses omitempty in Go, so it's omitted when empty (no more pages)
-export const ConversationResponseSchema = z.object({
-  items: z.array(MemorySchema),
-  nextCursor: z.string().optional().default(""),
-})
+const RawConversationResponseSchema = z.union([
+  z.object({
+    items: z.array(z.unknown()),
+    nextCursor: z.string().optional().default(""),
+  }),
+  // Compatibility fallback for legacy response shapes.
+  z.object({
+    memories: z.array(z.unknown()).nullable().optional().default([]),
+    nextCursor: z.string().optional().default(""),
+  }),
+])
+
+export const ConversationResponseSchema =
+  RawConversationResponseSchema.transform((data) => {
+    const rawItems = "items" in data ? data.items : (data.memories ?? [])
+
+    const items = rawItems.flatMap((item, index) => {
+      const parsed = MemorySchema.safeParse(item)
+      if (parsed.success) {
+        return [parsed.data]
+      }
+
+      console.warn(
+        "[ConversationResponseSchema] Dropping invalid conversation item",
+        {
+          index,
+          error: parsed.error.issues,
+        }
+      )
+      return []
+    })
+
+    return {
+      items,
+      nextCursor: data.nextCursor,
+    }
+  })
 type ConversationResponse = z.infer<typeof ConversationResponseSchema>
 
 // Query key factory for consistent cache keys
