@@ -45,12 +45,14 @@ export const ConversationResponseSchema =
   RawConversationResponseSchema.transform((data) => {
     const rawItems = "items" in data ? data.items : (data.memories ?? [])
 
+    let droppedCount = 0
     const items = rawItems.flatMap((item, index) => {
       const parsed = MemorySchema.safeParse(item)
       if (parsed.success) {
         return [parsed.data]
       }
 
+      droppedCount++
       console.warn(
         "[ConversationResponseSchema] Dropping invalid conversation item",
         {
@@ -60,6 +62,12 @@ export const ConversationResponseSchema =
       )
       return []
     })
+
+    if (droppedCount > 0 && items.length === 0 && rawItems.length > 0) {
+      console.error(
+        `[ConversationResponseSchema] All ${rawItems.length} conversation items failed validation — ChatFeed will appear empty`
+      )
+    }
 
     return {
       items,
