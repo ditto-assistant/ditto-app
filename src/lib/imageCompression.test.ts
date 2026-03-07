@@ -21,7 +21,7 @@ class MockOffscreenCanvas {
     this.width = w
     this.height = h
   }
-  getContext() {
+  getContext(): typeof mockCtx | null {
     return mockCtx
   }
   convertToBlob(opts?: { type?: string; quality?: number }) {
@@ -202,7 +202,7 @@ describe("compressImage", () => {
 
     // Override the mock to return null context
     const NullCtxCanvas = class extends MockOffscreenCanvas {
-      override getContext(): null {
+      override getContext() {
         return null
       }
     }
