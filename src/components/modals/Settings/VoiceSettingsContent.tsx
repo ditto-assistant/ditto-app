@@ -1,7 +1,14 @@
-import { Check, Volume2 } from "lucide-solid"
-import { Component, createMemo, For, Show } from "solid-js"
+import { Check, Loader2, Pause, Play, Volume2 } from "lucide-solid"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Voice } from "@/api/voices"
-import { Button } from "@/components/ui/button"
+import { requestVoicePreview } from "@/api/voicePreview"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
 import { useVoices } from "@/hooks/useVoices"
 import { cn } from "@/lib/utils"
@@ -56,6 +63,71 @@ function genderLabel(gender: string): string {
 const VoiceSettingsContent: Component = () => {
   const query = useVoices()
   const { voice: selectedVoice, setVoice } = useVoicePreference()
+
+  const [previewingVoice, setPreviewingVoice] = createSignal<string | null>(
+    null
+  )
+  const [previewLoading, setPreviewLoading] = createSignal<string | null>(null)
+  let previewAudio: HTMLAudioElement | null = null
+  let previewAbort: AbortController | null = null
+
+  function stopPreview() {
+    if (previewAudio) {
+      previewAudio.pause()
+      previewAudio.src = ""
+      previewAudio = null
+    }
+    previewAbort?.abort()
+    previewAbort = null
+    setPreviewingVoice(null)
+    setPreviewLoading(null)
+  }
+
+  async function playPreview(
+    voiceName: string,
+    label: string,
+    description: string
+  ) {
+    const wasSame = previewingVoice() === voiceName
+    stopPreview()
+    if (wasSame) return
+
+    setPreviewLoading(voiceName)
+    const abort = new AbortController()
+    previewAbort = abort
+
+    try {
+      const text = `${label}. ${description}.`
+      const res = await requestVoicePreview(voiceName, text, abort.signal)
+      const data = (await res.json()) as { url?: string }
+      const url = data.url
+      if (!url) throw new Error("Invalid response: missing url")
+
+      if (abort.signal.aborted) return
+
+      const audio = new Audio(url)
+      previewAudio = audio
+      setPreviewingVoice(voiceName)
+      setPreviewLoading(null)
+
+      audio.addEventListener("ended", () => {
+        setPreviewingVoice(null)
+      })
+      audio.addEventListener("error", () => {
+        setPreviewingVoice(null)
+      })
+
+      await audio.play()
+    } catch (e) {
+      if (!abort.signal.aborted) {
+        console.error("Voice preview failed:", e)
+      }
+      setPreviewLoading(null)
+      setPreviewingVoice(null)
+    }
+  }
+
+  onCleanup(() => stopPreview())
 
   /** Only Chirp 3 HD voices, grouped by gender */
   const voicesByGender = createMemo(() => {
@@ -112,8 +184,12 @@ const VoiceSettingsContent: Component = () => {
                           const name = shortName(v.name)
                           const meta = VOICE_META[name]
                           const isSelected = () => selectedVoice() === v.name
+                          const isPreviewing = () =>
+                            previewingVoice() === v.name
+                          const isLoadingPreview = () =>
+                            previewLoading() === v.name
                           return (
-                            <button
+                            <div
                               class={cn(
                                 "flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-all",
                                 "hover:bg-accent/50",
@@ -121,34 +197,74 @@ const VoiceSettingsContent: Component = () => {
                                   ? "border-primary bg-primary/5 shadow-sm"
                                   : "border-border"
                               )}
-                              onClick={() => setVoice(v.name)}
-                              aria-pressed={isSelected()}
                             >
-                              <div
+                              <button
+                                class="flex items-center gap-3 min-w-0 flex-1"
+                                onClick={() => setVoice(v.name)}
+                                aria-pressed={isSelected()}
+                              >
+                                <div
+                                  class={cn(
+                                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                                    isSelected()
+                                      ? "bg-primary text-primary-foreground"
+                                      : "bg-muted text-muted-foreground"
+                                  )}
+                                >
+                                  <Show
+                                    when={isSelected()}
+                                    fallback={<Volume2 class="h-4 w-4" />}
+                                  >
+                                    <Check class="h-4 w-4" />
+                                  </Show>
+                                </div>
+                                <div class="min-w-0">
+                                  <div class="text-sm font-medium truncate">
+                                    {meta?.label ?? name}
+                                  </div>
+                                  <div class="text-[11px] text-muted-foreground truncate">
+                                    {meta?.description ??
+                                      genderLabel(v.ssmlGender)}
+                                  </div>
+                                </div>
+                              </button>
+                              <button
                                 class={cn(
-                                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
-                                  isSelected()
+                                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors",
+                                  isPreviewing()
                                     ? "bg-primary text-primary-foreground"
-                                    : "bg-muted text-muted-foreground"
+                                    : "hover:bg-accent text-muted-foreground hover:text-foreground"
                                 )}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  const label = meta?.label ?? name
+                                  const desc =
+                                    meta?.description ??
+                                    genderLabel(v.ssmlGender)
+                                  playPreview(v.name, label, desc)
+                                }}
+                                aria-label={
+                                  isPreviewing()
+                                    ? `Stop ${meta?.label ?? name} preview`
+                                    : `Preview ${meta?.label ?? name} voice`
+                                }
+                                disabled={isLoadingPreview()}
                               >
                                 <Show
-                                  when={isSelected()}
-                                  fallback={<Volume2 class="h-4 w-4" />}
+                                  when={!isLoadingPreview()}
+                                  fallback={
+                                    <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                                  }
                                 >
-                                  <Check class="h-4 w-4" />
+                                  <Show
+                                    when={!isPreviewing()}
+                                    fallback={<Pause class="h-3.5 w-3.5" />}
+                                  >
+                                    <Play class="h-3.5 w-3.5" />
+                                  </Show>
                                 </Show>
-                              </div>
-                              <div class="min-w-0">
-                                <div class="text-sm font-medium truncate">
-                                  {meta?.label ?? name}
-                                </div>
-                                <div class="text-[11px] text-muted-foreground truncate">
-                                  {meta?.description ??
-                                    genderLabel(v.ssmlGender)}
-                                </div>
-                              </div>
-                            </button>
+                              </button>
+                            </div>
                           )
                         }}
                       </For>
