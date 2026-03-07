@@ -8,6 +8,28 @@ export const TranscriptionResponseSchema = z.object({
 
 export type TranscriptionResponse = z.infer<typeof TranscriptionResponseSchema>
 
+function getTranscriptionErrorMessage(
+  response: Response,
+  errorText: string
+): string {
+  const normalizedText = errorText.trim().toLowerCase()
+
+  if (
+    response.status === 400 &&
+    (normalizedText.includes("too long") ||
+      normalizedText.includes("duration") ||
+      normalizedText.includes("60"))
+  ) {
+    return "Audio is too long to transcribe. You can attach and send it instead."
+  }
+
+  if (errorText.trim().length === 0) {
+    return `Transcription failed (HTTP ${response.status})`
+  }
+
+  return `Transcription failed: ${errorText}`
+}
+
 export async function transcribeAudio(
   audioFile: File
 ): Promise<Result<TranscriptionResponse>> {
@@ -22,7 +44,7 @@ export async function transcribeAudio(
 
     if (!response.ok) {
       const errorText = await response.text()
-      return { err: `Transcription failed: ${errorText}` }
+      return { err: getTranscriptionErrorMessage(response, errorText) }
     }
 
     const contentType = response.headers.get("content-type") || ""
