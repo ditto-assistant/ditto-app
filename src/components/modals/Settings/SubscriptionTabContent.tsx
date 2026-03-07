@@ -542,12 +542,14 @@ const SubscriptionTabContent: Component = () => {
                         when={
                           userData()?.cancelAtPeriodEnd &&
                           userData()?.currentPeriodEnd &&
-                          userData()!.currentPeriodEnd! > new Date()
+                          new Date(userData()!.currentPeriodEnd!) > new Date()
                         }
                       >
                         <div class="text-xs text-amber-500">
                           Ends on{" "}
-                          {userData()!.currentPeriodEnd!.toLocaleDateString()}
+                          {new Date(
+                            userData()!.currentPeriodEnd!
+                          ).toLocaleDateString()}
                         </div>
                       </Show>
                     </div>
