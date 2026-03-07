@@ -154,7 +154,9 @@ export function ModalProvider(props: ModalProviderProps) {
   }
 
   // Error fallback for modal chunk load failures
-  const modalErrorFallback = (error: Error, reset: () => void) => (
+  const modalErrorFallback = (error: Error, reset: () => void) => {
+    console.error("[ModalProvider] Modal render error:", error)
+    return (
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
       <div class="bg-background border border-destructive/30 rounded-lg p-6 max-w-md mx-4 shadow-lg">
         <div class="flex items-center gap-3 mb-4">
@@ -189,7 +191,8 @@ export function ModalProvider(props: ModalProviderProps) {
         </div>
       </div>
     </div>
-  )
+    )
+  }
 
   return (
     <ModalContext.Provider value={contextValue}>
