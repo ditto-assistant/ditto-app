@@ -55,9 +55,12 @@ export async function updateGoogleSettings(
   return GoogleStatusSchema.parse(data)
 }
 
-export async function getGoogleAuthURL(userId: string): Promise<string> {
+export async function getGoogleAuthURL(
+  userId: string,
+  redirectUri: string
+): Promise<string> {
   const res = await fetchWithDittoHeaders(
-    `${BASE_URL}/api/v4/users/${userId}/google/auth-url`
+    `${BASE_URL}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
   )
   if (!res.ok) {
     const text = await res.text()

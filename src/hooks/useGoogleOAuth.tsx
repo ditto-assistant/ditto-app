@@ -24,7 +24,8 @@ export function useGoogleOAuth() {
 
     setIsConnecting(true)
     try {
-      const authURL = await getGoogleAuthURL(uid)
+      const redirectUri = `${window.location.origin}/google/callback`
+      const authURL = await getGoogleAuthURL(uid, redirectUri)
 
       // Open popup
       const width = 600
@@ -66,7 +67,6 @@ export function useGoogleOAuth() {
 
           if (code) {
             try {
-              const redirectUri = `${BASE_URL}/api/v4/users/${uid}/google/callback`
               await exchangeGoogleCode(uid, code, redirectUri)
               queryClient.invalidateQueries({
                 queryKey: ["google-status", uid],
