@@ -349,6 +349,46 @@ describe("fetchDittoAPI", () => {
       expect(result).toEqual({ ok: undefined })
     })
 
+    it("should handle content-length: 0 responses", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("", {
+          status: 201,
+          headers: { "content-length": "0" },
+        })
+      )
+
+      const result = await fetchDittoAPI("/api/v2/users", z.void(), {
+        method: "POST",
+        body: { userID: "u1", email: "a@b.com" },
+      })
+
+      expect(result).toEqual({ ok: undefined })
+    })
+
+    it("should handle 201 Created with empty body (no content-length header)", async () => {
+      // Simulate backend returning 201 with truly empty body and no
+      // content-length header (e.g. Go's w.WriteHeader(201) with no Write).
+      const emptyResponse = {
+        status: 201,
+        ok: true,
+        headers: new Headers(),
+        json: vi
+          .fn()
+          .mockRejectedValue(new SyntaxError("Unexpected end of JSON input")),
+        text: vi.fn().mockResolvedValue(""),
+        clone: vi.fn(),
+      } as unknown as Response
+
+      mockFetchWithDittoHeaders.mockResolvedValue(emptyResponse)
+
+      const result = await fetchDittoAPI("/api/v2/users", z.void(), {
+        method: "POST",
+        body: { userID: "u1", email: "a@b.com" },
+      })
+
+      expect(result).toEqual({ ok: undefined })
+    })
+
     it("should handle 200 with simple schema", async () => {
       mockFetchWithDittoHeaders.mockResolvedValue(
         mockResponse({ message: "hello world" })
