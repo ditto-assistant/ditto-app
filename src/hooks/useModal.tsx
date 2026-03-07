@@ -157,40 +157,40 @@ export function ModalProvider(props: ModalProviderProps) {
   const modalErrorFallback = (error: Error, reset: () => void) => {
     console.error("[ModalProvider] Modal render error:", error)
     return (
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
-      <div class="bg-background border border-destructive/30 rounded-lg p-6 max-w-md mx-4 shadow-lg">
-        <div class="flex items-center gap-3 mb-4">
-          <div class="p-2 bg-destructive/10 rounded-full">
-            <AlertTriangle class="h-6 w-6 text-destructive" />
+      <div class="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+        <div class="bg-background border border-destructive/30 rounded-lg p-6 max-w-md mx-4 shadow-lg">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="p-2 bg-destructive/10 rounded-full">
+              <AlertTriangle class="h-6 w-6 text-destructive" />
+            </div>
+            <h3 class="text-lg font-semibold text-foreground">
+              Failed to Load Modal
+            </h3>
           </div>
-          <h3 class="text-lg font-semibold text-foreground">
-            Failed to Load Modal
-          </h3>
-        </div>
-        <p class="text-sm text-muted-foreground mb-4">
-          There was an error loading this component. This may be due to a
-          network issue or an outdated app version.
-        </p>
-        <div class="flex gap-3">
-          <button
-            onClick={() => {
-              reset()
-              closeAllModals()
-            }}
-            class="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
-          >
-            <RefreshCw class="h-4 w-4" />
-            Retry
-          </button>
-          <button
-            onClick={() => window.location.reload()}
-            class="flex-1 px-4 py-2 border border-border rounded-md hover:bg-muted transition-colors"
-          >
-            Reload App
-          </button>
+          <p class="text-sm text-muted-foreground mb-4">
+            There was an error loading this component. This may be due to a
+            network issue or an outdated app version.
+          </p>
+          <div class="flex gap-3">
+            <button
+              onClick={() => {
+                reset()
+                closeAllModals()
+              }}
+              class="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
+            >
+              <RefreshCw class="h-4 w-4" />
+              Retry
+            </button>
+            <button
+              onClick={() => window.location.reload()}
+              class="flex-1 px-4 py-2 border border-border rounded-md hover:bg-muted transition-colors"
+            >
+              Reload App
+            </button>
+          </div>
         </div>
       </div>
-    </div>
     )
   }
 
