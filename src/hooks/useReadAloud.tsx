@@ -9,7 +9,12 @@ import {
   untrack,
   useContext,
 } from "solid-js"
-import { ReadTarget, requestReadAloud } from "@/api/readAloud"
+import {
+  ReadTarget,
+  requestReadAloud,
+  requestReadAloudStreaming,
+  supportsStreamingAudio,
+} from "@/api/readAloud"
 import { useAuth } from "@/hooks/useAuth"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
 
@@ -57,6 +62,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const [currentTime, setCurrentTime] = createSignal(0)
   const [duration, setDuration] = createSignal(0)
   let abortRef: AbortController | null = null
+  let cleanupRef: (() => void) | null = null
 
   const isSupported = createMemo(() => typeof Audio !== "undefined")
 
@@ -68,7 +74,10 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     if (!audio && isSupported()) {
       const newAudio = new Audio()
 
-      const onPlaying = () => setIsPlaying(true)
+      const onPlaying = () => {
+        setIsPlaying(true)
+        setIsLoading(false)
+      }
       const onPause = () => setIsPlaying(false)
       const onEnded = () => {
         setIsPlaying(false)
@@ -108,13 +117,12 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   onCleanup(() => {
     const audio = audioRef()
     if (audio) {
-      if (audio.src.startsWith("blob:")) {
-        URL.revokeObjectURL(audio.src)
-      }
       audio.pause()
       audio.src = ""
       audio.load()
     }
+    cleanupRef?.()
+    cleanupRef = null
     abortRef?.abort()
     setCurrentPairId(null)
     setCurrentTarget(null)
@@ -137,12 +145,11 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const stop = () => {
     const audio = audioRef()
     if (audio) {
-      if (audio.src.startsWith("blob:")) {
-        URL.revokeObjectURL(audio.src)
-      }
       audio.pause()
       audio.currentTime = 0
     }
+    cleanupRef?.()
+    cleanupRef = null
     setCurrentPairId(null)
     setCurrentTarget(null)
     setAudioUrl(null)
@@ -215,22 +222,36 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     abortRef = abort
 
     try {
-      const { audioUrl, transcript } = await requestReadAloud(
-        pairID,
-        target,
-        abort.signal,
-        voice()
-      )
-
-      setAudioUrl(audioUrl)
-      setTranscript(transcript)
-
       const currentAudio = audioRef()
-      if (currentAudio) {
+      if (!currentAudio) return
+
+      if (supportsStreamingAudio()) {
+        // Streaming: audio starts playing after first chunk (~0.5s)
+        const { transcript, cleanup } = await requestReadAloudStreaming(
+          pairID,
+          target,
+          currentAudio,
+          abort.signal,
+          voice()
+        )
+        cleanupRef = cleanup
+        setAudioUrl(currentAudio.src)
+        setTranscript(transcript)
+      } else {
+        // Fallback: wait for full audio then play
+        const { audioUrl, transcript } = await requestReadAloud(
+          pairID,
+          target,
+          abort.signal,
+          voice()
+        )
+        setAudioUrl(audioUrl)
+        setTranscript(transcript)
         currentAudio.src = audioUrl
         await currentAudio.play()
       }
     } catch (e) {
+      if (abort.signal.aborted) return
       setError(e instanceof Error ? e.message : String(e))
       // Clear current audio info on error
       setCurrentPairId(null)
