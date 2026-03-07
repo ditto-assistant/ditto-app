@@ -44,10 +44,18 @@ function makeOkResponse(): Response {
 describe("requestReadAloud", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubGlobal(
+      "URL",
+      Object.assign({}, globalThis.URL, {
+        createObjectURL: vi.fn(() => "blob:http://localhost/fake-id"),
+        revokeObjectURL: vi.fn(),
+      })
+    )
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   // --------------------------------------------------------------------------
@@ -183,27 +191,40 @@ describe("requestReadAloud", () => {
   // --------------------------------------------------------------------------
 
   describe("successful response", () => {
-    it("returns the response on success", async () => {
+    it("returns audioUrl and transcript for audio/mpeg response", async () => {
       const response = makeOkResponse()
       mockFetchWithDittoHeaders.mockResolvedValue(response)
 
       const result = await requestReadAloud("pair-1")
-      expect(result).toBe(response)
+      expect(result.audioUrl).toBe("blob:http://localhost/fake-id")
+      expect(result.transcript).toBeNull()
     })
 
-    it("returns response with 200 status", async () => {
-      const response = new Response("audio", { status: 200 })
+    it("returns audioUrl and transcript for JSON response", async () => {
+      const response = makeResponse(200, {
+        url: "https://example.com/audio.mp3",
+        transcript: "Hello world",
+      })
       mockFetchWithDittoHeaders.mockResolvedValue(response)
 
       const result = await requestReadAloud("pair-1")
-      expect(result.status).toBe(200)
+      expect(result.audioUrl).toBe("https://example.com/audio.mp3")
+      expect(result.transcript).toBe("Hello world")
     })
 
-    it("does not throw for 2xx responses", async () => {
-      const response = new Response("audio", { status: 206 })
+    it("reads transcript from X-Transcript header for audio response", async () => {
+      const response = new Response("audio-data", {
+        status: 200,
+        headers: {
+          "content-type": "audio/mpeg",
+          "x-transcript": encodeURIComponent("Hello world"),
+        },
+      })
       mockFetchWithDittoHeaders.mockResolvedValue(response)
 
-      await expect(requestReadAloud("pair-1")).resolves.toBe(response)
+      const result = await requestReadAloud("pair-1")
+      expect(result.audioUrl).toBe("blob:http://localhost/fake-id")
+      expect(result.transcript).toBe("Hello world")
     })
   })
 
