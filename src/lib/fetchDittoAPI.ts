@@ -71,11 +71,15 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       return { err: `HTTP ${response.status}: ${errorText}` }
     }
     const contentLength = response.headers.get("content-length")
-    if (response.status === 204 || contentLength === "0") {
+    if (
+      response.status === 204 ||
+      response.status === 205 ||
+      contentLength === "0"
+    ) {
       return { ok: undefined as z.infer<TSchema> }
     }
     const text = await response.text()
-    if (!text) {
+    if (!text.trim()) {
       return { ok: undefined as z.infer<TSchema> }
     }
     const rawData: unknown = JSON.parse(text)
