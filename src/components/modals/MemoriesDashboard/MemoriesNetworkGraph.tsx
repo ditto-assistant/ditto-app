@@ -1473,6 +1473,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                   fitAllNodes()
                 }}
                 title="Fit to screen"
+                aria-label="Fit all nodes to screen"
               >
                 <Focus size={18} />
               </button>
@@ -1491,6 +1492,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     setViewMode("cards")
                   }}
                   title="Switch to Card View"
+                  aria-label="Switch to card view"
                 >
                   <Grid3X3 size={18} />
                 </button>
@@ -1510,6 +1512,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     setShowLegend(true)
                   }}
                   title="Show legend"
+                  aria-label="Show legend"
                 >
                   <Info size={16} />
                 </button>
@@ -1585,6 +1588,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     }}
                     class="text-white/60 hover:text-white/90 transition-colors p-1 rounded hover:bg-white/10"
                     title="Hide Neural Activity"
+                    aria-label="Hide neural activity"
                   >
                     <X size={14} />
                   </button>
@@ -1644,6 +1648,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 "z-index": 30,
               }}
               title="Show Neural Activity"
+              aria-label="Show neural activity"
             >
               <BarChart3 size={20} />
             </button>
@@ -1779,6 +1784,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                           onClick={() => setModalState({ type: "none" })}
                           class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                           title="Close"
+                          aria-label="Close subject details"
                         >
                           <X size={16} class="text-white/60" />
                         </button>
@@ -2024,6 +2030,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                             }}
                             class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                             title="Back to Memory Details"
+                            aria-label="Back to memory details"
                           >
                             <ArrowLeft size={16} class="text-gray-400" />
                           </button>
@@ -2032,6 +2039,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                           onClick={() => setModalState({ type: "none" })}
                           class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                           title="Close"
+                          aria-label="Close memory details"
                         >
                           <X size={16} class="text-gray-400" />
                         </button>

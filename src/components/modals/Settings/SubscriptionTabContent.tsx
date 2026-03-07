@@ -448,6 +448,7 @@ const SubscriptionTabContent: Component = () => {
                                 onClick={() => setIsEditingName(true)}
                                 class="h-6 w-6 p-0"
                                 title="Edit Name"
+                                aria-label="Edit display name"
                               >
                                 <Edit3 class="h-3 w-3" />
                               </Button>
