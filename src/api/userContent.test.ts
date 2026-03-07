@@ -28,6 +28,11 @@ vi.mock("@/api/bucket", () => ({
   presignURLV2: (...args: unknown[]) => mockPresignURLV2(...args),
 }))
 
+// Mock compressImage to pass through (no-op) so existing tests aren't affected
+vi.mock("@/lib/imageCompression", () => ({
+  compressImage: (file: File) => Promise.resolve(file),
+}))
+
 // Mock global fetch for uploadImage base64 conversion and S3 upload
 const mockGlobalFetch = vi.fn()
 
