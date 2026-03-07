@@ -17,16 +17,19 @@ import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
 function formatDate(date: Date): string {
+  // Wrap in new Date() to unwrap SolidJS store proxies —
+  // Date.prototype methods require a real Date (not a Proxy)
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
-  }).format(date)
+  }).format(new Date(date))
 }
 
 function formatRelativeDate(date: Date): string {
+  const real = new Date(date)
   const now = new Date()
-  const diffMs = now.getTime() - date.getTime()
+  const diffMs = now.getTime() - real.getTime()
   const diffMins = Math.floor(diffMs / (1000 * 60))
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))

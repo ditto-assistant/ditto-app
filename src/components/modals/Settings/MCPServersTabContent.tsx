@@ -37,11 +37,13 @@ import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
 function formatDate(date: Date): string {
+  // Wrap in new Date() to unwrap SolidJS store proxies —
+  // Date.prototype methods require a real Date (not a Proxy)
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
-  }).format(date)
+  }).format(new Date(date))
 }
 
 const ServerRow: Component<{
