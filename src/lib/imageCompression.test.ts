@@ -2,11 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { compressImage } from "./imageCompression"
 
 // Helper to create a File with a given size
-function makeFile(
-  name: string,
-  type: string,
-  sizeBytes: number,
-): File {
+function makeFile(name: string, type: string, sizeBytes: number): File {
   const buf = new Uint8Array(sizeBytes)
   return new File([buf], name, { type })
 }
@@ -48,7 +44,7 @@ beforeEach(() => {
   })
 
   mockConvertToBlob.mockResolvedValue(
-    new Blob(["compressed"], { type: "image/jpeg" }),
+    new Blob(["compressed"], { type: "image/jpeg" })
   )
 })
 
@@ -89,7 +85,7 @@ describe("compressImage", () => {
       0,
       0,
       1568,
-      1176,
+      1176
     )
   })
 
@@ -109,7 +105,7 @@ describe("compressImage", () => {
       0,
       0,
       627,
-      1568,
+      1568
     )
   })
 
@@ -173,7 +169,7 @@ describe("compressImage", () => {
       0,
       0,
       1024,
-      768,
+      768
     )
     expect(mockConvertToBlob).toHaveBeenCalledWith({
       type: "image/jpeg",
@@ -197,7 +193,7 @@ describe("compressImage", () => {
       0,
       0,
       1200,
-      900,
+      900
     )
   })
 
@@ -206,7 +202,7 @@ describe("compressImage", () => {
 
     // Override the mock to return null context
     const NullCtxCanvas = class extends MockOffscreenCanvas {
-      override getContext() {
+      override getContext(): null {
         return null
       }
     }

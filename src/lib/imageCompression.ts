@@ -25,10 +25,14 @@ const DEFAULT_QUALITY = 0.8
 export async function compressImage(
   file: File,
   maxDim = DEFAULT_MAX_DIM,
-  quality = DEFAULT_QUALITY,
+  quality = DEFAULT_QUALITY
 ): Promise<File> {
   // Only compress raster image types
-  if (!file.type.startsWith("image/") || file.type === "image/gif" || file.type === "image/svg+xml") {
+  if (
+    !file.type.startsWith("image/") ||
+    file.type === "image/gif" ||
+    file.type === "image/svg+xml"
+  ) {
     return file
   }
 
@@ -36,7 +40,8 @@ export async function compressImage(
   const { width, height } = bitmap
 
   // Skip if already within bounds and small enough
-  const alreadySmall = width <= maxDim && height <= maxDim && file.size <= 512 * 1024
+  const alreadySmall =
+    width <= maxDim && height <= maxDim && file.size <= 512 * 1024
   if (alreadySmall) {
     bitmap.close()
     return file
