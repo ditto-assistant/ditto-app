@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { presignURLV2 } from "@/api/bucket"
+import { compressImage } from "@/lib/imageCompression"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { auth } from "@/lib/firebase"
@@ -151,6 +152,10 @@ export async function uploadImage(
       file = imageData
       contentType = file.type || "image/jpeg"
     }
+
+    // Compress image before upload to reduce size and token costs
+    file = await compressImage(file)
+    contentType = file.type || "image/jpeg"
 
     // Get presigned upload URL
     const presignedResponse = await createPresignedUpload(
