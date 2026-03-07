@@ -1,14 +1,18 @@
-import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 export type ReadTarget = "prompt" | "response"
+
+export interface ReadAloudResult {
+  audioUrl: string
+  transcript: string | null
+}
 
 export async function requestReadAloud(
   pairID: string,
   target: ReadTarget = "response",
   signal?: AbortSignal,
   voice?: string
-): Promise<Response> {
+): Promise<ReadAloudResult> {
   const voiceParam = voice ? `?voice=${encodeURIComponent(voice)}` : ""
   const res = await fetchWithDittoHeaders(
     (userID) =>
@@ -34,5 +38,16 @@ export async function requestReadAloud(
     throw new Error(`ReadAloud failed: HTTP ${res.status}`)
   }
 
-  return res
+  const contentType = res.headers.get("content-type") || ""
+  if (contentType.includes("audio/")) {
+    const blob = await res.blob()
+    const raw = res.headers.get("x-transcript")
+    const transcript = raw ? decodeURIComponent(raw) : null
+    return { audioUrl: URL.createObjectURL(blob), transcript }
+  }
+  const data = (await res.json()) as { url?: string; transcript?: string }
+  return {
+    audioUrl: data.url || "",
+    transcript: data.transcript || null,
+  }
 }

@@ -108,6 +108,9 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   onCleanup(() => {
     const audio = audioRef()
     if (audio) {
+      if (audio.src.startsWith("blob:")) {
+        URL.revokeObjectURL(audio.src)
+      }
       audio.pause()
       audio.src = ""
       audio.load()
@@ -134,6 +137,9 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const stop = () => {
     const audio = audioRef()
     if (audio) {
+      if (audio.src.startsWith("blob:")) {
+        URL.revokeObjectURL(audio.src)
+      }
       audio.pause()
       audio.currentTime = 0
     }
@@ -209,19 +215,19 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     abortRef = abort
 
     try {
-      const res = await requestReadAloud(pairID, target, abort.signal, voice())
+      const { audioUrl, transcript } = await requestReadAloud(
+        pairID,
+        target,
+        abort.signal,
+        voice()
+      )
 
-      // Backend now always returns JSON with URL and optional transcript
-      const data = (await res.json()) as { url?: string; transcript?: string }
-      const url = data.url
-      if (!url) throw new Error("Invalid response: missing url")
-
-      setAudioUrl(url)
-      setTranscript(data.transcript || null)
+      setAudioUrl(audioUrl)
+      setTranscript(transcript)
 
       const currentAudio = audioRef()
       if (currentAudio) {
-        currentAudio.src = url
+        currentAudio.src = audioUrl
         await currentAudio.play()
       }
     } catch (e) {
