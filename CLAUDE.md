@@ -209,16 +209,17 @@ Is the data paginated / infinite scroll?
 
 **Quick reference:**
 
-| Scenario | Hook |
-|----------|------|
-| Authenticated GET with Zod schema | `useDittoQuery({ requiresAuth: true })` |
-| Public GET with Zod schema | `useDittoQuery({ requiresAuth: false })` |
+| Scenario                           | Hook                                                   |
+| ---------------------------------- | ------------------------------------------------------ |
+| Authenticated GET with Zod schema  | `useDittoQuery({ requiresAuth: true })`                |
+| Public GET with Zod schema         | `useDittoQuery({ requiresAuth: false })`               |
 | Conditional query (search, filter) | `useDittoQuery({ enabled: () => term().length >= 3 })` |
-| Paginated list (load more) | `createPaginatedQuery()` |
-| Custom fetch / browser API | `useQuery()` directly |
-| POST / PUT / DELETE | `createMutation()` |
+| Paginated list (load more)         | `createPaginatedQuery()`                               |
+| Custom fetch / browser API         | `useQuery()` directly                                  |
+| POST / PUT / DELETE                | `createMutation()`                                     |
 
 **Fallback guidance:**
+
 ```typescript
 // ✅ Use fallback for list/collection endpoints — prevents undefined juggling
 const bookmarks = useDittoQuery({ ..., schema: BookmarkArraySchema, fallback: [] })
