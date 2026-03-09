@@ -348,40 +348,57 @@ const ThreadEmptyState: Component = () => {
         <p class="onboarding-subtitle">
           All your memories from every thread are available here. Let's dive in!
         </p>
-        <Show
-          when={!dynamicPrompts.loading && dynamicPrompts()}
-          fallback={
-            <Show when={dynamicPrompts.loading}>
-              <div class="onboarding-starters" role="list">
-                <div class="onboarding-starter-btn skeleton-pulse" />
-                <div class="onboarding-starter-btn skeleton-pulse" />
-                <div class="onboarding-starter-btn skeleton-pulse" />
-              </div>
-            </Show>
-          }
-        >
-          {(prompts) => (
-            <>
-              <p class="onboarding-cta">Pick up where you left off:</p>
-              <div class="onboarding-starters" role="list">
-                <For each={prompts() as StarterPrompt[]}>
-                  {(item) => (
-                    <button
-                      class="onboarding-starter-btn"
-                      role="listitem"
-                      onClick={() =>
-                        handleStarterClick(item.label, item.prompt)
-                      }
-                      type="button"
-                    >
-                      {item.label}
-                    </button>
-                  )}
-                </For>
-              </div>
-            </>
-          )}
-        </Show>
+        <Switch>
+          <Match when={dynamicPrompts.loading}>
+            <div class="onboarding-starters" role="list">
+              <div class="onboarding-starter-btn skeleton-pulse" />
+              <div class="onboarding-starter-btn skeleton-pulse" />
+              <div class="onboarding-starter-btn skeleton-pulse" />
+            </div>
+          </Match>
+          <Match
+            when={
+              !dynamicPrompts.loading &&
+              dynamicPrompts() &&
+              (dynamicPrompts() as StarterPrompt[]).length > 0
+            }
+          >
+            <p class="onboarding-cta">Pick up where you left off:</p>
+            <div class="onboarding-starters" role="list">
+              <For each={dynamicPrompts() as StarterPrompt[]}>
+                {(item) => (
+                  <button
+                    class="onboarding-starter-btn"
+                    role="listitem"
+                    onClick={() => handleStarterClick(item.label, item.prompt)}
+                    type="button"
+                  >
+                    {item.label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Match>
+          <Match when={!dynamicPrompts.loading}>
+            <p class="onboarding-cta">
+              Start the conversation or try a prompt:
+            </p>
+            <div class="onboarding-starters" role="list">
+              <For each={STARTER_PROMPTS}>
+                {(item) => (
+                  <button
+                    class="onboarding-starter-btn"
+                    role="listitem"
+                    onClick={() => handleStarterClick(item.label, item.prompt)}
+                    type="button"
+                  >
+                    {item.label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Match>
+        </Switch>
       </div>
     </div>
   )
