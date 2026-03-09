@@ -3,6 +3,7 @@ import { deleteUser, getAuth } from "firebase/auth"
 import {
   Crown,
   KeyRound,
+  LayoutGrid,
   MemoryStick,
   Server,
   Settings as SettingsIcon,
@@ -15,6 +16,7 @@ import { toast } from "sonner-solid"
 import { deleteUserAccount } from "@/api/userContent"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
+import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
@@ -196,6 +198,12 @@ export default function Settings() {
       label: "MCP Servers",
       content: <MCPServersTabContent />,
       icon: <Server size={16} />,
+    },
+    {
+      id: "apps",
+      label: "Apps",
+      content: <AppsTabContent />,
+      icon: <LayoutGrid size={16} />,
     },
     {
       id: "danger",
