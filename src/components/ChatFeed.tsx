@@ -379,25 +379,7 @@ const ThreadEmptyState: Component = () => {
               </For>
             </div>
           </Match>
-          <Match when={!dynamicPrompts.loading}>
-            <p class="onboarding-cta">
-              Start the conversation or try a prompt:
-            </p>
-            <div class="onboarding-starters" role="list">
-              <For each={STARTER_PROMPTS}>
-                {(item) => (
-                  <button
-                    class="onboarding-starter-btn"
-                    role="listitem"
-                    onClick={() => handleStarterClick(item.label, item.prompt)}
-                    type="button"
-                  >
-                    {item.label}
-                  </button>
-                )}
-              </For>
-            </div>
-          </Match>
+          <Match when={!dynamicPrompts.loading}>{null}</Match>
         </Switch>
       </div>
     </div>
