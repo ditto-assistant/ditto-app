@@ -59,10 +59,15 @@ export async function requestReadAloudStreaming(
   const res = await fetchReadAloud(pairID, target, signal, voice)
   const contentType = res.headers.get("content-type") || ""
 
-  // Cache hit: JSON with presigned URL — just set src directly
+  // Cache hit: JSON with presigned URL — set src and play directly
   if (contentType.includes("application/json")) {
     const data = (await res.json()) as { url?: string; transcript?: string }
     audio.src = data.url || ""
+    try {
+      await audio.play()
+    } catch {
+      // Autoplay may be blocked; user interaction will resume
+    }
     return { transcript: data.transcript || null, cleanup: () => {} }
   }
 
@@ -82,11 +87,14 @@ export async function requestReadAloudStreaming(
   const reader = res.body!.getReader()
   let started = false
 
+  // Cancel the reader immediately when the abort signal fires so we don't
+  // block waiting for the next chunk to arrive from the network.
+  signal?.addEventListener("abort", () => reader.cancel(), { once: true })
+
   try {
     for (;;) {
       const { done, value } = await reader.read()
-      if (done) break
-      if (signal?.aborted) break
+      if (done || signal?.aborted) break
 
       // Wait for any pending append to finish
       if (sourceBuffer.updating) {
