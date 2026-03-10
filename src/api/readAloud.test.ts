@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { requestReadAloud } from "./readAloud"
+import { requestReadAloud, requestReadAloudStreaming } from "./readAloud"
 
 // ============================================================================
 // Mock Setup
@@ -464,6 +464,199 @@ describe("requestReadAloud", () => {
       expect(urlBuilder("u1")).toContain("/prompt/readaloud")
       expect(options.signal).toBe(controller.signal)
       expect(options.method).toBe("GET")
+    })
+  })
+})
+
+// ============================================================================
+// Tests: requestReadAloudStreaming
+// ============================================================================
+
+describe("requestReadAloudStreaming", () => {
+  let mockAudio: {
+    src: string
+    paused: boolean
+    play: ReturnType<typeof vi.fn>
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal(
+      "URL",
+      Object.assign({}, globalThis.URL, {
+        createObjectURL: vi.fn(() => "blob:http://localhost/ms-id"),
+        revokeObjectURL: vi.fn(),
+      })
+    )
+    mockAudio = {
+      src: "",
+      paused: true,
+      play: vi.fn().mockResolvedValue(undefined),
+    }
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  // --------------------------------------------------------------------------
+  // Cache hit: JSON response (presigned URL path)
+  // --------------------------------------------------------------------------
+
+  describe("cache hit (JSON response)", () => {
+    it("sets audio.src to presigned URL from JSON", async () => {
+      const response = makeResponse(200, {
+        url: "https://b2.example.com/audio.mp3",
+        transcript: "Hello world",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      expect(mockAudio.src).toBe("https://b2.example.com/audio.mp3")
+      expect(result.transcript).toBe("Hello world")
+    })
+
+    it("calls audio.play() for cache hit", async () => {
+      const response = makeResponse(200, {
+        url: "https://b2.example.com/audio.mp3",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      expect(mockAudio.play).toHaveBeenCalledOnce()
+    })
+
+    it("returns null transcript when JSON has no transcript", async () => {
+      const response = makeResponse(200, {
+        url: "https://b2.example.com/audio.mp3",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      expect(result.transcript).toBeNull()
+    })
+
+    it("returns no-op cleanup for cache hit", async () => {
+      const response = makeResponse(200, {
+        url: "https://b2.example.com/audio.mp3",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      // cleanup should be a no-op function (no blob URL to revoke)
+      expect(typeof result.cleanup).toBe("function")
+      result.cleanup()
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    })
+
+    it("handles autoplay blocked gracefully for cache hit", async () => {
+      const response = makeResponse(200, {
+        url: "https://b2.example.com/audio.mp3",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+      mockAudio.play.mockRejectedValue(
+        new DOMException("play() blocked", "NotAllowedError")
+      )
+
+      // Should not throw
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      expect(result.transcript).toBeNull()
+    })
+
+    it("sets empty src when JSON has no url", async () => {
+      const response = makeResponse(200, { transcript: "text only" })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      expect(mockAudio.src).toBe("")
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Abort behavior
+  // --------------------------------------------------------------------------
+
+  describe("abort behavior", () => {
+    it("propagates abort error when signal is aborted before fetch", async () => {
+      const abortError = new DOMException("Aborted", "AbortError")
+      mockFetchWithDittoHeaders.mockRejectedValue(abortError)
+
+      const controller = new AbortController()
+      controller.abort()
+
+      await expect(
+        requestReadAloudStreaming(
+          "pair-1",
+          "response",
+          mockAudio as unknown as HTMLAudioElement,
+          controller.signal
+        )
+      ).rejects.toThrow("Aborted")
+    })
+
+    it("propagates network errors", async () => {
+      mockFetchWithDittoHeaders.mockRejectedValue(
+        new TypeError("Failed to fetch")
+      )
+
+      await expect(
+        requestReadAloudStreaming(
+          "pair-1",
+          "response",
+          mockAudio as unknown as HTMLAudioElement
+        )
+      ).rejects.toThrow("Failed to fetch")
+    })
+
+    it("throws for 401 responses", async () => {
+      const response = makeResponse(401, { error: "Unauthorized" })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(
+        requestReadAloudStreaming(
+          "pair-1",
+          "response",
+          mockAudio as unknown as HTMLAudioElement
+        )
+      ).rejects.toThrow("User not authenticated")
+    })
+
+    it("throws for non-ok responses", async () => {
+      const response = makeResponse(500, { error: "Server error" })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(
+        requestReadAloudStreaming(
+          "pair-1",
+          "response",
+          mockAudio as unknown as HTMLAudioElement
+        )
+      ).rejects.toThrow("ReadAloud failed: Server error")
     })
   })
 })

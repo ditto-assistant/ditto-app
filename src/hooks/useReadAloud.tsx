@@ -143,6 +143,8 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   }
 
   const stop = () => {
+    abortRef?.abort()
+    abortRef = null
     const audio = audioRef()
     if (audio) {
       audio.pause()
@@ -205,10 +207,12 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
       return
     }
 
-    // Different audio or no audio loaded - stop current audio first
+    // Different audio or no audio loaded - stop current and clean up first
     if (audio && !audio.paused) {
       audio.pause()
     }
+    cleanupRef?.()
+    cleanupRef = null
 
     // Clear transcript before setting new audio to avoid stale data during render
     setTranscript(null)
@@ -245,6 +249,10 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
           abort.signal,
           voice()
         )
+        // Track blob URLs for cleanup to prevent memory leaks
+        if (audioUrl.startsWith("blob:")) {
+          cleanupRef = () => URL.revokeObjectURL(audioUrl)
+        }
         setAudioUrl(audioUrl)
         setTranscript(transcript)
         currentAudio.src = audioUrl
