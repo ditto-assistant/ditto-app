@@ -16,9 +16,15 @@ const mockTopSubjects = [
 
 const mockSearchState = {
   subjects: [{ id: "subj-1", subjectText: "React", description: "" }],
-  memories: [],
+  memories: [{ id: "mem-1" }],
   externalMemories: [],
-  pairDetails: {},
+  pairDetails: {
+    "mem-1": {
+      subjects: [{ subjectText: "Budget" }],
+      description: "Monthly budget review",
+      timestampFormatted: "Yesterday",
+    },
+  },
   isSearching: false,
   searchTerm: null as string | null,
   error: null as string | null,
@@ -148,5 +154,19 @@ describe("NewThreadModal", () => {
 
     expect(input).toHaveValue("rea")
     expect(screen.getByLabelText("Remove subject React")).toBeInTheDocument()
+  })
+
+  it("keeps the search text after adding a memory from search results", async () => {
+    render(() => <NewThreadModal />)
+
+    const input = screen.getByPlaceholderText("Search subjects or memories...")
+    fireEvent.input(input, { target: { value: "bud" } })
+
+    expect(screen.getByRole("button", { name: /Budget/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /Budget/i }))
+
+    expect(input).toHaveValue("bud")
+    expect(screen.getByLabelText("Remove memory Budget")).toBeInTheDocument()
   })
 })

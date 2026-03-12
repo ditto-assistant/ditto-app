@@ -313,7 +313,6 @@ export function NewThreadModal() {
       ...prev,
       { type: "memory", referenceId: m.id, label },
     ])
-    setSearchTerm("")
   }
 
   const addNote = () => {
