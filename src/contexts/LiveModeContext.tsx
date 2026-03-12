@@ -10,6 +10,7 @@ import { toast } from "sonner-solid"
 import { BASE_URL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
+import { useUser } from "@/hooks/useUser"
 
 export type LiveModeState =
   | "idle"
@@ -62,6 +63,7 @@ interface LiveModeProviderProps {
 export function LiveModeProvider(props: LiveModeProviderProps) {
   const auth = useAuth()
   const audio = useLiveModeAudio()
+  const userQuery = useUser()
 
   const [isActive, setIsActive] = createSignal(false)
   const [state, setState] = createSignal<LiveModeState>("idle")
@@ -134,11 +136,16 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         setState("listening")
         break
 
-      case "error":
-        toast.error(
+      case "error": {
+        const errorMsg =
           (data.message as string) ?? "An error occurred in live mode"
-        )
+        toast.error(errorMsg)
+        // Auto-end session if balance depleted
+        if (errorMsg.includes("balance") || errorMsg.includes("depleted")) {
+          cleanupSession()
+        }
         break
+      }
 
       default:
         break
@@ -152,6 +159,16 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (!token) {
       toast.error("Please sign in to use live mode")
       return
+    }
+
+    // Show tasteful notice for free tier users
+    const user = userQuery.data
+    if (user && user.subscriptionStatus === "free") {
+      toast.info("Live mode will use your token balance", {
+        description:
+          "You're on the free plan. This session will draw from your available tokens.",
+        duration: 5000,
+      })
     }
 
     setState("connecting")
