@@ -102,6 +102,21 @@ const mockUploadFile = vi.fn(async (file: File) => ({
 // Module Mocks
 // ============================================================================
 
+vi.mock("@/contexts/LiveModeContext", () => ({
+  useLiveMode: () => ({
+    isActive: () => false,
+    state: () => "idle",
+    transcripts: () => [],
+    activeToolCall: () => null,
+    amplitude: () => 0,
+    startLiveMode: vi.fn(),
+    stopLiveMode: vi.fn(),
+    sendText: vi.fn(),
+    isMuted: () => false,
+    toggleMute: vi.fn(),
+  }),
+}))
+
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     message: mockMessage[0],

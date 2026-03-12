@@ -62,6 +62,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useThreads } from "@/hooks/useThreads"
@@ -101,6 +102,7 @@ export default function SendMessage(props: SendMessageProps) {
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
+  const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => preferences.preferences?.mainModel
@@ -1215,6 +1217,30 @@ export default function SendMessage(props: SendMessageProps) {
                   </div>
 
                   <div class="flex items-center gap-1.5">
+                    {/* Live mode button */}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => liveMode.startLiveMode()}
+                          disabled={isUploading() || isWaitingForResponse()}
+                          aria-label="Live mode"
+                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          onPointerDown={vibrateLight}
+                        >
+                          <AudioLines class="h-5 w-5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isUploading()
+                          ? "Uploading files..."
+                          : isWaitingForResponse()
+                            ? "Waiting for response..."
+                            : "Live mode"}
+                      </TooltipContent>
+                    </Tooltip>
+
                     {/* Voice input button */}
                     <Tooltip>
                       <TooltipTrigger asChild>
