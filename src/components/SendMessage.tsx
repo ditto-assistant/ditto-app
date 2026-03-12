@@ -1114,34 +1114,6 @@ export default function SendMessage(props: SendMessageProps) {
                       </TooltipContent>
                     </Tooltip>
 
-                    {/* Camera button - only shown if camera is available */}
-                    <Show when={hasCamera()}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            disabled={isUploading()}
-                            aria-label="Open camera"
-                            class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Camera class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {isUploading() ? "Uploading files..." : "Camera"}
-                        </TooltipContent>
-                      </Tooltip>
-                    </Show>
-
                     {/* Media dropdown menu */}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -1157,6 +1129,22 @@ export default function SendMessage(props: SendMessageProps) {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start">
+                        <Show when={hasCamera()}>
+                          <DropdownMenuItem
+                            onClick={() => {
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            onPointerDown={vibrateLight}
+                            class="h-12"
+                          >
+                            <Camera class="mr-2 h-4 w-4" />
+                            <span>Camera</span>
+                          </DropdownMenuItem>
+                        </Show>
                         <DropdownMenuItem
                           onClick={handleGalleryClick}
                           onPointerDown={vibrateLight}
