@@ -1,0 +1,262 @@
+import {
+  type Accessor,
+  createContext,
+  createSignal,
+  type JSX,
+  onCleanup,
+  useContext,
+} from "solid-js"
+import { toast } from "sonner-solid"
+import { BASE_URL } from "@/firebaseConfig"
+import { useAuth } from "@/hooks/useAuth"
+import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
+
+export type LiveModeState =
+  | "idle"
+  | "connecting"
+  | "listening"
+  | "speaking"
+  | "tool_calling"
+
+export interface Transcript {
+  role: "user" | "assistant"
+  text: string
+  timestamp: number
+}
+
+export interface ToolCallInfo {
+  id: string
+  name: string
+  args: Record<string, unknown>
+}
+
+interface LiveModeContextValue {
+  isActive: Accessor<boolean>
+  state: Accessor<LiveModeState>
+  transcripts: Accessor<Transcript[]>
+  activeToolCall: Accessor<ToolCallInfo | null>
+  amplitude: Accessor<number>
+  startLiveMode: () => Promise<void>
+  stopLiveMode: () => void
+  sendText: (text: string) => void
+  isMuted: Accessor<boolean>
+  toggleMute: () => void
+}
+
+const LiveModeContext = createContext<LiveModeContextValue | undefined>(
+  undefined
+)
+
+export function useLiveMode(): LiveModeContextValue {
+  const context = useContext(LiveModeContext)
+  if (!context) {
+    throw new Error("useLiveMode must be used within a LiveModeProvider")
+  }
+  return context
+}
+
+interface LiveModeProviderProps {
+  children: JSX.Element
+}
+
+export function LiveModeProvider(props: LiveModeProviderProps) {
+  const auth = useAuth()
+  const audio = useLiveModeAudio()
+
+  const [isActive, setIsActive] = createSignal(false)
+  const [state, setState] = createSignal<LiveModeState>("idle")
+  const [transcripts, setTranscripts] = createSignal<Transcript[]>([])
+  const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
+    null
+  )
+
+  let ws: WebSocket | null = null
+
+  function handleMessage(event: MessageEvent) {
+    let data: Record<string, unknown>
+    try {
+      data = JSON.parse(event.data as string)
+    } catch {
+      console.warn("[LiveMode] Failed to parse WebSocket message")
+      return
+    }
+
+    const type = data.type as string
+
+    switch (type) {
+      case "session_started":
+        setState("listening")
+        break
+
+      case "session_ended":
+        cleanupSession()
+        break
+
+      case "audio":
+        setState("speaking")
+        if (typeof data.data === "string") {
+          audio.playPCM(data.data)
+        }
+        break
+
+      case "transcript": {
+        const role = data.role as "user" | "assistant"
+        const text = data.text as string
+        if (role && text) {
+          setTranscripts((prev) => [
+            ...prev,
+            { role, text, timestamp: Date.now() },
+          ])
+          // If assistant transcript arrives, we may be back to listening
+          if (role === "assistant") {
+            setState("listening")
+          }
+        }
+        break
+      }
+
+      case "tool_call":
+        setState("tool_calling")
+        setActiveToolCall({
+          id: (data.id as string) ?? "",
+          name: (data.name as string) ?? "tool",
+          args: (data.args as Record<string, unknown>) ?? {},
+        })
+        break
+
+      case "tool_result":
+        setActiveToolCall(null)
+        setState("listening")
+        break
+
+      case "interrupt":
+        audio.flushPlayback()
+        setState("listening")
+        break
+
+      case "error":
+        toast.error(
+          (data.message as string) ?? "An error occurred in live mode"
+        )
+        break
+
+      default:
+        break
+    }
+  }
+
+  async function startLiveMode() {
+    if (isActive()) return
+
+    const token = await auth.getToken()
+    if (!token) {
+      toast.error("Please sign in to use live mode")
+      return
+    }
+
+    setState("connecting")
+    setIsActive(true)
+    setTranscripts([])
+    setActiveToolCall(null)
+
+    try {
+      // Start audio capture first to request mic permissions
+      await audio.startCapture((base64) => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "audio", data: base64 }))
+        }
+      })
+
+      // Build WebSocket URL
+      const wsBase = BASE_URL.replace(/^http/, "ws")
+      const wsUrl = `${wsBase}/api/v2/realtime/ws?token=${encodeURIComponent(token)}`
+
+      ws = new WebSocket(wsUrl)
+
+      ws.onopen = () => {
+        setState("listening")
+      }
+
+      ws.onmessage = handleMessage
+
+      ws.onerror = () => {
+        toast.error("Live mode connection error")
+        cleanupSession()
+      }
+
+      ws.onclose = (event) => {
+        if (isActive()) {
+          // Unexpected close
+          if (event.code !== 1000) {
+            toast.error("Live mode disconnected unexpectedly")
+          }
+          cleanupSession()
+        }
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to start live mode"
+      toast.error(message)
+      cleanupSession()
+    }
+  }
+
+  function stopLiveMode() {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "stop_session" }))
+    }
+    cleanupSession()
+  }
+
+  function cleanupSession() {
+    audio.stopCapture()
+    audio.flushPlayback()
+
+    if (ws) {
+      ws.onopen = null
+      ws.onmessage = null
+      ws.onerror = null
+      ws.onclose = null
+      if (
+        ws.readyState === WebSocket.OPEN ||
+        ws.readyState === WebSocket.CONNECTING
+      ) {
+        ws.close()
+      }
+      ws = null
+    }
+
+    setState("idle")
+    setIsActive(false)
+    setActiveToolCall(null)
+  }
+
+  function sendText(text: string) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "text", text }))
+    }
+  }
+
+  onCleanup(() => {
+    cleanupSession()
+  })
+
+  const value: LiveModeContextValue = {
+    isActive,
+    state,
+    transcripts,
+    activeToolCall,
+    amplitude: audio.amplitude,
+    startLiveMode,
+    stopLiveMode,
+    sendText,
+    isMuted: audio.isMuted,
+    toggleMute: audio.toggleMute,
+  }
+
+  return (
+    <LiveModeContext.Provider value={value}>
+      {props.children}
+    </LiveModeContext.Provider>
+  )
+}
