@@ -54,7 +54,7 @@ export function useLiveModeAudio(): LiveModeAudio {
 
   // Amplitude tracking
   let amplitudeFrameId: number | null = null
-  let analyserDataArray: Uint8Array | null = null
+  let analyserDataArray: Uint8Array<ArrayBuffer> | null = null
 
   function updateAmplitude() {
     if (analyser && analyserDataArray) {
