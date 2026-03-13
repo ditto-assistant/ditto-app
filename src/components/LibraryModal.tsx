@@ -64,6 +64,7 @@ export const LibraryContent: Component = () => {
   const [confirmDeleteBookmarkId, setConfirmDeleteBookmarkId] = createSignal<
     string | null
   >(null)
+  const [confirmDeleteInModal, setConfirmDeleteInModal] = createSignal(false)
 
   const queryClient = useQueryClient()
   const collectionsQuery = useCollections()
@@ -122,6 +123,7 @@ export const LibraryContent: Component = () => {
     track("library", { action: "delete_bookmark" })
     await deleteBookmark.mutateAsync(bookmarkId)
     setConfirmDeleteBookmarkId(null)
+    setConfirmDeleteInModal(false)
   }
 
   const selectedCollection = () => {
@@ -708,7 +710,10 @@ export const LibraryContent: Component = () => {
         {/* Backdrop */}
         <div
           class="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-sm"
-          onClick={() => setSelectedBookmark(null)}
+          onClick={() => {
+            setConfirmDeleteInModal(false)
+            setSelectedBookmark(null)
+          }}
         />
         {/* Modal Card */}
         <div
@@ -729,7 +734,10 @@ export const LibraryContent: Component = () => {
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => setSelectedBookmark(null)}
+              onClick={() => {
+                setConfirmDeleteInModal(false)
+                setSelectedBookmark(null)
+              }}
               class="h-8 w-8 p-0 hover:bg-destructive/10 hover:text-destructive"
               aria-label="Close bookmark details"
             >
@@ -800,19 +808,20 @@ export const LibraryContent: Component = () => {
                   <div class="flex gap-2 pt-4 border-t border-border">
                     <Button
                       variant="outline"
-                      onClick={() => setSelectedBookmark(null)}
+                      onClick={() => {
+                        setConfirmDeleteInModal(false)
+                        setSelectedBookmark(null)
+                      }}
                       class="flex-1"
                     >
                       Close
                     </Button>
                     <Show
-                      when={confirmDeleteBookmarkId() === bookmark().id}
+                      when={confirmDeleteInModal()}
                       fallback={
                         <Button
                           variant="destructive"
-                          onClick={() =>
-                            setConfirmDeleteBookmarkId(bookmark().id)
-                          }
+                          onClick={() => setConfirmDeleteInModal(true)}
                           class="flex-1"
                         >
                           <Trash2 class="h-4 w-4 mr-2" />
