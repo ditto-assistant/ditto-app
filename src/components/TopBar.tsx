@@ -14,6 +14,7 @@ import {
   Menu,
   Pencil,
   Settings as SettingsIcon,
+  Users,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -86,6 +87,9 @@ const TopBar: Component = () => {
   }
   const navigationLocked = createMemo(() => !!streamingAssistant())
   const streamLockReason = "Wait for the current response to finish"
+  const isFriendThread = () =>
+    activeSession()?.metadata?.thread_type === "friend"
+  const friendUsername = () => activeSession()?.metadata?.friend_username
 
   const handleBackToMain = () => {
     if (navigationLocked() && activeThreadId() !== null) return
@@ -389,12 +393,48 @@ const TopBar: Component = () => {
                     Back to new chat
                   </TooltipContent>
                 </Tooltip>
-                {/* Agent badge */}
-                <div class="min-w-0 px-1">
-                  <span class="block text-sm font-semibold text-foreground truncate max-w-[120px] sm:max-w-[200px]">
+                {/* Thread badge */}
+                <div
+                  class={cn(
+                    "flex items-center gap-2 px-3.5 py-1.5 rounded-full border",
+                    isFriendThread()
+                      ? "bg-teal-500/10 border-teal-500/20"
+                      : "bg-primary/10 border-primary/20"
+                  )}
+                >
+                  <Show
+                    when={isFriendThread()}
+                    fallback={
+                      <img
+                        src="/icons/clear/ditto-icon-192x192.png"
+                        alt=""
+                        class="h-5 w-5"
+                      />
+                    }
+                  >
+                    <Users class="h-4 w-4 text-teal-500" />
+                  </Show>
+                  <span
+                    class={cn(
+                      "block text-sm font-semibold truncate max-w-[120px] sm:max-w-[200px]",
+                      isFriendThread() ? "text-teal-500" : "text-primary"
+                    )}
+                  >
                     {activeThreadName()}
                   </span>
                 </div>
+                <Show when={isFriendThread() && friendUsername()}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span class="text-xs text-teal-500/70 font-medium">
+                        @{friendUsername()}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">
+                      This thread has access to {friendUsername()}'s memories
+                    </TooltipContent>
+                  </Tooltip>
+                </Show>
                 {/* Edit button */}
                 <Tooltip>
                   <TooltipTrigger asChild>

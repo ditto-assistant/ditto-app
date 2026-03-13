@@ -2,6 +2,9 @@ import { z } from "zod"
 
 const SessionMetadataSchema = z.object({
   thought_train_id: z.number().optional(),
+  friend_uid: z.string().optional(),
+  friend_username: z.string().optional(),
+  thread_type: z.enum(["default", "friend"]).optional(),
 })
 
 // Backend normalizes to "chat" | "external" (sessioncache/thread_types.go).

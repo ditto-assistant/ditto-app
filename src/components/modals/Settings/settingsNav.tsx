@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
   UserCheck,
   UserCircle,
+  Users,
   Volume2,
 } from "lucide-solid"
 import { JSX } from "solid-js"
@@ -75,6 +76,11 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "mcp",
     label: "MCP",
     icon: <KeyRound size={16} />,
+  },
+  {
+    id: "friends",
+    label: "Friends",
+    icon: <Users size={16} />,
   },
   ...(isDevAPIBaseSelectionEnabled()
     ? [

@@ -1,12 +1,23 @@
-import { Brain, FileText, Lightbulb, Search, Tag, X } from "lucide-solid"
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { Brain, FileText, Lightbulb, Search, Tag, Users, X } from "lucide-solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "sonner-solid"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
+import { FriendshipResponse } from "@/api/friends"
 import Modal from "@/components/modals/Modal"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useFriendsList } from "@/hooks/useFriends"
+import { useMemorySharingList } from "@/hooks/useMemorySharing"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
@@ -17,6 +28,7 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { Subject } from "@/types/common"
 import { Memory } from "@/types/memory"
 import { track } from "@/lib/analytics"
+import { cn } from "@/lib/utils"
 
 type ThoughtTrainItemFromAPI = {
   id: number
@@ -37,11 +49,14 @@ export function NewThreadModal() {
   const { focusMainInput } = useComposeContext()
   const {
     createThread,
+    createFriendThread,
     updateThread,
     editingSession,
     setEditingSession,
     setActiveThreadId,
   } = useThreads()
+  const friendsQuery = useFriendsList()
+  const memorySharingQuery = useMemorySharingList()
   const topSubjectsResult = useTopSubjects()
   const search = useUnifiedMemorySearch()
   const { user } = useAuth()
@@ -62,9 +77,51 @@ export function NewThreadModal() {
     Map<string, number>
   >(new Map())
 
+  const [isFriendMode, setIsFriendMode] = createSignal(false)
+  const [selectedFriendUid, setSelectedFriendUid] = createSignal<string | null>(
+    null
+  )
+
   const isEditing = () => !!editingSession()
   const allItems = () => [...subjects(), ...memories(), ...notes()]
   const hasSelected = () => subjects().length > 0 || memories().length > 0
+
+  // Friends with approved memory sharing
+  const friendsWithMemoryAccess = createMemo(() => {
+    if (friendsQuery.isLoading || memorySharingQuery.isLoading) return []
+    const friends = (friendsQuery.data ?? []).filter(
+      (f) => f.status === "accepted"
+    )
+    const shares = (memorySharingQuery.data ?? []).filter(
+      (ms) => ms.status === "approved"
+    )
+    const uid = user()?.uid
+    if (!uid) return []
+
+    return friends.filter((f) => {
+      const friendUid = f.user_id === uid ? f.friend_user_id : f.user_id
+      return shares.some(
+        (ms) =>
+          (ms.requesterUid === uid && ms.targetUid === friendUid) ||
+          (ms.targetUid === uid && ms.requesterUid === friendUid)
+      )
+    })
+  })
+
+  const getFriendName = (f: FriendshipResponse): string => {
+    const uid = user()?.uid
+    if (!uid) return "Unknown"
+    return f.user_id === uid
+      ? f.friend_username ||
+          `${f.friend_first_name} ${f.friend_last_name}`.trim()
+      : f.user_username || `${f.user_first_name} ${f.user_last_name}`.trim()
+  }
+
+  const getFriendUid = (f: FriendshipResponse): string | null => {
+    const uid = user()?.uid
+    if (!uid) return null
+    return f.user_id === uid ? f.friend_user_id : f.user_id
+  }
 
   // Load existing data when editing
   createEffect(() => {
@@ -77,10 +134,20 @@ export function NewThreadModal() {
       setNotes([])
       setThoughtTrainId(null)
       setOriginalItemIds(new Map())
+      setIsFriendMode(false)
+      setSelectedFriendUid(null)
       return
     }
 
     setTitle(session.title || "")
+    // Detect friend thread in edit mode
+    if (session.metadata?.thread_type === "friend") {
+      setIsFriendMode(true)
+      setSelectedFriendUid(session.metadata.friend_uid ?? null)
+    } else {
+      setIsFriendMode(false)
+      setSelectedFriendUid(null)
+    }
     const ttId = session.metadata?.thought_train_id
     if (ttId) {
       setThoughtTrainId(ttId)
@@ -260,6 +327,20 @@ export function NewThreadModal() {
           context: allItems().length > 0 ? "seeded" : "title_only",
         })
         toast.success("Agent updated")
+      } else if (isFriendMode() && selectedFriendUid()) {
+        // Create friend thread
+        const friend = friendsWithMemoryAccess().find(
+          (f) => getFriendUid(f) === selectedFriendUid()
+        )
+        const friendName = friend ? getFriendName(friend) : "Friend"
+        const newSession = await createFriendThread({
+          friendUid: selectedFriendUid()!,
+          friendUsername: friendName,
+          title: title() || undefined,
+        })
+        setActiveThreadId(newSession.id)
+        track("threads", { action: "create", context: "friend" })
+        toast.success(`Friend thread with @${friendName} created`)
       } else {
         const newSession = await createThread({
           title: title() || undefined,
@@ -353,6 +434,63 @@ export function NewThreadModal() {
             class="w-full px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
+
+        {/* Friend Thread toggle */}
+        <Show when={!isEditing() && friendsWithMemoryAccess().length > 0}>
+          <div class="space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsFriendMode(!isFriendMode())
+                if (!isFriendMode()) setSelectedFriendUid(null)
+              }}
+              class={cn(
+                "flex items-center gap-2 px-3 py-2 rounded-md border text-sm transition-colors w-full text-left",
+                isFriendMode()
+                  ? "bg-teal-500/10 border-teal-500/30 text-teal-600 dark:text-teal-400"
+                  : "bg-muted/30 border-border hover:bg-muted/60 text-muted-foreground"
+              )}
+              aria-pressed={isFriendMode()}
+            >
+              <Users class="h-4 w-4" />
+              <span class="font-medium">Friend Thread</span>
+              <Show when={isFriendMode()}>
+                <Badge class="ml-auto text-[10px] bg-teal-500/20 text-teal-600 dark:text-teal-400 border-teal-500/30">
+                  On
+                </Badge>
+              </Show>
+            </button>
+            <Show when={isFriendMode()}>
+              <div class="space-y-1.5 pl-1">
+                <span class="text-xs text-muted-foreground">
+                  Select a friend with shared memories:
+                </span>
+                <div class="flex flex-wrap gap-1.5">
+                  <For each={friendsWithMemoryAccess()}>
+                    {(friend) => {
+                      const friendUid = getFriendUid(friend)
+                      const friendName = getFriendName(friend)
+                      const isSelected = () => selectedFriendUid() === friendUid
+                      return (
+                        <button
+                          onClick={() => setSelectedFriendUid(friendUid)}
+                          class={cn(
+                            "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors",
+                            isSelected()
+                              ? "bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/30"
+                              : "bg-muted/50 text-muted-foreground border-border hover:bg-muted"
+                          )}
+                        >
+                          <Users class="h-3 w-3" />@{friendName}
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </div>
+            </Show>
+          </div>
+        </Show>
 
         {/* Loading state for edit mode */}
         <Show when={isLoadingItems()}>

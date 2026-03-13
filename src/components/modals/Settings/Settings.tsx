@@ -16,6 +16,7 @@ import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
+import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
@@ -160,6 +161,8 @@ function useSettingsContent() {
         return <PersonalitySidebarContent />
       case "mcp":
         return mcpTabContent
+      case "friends":
+        return <FriendsTabContent />
       case "dev":
         return <DevTabContent />
       case "about":

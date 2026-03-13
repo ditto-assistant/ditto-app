@@ -20,6 +20,12 @@ import { useAuth } from "@/hooks/useAuth"
 
 type SessionList = z.infer<typeof SessionListSchema>
 
+export interface CreateFriendThreadParams {
+  friendUid: string
+  friendUsername: string
+  title?: string
+}
+
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
   setActiveThreadId: (
@@ -36,6 +42,7 @@ interface ThreadContextType {
   /** Any fetch in progress (initial or background refetch) */
   isFetching: Accessor<boolean>
   createThread: (params: CreateSessionParams) => Promise<Session>
+  createFriendThread: (params: CreateFriendThreadParams) => Promise<Session>
   updateThread: (
     sessionId: string,
     params: UpdateSessionParams
@@ -93,6 +100,32 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       }
     )
     if (!res.ok) throw new Error("Failed to create thread")
+    const data: unknown = await res.json()
+    queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    return data as Session
+  }
+
+  const createFriendThread = async (
+    params: CreateFriendThreadParams
+  ): Promise<Session> => {
+    const uid = user()?.uid
+    if (!uid) throw new Error("Not authenticated")
+    const res = await fetchWithDittoHeaders(
+      `${BASE_URL}/api/v3/users/${uid}/sessions`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: params.title || `Thread with ${params.friendUsername}`,
+          metadata: {
+            friend_uid: params.friendUid,
+            friend_username: params.friendUsername,
+            thread_type: "friend",
+          },
+        }),
+      }
+    )
+    if (!res.ok) throw new Error("Failed to create friend thread")
     const data: unknown = await res.json()
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
     return data as Session
@@ -165,6 +198,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         isLoading: () => sessionsQuery.isLoading,
         isFetching: () => sessionsQuery.isFetching,
         createThread,
+        createFriendThread,
         updateThread,
         deleteThread,
         touchSession,

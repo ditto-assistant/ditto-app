@@ -1,4 +1,4 @@
-import { Bot, Pencil, Plug2, Trash2 } from "lucide-solid"
+import { Bot, Pencil, Plug2, Trash2, Users } from "lucide-solid"
 import { Show } from "solid-js"
 import { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
@@ -22,6 +22,9 @@ interface ThreadItemProps {
 }
 
 export function ThreadItem(props: ThreadItemProps) {
+  const isFriendThread = () => props.session.metadata?.thread_type === "friend"
+  const friendUsername = () => props.session.metadata?.friend_username
+
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
     const now = new Date()
@@ -45,7 +48,10 @@ export function ThreadItem(props: ThreadItemProps) {
         props.compact
           ? "m-auto h-10 w-10 justify-center px-0 py-0"
           : "gap-2 px-3 py-2.5",
-        props.isActive && "bg-muted ring-1 ring-border",
+        props.isActive && !isFriendThread() && "bg-muted ring-1 ring-border",
+        props.isActive &&
+          isFriendThread() &&
+          "bg-muted border-l-2 border-teal-500 pl-[10px]",
         props.disabled &&
           "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
       )}
@@ -64,7 +70,7 @@ export function ThreadItem(props: ThreadItemProps) {
       aria-label={props.session.title || "Untitled Agent"}
     >
       <Show
-        when={props.variant === "external"}
+        when={isFriendThread()}
         fallback={
           <Bot
             class={cn(
@@ -75,11 +81,11 @@ export function ThreadItem(props: ThreadItemProps) {
           />
         }
       >
-        <Plug2
+        <Users
           class={cn(
             props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-            "flex-shrink-0 text-primary/80",
-            props.isActive && "text-primary"
+            "flex-shrink-0 text-teal-500",
+            props.isActive && "text-teal-400"
           )}
         />
       </Show>
@@ -93,7 +99,11 @@ export function ThreadItem(props: ThreadItemProps) {
           >
             {props.session.title || "Untitled Agent"}
           </div>
-          <div class="text-xs text-muted-foreground">
+          <div class="text-xs text-muted-foreground flex items-center gap-1.5">
+            <Show when={isFriendThread() && friendUsername()}>
+              <span class="text-teal-500 font-medium">@{friendUsername()}</span>
+              <span class="text-border">·</span>
+            </Show>
             {formatDate(props.session.updatedAt)}
           </div>
         </div>
