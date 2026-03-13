@@ -16,6 +16,7 @@ interface ModelCardProps {
   isAccessible: boolean
   isPending?: boolean
   onSelect: () => void
+  onInaccessibleSelect?: () => void
   onShowDetails: () => void
 }
 
@@ -68,7 +69,9 @@ export const ModelCard: Component<ModelCardProps> = (props) => {
     }
     if (props.isAccessible) {
       props.onSelect()
+      return
     }
+    props.onInaccessibleSelect?.()
   }
 
   onCleanup(() => {
