@@ -43,9 +43,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
   // Models grouped by provider, sorted by intelligence within each group
   const PROVIDER_ORDER: string[] = [
+    "google",
     "openai",
     "anthropic",
-    "google",
     "xai",
     "mistral",
     "meta",
