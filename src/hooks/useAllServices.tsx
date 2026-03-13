@@ -94,8 +94,9 @@ export function useAllServices(): AllServicesData {
   )
 
   // Get all prompt models by flattening the pages
+  // Guard with isLoading to prevent Suspense blocking
   const allPromptModels = createMemo(() => {
-    if (!promptModels.data) return []
+    if (promptModels.isLoading || !promptModels.data) return []
     return promptModels.data.pages.flatMap((page) => page?.items ?? [])
   })
 

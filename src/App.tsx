@@ -24,8 +24,10 @@ import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
+import LiveMode from "@/components/LiveMode"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
+import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AuthProvider } from "@/hooks/useAuth"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -41,6 +43,8 @@ import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { SubjectLinkHandler } from "@/hooks/useSubjectViewer"
+import { ThreadProvider } from "@/hooks/useThreads"
+import { NewThreadModal } from "@/components/threads/NewThreadModal"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
 import { LazyShow } from "@/lib/LazyShow"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
@@ -74,6 +78,7 @@ const Login = lazy(() => import("@/components/Login"))
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
+const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
 
 // Full skeleton modal for Settings which renders its own Modal internally
 const SettingsSkeletonModal = () => (
@@ -222,6 +227,9 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
+  [ModalId.newThread]: {
+    component: () => <NewThreadModal />,
+  },
 }
 
 // Component to handle dynamic toast offset based on PWA vs web and screen size
@@ -306,86 +314,105 @@ function App() {
               <ConfirmationDialogProvider>
                 <MemoryNetworkProvider>
                   <SettingsSidebarProvider>
-                    <ConversationProvider>
-                      <ComposeProvider>
-                        <ReadAloudProvider>
-                          <MemoryNodeViewerProvider>
-                            <ModalProvider registry={modalRegistry}>
-                              <BookmarkProvider>
-                                <MemoryLinkHandler />
-                                <SubjectLinkHandler />
-                                <ComposeModal />
-                                <AppErrorBoundary>
-                                  <Router>
-                                    <Route
-                                      path="/"
-                                      component={(props) => (
-                                        <RouterErrorBoundary>
-                                          {props.children}
-                                        </RouterErrorBoundary>
-                                      )}
-                                    >
-                                      <Route
-                                        path="/login"
-                                        component={() => (
-                                          <Layout class="login-layout">
-                                            <Suspense
-                                              fallback={<FullScreenSpinner />}
-                                            >
-                                              <Login />
-                                            </Suspense>
-                                          </Layout>
-                                        )}
-                                      />
-                                      <Route
-                                        path="/device"
-                                        component={() => (
-                                          <Suspense
-                                            fallback={<FullScreenSpinner />}
-                                          >
-                                            <AuthenticatedRoute>
-                                              <Layout class="device-auth-layout">
-                                                <DeviceAuth />
+                    <ThreadProvider>
+                      <ConversationProvider>
+                        <LiveModeProvider>
+                          <ComposeProvider>
+                            <ReadAloudProvider>
+                              <MemoryNodeViewerProvider>
+                                <ModalProvider registry={modalRegistry}>
+                                  <BookmarkProvider>
+                                    <MemoryLinkHandler />
+                                    <SubjectLinkHandler />
+                                    <ComposeModal />
+                                    <AppErrorBoundary>
+                                      <Router>
+                                        <Route
+                                          path="/"
+                                          component={(props) => (
+                                            <RouterErrorBoundary>
+                                              {props.children}
+                                            </RouterErrorBoundary>
+                                          )}
+                                        >
+                                          <Route
+                                            path="/login"
+                                            component={() => (
+                                              <Layout class="login-layout">
+                                                <Suspense
+                                                  fallback={
+                                                    <FullScreenSpinner />
+                                                  }
+                                                >
+                                                  <Login />
+                                                </Suspense>
                                               </Layout>
-                                            </AuthenticatedRoute>
-                                          </Suspense>
-                                        )}
-                                      />
-                                      <Route
-                                        path="/oauth/consent"
-                                        component={() => (
-                                          <Suspense
-                                            fallback={<FullScreenSpinner />}
-                                          >
-                                            <Layout class="oauth-consent-layout">
-                                              <OAuthConsent />
-                                            </Layout>
-                                          </Suspense>
-                                        )}
-                                      />
-                                      <Route
-                                        path="/"
-                                        component={() => (
-                                          <Suspense fallback={<AppSkeleton />}>
-                                            <AuthenticatedRoute>
-                                              <Layout class="main-layout">
-                                                <HomeScreen />
-                                              </Layout>
-                                            </AuthenticatedRoute>
-                                          </Suspense>
-                                        )}
-                                      />
-                                    </Route>
-                                  </Router>
-                                </AppErrorBoundary>
-                                <UpdateNotification />
-                                <ToasterWrapper />
-                              </BookmarkProvider>
-                            </ModalProvider>
-                          </MemoryNodeViewerProvider>
-                        </ReadAloudProvider>
-                      </ComposeProvider>
-                    </ConversationProvider>
+                                            )}
+                                          />
+                                          <Route
+                                            path="/device"
+                                            component={() => (
+                                              <Suspense
+                                                fallback={<FullScreenSpinner />}
+                                              >
+                                                <AuthenticatedRoute>
+                                                  <Layout class="device-auth-layout">
+                                                    <DeviceAuth />
+                                                  </Layout>
+                                                </AuthenticatedRoute>
+                                              </Suspense>
+                                            )}
+                                          />
+                                          <Route
+                                            path="/google/callback"
+                                            component={() => (
+                                              <Suspense
+                                                fallback={<FullScreenSpinner />}
+                                              >
+                                                <GoogleOAuthCallback />
+                                              </Suspense>
+                                            )}
+                                          />
+                                          <Route
+                                            path="/oauth/consent"
+                                            component={() => (
+                                              <Suspense
+                                                fallback={<FullScreenSpinner />}
+                                              >
+                                                <Layout class="oauth-consent-layout">
+                                                  <OAuthConsent />
+                                                </Layout>
+                                              </Suspense>
+                                            )}
+                                          />
+                                          <Route
+                                            path="/"
+                                            component={() => (
+                                              <Suspense
+                                                fallback={<AppSkeleton />}
+                                              >
+                                                <AuthenticatedRoute>
+                                                  <Layout class="main-layout">
+                                                    <HomeScreen />
+                                                  </Layout>
+                                                </AuthenticatedRoute>
+                                              </Suspense>
+                                            )}
+                                          />
+                                        </Route>
+                                      </Router>
+                                    </AppErrorBoundary>
+                                    <UpdateNotification />
+                                    <ToasterWrapper />
+                                  </BookmarkProvider>
+                                </ModalProvider>
+                              </MemoryNodeViewerProvider>
+                            </ReadAloudProvider>
+                          </ComposeProvider>
+                          <LiveMode />
+                        </LiveModeProvider>
+                      </ConversationProvider>
+                    </ThreadProvider>
                   </SettingsSidebarProvider>
                 </MemoryNetworkProvider>
               </ConfirmationDialogProvider>

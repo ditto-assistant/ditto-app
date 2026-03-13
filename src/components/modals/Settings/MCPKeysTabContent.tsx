@@ -13,19 +13,23 @@ import {
   useMCPKeysList,
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
+import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
 function formatDate(date: Date): string {
+  // Wrap in new Date() to unwrap SolidJS store proxies —
+  // Date.prototype methods require a real Date (not a Proxy)
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
-  }).format(date)
+  }).format(new Date(date))
 }
 
 function formatRelativeDate(date: Date): string {
+  const real = new Date(date)
   const now = new Date()
-  const diffMs = now.getTime() - date.getTime()
+  const diffMs = now.getTime() - real.getTime()
   const diffMins = Math.floor(diffMs / (1000 * 60))
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
@@ -46,6 +50,7 @@ const NewKeyDisplay: Component<{
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(props.apiKey)
+      track("mcp_keys", { action: "copy" })
       setCopied(true)
       toast.success("API key copied to clipboard")
       setTimeout(() => setCopied(false), 2000)
@@ -421,6 +426,7 @@ const MCPKeysTabContent: Component = () => {
   const handleCreateKey = async () => {
     const name = newKeyName().trim() || undefined
     try {
+      track("mcp_keys", { action: "create" })
       const result = await createKeyMutation.mutateAsync(name)
       if (result.key) {
         setNewlyCreatedKey(result.key)
@@ -439,7 +445,10 @@ const MCPKeysTabContent: Component = () => {
         "Are you sure you want to revoke this API key? Any MCP clients using it will lose access immediately.",
       confirmLabel: "Revoke",
       cancelLabel: "Cancel",
-      onConfirm: () => revokeKeyMutation.mutate(keyId),
+      onConfirm: () => {
+        track("mcp_keys", { action: "revoke" })
+        revokeKeyMutation.mutate(keyId)
+      },
       variant: "destructive",
     })
   }

@@ -1,3 +1,10 @@
+import { FirebaseError } from "firebase/app"
+import {
+  GithubAuthProvider,
+  GoogleAuthProvider,
+  linkWithPopup,
+  unlink,
+} from "firebase/auth"
 import {
   Briefcase,
   ChevronDown,
@@ -5,17 +12,21 @@ import {
   Crown,
   ExternalLink,
   KeyRound,
+  LayoutGrid,
+  Link,
   LogOut,
-  Server,
   MemoryStick,
   Moon,
   Palette,
+  Server,
   Settings,
   Sparkles,
   Sun,
+  Unlink,
   Zap,
 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
+import { toast } from "sonner-solid"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
 import { useTheme } from "@/components/theme-provider"
@@ -30,6 +41,7 @@ import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { track } from "@/lib/analytics"
+import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -38,12 +50,34 @@ import { cn } from "@/lib/utils"
 
 const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
 
+const SIDEBAR_AUTH_PROVIDERS = [
+  {
+    id: "google.com",
+    name: "Google",
+    icon: SiGoogle,
+    provider: () => new GoogleAuthProvider(),
+  },
+  {
+    id: "github.com",
+    name: "GitHub",
+    icon: SiGithub,
+    provider: () => new GithubAuthProvider(),
+  },
+] as const
+
 /**
  * Settings sidebar content optimized for narrow sidebar layout.
  * Uses collapsible sections for inline controls, with Settings button
  * for access to full settings modal.
  */
-const SettingsSidebarContent: Component = () => {
+interface SettingsSidebarContentProps {
+  onModalOpen?: () => void
+  hideProfile?: boolean
+}
+
+const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
+  props
+) => {
   const { signOut, user } = useAuth()
   const { setLeftSidebarOpen } = useSettingsSidebar()
   const { effectiveTheme, setTheme } = useTheme()
@@ -55,8 +89,15 @@ const SettingsSidebarContent: Component = () => {
 
   // Collapsible section states
   const [displayOpen, setDisplayOpen] = createSignal(false)
+  const [linkedAccountsOpen, setLinkedAccountsOpen] = createSignal(false)
   const [memoryOpen, setMemoryOpen] = createSignal(false)
   const [mcpOpen, setMcpOpen] = createSignal(false)
+  const [linkingProvider, setLinkingProvider] = createSignal<string | null>(
+    null
+  )
+  // Firebase mutates User in place on link/unlink but doesn't fire onAuthStateChanged.
+  // Bump this to force SolidJS to re-evaluate derived provider signals.
+  const [providerVersion, setProviderVersion] = createSignal(0)
 
   const handleLogout = () => {
     const hasSeenTOS = localStorage.getItem("hasSeenTOS")
@@ -69,6 +110,7 @@ const SettingsSidebarContent: Component = () => {
   }
 
   const openSettingsModal = (tabId?: string) => {
+    props.onModalOpen?.()
     modal.createOpenHandler(ModalId.settings, tabId)()
   }
 
@@ -95,26 +137,28 @@ const SettingsSidebarContent: Component = () => {
     <div class="flex flex-col h-full overflow-hidden bg-background">
       {/* Scrollable Content */}
       <div class="flex-1 overflow-y-auto">
-        {/* Profile Section - Display only */}
-        <div class="p-4 border-b border-border">
-          <div class="flex items-center gap-3">
-            <img
-              src={userAvatar || undefined}
-              alt="User Avatar"
-              class="h-10 w-10 rounded-full flex-shrink-0"
-            />
-            <div class="flex-1 min-w-0">
-              <div class="font-medium truncate">
-                {userQuery.data?.firstName && userQuery.data?.lastName
-                  ? `${userQuery.data.firstName} ${userQuery.data.lastName}`
-                  : user()?.displayName || "User"}
-              </div>
-              <div class="text-xs text-muted-foreground truncate">
-                {user()?.email}
+        {/* Profile Section - Display only (hidden when shown in toggle tab) */}
+        <Show when={!props.hideProfile}>
+          <div class="p-4 border-b border-border">
+            <div class="flex items-center gap-3">
+              <img
+                src={userAvatar || undefined}
+                alt="User Avatar"
+                class="h-10 w-10 rounded-full flex-shrink-0"
+              />
+              <div class="flex-1 min-w-0">
+                <div class="font-medium truncate">
+                  {userQuery.data?.firstName && userQuery.data?.lastName
+                    ? `${userQuery.data.firstName} ${userQuery.data.lastName}`
+                    : user()?.displayName || "User"}
+                </div>
+                <div class="text-xs text-muted-foreground truncate">
+                  {user()?.email}
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        </Show>
 
         {/* Subscription Status - Static display with optional upgrade badge */}
         <div class="p-4 border-b border-border">
@@ -165,6 +209,7 @@ const SettingsSidebarContent: Component = () => {
         <button
           class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
           onClick={() => {
+            props.onModalOpen?.()
             modal.createOpenHandler(ModalId.tokenCheckout)()
           }}
         >
@@ -195,6 +240,7 @@ const SettingsSidebarContent: Component = () => {
         <button
           class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
           onClick={() => {
+            props.onModalOpen?.()
             track("artifacts", { action: "view", entry: "sidebar" })
             modal.createOpenHandler(ModalId.artifacts)()
           }}
@@ -206,6 +252,167 @@ const SettingsSidebarContent: Component = () => {
             <div class="text-sm font-medium">Artifacts</div>
           </div>
         </button>
+
+        {/* Connected Apps */}
+        <button
+          class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
+          onClick={() => {
+            props.onModalOpen?.()
+            track("apps", { action: "view", entry: "sidebar" })
+            openSettingsModal("apps")
+          }}
+        >
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="h-8 w-8 rounded-full bg-green-500/10 flex items-center justify-center">
+                <LayoutGrid class="h-4 w-4 text-green-500" />
+              </div>
+              <div class="text-sm font-medium">Apps</div>
+            </div>
+            <Show
+              when={isSubscribed()}
+              fallback={
+                <Badge class="bg-primary text-primary-foreground text-xs">
+                  <Sparkles class="h-3 w-3 mr-1" />
+                  Pro
+                </Badge>
+              }
+            >
+              <Badge variant="outline" class="text-xs">
+                Manage
+              </Badge>
+            </Show>
+          </div>
+        </button>
+
+        {/* Linked Accounts Section - Collapsible */}
+        <div class="border-b border-border">
+          <button
+            class="w-full p-4 hover:bg-muted/50 transition-colors text-left flex items-center justify-between"
+            onClick={() => {
+              triggerHaptic(HapticPattern.Light)
+              withScrollPreservation(() =>
+                setLinkedAccountsOpen(!linkedAccountsOpen())
+              )
+            }}
+          >
+            <div class="flex items-center gap-3">
+              <div class="h-8 w-8 rounded-full bg-emerald-500/10 flex items-center justify-center">
+                <Link class="h-4 w-4 text-emerald-500" />
+              </div>
+              <div class="text-sm font-medium">Linked Accounts</div>
+            </div>
+            <ChevronDown
+              class={cn(
+                "h-4 w-4 text-muted-foreground transition-transform",
+                linkedAccountsOpen() && "rotate-180"
+              )}
+            />
+          </button>
+          <Show when={linkedAccountsOpen()}>
+            <div class="px-4 pb-4 space-y-3">
+              <For each={SIDEBAR_AUTH_PROVIDERS}>
+                {(authProvider) => {
+                  const Icon = authProvider.icon
+                  const linked = () => {
+                    providerVersion() // subscribe to version changes
+                    return (
+                      user()
+                        ?.providerData.map((p) => p.providerId)
+                        .includes(authProvider.id) ?? false
+                    )
+                  }
+                  const totalLinked = () => {
+                    providerVersion()
+                    return user()?.providerData.length ?? 0
+                  }
+
+                  const handleLink = async () => {
+                    const currentUser = user()
+                    if (!currentUser) return
+                    setLinkingProvider(authProvider.id)
+                    try {
+                      await linkWithPopup(currentUser, authProvider.provider())
+                      setProviderVersion((v) => v + 1)
+                      toast.success(`${authProvider.name} linked!`)
+                    } catch (error) {
+                      if (
+                        error instanceof FirebaseError &&
+                        error.code === "auth/provider-already-linked"
+                      ) {
+                        toast.info("Already linked.")
+                        return
+                      }
+                      console.error("Error linking provider:", error)
+                      toast.error("Failed to link account.")
+                    } finally {
+                      setLinkingProvider(null)
+                    }
+                  }
+
+                  const handleUnlink = async () => {
+                    const currentUser = user()
+                    if (!currentUser) return
+                    if (totalLinked() <= 1) {
+                      toast.error("You must have at least one sign-in method.")
+                      return
+                    }
+                    try {
+                      await unlink(currentUser, authProvider.id)
+                      setProviderVersion((v) => v + 1)
+                      toast.success(`${authProvider.name} unlinked!`)
+                    } catch (error) {
+                      console.error("Error unlinking provider:", error)
+                      toast.error("Failed to unlink account.")
+                    }
+                  }
+
+                  return (
+                    <div class="flex items-center justify-between">
+                      <div class="flex items-center gap-2">
+                        <Icon class="h-4 w-4" />
+                        <span class="text-sm">{authProvider.name}</span>
+                      </div>
+                      <Show
+                        when={linked()}
+                        fallback={
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            class="h-6 px-2 text-xs"
+                            disabled={linkingProvider() !== null}
+                            onClick={handleLink}
+                          >
+                            <Link class="h-3 w-3 mr-1" />
+                            {linkingProvider() === authProvider.id
+                              ? "..."
+                              : "Link"}
+                          </Button>
+                        }
+                      >
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="h-6 px-2 text-xs"
+                          disabled={totalLinked() <= 1}
+                          onClick={handleUnlink}
+                          title={
+                            totalLinked() <= 1
+                              ? "Cannot unlink your only sign-in method"
+                              : `Unlink ${authProvider.name}`
+                          }
+                        >
+                          <Unlink class="h-3 w-3 mr-1" />
+                          Unlink
+                        </Button>
+                      </Show>
+                    </div>
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
+        </div>
 
         {/* Display Section - Collapsible */}
         <div class="border-b border-border">
@@ -244,6 +451,8 @@ const SettingsSidebarContent: Component = () => {
                         : "hover:bg-background/50"
                     )}
                     title="Light mode"
+                    aria-label="Light mode"
+                    aria-pressed={effectiveTheme() === "light"}
                   >
                     <Sun class="h-4 w-4" />
                   </button>
@@ -256,6 +465,8 @@ const SettingsSidebarContent: Component = () => {
                         : "hover:bg-background/50"
                     )}
                     title="Dark mode"
+                    aria-label="Dark mode"
+                    aria-pressed={effectiveTheme() === "dark"}
                   >
                     <Moon class="h-4 w-4" />
                   </button>

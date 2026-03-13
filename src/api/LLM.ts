@@ -83,6 +83,7 @@ export async function prompt(opts: {
   // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
   personalitySummary?: string
   memoryStats?: string
+  sessionId?: string | null
 }): Promise<string> {
   const deviceID = getDeviceID()
   const timezoneOffset = getUserTimezoneOffset()
@@ -96,13 +97,16 @@ export async function prompt(opts: {
   try {
     // Backend now fetches personalitySummary and memoryStats concurrently
     // See backend/pkg/api/v2/chatv2.go for the errgroup implementation
-    const body = {
+    const body: Record<string, unknown> = {
       userID: tok.ok.userID,
       input: opts.input,
       personalitySummary: opts.personalitySummary ?? "",
       timezoneOffset,
       deviceID,
       memoryStats: opts.memoryStats ?? "",
+    }
+    if (opts.sessionId) {
+      body.sessionID = opts.sessionId
     }
 
     await fetchEventSource(routes.promptV2, {

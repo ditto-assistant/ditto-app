@@ -3,21 +3,25 @@ import { deleteUser, getAuth } from "firebase/auth"
 import {
   Crown,
   KeyRound,
+  LayoutGrid,
   MemoryStick,
   Server,
   Settings as SettingsIcon,
   Skull,
   SlidersHorizontal,
+  Volume2,
 } from "lucide-solid"
 import { toast } from "sonner-solid"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
+import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
+import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 // Settings Components
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
@@ -38,7 +42,7 @@ export default function Settings() {
 
   const handleLogout = () => {
     // Preserve keys that should survive logout (user prefs and local-only data)
-    const keysToPreserve = ["hasSeenTOS", "ditto:goals"]
+    const keysToPreserve = ["hasSeenTOS"]
     const preserved: Record<string, string> = {}
     for (const key of keysToPreserve) {
       const value = localStorage.getItem(key)
@@ -178,6 +182,12 @@ export default function Settings() {
       icon: <MemoryStick size={16} />,
     },
     {
+      id: "voice",
+      label: "Voice",
+      content: <VoiceSettingsContent />,
+      icon: <Volume2 size={16} />,
+    },
+    {
       id: "mcp",
       label: "MCP Keys",
       content: <MCPKeysTabContent />,
@@ -188,6 +198,12 @@ export default function Settings() {
       label: "MCP Servers",
       content: <MCPServersTabContent />,
       icon: <Server size={16} />,
+    },
+    {
+      id: "apps",
+      label: "Apps",
+      content: <AppsTabContent />,
+      icon: <LayoutGrid size={16} />,
     },
     {
       id: "danger",

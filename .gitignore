@@ -47,3 +47,9 @@ functions/modules/plots/
 
 /dev-dist
 screenshots/
+
+# Capacitor - native project build artifacts (also handled by ios/.gitignore and android/.gitignore)
+ios/App/Pods
+ios/DerivedData
+android/.gradle
+android/app/build

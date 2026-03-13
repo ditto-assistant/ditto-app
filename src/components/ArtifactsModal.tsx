@@ -1,6 +1,5 @@
-import { BookmarkCheck, Briefcase, Target } from "lucide-solid"
+import { BookmarkCheck, Briefcase } from "lucide-solid"
 import { type Component } from "solid-js"
-import { GoalsContent } from "@/components/GoalsModal"
 import { LibraryContent } from "@/components/LibraryModal"
 import Modal, { ModalTab } from "@/components/modals/Modal"
 import { ModalId } from "@/hooks/useModal"
@@ -17,12 +16,6 @@ const ArtifactsModal: Component = () => {
       label: "Library",
       content: <LibraryContent />,
       icon: <BookmarkCheck size={16} />,
-    },
-    {
-      id: "goals",
-      label: "Goals",
-      content: <GoalsContent />,
-      icon: <Target size={16} />,
     },
   ]
 

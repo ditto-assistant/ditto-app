@@ -47,6 +47,7 @@ import { MOBILE_CLICK_DEBOUNCE_MS } from "@/constants"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getMemoryText } from "@/lib/memory-utils"
 import { getPlatformInfo } from "@/lib/platform"
@@ -160,6 +161,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
     deleteMemory: deleteMemoryFromNetwork,
   } = createMemoryNetwork({ optional: true })
   const { confirmMemoryDeletion } = createMemoryDeletion()
+  // Use the memories modal z-index as base so preview cards stack correctly
+  // relative to other modals instead of using hardcoded values that break stacking
+  const { getModalState } = useModal()
+  const baseZIndex = () => (getModalState(ModalId.memories)?.zIndex ?? 10) + 1
   const [isReady, setIsReady] = createSignal(false)
   // Removed isOpeningNode - no longer needed with inline chat view
   // Auto-collapse legend and neural activity in widescreen context
@@ -1473,6 +1478,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                   fitAllNodes()
                 }}
                 title="Fit to screen"
+                aria-label="Fit all nodes to screen"
               >
                 <Focus size={18} />
               </button>
@@ -1491,6 +1497,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     setViewMode("cards")
                   }}
                   title="Switch to Card View"
+                  aria-label="Switch to card view"
                 >
                   <Grid3X3 size={18} />
                 </button>
@@ -1510,6 +1517,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     setShowLegend(true)
                   }}
                   title="Show legend"
+                  aria-label="Show legend"
                 >
                   <Info size={16} />
                 </button>
@@ -1585,6 +1593,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                     }}
                     class="text-white/60 hover:text-white/90 transition-colors p-1 rounded hover:bg-white/10"
                     title="Hide Neural Activity"
+                    aria-label="Hide neural activity"
                   >
                     <X size={14} />
                   </button>
@@ -1644,6 +1653,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 "z-index": 30,
               }}
               title="Show Neural Activity"
+              aria-label="Show neural activity"
             >
               <BarChart3 size={20} />
             </button>
@@ -1653,12 +1663,14 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           <Show when={modalState.type === "memory"}>
             {/* Backdrop for click-outside */}
             <div
-              class="fixed inset-0 z-9999 bg-black/30"
+              class="fixed inset-0 bg-black/30"
+              style={{ "z-index": baseZIndex() }}
               onClick={() => setModalState({ type: "none" })}
             />
             <div
-              class="fixed z-10000"
+              class="fixed"
               style={{
+                "z-index": baseZIndex() + 1,
                 left: "50%",
                 top: "50%",
                 transform: "translate(-50%, -50%)",
@@ -1741,12 +1753,14 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           <Show when={modalState.type === "subject"}>
             {/* Backdrop for click-outside */}
             <div
-              class="fixed inset-0 z-9999 bg-black/30"
+              class="fixed inset-0 bg-black/30"
+              style={{ "z-index": baseZIndex() }}
               onClick={() => setModalState({ type: "none" })}
             />
             <div
-              class="memory-preview-card fixed z-10000"
+              class="memory-preview-card fixed"
               style={{
+                "z-index": baseZIndex() + 1,
                 left: "50%",
                 top: "50%",
                 transform: "translate(-50%, -50%)",
@@ -1779,6 +1793,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                           onClick={() => setModalState({ type: "none" })}
                           class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                           title="Close"
+                          aria-label="Close subject details"
                         >
                           <X size={16} class="text-white/60" />
                         </button>
@@ -1944,16 +1959,18 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           <Show when={modalState.type === "chat"}>
             {/* Backdrop for click-outside */}
             <div
-              class="fixed inset-0 z-99999 bg-black/30"
+              class="fixed inset-0 bg-black/30"
+              style={{ "z-index": baseZIndex() + 2 }}
               onClick={() => setModalState({ type: "none" })}
             />
             <div
-              class={`memory-preview-card chat-message-modal fixed z-100000 transition-all duration-300 ease-in-out ${
+              class={`memory-preview-card chat-message-modal fixed transition-all duration-300 ease-in-out ${
                 modalState.type === "chat" && modalState.isAnimatingBack
                   ? "animate-slide-out-left"
                   : "animate-slide-in-right"
               }`}
               style={{
+                "z-index": baseZIndex() + 3,
                 // Force visibility on mobile
                 visibility: "visible",
                 opacity: 1,
@@ -2024,6 +2041,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                             }}
                             class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                             title="Back to Memory Details"
+                            aria-label="Back to memory details"
                           >
                             <ArrowLeft size={16} class="text-gray-400" />
                           </button>
@@ -2032,6 +2050,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                           onClick={() => setModalState({ type: "none" })}
                           class="p-2 hover:bg-white/10 rounded-lg transition-colors"
                           title="Close"
+                          aria-label="Close memory details"
                         >
                           <X size={16} class="text-gray-400" />
                         </button>

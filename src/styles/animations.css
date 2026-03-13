@@ -188,6 +188,15 @@
   background-blend-mode: soft-light;
 }
 
+/* Live mode visualizer animations */
+@utility animate-spin-slow {
+  animation: spin 3s linear infinite;
+}
+
+@utility animate-spin-slow-reverse {
+  animation: spin 3s linear infinite reverse;
+}
+
 /* Token coin spinning animation */
 @keyframes coinSpin {
   0% {

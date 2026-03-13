@@ -2,11 +2,13 @@ import {
   type Component,
   createEffect,
   createMemo,
+  createResource,
   createSignal,
   For,
   type JSX,
   Match,
   on,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -14,6 +16,10 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
+import {
+  generateStarterPrompts,
+  type StarterPrompt,
+} from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
@@ -22,6 +28,7 @@ import {
 } from "@/hooks/useConversationHistory"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
@@ -41,11 +48,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
+  const { activeThreadId } = useThreads()
 
   // Scroll preservation for "Load more messages" pagination
   const { preserveScrollPosition } = useScrollPreservation({
     containerSelector: ".messages-scroll-view",
-    isFetching: () => conversationHistory.isFetchingNextPage,
+    isFetching: conversationHistory.isFetchingNextPage,
   })
 
   const fetchNextPageWithScrollPreservation = () => {
@@ -100,7 +108,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const displayMessages = createMemo(() => messages().slice().reverse())
 
   const isLoading = createMemo(
-    () => isAuthLoading() || conversationHistory.isLoading
+    () => isAuthLoading() || conversationHistory.isLoading()
   )
   const hasContent = createMemo(() => messages().length > 0)
 
@@ -114,6 +122,26 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       setHasEverHadContent(true)
     }
   })
+
+  // Scroll to bottom when switching threads
+  createEffect(
+    on(
+      () => activeThreadId(),
+      (_id, prevId) => {
+        if (_id !== prevId) {
+          // Wait for DOM to update with new thread's messages, then scroll to bottom
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const el = document.querySelector(
+                ".messages-scroll-view"
+              ) as HTMLElement
+              if (el) el.scrollTop = el.scrollHeight
+            })
+          })
+        }
+      }
+    )
+  )
 
   const handleShowMemories = (message: Memory) => {
     try {
@@ -142,6 +170,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             <ConversationSkeleton />
           </Match>
 
+          <Match when={!hasContent() && activeThreadId()}>
+            <ThreadEmptyState />
+          </Match>
+
           <Match when={!hasContent()}>
             <OnboardingEmptyState />
           </Match>
@@ -150,9 +182,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             {/* With normal column flow: DOM order = visual order (top to bottom) */}
             {/* 1. LoadMoreButton - first in DOM = visual TOP */}
             <LoadMoreButton
-              hasNextPage={conversationHistory.hasNextPage}
-              isLoading={conversationHistory.isLoading}
-              isFetchingNextPage={conversationHistory.isFetchingNextPage}
+              hasNextPage={conversationHistory.hasNextPage()}
+              isLoading={conversationHistory.isLoading()}
+              isFetchingNextPage={conversationHistory.isFetchingNextPage()}
               fetchNextPage={fetchNextPageWithScrollPreservation}
             />
             {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
@@ -167,7 +199,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
         </Switch>
         {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
-        <div class="sticky bottom-0 z-20 bg-background">
+        {/* mt-auto pushes to bottom when messages don't fill the scroll view */}
+        <div class="sticky bottom-0 z-20 bg-background mt-auto">
           {props.sendMessage}
         </div>
       </CustomScrollToBottom>
@@ -256,6 +289,104 @@ const OnboardingEmptyState: Component = () => {
 }
 
 // ----------------------------------------------------------------------------
+// ThreadEmptyState - Shown when a new thread has no messages yet.
+// Fetches dynamic starter prompts from the backend based on thread context.
+// Unlike OnboardingEmptyState, this acknowledges the user's existing memories.
+// ----------------------------------------------------------------------------
+
+const ThreadEmptyState: Component = () => {
+  const compose = useComposeContext()
+  const { activeThreadId, sessions } = useThreads()
+  const { user } = useAuth()
+
+  const activeSession = createMemo(() => {
+    const threadId = activeThreadId()
+    if (!threadId) return null
+    return sessions().find((s) => s.id === threadId) ?? null
+  })
+
+  const threadTitle = createMemo(() => activeSession()?.title || "New Thread")
+
+  // Fetch dynamic starter prompts from the backend
+  const [dynamicPrompts] = createResource(
+    () => {
+      const uid = user()?.uid
+      const sessionId = activeThreadId()
+      if (!uid || !sessionId) return null
+      return { uid, sessionId }
+    },
+    async (params) => {
+      if (!params) return null
+      try {
+        return await generateStarterPrompts(params.uid, params.sessionId)
+      } catch (err) {
+        console.warn("Failed to generate starter prompts:", err)
+        return null
+      }
+    }
+  )
+
+  const handleStarterClick = (label: string, prompt: string) => {
+    if (compose.isWaitingForResponse()) return
+    track("thread_starter_click", { label })
+    compose.setMessage(prompt)
+    compose.handleSubmit()
+  }
+
+  return (
+    <div class="empty-chat-message flex-1">
+      <div class="onboarding-welcome">
+        <div class="onboarding-avatar" aria-hidden="true">
+          <img
+            src="/icons/round/ditto-avatar-192x192.png"
+            alt=""
+            width={64}
+            height={64}
+          />
+        </div>
+        <h2 class="onboarding-title">{threadTitle()}</h2>
+        <p class="onboarding-subtitle">
+          All your memories from every thread are available here. Let's dive in!
+        </p>
+        <Switch>
+          <Match when={dynamicPrompts.loading}>
+            <div class="onboarding-starters" role="list">
+              <div class="onboarding-starter-btn skeleton-pulse" />
+              <div class="onboarding-starter-btn skeleton-pulse" />
+              <div class="onboarding-starter-btn skeleton-pulse" />
+            </div>
+          </Match>
+          <Match
+            when={
+              !dynamicPrompts.loading &&
+              dynamicPrompts() &&
+              (dynamicPrompts() as StarterPrompt[]).length > 0
+            }
+          >
+            <p class="onboarding-cta">Pick up where you left off:</p>
+            <div class="onboarding-starters" role="list">
+              <For each={dynamicPrompts() as StarterPrompt[]}>
+                {(item) => (
+                  <button
+                    class="onboarding-starter-btn"
+                    role="listitem"
+                    onClick={() => handleStarterClick(item.label, item.prompt)}
+                    type="button"
+                  >
+                    {item.label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Match>
+          <Match when={!dynamicPrompts.loading}>{null}</Match>
+        </Switch>
+      </div>
+    </div>
+  )
+}
+
+// ----------------------------------------------------------------------------
 // LoadMoreButton - Pagination button at top of message list
 // ----------------------------------------------------------------------------
 
@@ -314,17 +445,46 @@ interface MessagesListProps {
 
 const MessagesList: Component<MessagesListProps> = (props) => {
   let containerRef!: HTMLDivElement
-  let bufferActivated = false
+  let collapseTimer: ReturnType<typeof setTimeout> | undefined
 
-  // Activate gesture buffer on first stream (once only, never unset)
-  createEffect(() => {
-    if (props.isStreaming && !bufferActivated && containerRef) {
-      containerRef.style.setProperty(
-        "--gesture-buffer",
-        "clamp(320px, 50vh, 640px)"
-      )
-      bufferActivated = true
-    }
+  // Activate gesture buffer on stream start, collapse on stream end
+  createEffect(
+    on(
+      () => props.isStreaming,
+      (isStreaming, wasStreaming) => {
+        if (!containerRef) return
+
+        if (isStreaming) {
+          // Stream started: activate buffer instantly (no transition)
+          if (collapseTimer) {
+            clearTimeout(collapseTimer)
+            collapseTimer = undefined
+          }
+          containerRef.style.setProperty("transition", "none")
+          containerRef.style.setProperty(
+            "--gesture-buffer",
+            "clamp(320px, 50vh, 640px)"
+          )
+          // Re-enable transition after buffer is applied
+          requestAnimationFrame(() => {
+            if (containerRef) {
+              containerRef.style.removeProperty("transition")
+            }
+          })
+        } else if (wasStreaming) {
+          // Stream ended: collapse smoothly after finalization settles
+          collapseTimer = setTimeout(() => {
+            collapseTimer = undefined
+            if (!containerRef) return
+            containerRef.style.setProperty("--gesture-buffer", "0px")
+          }, 600)
+        }
+      }
+    )
+  )
+
+  onCleanup(() => {
+    if (collapseTimer) clearTimeout(collapseTimer)
   })
 
   return (

@@ -38,7 +38,7 @@ import {
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
-import VoiceInputModal from "@/components/modals/VoiceInputModal"
+import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -62,8 +62,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaViewer } from "@/hooks/useImageViewer"
@@ -97,9 +99,10 @@ export default function SendMessage(props: SendMessageProps) {
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   const [isDragOver, setIsDragOver] = createSignal(false)
-  const [isVoiceInputOpen, setIsVoiceInputOpen] = createSignal(false)
+  const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
+  const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => preferences.preferences?.mainModel
@@ -122,6 +125,7 @@ export default function SendMessage(props: SendMessageProps) {
     setReasoningComplete,
     addSeedMemories,
   } = useConversationHistory()
+  const { activeThreadId } = useThreads()
   const {
     message,
     setMessage,
@@ -347,6 +351,24 @@ export default function SendMessage(props: SendMessageProps) {
     setIsLocalStreamActive(true)
     const messageText = message()
 
+    const restoreInputAfterError = (): "full" | "text" | "none" => {
+      const restoredData = rollbackOptimisticMessage()
+      if (restoredData) {
+        setMessage(restoredData.messageText)
+        setImages(restoredData.images)
+        setDocuments(restoredData.documents)
+        setAudios(restoredData.audios)
+        return "full"
+      }
+
+      if (messageText.trim().length > 0) {
+        setMessage(messageText)
+        return "text"
+      }
+
+      return "none"
+    }
+
     // Store rollback data IMMEDIATELY (before any async ops like upload)
     // This enables rollback even if user stops during upload phase
     setRollbackData({
@@ -437,6 +459,7 @@ export default function SendMessage(props: SendMessageProps) {
 
       await prompt({
         input,
+        sessionId: activeThreadId(),
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
           finalizeOptimisticMessage(id)
@@ -480,6 +503,7 @@ export default function SendMessage(props: SendMessageProps) {
       // Immediately reset waiting state when prompt completes
       setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
+      setRollbackData(null)
 
       // Invalidate conversation count so frontend stays in sync
       dispatchMemoryUpdated({ action: "created" })
@@ -488,7 +512,7 @@ export default function SendMessage(props: SendMessageProps) {
         track("payment_required", { context: "send_message" })
         toast.error("Please upgrade to a paid plan to continue")
         setPaymentError(true)
-        rollbackOptimisticMessage() // Remove pending message and clear streaming state
+        restoreInputAfterError()
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
@@ -534,18 +558,8 @@ export default function SendMessage(props: SendMessageProps) {
 
         toast.error(errorMessage)
 
-        // Clear attachment state on upload error to prevent corrupted state
-        // This allows users to retry without needing to restart the app
-        setImages([])
-        setDocuments([])
-        setAudios([])
-        // Clean up blob URLs
-        blobUrlsRef.forEach((url) => {
-          URL.revokeObjectURL(url)
-        })
-        blobUrlsRef.clear()
-        // Reset waiting state on error (but not on cancellation)
-        rollbackOptimisticMessage() // Remove pending message and clear streaming state
+        // Rollback optimistic message and restore the user's input
+        restoreInputAfterError()
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
@@ -820,16 +834,18 @@ export default function SendMessage(props: SendMessageProps) {
     document.getElementById("audio-upload")?.click()
   }
 
-  const handleVoiceRecordingComplete = (audioFile: File) => {
-    // Validate file size
-    if (!validateFileSizeCallback(audioFile)) {
-      return
-    }
-
-    // Add to audios array for upload
+  const handleVoiceAttachAudio = (audioFile: File) => {
+    setIsVoiceRecording(false)
+    if (!validateFileSizeCallback(audioFile)) return
     track("compose", { action: "attach", context: "voice_recording" })
     setAudios((prev) => [...prev, audioFile])
     toast.success("Voice recording added")
+  }
+
+  const handleVoiceTranscribe = (text: string) => {
+    setIsVoiceRecording(false)
+    track("compose", { action: "transcribe", context: "voice_recording" })
+    appendToMessage(text)
   }
 
   const handleExpandClick = (e: MouseEvent) => {
@@ -869,11 +885,49 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
-  // Auto-focus textarea on mount (desktop only - mobile would show keyboard)
+  // Auto-focus textarea on desktop for mount, reload, BFCache restore, and tab/app foregrounding.
   onMount(() => {
-    if (!isMobile && textAreaRef) {
-      textAreaRef.focus()
+    if (isMobile || !textAreaRef) return
+
+    const pendingTimeouts = new Set<number>()
+
+    const focusTextarea = () => {
+      if (!textAreaRef || isUploading() || showSalesPitch()) return
+      if (document.visibilityState === "hidden") return
+      textAreaRef.focus({ preventScroll: true })
     }
+
+    const scheduleFocus = () => {
+      requestAnimationFrame(focusTextarea)
+      for (const delay of [0, 120, 320]) {
+        const timeoutId = window.setTimeout(() => {
+          pendingTimeouts.delete(timeoutId)
+          focusTextarea()
+        }, delay)
+        pendingTimeouts.add(timeoutId)
+      }
+    }
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        scheduleFocus()
+      }
+    }
+
+    scheduleFocus()
+    document.addEventListener("visibilitychange", onVisible)
+    window.addEventListener("focus", scheduleFocus)
+    window.addEventListener("pageshow", scheduleFocus)
+
+    onCleanup(() => {
+      document.removeEventListener("visibilitychange", onVisible)
+      window.removeEventListener("focus", scheduleFocus)
+      window.removeEventListener("pageshow", scheduleFocus)
+      for (const timeoutId of pendingTimeouts) {
+        window.clearTimeout(timeoutId)
+      }
+      pendingTimeouts.clear()
+    })
   })
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
@@ -963,9 +1017,12 @@ export default function SendMessage(props: SendMessageProps) {
               {/* Upload progress bar */}
               <Show when={uploadProgress()}>
                 {(progress) => (
-                  <div class="mb-2 px-1">
+                  <div class="mb-2 px-1" role="status" aria-live="polite">
                     <div class="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-                      <Loader2 class="h-3 w-3 animate-spin" />
+                      <Loader2
+                        class="h-3 w-3 animate-spin"
+                        aria-hidden="true"
+                      />
                       <span>
                         Uploading {progress().current} of {progress().total}{" "}
                         file
@@ -1025,30 +1082,154 @@ export default function SendMessage(props: SendMessageProps) {
                 </Show>
               </div>
 
-              <div class="flex items-center justify-between w-full relative">
-                <div class="flex items-center gap-1.5">
-                  {/* Expand button */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={handleExpandClick}
-                        disabled={isUploading()}
-                        aria-label="Expand message"
-                        class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                      >
-                        <Expand class="h-5 w-5" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {isUploading() ? "Uploading files..." : "Expand editor"}
-                    </TooltipContent>
-                  </Tooltip>
+              <Show
+                when={!isVoiceRecording()}
+                fallback={
+                  <InlineVoiceRecorder
+                    onAttachAudio={handleVoiceAttachAudio}
+                    onTranscribe={handleVoiceTranscribe}
+                    onCancel={() => setIsVoiceRecording(false)}
+                  />
+                }
+              >
+                <div class="flex items-center justify-between w-full relative">
+                  <div class="flex items-center gap-1.5">
+                    {/* Expand button */}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={handleExpandClick}
+                          disabled={isUploading()}
+                          aria-label="Expand message"
+                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        >
+                          <Expand class="h-5 w-5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isUploading() ? "Uploading files..." : "Expand editor"}
+                      </TooltipContent>
+                    </Tooltip>
 
-                  {/* Camera button - only shown if camera is available */}
-                  <Show when={hasCamera()}>
+                    {/* Media dropdown menu */}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={isUploading()}
+                          aria-label="Add media"
+                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          onPointerDown={vibrateLight}
+                        >
+                          <Paperclip class="h-5 w-5" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start">
+                        <Show when={hasCamera()}>
+                          <DropdownMenuItem
+                            onClick={() => {
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            onPointerDown={vibrateLight}
+                            class="h-12"
+                          >
+                            <Camera class="mr-2 h-4 w-4" />
+                            <span>Camera</span>
+                          </DropdownMenuItem>
+                        </Show>
+                        <DropdownMenuItem
+                          onClick={handleGalleryClick}
+                          onPointerDown={vibrateLight}
+                          class="h-12"
+                        >
+                          <Image class="mr-2 h-4 w-4" />
+                          <span>Photo</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={handlePDFClick}
+                          onPointerDown={vibrateLight}
+                          class="h-12"
+                        >
+                          <FileText class="mr-2 h-4 w-4" />
+                          <span>PDF</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={handleAudioClick}
+                          onPointerDown={vibrateLight}
+                          class="h-12"
+                        >
+                          <AudioLines class="mr-2 h-4 w-4" />
+                          <span>Audio</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+
+                    {/* Model switch button */}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => {
+                            track("settings", {
+                              action: "view",
+                              context: "model",
+                              entry: "inline",
+                            })
+                            setIsModelSwitchOpen(true)
+                          }}
+                          disabled={isUploading()}
+                          aria-label="Switch model"
+                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          onPointerDown={vibrateLight}
+                        >
+                          {getModelIcon(
+                            currentModelName() ?? "",
+                            undefined,
+                            "h-5 w-5"
+                          ) ?? <Bot class="h-5 w-5" />}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isUploading() ? "Uploading files..." : "Switch model"}
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
+
+                  <div class="flex items-center gap-1.5">
+                    {/* Live mode button */}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => liveMode.startLiveMode()}
+                          disabled={isUploading() || isWaitingForResponse()}
+                          aria-label="Live mode"
+                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          onPointerDown={vibrateLight}
+                        >
+                          <AudioLines class="h-5 w-5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isUploading()
+                          ? "Uploading files..."
+                          : isWaitingForResponse()
+                            ? "Waiting for response..."
+                            : "Live mode"}
+                      </TooltipContent>
+                    </Tooltip>
+
+                    {/* Voice input button */}
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Button
@@ -1057,181 +1238,80 @@ export default function SendMessage(props: SendMessageProps) {
                           onClick={() => {
                             track("media", {
                               action: "view",
-                              context: "camera",
+                              context: "voice",
                             })
-                            props.onCameraOpen()
+                            setIsVoiceRecording(true)
                           }}
                           disabled={isUploading()}
-                          aria-label="Open camera"
+                          aria-label="Voice input"
                           class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
-                          <Camera class="h-5 w-5" />
+                          <Mic class="h-5 w-5" />
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Camera"}
+                        {isUploading() ? "Uploading files..." : "Voice input"}
                       </TooltipContent>
                     </Tooltip>
-                  </Show>
 
-                  {/* Media dropdown menu */}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={isUploading()}
-                        aria-label="Add media"
-                        class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                        onPointerDown={vibrateLight}
-                      >
-                        <Paperclip class="h-5 w-5" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start">
-                      <DropdownMenuItem
-                        onClick={handleGalleryClick}
-                        onPointerDown={vibrateLight}
-                        class="h-12"
-                      >
-                        <Image class="mr-2 h-4 w-4" />
-                        <span>Photo</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={handlePDFClick}
-                        onPointerDown={vibrateLight}
-                        class="h-12"
-                      >
-                        <FileText class="mr-2 h-4 w-4" />
-                        <span>PDF</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={handleAudioClick}
-                        onPointerDown={vibrateLight}
-                        class="h-12"
-                      >
-                        <AudioLines class="mr-2 h-4 w-4" />
-                        <span>Audio</span>
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-
-                  {/* Model switch button */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => {
-                          track("settings", {
-                            action: "view",
-                            context: "model",
-                            entry: "inline",
-                          })
-                          setIsModelSwitchOpen(true)
-                        }}
-                        disabled={isUploading()}
-                        aria-label="Switch model"
-                        class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                        onPointerDown={vibrateLight}
-                      >
-                        {getModelIcon(
-                          currentModelName() ?? "",
-                          undefined,
-                          "h-5 w-5"
-                        ) ?? <Bot class="h-5 w-5" />}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {isUploading() ? "Uploading files..." : "Switch model"}
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-
-                <div class="flex items-center gap-1.5">
-                  {/* Voice input button */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => {
-                          track("media", {
-                            action: "view",
-                            context: "voice",
-                          })
-                          setIsVoiceInputOpen(true)
-                        }}
-                        disabled={isUploading()}
-                        aria-label="Voice input"
-                        class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                        onPointerDown={vibrateLight}
-                      >
-                        <Mic class="h-5 w-5" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {isUploading() ? "Uploading files..." : "Voice input"}
-                    </TooltipContent>
-                  </Tooltip>
-
-                  {/* Send/Stop button */}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Show
-                        when={isWaitingForResponse()}
-                        fallback={
+                    {/* Send/Stop button */}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Show
+                          when={isWaitingForResponse()}
+                          fallback={
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleSubmit()}
+                              disabled={
+                                showSalesPitch() ||
+                                isUploading() ||
+                                isAuthLoading()
+                              }
+                              aria-label={
+                                isAuthLoading()
+                                  ? "Signing in..."
+                                  : isUploading()
+                                    ? "Uploading files..."
+                                    : "Send message"
+                              }
+                              class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                              onPointerDown={vibrateLight}
+                            >
+                              <SendHorizonal class="h-5 w-5" />
+                            </Button>
+                          }
+                        >
                           <Button
-                            variant="ghost"
+                            variant="destructive"
                             size="icon"
-                            onClick={() => handleSubmit()}
-                            disabled={
-                              showSalesPitch() ||
-                              isUploading() ||
-                              isAuthLoading()
-                            }
-                            aria-label={
-                              isAuthLoading()
-                                ? "Signing in..."
-                                : isUploading()
-                                  ? "Uploading files..."
-                                  : "Send message"
-                            }
-                            class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onClick={handleStopGeneration}
+                            aria-label="Stop generation"
+                            class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
                             onPointerDown={vibrateLight}
                           >
-                            <SendHorizonal class="h-5 w-5" />
+                            <Square class="h-5 w-5" />
                           </Button>
-                        }
-                      >
-                        <Button
-                          variant="destructive"
-                          size="icon"
-                          onClick={handleStopGeneration}
-                          aria-label="Stop generation"
-                          class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
-                          onPointerDown={vibrateLight}
-                        >
-                          <Square class="h-5 w-5" />
-                        </Button>
-                      </Show>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <Switch fallback={<>Send message</>}>
-                        <Match when={showSalesPitch()}>
-                          You need tokens to use this model
-                        </Match>
-                        <Match when={isAuthLoading()}>Signing in...</Match>
-                        <Match when={isUploading()}>Uploading files...</Match>
-                        <Match when={isWaitingForResponse()}>
-                          Stop generation
-                        </Match>
-                      </Switch>
-                    </TooltipContent>
-                  </Tooltip>
+                        </Show>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <Switch fallback={<>Send message</>}>
+                          <Match when={showSalesPitch()}>
+                            You need tokens to use this model
+                          </Match>
+                          <Match when={isAuthLoading()}>Signing in...</Match>
+                          <Match when={isUploading()}>Uploading files...</Match>
+                          <Match when={isWaitingForResponse()}>
+                            Stop generation
+                          </Match>
+                        </Switch>
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
                 </div>
-              </div>
+              </Show>
 
               <input
                 id="image-upload"
@@ -1364,13 +1444,6 @@ export default function SendMessage(props: SendMessageProps) {
           onClose={() => setIsModelSwitchOpen(false)}
         />
       </Suspense>
-
-      {/* Voice input modal */}
-      <VoiceInputModal
-        isOpen={isVoiceInputOpen()}
-        onClose={() => setIsVoiceInputOpen(false)}
-        onRecordingComplete={handleVoiceRecordingComplete}
-      />
     </div>
   )
 }

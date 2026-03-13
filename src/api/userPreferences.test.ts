@@ -1,0 +1,236 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { updateUserPreferences } from "./userPreferences"
+import type { UserPreferencesUpdate } from "./userPreferences"
+import { UserSchema } from "./getUser"
+
+// ============================================================================
+// Mock Setup
+// ============================================================================
+
+const mockFetchDittoAPIOrThrow = vi.fn()
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (...args: unknown[]) =>
+    mockFetchDittoAPIOrThrow(...args),
+}))
+
+// ============================================================================
+// Test Fixtures
+// ============================================================================
+
+function makeUserResponse() {
+  return {
+    balance: 100,
+    email: "test@example.com",
+    firstName: "Test",
+    lastName: "User",
+    subscriptionStatus: "active" as const,
+    cancelAtPeriodEnd: false,
+    planTier: 1,
+    preferences: {
+      preferredModels: {
+        mainModel: "gpt-4o",
+        programmerModel: "claude-3-opus",
+        imageModel: "dall-e-3",
+        imageModelSize: "1024x1024",
+      },
+      theme: "dark" as const,
+      tools: {
+        imageGeneration: true,
+        googleSearch: true,
+        readLinks: true,
+      },
+      memory: {
+        shortTermMemoryCount: 10,
+      },
+    },
+  }
+}
+
+function makePreferencesUpdate(
+  overrides: Partial<UserPreferencesUpdate> = {}
+): UserPreferencesUpdate {
+  return {
+    theme: "dark",
+    ...overrides,
+  }
+}
+
+// ============================================================================
+// API Function Tests
+// ============================================================================
+
+describe("updateUserPreferences", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("returns the user from fetchDittoAPIOrThrow", async () => {
+    const user = makeUserResponse()
+    mockFetchDittoAPIOrThrow.mockResolvedValue(user)
+
+    const result = await updateUserPreferences(makePreferencesUpdate())
+    expect(result).toEqual(user)
+  })
+
+  it("calls fetchDittoAPIOrThrow with correct URL builder", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+
+    await updateUserPreferences(makePreferencesUpdate())
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
+    const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(typeof urlBuilder).toBe("function")
+    expect(urlBuilder("user123")).toBe("/api/v2/users/user123")
+  })
+
+  it("builds URL with different user IDs", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+
+    await updateUserPreferences(makePreferencesUpdate())
+
+    const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(urlBuilder("alice")).toBe("/api/v2/users/alice")
+    expect(urlBuilder("bob")).toBe("/api/v2/users/bob")
+  })
+
+  it("passes UserSchema as the validation schema", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+
+    await updateUserPreferences(makePreferencesUpdate())
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(schema).toBe(UserSchema)
+  })
+
+  it("uses PATCH method", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+
+    await updateUserPreferences(makePreferencesUpdate())
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.method).toBe("PATCH")
+  })
+
+  it("sends theme preference in body", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+
+    await updateUserPreferences({ theme: "light" })
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual({ theme: "light" })
+  })
+
+  it("sends preferredModels in body", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const prefs: UserPreferencesUpdate = {
+      preferredModels: { mainModel: "claude-3-opus" },
+    }
+
+    await updateUserPreferences(prefs)
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual(prefs)
+  })
+
+  it("sends tools preferences in body", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const prefs: UserPreferencesUpdate = {
+      tools: { imageGeneration: false },
+    }
+
+    await updateUserPreferences(prefs)
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual(prefs)
+  })
+
+  it("sends memory preferences in body", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const prefs: UserPreferencesUpdate = {
+      memory: { shortTermMemoryCount: 20 },
+    }
+
+    await updateUserPreferences(prefs)
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual(prefs)
+  })
+
+  it("sends multiple preferences in body", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const prefs: UserPreferencesUpdate = {
+      theme: "system",
+      preferredModels: { mainModel: "gpt-4o" },
+      tools: { googleSearch: false },
+      memory: { shortTermMemoryCount: 5 },
+    }
+
+    await updateUserPreferences(prefs)
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual(prefs)
+  })
+
+  it("sends empty preferences object", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+
+    await updateUserPreferences({})
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual({})
+  })
+
+  it("preserves the exact preferences object as body", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const prefs = makePreferencesUpdate()
+
+    await updateUserPreferences(prefs)
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toBe(prefs)
+  })
+
+  it("throws when fetchDittoAPIOrThrow throws", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("Network error"))
+
+    await expect(
+      updateUserPreferences(makePreferencesUpdate())
+    ).rejects.toThrow("Network error")
+  })
+
+  it("throws on 401 error", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("User not logged in"))
+
+    await expect(
+      updateUserPreferences(makePreferencesUpdate())
+    ).rejects.toThrow("User not logged in")
+  })
+
+  it("throws on 402 payment required error", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue(
+      new Error("HTTP 402: Payment required")
+    )
+
+    await expect(
+      updateUserPreferences(makePreferencesUpdate())
+    ).rejects.toThrow("HTTP 402")
+  })
+
+  it("sends each theme value correctly", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+
+    for (const theme of ["light", "dark", "system"] as const) {
+      vi.clearAllMocks()
+      mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+
+      await updateUserPreferences({ theme })
+
+      const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+      expect(options.body).toEqual({ theme })
+    }
+  })
+})

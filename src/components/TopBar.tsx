@@ -1,14 +1,14 @@
 import {
+  ArrowLeft,
   Brain,
-  Briefcase,
   ChevronLeft,
   ChevronRight,
   LucideIcon,
   Menu,
-  Settings,
-  UserCheck,
+  Pencil,
+  Plus,
 } from "lucide-solid"
-import { Component, JSX, Show } from "solid-js"
+import { Component, createMemo, JSX, Show } from "solid-js"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
@@ -20,6 +20,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
@@ -29,8 +30,36 @@ const TopBar: Component = () => {
   const { effectiveTheme } = useTheme()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { sidebarOpen, setSidebarOpen } = useMemoryNetwork()
-  const { leftSidebarOpen, setLeftSidebarOpen } = useSettingsSidebar()
+  const { setMobileDrawerOpen } = useSettingsSidebar()
   const modal = useModal()
+  const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
+    useThreads()
+
+  const activeSession = createMemo(() => {
+    const id = activeThreadId()
+    if (!id) return null
+    return sessions().find((s) => s.id === id) ?? null
+  })
+  const activeThreadName = () => activeSession()?.title || "Thread"
+
+  const handleBackToMain = () => {
+    track("threads", { action: "switch", context: "main", entry: "topbar" })
+    setActiveThreadId(null)
+  }
+
+  const handleEditThread = () => {
+    const session = activeSession()
+    if (!session) return
+    track("threads", { action: "open_edit", entry: "topbar" })
+    setEditingSession(session)
+    modal.createOpenHandler(ModalIdEnum.newThread)()
+  }
+
+  const handleNewThread = () => {
+    track("threads", { action: "open_create", entry: "topbar" })
+    setEditingSession(null)
+    modal.createOpenHandler(ModalIdEnum.newThread)()
+  }
 
   // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
   const handleBrainClick = () => {
@@ -45,28 +74,10 @@ const TopBar: Component = () => {
     }
   }
 
-  // Settings/Menu button handler: toggle left sidebar on widescreen, open modal on mobile/tablet
+  // Menu button handler: always open the overlay drawer (same on all screen sizes)
   const handleSettingsClick = () => {
-    if (isWidescreen()) {
-      if (!leftSidebarOpen()) {
-        track("settings", { action: "view", entry: "nav" })
-      }
-      withScrollPreservation(() => setLeftSidebarOpen(!leftSidebarOpen()))
-    } else {
-      track("settings", { action: "view", entry: "nav" })
-      modal.createOpenHandler(ModalIdEnum.settings)()
-    }
-  }
-
-  // Personality button handler (mobile only)
-  const handlePersonalityClick = () => {
-    track("personality_dashboard", { action: "view", entry: "nav" })
-    modal.createOpenHandler(ModalIdEnum.personalityAssessments)()
-  }
-
-  const handleArtifactsClick = () => {
-    track("artifacts", { action: "view", entry: "nav" })
-    modal.createOpenHandler(ModalIdEnum.artifacts)()
+    track("settings", { action: "view", entry: "nav" })
+    setMobileDrawerOpen(true)
   }
 
   return (
@@ -88,63 +99,100 @@ const TopBar: Component = () => {
         aria-label="Main navigation"
         class="flex items-center justify-between w-full"
       >
-        {/* Left side - Menu/Settings and Library buttons */}
+        {/* Left side - Menu/Settings button */}
         <TopBarButtonGroup>
           <TopBarIconButton
-            icon={isWidescreen() ? Menu : Settings}
-            tooltip={
-              isWidescreen()
-                ? leftSidebarOpen()
-                  ? "Close Side Panel"
-                  : "Open Side Panel"
-                : "Settings"
-            }
+            icon={Menu}
+            tooltip="Open menu"
             onClick={handleSettingsClick}
-            ariaLabel={
-              isWidescreen()
-                ? leftSidebarOpen()
-                  ? "Close side panel"
-                  : "Open side panel"
-                : "Open settings"
-            }
+            ariaLabel="Open menu"
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
-            showChevron={
-              isWidescreen()
-                ? leftSidebarOpen()
-                  ? "left"
-                  : "right"
-                : undefined
-            }
           />
-          {/* Artifacts button - only shown on mobile/tablet, moved to left sidebar on widescreen */}
-          <Show when={!isWidescreen()}>
-            <TopBarIconButton
-              icon={Briefcase}
-              tooltip="Artifacts"
-              onClick={handleArtifactsClick}
-              ariaLabel="Open artifacts hub"
-              iconClass="h-5 w-5 text-black dark:text-blue-400 group-hover:text-gray-800 dark:group-hover:text-blue-300 transition-colors"
-            />
-          </Show>
         </TopBarButtonGroup>
 
-        {/* Center - Logo (always visible, audio controls moved to bottom overlay) */}
+        {/* Center - Thread indicator (consistent for main and named threads) */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
-          <TopBarLogo />
+          <Show
+            when={activeSession()}
+            fallback={
+              <div class="flex items-center gap-1.5">
+                {/* Main thread badge */}
+                <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
+                  <img
+                    src="/icons/clear/ditto-icon-192x192.png"
+                    alt=""
+                    class="h-5 w-5"
+                  />
+                  <span class="text-sm font-medium text-foreground">
+                    Main Thread
+                  </span>
+                </div>
+                {/* New thread button */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="h-7 w-7 rounded-full"
+                      onClick={handleNewThread}
+                      aria-label="New thread"
+                    >
+                      <Plus class="h-3.5 w-3.5 text-muted-foreground" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">New thread</TooltipContent>
+                </Tooltip>
+              </div>
+            }
+          >
+            <div class="flex items-center gap-1.5">
+              {/* Back to main */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="h-7 w-7 rounded-full"
+                    onClick={handleBackToMain}
+                    aria-label="Back to main thread"
+                  >
+                    <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Back to main</TooltipContent>
+              </Tooltip>
+              {/* Thread badge */}
+              <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20">
+                <img
+                  src="/icons/clear/ditto-icon-192x192.png"
+                  alt=""
+                  class="h-5 w-5"
+                />
+                <span class="text-sm font-medium text-primary truncate max-w-[120px] sm:max-w-[200px]">
+                  {activeThreadName()}
+                </span>
+              </div>
+              {/* Edit button */}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="h-7 w-7 rounded-full"
+                    onClick={handleEditThread}
+                    aria-label="Edit thread"
+                  >
+                    <Pencil class="h-3 w-3 text-muted-foreground" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">Edit thread</TooltipContent>
+              </Tooltip>
+            </div>
+          </Show>
         </div>
 
-        {/* Right - Personality (mobile only) and Memories buttons */}
+        {/* Right - Memories button */}
         <TopBarButtonGroup>
-          {/* Personality button - only shown on mobile/tablet, moved to left sidebar on widescreen */}
-          <Show when={!isWidescreen()}>
-            <TopBarIconButton
-              icon={UserCheck}
-              tooltip="My Personality"
-              onClick={handlePersonalityClick}
-              ariaLabel="View personality assessments"
-              iconClass="h-5 w-5 text-black dark:text-purple-400 group-hover:text-gray-800 dark:group-hover:text-purple-300 transition-colors"
-            />
-          </Show>
           {/* Brain button - with chevron indicator in widescreen to show it controls sidebar */}
           <TopBarIconButton
             icon={Brain}

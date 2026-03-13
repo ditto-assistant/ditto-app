@@ -1,12 +1,21 @@
+import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
+import { Capacitor } from "@capacitor/core"
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
+  type AuthProvider,
   createUserWithEmailAndPassword,
+  GithubAuthProvider,
   GoogleAuthProvider,
+  linkWithCredential,
+  type OAuthCredential,
+  OAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
+  type User,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
 import { createEffect, createSignal, Match, Show, Switch } from "solid-js"
@@ -18,7 +27,7 @@ import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
-import { SiGoogle } from "@/lib/brand-icons"
+import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
 
 const VERIFICATION_MESSAGES = {
@@ -70,7 +79,7 @@ const Login = () => {
   const [firstName, setFirstName] = createSignal("")
   const [lastName, setLastName] = createSignal("")
   const [isCreatingAccount, setIsCreatingAccount] = createSignal(false)
-  const [isNewGoogleUser, setIsNewGoogleUser] = createSignal(false)
+  const [isNewSocialUser, setIsNewSocialUser] = createSignal(false)
   const [showPassword, setShowPassword] = createSignal(false)
   const [verificationMessage, setVerificationMessage] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
@@ -78,6 +87,9 @@ const Login = () => {
   const [isPasswordReset, setIsPasswordReset] = createSignal(false)
   const [resetEmailSent, setResetEmailSent] = createSignal(false)
   const [resendingVerification, setResendingVerification] = createSignal(false)
+  const [pendingCred, setPendingCred] = createSignal<OAuthCredential | null>(
+    null
+  )
   const [searchParams] = useSearchParams<{ redirect?: string }>()
   // SolidJS router: searchParams is a reactive object, access properties directly
   const redirectTo = (): string => searchParams.redirect ?? "/"
@@ -105,8 +117,6 @@ const Login = () => {
         return
       }
 
-      // Store user ID for session
-      localStorage.setItem("userID", user.uid)
       track("login", { method: "email" })
       // The navigation will be handled by the createEffect hook
     } catch (error) {
@@ -133,55 +143,124 @@ const Login = () => {
     }
   }
 
-  const handleGoogleSignIn = async () => {
-    const provider = new GoogleAuthProvider()
-    try {
-      const result = await signInWithPopup(auth, provider)
-      const user = result.user
-
-      // Check if this is the first time signing in with Google
-      const userResult = await getUser()
-      const isNewUser = userResult.err || !userResult.ok
-
-      if (isNewUser) {
-        localStorage.removeItem("hasSeenTOS")
-      }
-
-      // Save user information to Firestore if necessary
-      const userID = user.uid
-      const email = user.email
-
-      // Save user info to local storage
-      localStorage.setItem("userID", user.uid)
-
-      // Save user to backend
-      if (email) {
-        const createUserResult = await createUser({
-          userID: userID,
-          email: email,
-          firstName: user.displayName?.split(" ")[0] || "",
-          lastName: user.displayName?.split(" ")[1] || "",
-        })
-        if (createUserResult.err) {
-          console.error("Error saving user to backend:", createUserResult.err)
-          // Continue with the flow even if backend save fails
+  // Shared post-signin logic for all social providers
+  const handlePostSocialSignIn = async (user: User, method: string) => {
+    // Link any pending credential from a previous account-exists error
+    const cred = pendingCred()
+    if (cred) {
+      try {
+        await linkWithCredential(user, cred)
+      } catch (linkError) {
+        if (
+          !(linkError instanceof FirebaseError) ||
+          linkError.code !== "auth/provider-already-linked"
+        ) {
+          console.error("Error linking credential:", linkError)
         }
       }
+      setPendingCred(null)
+    }
 
-      // If it's a new user, show TOS before proceeding
-      if (isNewUser) {
-        track("signup_completed", { method: "google" })
-        setIsNewGoogleUser(true)
-        setShowTOS(true)
+    const userResult = await getUser()
+    const isNewUser = userResult.err || !userResult.ok
+
+    if (isNewUser) {
+      localStorage.removeItem("hasSeenTOS")
+    }
+
+    const email = user.email
+    if (email) {
+      const createUserResult = await createUser({
+        userID: user.uid,
+        email: email,
+        firstName: user.displayName?.split(" ")[0] || "",
+        lastName: user.displayName?.split(" ")[1] || "",
+      })
+      if (createUserResult.err) {
+        console.error("Error saving user to backend:", createUserResult.err)
+      }
+    }
+
+    if (isNewUser) {
+      track("signup_completed", { method })
+      setIsNewSocialUser(true)
+      setShowTOS(true)
+      return
+    }
+
+    track("login", { method })
+    navigate(redirectTo())
+  }
+
+  const handleSocialSignInError = (error: unknown, method: string) => {
+    // Handle account-exists-with-different-credential:
+    // User tried to sign in with Provider B but already has an account
+    // under Provider A with the same email. Save the pending credential
+    // so it can be linked after they sign in with their existing provider.
+    if (
+      error instanceof FirebaseError &&
+      error.code === "auth/account-exists-with-different-credential"
+    ) {
+      const credential = OAuthProvider.credentialFromError(error)
+      if (credential) {
+        setPendingCred(credential)
+        const conflictEmail =
+          (error.customData?.email as string | undefined) ?? ""
+        toast.error(
+          conflictEmail
+            ? `An account with ${conflictEmail} already exists. Please sign in with your original method to link your accounts.`
+            : "An account with this email already exists. Please sign in with your original method to link your accounts."
+        )
         return
       }
+    }
+    console.error(`Error signing in with ${method}:`, error)
+    track("login_failed", { method })
+    toast.error(`Error signing in with ${method}. Please try again.`)
+  }
 
-      track("login", { method: "google" })
-      navigate(redirectTo())
+  const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
+    try {
+      const result = await signInWithPopup(auth, provider)
+      await handlePostSocialSignIn(result.user, method)
     } catch (error) {
-      console.error("Error signing in with Google:", error)
-      track("login_failed", { method: "google" })
-      toast.error("Error signing in with Google. Please try again.")
+      handleSocialSignInError(error, method)
+    }
+  }
+
+  const handleGoogleSignIn = async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const result = await FirebaseAuthentication.signInWithGoogle()
+        const credential = GoogleAuthProvider.credential(
+          result.credential?.idToken
+        )
+        const { user } = await signInWithCredential(auth, credential)
+        await handlePostSocialSignIn(user, "google")
+      } catch (error) {
+        handleSocialSignInError(error, "google")
+      }
+    } else {
+      await handleSocialSignIn(new GoogleAuthProvider(), "google")
+    }
+  }
+
+  const handleGithubSignIn = async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const result = await FirebaseAuthentication.signInWithGithub()
+        const accessToken = result.credential?.accessToken
+        if (!accessToken) {
+          throw new Error("GitHub sign-in failed: no access token received")
+        }
+        const credential = GithubAuthProvider.credential(accessToken)
+        const { user } = await signInWithCredential(auth, credential)
+        await handlePostSocialSignIn(user, "github")
+      } catch (error) {
+        handleSocialSignInError(error, "github")
+      }
+    } else {
+      await handleSocialSignIn(new GithubAuthProvider(), "github")
     }
   }
 
@@ -531,13 +610,22 @@ const Login = () => {
           </Show>
 
           <Show when={!isCreatingAccount() && !isPasswordReset()}>
-            <Button
-              variant="outline"
-              class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
-              onClick={handleGoogleSignIn}
-            >
-              <SiGoogle class="mr-3 h-5 w-5" /> Continue with Google
-            </Button>
+            <div class="flex flex-col gap-3">
+              <Button
+                variant="outline"
+                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
+                onClick={handleGoogleSignIn}
+              >
+                <SiGoogle class="mr-3 h-5 w-5" /> Continue with Google
+              </Button>
+              <Button
+                variant="outline"
+                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
+                onClick={handleGithubSignIn}
+              >
+                <SiGithub class="mr-3 h-5 w-5" /> Continue with GitHub
+              </Button>
+            </div>
           </Show>
 
           <Show when={!isPasswordReset()}>
@@ -607,11 +695,11 @@ const Login = () => {
           setShowTOS(open)
           if (!open) {
             setIsViewingTOS(false)
-            setIsNewGoogleUser(false)
+            setIsNewSocialUser(false)
           }
         }}
         isNewAccount={
-          !isViewingTOS() && (isCreatingAccount() || isNewGoogleUser())
+          !isViewingTOS() && (isCreatingAccount() || isNewSocialUser())
         }
         onAccept={handleSignUp}
       />

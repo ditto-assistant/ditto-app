@@ -102,6 +102,21 @@ const mockUploadFile = vi.fn(async (file: File) => ({
 // Module Mocks
 // ============================================================================
 
+vi.mock("@/contexts/LiveModeContext", () => ({
+  useLiveMode: () => ({
+    isActive: () => false,
+    state: () => "idle",
+    transcripts: () => [],
+    activeToolCall: () => null,
+    amplitude: () => 0,
+    startLiveMode: vi.fn(),
+    stopLiveMode: vi.fn(),
+    sendText: vi.fn(),
+    isMuted: () => false,
+    toggleMute: vi.fn(),
+  }),
+}))
+
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     message: mockMessage[0],
@@ -270,6 +285,10 @@ vi.mock("@/types/errors", () => ({
   ErrorPaymentRequired: new Error("Payment Required"),
 }))
 
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => null }),
+}))
+
 // Mock child components to avoid deep dependency chains
 vi.mock("@/components/AudioControlsOverlay", () => ({
   default: () => <div data-testid="audio-controls-overlay" />,
@@ -285,15 +304,14 @@ vi.mock("@/components/modals/ModelSwitchModal", () => ({
   ),
 }))
 
-vi.mock("@/components/modals/VoiceInputModal", () => ({
+vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
-    isOpen: boolean
-    onClose: () => void
-    onRecordingComplete: (file: File) => void
+    onAttachAudio: (file: File) => void
+    onTranscribe: (text: string) => void
+    onCancel: () => void
   }) => (
     <div
-      data-testid="voice-input-modal"
-      data-open={props.isOpen}
+      data-testid="inline-voice-recorder"
       onClick={() => {
         const audioFile = new File(["audio"], "recording.wav", {
           type: "audio/wav",
@@ -302,7 +320,7 @@ vi.mock("@/components/modals/VoiceInputModal", () => ({
           value: 1024,
           writable: false,
         })
-        props.onRecordingComplete(audioFile)
+        props.onAttachAudio(audioFile)
       }}
     />
   ),
@@ -601,24 +619,30 @@ describe("SendMessage", () => {
   // Camera Button Visibility
   // --------------------------------------------------------------------------
   describe("camera button", () => {
-    it("does not show camera button when no camera available", () => {
+    it("does not show camera option in dropdown when no camera available", () => {
       mockCameraHasCamera[1](false)
       renderSendMessage()
-      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
+      const mediaBtn = screen.getByLabelText("Add media")
+      fireEvent.click(mediaBtn)
+      expect(screen.queryByText("Camera")).not.toBeInTheDocument()
     })
 
-    it("shows camera button when camera is available", () => {
+    it("shows camera option in dropdown when camera is available", () => {
       mockCameraHasCamera[1](true)
       renderSendMessage()
-      expect(screen.getByLabelText("Open camera")).toBeInTheDocument()
+      const mediaBtn = screen.getByLabelText("Add media")
+      fireEvent.click(mediaBtn)
+      expect(screen.getByText("Camera")).toBeInTheDocument()
     })
 
-    it("calls onCameraOpen and tracks event when camera button is clicked", () => {
+    it("calls onCameraOpen and tracks event when camera option is clicked", () => {
       mockCameraHasCamera[1](true)
       const { onCameraOpen } = renderSendMessage()
 
-      const cameraBtn = screen.getByLabelText("Open camera")
-      fireEvent.click(cameraBtn)
+      const mediaBtn = screen.getByLabelText("Add media")
+      fireEvent.click(mediaBtn)
+      const cameraItem = screen.getByText("Camera")
+      fireEvent.click(cameraItem)
 
       expect(onCameraOpen).toHaveBeenCalled()
       expect(mockTrack).toHaveBeenCalledWith("media", {
@@ -677,9 +701,12 @@ describe("SendMessage", () => {
 
     it("adds audio file on voice recording complete", () => {
       renderSendMessage()
-      // The mock VoiceInputModal triggers onRecordingComplete on click
-      const voiceModal = screen.getByTestId("voice-input-modal")
-      fireEvent.click(voiceModal)
+      // Click mic button to enter recording mode, which shows the InlineVoiceRecorder
+      const voiceBtn = screen.getByLabelText("Voice input")
+      fireEvent.click(voiceBtn)
+      // The mock InlineVoiceRecorder triggers onAttachAudio on click
+      const voiceRecorder = screen.getByTestId("inline-voice-recorder")
+      fireEvent.click(voiceRecorder)
 
       // Should track the recording
       expect(mockTrack).toHaveBeenCalledWith("compose", {
@@ -799,6 +826,9 @@ describe("SendMessage", () => {
       expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
         action: "created",
       })
+
+      // 7. Clears rollback data after successful completion
+      expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
     })
 
     it("sends default text when only attachments are provided", async () => {
@@ -915,6 +945,25 @@ describe("SendMessage", () => {
           "Network connection lost. Please check your internet."
         )
       })
+    })
+
+    it("restores message text when rollback data is unavailable", async () => {
+      mockMessage[1]("retry me")
+      mockRollbackOptimisticMessage.mockReturnValue(null)
+      mockPrompt.mockRejectedValue(new Error("Failed to fetch"))
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          "Network connection lost. Please check your internet."
+        )
+      })
+
+      expect(mockSetMessage).toHaveBeenCalledWith("retry me")
+      expect(toast.info).not.toHaveBeenCalled()
     })
 
     it("handles cancellation error without showing toast", async () => {

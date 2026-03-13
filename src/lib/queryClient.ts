@@ -30,6 +30,7 @@ function checkIndexedDBAvailable() {
     )
     return false
   }
+  return true
 }
 
 /**

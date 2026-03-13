@@ -5,6 +5,7 @@
 
 import anthropicSvg from "@lobehub/icons-static-svg/icons/anthropic.svg?raw"
 import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
+import githubSvg from "@lobehub/icons-static-svg/icons/github.svg?raw"
 import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
 import kimiSvg from "@lobehub/icons-static-svg/icons/kimi.svg?raw"
@@ -56,6 +57,9 @@ function createLobeIcon(svgContent: string, name: string) {
     )
   }
 }
+
+// Auth provider icons
+export const SiGithub = createLobeIcon(githubSvg, "GitHub")
 
 // AI provider icons (companies)
 export const SiOpenai = createLobeIcon(openaiSvg, "OpenAI")

@@ -1,5 +1,10 @@
 @import "../styles/variables.css";
 
+/* Disable transitions during drag resize */
+.no-transition {
+  transition: none !important;
+}
+
 /* Widescreen Layout Container */
 .widescreen-layout {
   background: linear-gradient(
@@ -168,8 +173,11 @@
   position: relative;
   z-index: 2;
   padding: 0;
-  /* No transitions - instant snap open/close */
   overflow: hidden;
+  transition:
+    width 0.3s ease-in-out,
+    min-width 0.3s ease-in-out,
+    opacity 0.3s ease-in-out;
 }
 
 .widescreen-sidebar-collapsed {
@@ -511,6 +519,10 @@
   z-index: 2;
   padding: 0;
   overflow: hidden;
+  transition:
+    width 0.3s ease-in-out,
+    min-width 0.3s ease-in-out,
+    opacity 0.3s ease-in-out;
 }
 
 .widescreen-left-sidebar-collapsed {
@@ -532,9 +544,6 @@
 }
 
 /* Left sidebar uses its own header styling - no widescreen-sidebar-header needed */
-.widescreen-left-sidebar-content > div {
-  height: 100%;
-}
 
 /* Left Resize Handle - positioned on right edge of left sidebar */
 .widescreen-resize-handle-left {
