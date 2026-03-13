@@ -7,6 +7,24 @@ const sections: Section[] = [
     features: [
       {
         type: "new",
+        title: "Hippocampus Merge — Share Memories with Friends",
+        description:
+          "Add friends and share memory access! When a friend approves your request, their Ditto can search your memories (read-only) — and yours can search theirs. It's like merging hippocampuses.",
+      },
+      {
+        type: "new",
+        title: "Friend Threads",
+        description:
+          "Create dedicated threads for each friend. In a friend thread, Ditto automatically has access to your friend's memories alongside your own. Look for the teal badge on friend threads.",
+      },
+      {
+        type: "new",
+        title: "Thread or Global Sharing",
+        description:
+          "Memory sharing defaults to thread-only for privacy. Toggle to Global mode and your friend's memories become available in every thread — including your main chat.",
+      },
+      {
+        type: "new",
         title: "Welcome Home Screen",
         description:
           "Ditto now greets you by name when you open the app! See your memory count, recent agents, and top subjects at a glance. Click an agent to jump right back in, or tap a subject to explore what Ditto knows.",
@@ -30,6 +48,24 @@ const sections: Section[] = [
     features: [
       {
         type: "improved",
+        title: "Friends Tab in Settings",
+        description:
+          "A new Friends tab in Settings lets you add friends by username or email, approve or decline incoming requests, manage memory sharing permissions, and toggle sharing scope — all in one place.",
+      },
+      {
+        type: "improved",
+        title: "Quick Friends Access",
+        description:
+          "A new teal Friends button in the menu gives you one-tap access to friend management. Incoming requests show up right away.",
+      },
+      {
+        type: "improved",
+        title: "Friend Thread Creation",
+        description:
+          "The New Thread modal now includes a Friend Thread toggle. Select a friend with shared memories and start a dedicated conversation with access to both memory networks.",
+      },
+      {
+        type: "improved",
         title: "Top Bar Navigation",
         description:
           "New agent (+) and search buttons in the top bar for quick access. The HeyDitto logo shows when you're on the home screen, and a back arrow takes you home from anywhere.",
@@ -45,12 +81,6 @@ const sections: Section[] = [
         title: "Clickable Stats",
         description:
           "Tap your memory count to open the dashboard, agent count to open the sidebar, or subject count to browse all your subjects.",
-      },
-      {
-        type: "improved",
-        title: "Subject Profile Navigation",
-        description:
-          "Removed the duplicate back button when viewing a subject profile in the memories modal for a cleaner experience.",
       },
     ],
   },
