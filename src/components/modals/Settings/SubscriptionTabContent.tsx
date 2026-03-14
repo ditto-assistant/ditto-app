@@ -28,6 +28,7 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { User } from "@/api/getUser"
+import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
 import { ModeToggle } from "@/components/mode-toggle"
 import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
@@ -511,6 +512,7 @@ const SubscriptionTabContent: Component = () => {
                       </For>
                     </div>
                   </div>
+                  <EnterKeyBehaviorSelector />
                 </CardContent>
               </Card>
 

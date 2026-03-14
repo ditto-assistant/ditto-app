@@ -26,6 +26,7 @@ import {
 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
 import { useTheme } from "@/components/theme-provider"
@@ -463,6 +464,8 @@ const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
                   </For>
                 </div>
               </div>
+
+              <EnterKeyBehaviorSelector />
             </div>
           </Show>
         </div>

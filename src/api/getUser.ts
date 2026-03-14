@@ -25,12 +25,15 @@ const MemoryPreferencesSchema = z.object({
   longTermMemoryChain: z.array(z.number()).optional(),
 })
 
+const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
+
 // Define the preferences schema
 const UserPreferencesSchema = z.object({
   preferredModels: PreferredModelsSchema,
   theme: z.enum(["light", "dark", "system"]),
   tools: ToolPreferencesSchema,
   memory: MemoryPreferencesSchema,
+  enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
 })
 
 // Define the user schema with the new preferences structure
@@ -59,6 +62,7 @@ export const UserSchema = z.object({
 export type PreferredModels = z.infer<typeof PreferredModelsSchema>
 export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
+export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
 export type User = z.infer<typeof UserSchema>
 
 export function getUser(): Promise<Result<User>> {
