@@ -1,0 +1,104 @@
+import { z } from "zod"
+import { BASE_URL } from "@/firebaseConfig"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
+
+export const GoogleAccountSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  isPrimary: z.boolean(),
+  connectedAt: z.coerce.date(),
+})
+
+export const GoogleStatusSchema = z.object({
+  isConnected: z.boolean(),
+  gmailEnabled: z.boolean(),
+  calendarEnabled: z.boolean(),
+  docsEnabled: z.boolean(),
+  sheetsEnabled: z.boolean(),
+  driveEnabled: z.boolean(),
+  homeEnabled: z.boolean(),
+  gcpProjectId: z.string().nullable().optional(),
+  accounts: z.array(GoogleAccountSchema),
+})
+
+export type GoogleAccount = z.infer<typeof GoogleAccountSchema>
+export type GoogleStatus = z.infer<typeof GoogleStatusSchema>
+
+export interface GoogleSettingsUpdate {
+  gmailEnabled?: boolean
+  calendarEnabled?: boolean
+  docsEnabled?: boolean
+  sheetsEnabled?: boolean
+  driveEnabled?: boolean
+  homeEnabled?: boolean
+  gcpProjectId?: string | null
+  googleTokenId?: string | null
+}
+
+export async function updateGoogleSettings(
+  userId: string,
+  settings: GoogleSettingsUpdate
+): Promise<GoogleStatus> {
+  const res = await fetchWithDittoHeaders(
+    `${BASE_URL}/api/v4/users/${userId}/google/settings`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(settings),
+    }
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to update settings: ${res.status}`)
+  }
+  const data = await res.json()
+  return GoogleStatusSchema.parse(data)
+}
+
+export async function getGoogleAuthURL(
+  userId: string,
+  redirectUri: string
+): Promise<string> {
+  const res = await fetchWithDittoHeaders(
+    `${BASE_URL}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to get auth URL: ${res.status}`)
+  }
+  const data = await res.json()
+  return data.url
+}
+
+export async function exchangeGoogleCode(
+  userId: string,
+  code: string,
+  redirectUri: string
+): Promise<void> {
+  const res = await fetchWithDittoHeaders(
+    `${BASE_URL}/api/v4/users/${userId}/google/callback`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, redirectUri }),
+    }
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to exchange code: ${res.status}`)
+  }
+}
+
+export async function disconnectGoogleAccount(
+  userId: string,
+  accountId: string
+): Promise<void> {
+  const res = await fetchWithDittoHeaders(
+    `${BASE_URL}/api/v4/users/${userId}/google/accounts/${accountId}`,
+    { method: "DELETE" }
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to disconnect account: ${res.status}`)
+  }
+}

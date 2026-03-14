@@ -107,6 +107,21 @@ const mockUploadFile = vi.fn(async (file: File) => ({
 // Module Mocks
 // ============================================================================
 
+vi.mock("@/contexts/LiveModeContext", () => ({
+  useLiveMode: () => ({
+    isActive: () => false,
+    state: () => "idle",
+    transcripts: () => [],
+    activeToolCall: () => null,
+    amplitude: () => 0,
+    startLiveMode: vi.fn(),
+    stopLiveMode: vi.fn(),
+    sendText: vi.fn(),
+    isMuted: () => false,
+    toggleMute: vi.fn(),
+  }),
+}))
+
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     message: mockMessage[0],
@@ -621,24 +636,30 @@ describe("SendMessage", () => {
   // Camera Button Visibility
   // --------------------------------------------------------------------------
   describe("camera button", () => {
-    it("does not show camera button when no camera available", () => {
+    it("does not show camera option in dropdown when no camera available", () => {
       mockCameraHasCamera[1](false)
       renderSendMessage()
-      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
+      const mediaBtn = screen.getByLabelText("Add media")
+      fireEvent.click(mediaBtn)
+      expect(screen.queryByText("Camera")).not.toBeInTheDocument()
     })
 
-    it("shows camera button when camera is available", () => {
+    it("shows camera option in dropdown when camera is available", () => {
       mockCameraHasCamera[1](true)
       renderSendMessage()
-      expect(screen.getByLabelText("Open camera")).toBeInTheDocument()
+      const mediaBtn = screen.getByLabelText("Add media")
+      fireEvent.click(mediaBtn)
+      expect(screen.getByText("Camera")).toBeInTheDocument()
     })
 
-    it("calls onCameraOpen and tracks event when camera button is clicked", () => {
+    it("calls onCameraOpen and tracks event when camera option is clicked", () => {
       mockCameraHasCamera[1](true)
       const { onCameraOpen } = renderSendMessage()
 
-      const cameraBtn = screen.getByLabelText("Open camera")
-      fireEvent.click(cameraBtn)
+      const mediaBtn = screen.getByLabelText("Add media")
+      fireEvent.click(mediaBtn)
+      const cameraItem = screen.getByText("Camera")
+      fireEvent.click(cameraItem)
 
       expect(onCameraOpen).toHaveBeenCalled()
       expect(mockTrack).toHaveBeenCalledWith("media", {

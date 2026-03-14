@@ -62,6 +62,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useThreads } from "@/hooks/useThreads"
@@ -102,6 +103,7 @@ export default function SendMessage(props: SendMessageProps) {
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
+  const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
@@ -1121,34 +1123,6 @@ export default function SendMessage(props: SendMessageProps) {
                       </TooltipContent>
                     </Tooltip>
 
-                    {/* Camera button - only shown if camera is available */}
-                    <Show when={hasCamera()}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            disabled={isUploading()}
-                            aria-label="Open camera"
-                            class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Camera class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {isUploading() ? "Uploading files..." : "Camera"}
-                        </TooltipContent>
-                      </Tooltip>
-                    </Show>
-
                     {/* Media dropdown menu */}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -1164,6 +1138,22 @@ export default function SendMessage(props: SendMessageProps) {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start">
+                        <Show when={hasCamera()}>
+                          <DropdownMenuItem
+                            onClick={() => {
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            onPointerDown={vibrateLight}
+                            class="h-12"
+                          >
+                            <Camera class="mr-2 h-4 w-4" />
+                            <span>Camera</span>
+                          </DropdownMenuItem>
+                        </Show>
                         <DropdownMenuItem
                           onClick={handleGalleryClick}
                           onPointerDown={vibrateLight}
@@ -1224,6 +1214,30 @@ export default function SendMessage(props: SendMessageProps) {
                   </div>
 
                   <div class="flex items-center gap-1.5">
+                    {/* Live mode button */}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => liveMode.startLiveMode()}
+                          disabled={isUploading() || isWaitingForResponse()}
+                          aria-label="Live mode"
+                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          onPointerDown={vibrateLight}
+                        >
+                          <AudioLines class="h-5 w-5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isUploading()
+                          ? "Uploading files..."
+                          : isWaitingForResponse()
+                            ? "Waiting for response..."
+                            : "Live mode"}
+                      </TooltipContent>
+                    </Tooltip>
+
                     {/* Voice input button */}
                     <Tooltip>
                       <TooltipTrigger asChild>

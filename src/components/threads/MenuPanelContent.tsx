@@ -1,4 +1,11 @@
-import { Briefcase, ChevronDown, ChevronUp, UserCheck, X } from "lucide-solid"
+import {
+  Briefcase,
+  ChevronDown,
+  ChevronUp,
+  LayoutGrid,
+  UserCheck,
+  X,
+} from "lucide-solid"
 import { createSignal, Show } from "solid-js"
 import SettingsSidebarContent from "@/components/SettingsSidebarContent"
 import { useAuth } from "@/hooks/useAuth"
@@ -23,6 +30,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
 
   const toggleSettings = () => setSettingsExpanded((prev) => !prev)
 
+  const handleApps = () => {
+    track("apps", { action: "view", entry: "drawer" })
+    modal.createOpenHandler(ModalId.settings, "apps")()
+    props.onClose()
+  }
+
   const handleArtifacts = () => {
     track("artifacts", { action: "view", entry: "drawer" })
     modal.createOpenHandler(ModalId.artifacts)()
@@ -45,6 +58,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       <div class="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
         <span class="font-semibold text-sm">Menu</span>
         <div class="flex items-center gap-2">
+          <button
+            onClick={handleApps}
+            class="p-1.5 hover:bg-muted rounded-md transition-colors"
+            aria-label="Open Apps"
+            title="Apps"
+          >
+            <LayoutGrid class="h-4 w-4 text-green-400" />
+          </button>
           <button
             onClick={handleArtifacts}
             class="p-1.5 hover:bg-muted rounded-md transition-colors"

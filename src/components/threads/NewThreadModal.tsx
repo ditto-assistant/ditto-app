@@ -290,7 +290,6 @@ export function NewThreadModal() {
       ...prev,
       { type: "subject", referenceId: s.id, label: s.subjectText },
     ])
-    setSearchTerm("")
   }
 
   const getMemoryLabel = (m: Memory) => {
@@ -314,7 +313,6 @@ export function NewThreadModal() {
       ...prev,
       { type: "memory", referenceId: m.id, label },
     ])
-    setSearchTerm("")
   }
 
   const addNote = () => {

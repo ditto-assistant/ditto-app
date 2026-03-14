@@ -219,6 +219,14 @@ export const ModelList = (props: ModelListProps) => {
                         triggerHaptic(VibrationPatterns.Success)
                         modelPrefs.updatePreferences({ mainModel: item.name })
                       }}
+                      onInaccessibleSelect={() => {
+                        track("model_preferences", {
+                          action: "upgrade_prompt",
+                          context: item.name,
+                        })
+                        triggerHaptic(VibrationPatterns.Warning)
+                        redirectToGeneralTab()
+                      }}
                       onShowDetails={() => {
                         track("model_preferences", {
                           action: "view_details",
