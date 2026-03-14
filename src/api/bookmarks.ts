@@ -156,6 +156,6 @@ export async function moveBookmark(
     `/api/v4/users/${userId}/bookmarks/${bookmarkId}`
   return await fetchDittoAPIOrThrow(url, BookmarkedPairSchema, {
     method: "PATCH",
-    body: JSON.stringify({ collection_id: targetCollectionId }),
+    body: { collection_id: targetCollectionId },
   })
 }
