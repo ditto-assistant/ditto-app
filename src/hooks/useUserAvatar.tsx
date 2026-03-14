@@ -22,6 +22,7 @@ export const preloadAvatar = (photoURL: string | null | undefined) => {
   const img = new Image()
   img.crossOrigin = "anonymous"
   img.onload = () => avatarCache.set(photoURL, photoURL)
+  img.onerror = () => console.debug("Preload avatar failed:", photoURL)
   img.src = photoURL
 }
 
@@ -80,17 +81,24 @@ export function useUserAvatar(
 
             // Store in service worker cache for future requests
             if (hasServiceWorker) {
-              caches.open("images").then((cache) => {
-                // Create a response object to store in the cache
-                fetch(url, {
-                  method: "GET",
-                  headers: {
-                    "Cache-Control": "max-age=86400", // 24 hours
-                  },
+              caches
+                .open("images")
+                .then((cache) => {
+                  // Create a response object to store in the cache
+                  fetch(url, {
+                    method: "GET",
+                    headers: {
+                      "Cache-Control": "max-age=86400", // 24 hours
+                    },
+                  })
+                    .then((response) => cache.put(url, response))
+                    .catch((err) =>
+                      console.debug("Failed to cache avatar:", err)
+                    )
                 })
-                  .then((response) => cache.put(url, response))
-                  .catch((err) => console.debug("Failed to cache avatar:", err))
-              })
+                .catch((err) =>
+                  console.debug("Failed to open image cache:", err)
+                )
             }
 
             resolve(url)
@@ -101,11 +109,9 @@ export function useUserAvatar(
             reject(new Error("Failed to load avatar"))
           }
 
-          // Start loading the image
-          img.src = url
-
-          // Immediately set crossOrigin to anonymous for CORS images
+          // Set crossOrigin before src to avoid CORS issues on cached images
           img.crossOrigin = "anonymous"
+          img.src = url
         })
       } catch (error) {
         console.warn("Avatar failed to load:", error)
