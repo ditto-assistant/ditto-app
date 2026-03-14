@@ -68,6 +68,7 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
@@ -104,6 +105,7 @@ export default function SendMessage(props: SendMessageProps) {
   let blobUrlsRef: Map<File, string> = new Map()
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
+  const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => preferences.preferences?.mainModel
   const { setMediaUrl } = useMediaViewer()
@@ -711,11 +713,18 @@ export default function SendMessage(props: SendMessageProps) {
       }
     } else {
       if (e.key === "Enter") {
-        if (e.ctrlKey || e.metaKey) {
+        const wantsNewLine = enterKeyBehavior() === "newline"
+
+        if (wantsNewLine && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault()
+          handleSubmit()
+        } else if (!wantsNewLine && (e.ctrlKey || e.metaKey)) {
           e.preventDefault()
           appendToMessage("\n")
         } else if (e.shiftKey) {
           // Allow shift+enter for newlines
+        } else if (wantsNewLine) {
+          // Allow plain Enter for newlines when newline mode is enabled
         } else {
           e.preventDefault()
           handleSubmit()

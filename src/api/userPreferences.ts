@@ -1,5 +1,6 @@
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
+  EnterKeyBehavior,
   MemoryPreferences,
   PreferredModels,
   ToolPreferences,
@@ -13,6 +14,7 @@ export type UserPreferencesUpdate = {
   theme?: "light" | "dark" | "system"
   tools?: Partial<ToolPreferences>
   memory?: Partial<MemoryPreferences>
+  enterKeyBehavior?: EnterKeyBehavior
 }
 
 /**
