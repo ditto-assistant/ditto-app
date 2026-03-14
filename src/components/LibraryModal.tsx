@@ -6,6 +6,7 @@ import {
   BookmarkCheck,
   ChevronDown,
   Folder,
+  FolderInput,
   MessageCircle,
   Plus,
   RefreshCw,
@@ -31,6 +32,7 @@ import {
   useCreateCollection,
   useDeleteBookmark,
   useDeleteCollection,
+  useMoveBookmark,
 } from "@/hooks/useBookmarks"
 import { track } from "@/lib/analytics"
 
@@ -65,6 +67,9 @@ export const LibraryContent: Component = () => {
     string | null
   >(null)
   const [confirmDeleteInModal, setConfirmDeleteInModal] = createSignal(false)
+  const [movingBookmarkId, setMovingBookmarkId] = createSignal<string | null>(
+    null
+  )
 
   const queryClient = useQueryClient()
   const collectionsQuery = useCollections()
@@ -72,6 +77,7 @@ export const LibraryContent: Component = () => {
   const deleteCollection = useDeleteCollection()
   const bookmarksQuery = useBookmarks(selectedCollectionId)
   const deleteBookmark = useDeleteBookmark()
+  const moveBookmark = useMoveBookmark()
 
   const retryCollections = () =>
     queryClient.invalidateQueries({ queryKey: ["collections"] })
@@ -124,6 +130,15 @@ export const LibraryContent: Component = () => {
     await deleteBookmark.mutateAsync(bookmarkId)
     setConfirmDeleteBookmarkId(null)
     setConfirmDeleteInModal(false)
+  }
+
+  const handleMoveBookmark = async (
+    bookmark: BookmarkedPair,
+    targetCollectionId: string
+  ) => {
+    track("library", { action: "move_bookmark" })
+    setMovingBookmarkId(null)
+    await moveBookmark.mutateAsync({ bookmark, targetCollectionId })
   }
 
   const selectedCollection = () => {
@@ -601,6 +616,63 @@ export const LibraryContent: Component = () => {
                             >
                               <MessageCircle class="h-3.5 w-3.5" />
                             </Button>
+                            {/* Move to collection */}
+                            <Show
+                              when={
+                                collectionsQuery.data &&
+                                collectionsQuery.data.length > 1
+                              }
+                            >
+                              <div class="relative">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  class="h-7 w-7 p-0 hover:bg-primary/10 hover:text-primary"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setMovingBookmarkId(
+                                      movingBookmarkId() === bookmark.id
+                                        ? null
+                                        : bookmark.id
+                                    )
+                                  }}
+                                  title="Move to collection"
+                                  aria-label="Move bookmark to collection"
+                                >
+                                  <FolderInput class="h-3.5 w-3.5" />
+                                </Button>
+                                <Show when={movingBookmarkId() === bookmark.id}>
+                                  <div
+                                    class="absolute right-0 top-8 z-50 min-w-[160px] rounded-lg border border-border bg-card shadow-lg py-1"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <p class="px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                                      Move to...
+                                    </p>
+                                    <For
+                                      each={collectionsQuery.data?.filter(
+                                        (c) => c.id !== bookmark.collection_id
+                                      )}
+                                    >
+                                      {(collection) => (
+                                        <button
+                                          class="w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors flex items-center gap-2"
+                                          onClick={() =>
+                                            handleMoveBookmark(
+                                              bookmark,
+                                              collection.id
+                                            )
+                                          }
+                                        >
+                                          <Folder class="h-3.5 w-3.5 text-muted-foreground" />
+                                          {collection.title}
+                                        </button>
+                                      )}
+                                    </For>
+                                  </div>
+                                </Show>
+                              </div>
+                            </Show>
                             <Show
                               when={confirmDeleteBookmarkId() === bookmark.id}
                               fallback={
@@ -805,43 +877,97 @@ export const LibraryContent: Component = () => {
                   </div>
 
                   {/* Actions */}
-                  <div class="flex gap-2 pt-4 border-t border-border">
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        setConfirmDeleteInModal(false)
-                        setSelectedBookmark(null)
-                      }}
-                      class="flex-1"
-                    >
-                      Close
-                    </Button>
+                  <div class="flex flex-col gap-2 pt-4 border-t border-border">
+                    {/* Move to collection */}
                     <Show
-                      when={confirmDeleteInModal()}
-                      fallback={
+                      when={
+                        collectionsQuery.data &&
+                        collectionsQuery.data.filter(
+                          (c) => c.id !== bookmark().collection_id
+                        ).length > 0
+                      }
+                    >
+                      <div class="relative w-full">
+                        <Button
+                          variant="outline"
+                          class="w-full justify-start"
+                          onClick={() =>
+                            setMovingBookmarkId(
+                              movingBookmarkId() === bookmark().id
+                                ? null
+                                : bookmark().id
+                            )
+                          }
+                        >
+                          <FolderInput class="h-4 w-4 mr-2" />
+                          Move to collection
+                          <ChevronDown class="h-4 w-4 ml-auto" />
+                        </Button>
+                        <Show when={movingBookmarkId() === bookmark().id}>
+                          <div class="absolute bottom-full left-0 right-0 z-50 mb-1 rounded-lg border border-border bg-card shadow-lg py-1">
+                            <For
+                              each={collectionsQuery.data?.filter(
+                                (c) => c.id !== bookmark().collection_id
+                              )}
+                            >
+                              {(collection) => (
+                                <button
+                                  class="w-full text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors flex items-center gap-2"
+                                  onClick={() => {
+                                    handleMoveBookmark(
+                                      bookmark(),
+                                      collection.id
+                                    )
+                                    setSelectedBookmark(null)
+                                  }}
+                                >
+                                  <Folder class="h-4 w-4 text-muted-foreground" />
+                                  {collection.title}
+                                </button>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
+                    <div class="flex gap-2">
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setConfirmDeleteInModal(false)
+                          setSelectedBookmark(null)
+                        }}
+                        class="flex-1"
+                      >
+                        Close
+                      </Button>
+                      <Show
+                        when={confirmDeleteInModal()}
+                        fallback={
+                          <Button
+                            variant="destructive"
+                            onClick={() => setConfirmDeleteInModal(true)}
+                            class="flex-1"
+                          >
+                            <Trash2 class="h-4 w-4 mr-2" />
+                            Delete
+                          </Button>
+                        }
+                      >
                         <Button
                           variant="destructive"
-                          onClick={() => setConfirmDeleteInModal(true)}
+                          onClick={async () => {
+                            await handleDeleteBookmark(bookmark().id)
+                            setSelectedBookmark(null)
+                          }}
+                          disabled={deleteBookmark.isPending}
                           class="flex-1"
                         >
                           <Trash2 class="h-4 w-4 mr-2" />
-                          Delete
+                          Confirm Delete?
                         </Button>
-                      }
-                    >
-                      <Button
-                        variant="destructive"
-                        onClick={async () => {
-                          await handleDeleteBookmark(bookmark().id)
-                          setSelectedBookmark(null)
-                        }}
-                        disabled={deleteBookmark.isPending}
-                        class="flex-1"
-                      >
-                        <Trash2 class="h-4 w-4 mr-2" />
-                        Confirm Delete?
-                      </Button>
-                    </Show>
+                      </Show>
+                    </div>
                   </div>
                 </div>
               )}
