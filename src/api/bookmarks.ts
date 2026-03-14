@@ -146,18 +146,16 @@ export async function deleteBookmark(bookmarkId: string) {
 }
 
 /**
- * Move a bookmark to a different collection.
- * Implemented as delete + create since the backend has no PATCH endpoint.
+ * Move a bookmark to a different collection by updating its collection_id.
  */
 export async function moveBookmark(
-  bookmark: BookmarkedPair,
+  bookmarkId: string,
   targetCollectionId: string
 ) {
-  await deleteBookmark(bookmark.id)
-  return await createBookmark({
-    collection_id: targetCollectionId,
-    conversation_id: bookmark.conversation_id,
-    user_message: bookmark.user_message,
-    assistant_message: bookmark.assistant_message,
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/bookmarks/${bookmarkId}`
+  return await fetchDittoAPIOrThrow(url, BookmarkedPairSchema, {
+    method: "PATCH",
+    body: JSON.stringify({ collection_id: targetCollectionId }),
   })
 }

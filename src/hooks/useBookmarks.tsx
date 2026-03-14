@@ -167,7 +167,7 @@ export function useMoveBookmark() {
     }: {
       bookmark: BookmarkedPair
       targetCollectionId: string
-    }) => apiMoveBookmark(bookmark, targetCollectionId),
+    }) => apiMoveBookmark(bookmark.id, targetCollectionId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["bookmarks"] })
       toast.success("Bookmark moved")
