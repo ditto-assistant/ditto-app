@@ -8,7 +8,15 @@ import {
   Settings as SettingsIcon,
   UserCheck,
 } from "lucide-solid"
-import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
+import {
+  Component,
+  JSX,
+  lazy,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+} from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import ComposeModal from "@/components/modals/ComposeModal"
@@ -28,6 +36,7 @@ import LiveMode from "@/components/LiveMode"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
+import RegionNoticeBanner from "@/components/RegionNoticeBanner"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AuthProvider } from "@/hooks/useAuth"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -40,6 +49,7 @@ import {
   MemoryNodeViewerProvider,
 } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
+import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { SubjectLinkHandler } from "@/hooks/useSubjectViewer"
@@ -79,6 +89,7 @@ const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
+const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 
 // Full skeleton modal for Settings which renders its own Modal internally
 const SettingsSkeletonModal = () => (
@@ -230,6 +241,33 @@ const modalRegistry: ModalRegistry = {
   [ModalId.newThread]: {
     component: () => <NewThreadModal />,
   },
+}
+
+/**
+ * Region gate for authenticated routes.
+ * Checks if the user is in a blocked region and shows the appropriate UI:
+ * - Tier 1 (blocked): Shows RegionBlocked page instead of children
+ * - Tier 2 (notice): Shows RegionNoticeBanner above children
+ * - No restriction: Renders children normally
+ */
+const RegionGate: Component<{ children: JSX.Element }> = (props) => {
+  const region = useRegionStatus()
+
+  return (
+    <Show
+      when={!region.isBlocked}
+      fallback={
+        <Suspense fallback={<FullScreenSpinner />}>
+          <RegionBlocked />
+        </Suspense>
+      }
+    >
+      <Show when={region.regionNotice}>
+        {(notice) => <RegionNoticeBanner notice={notice()} />}
+      </Show>
+      {props.children}
+    </Show>
+  )
 }
 
 // Component to handle dynamic toast offset based on PWA vs web and screen size
@@ -392,9 +430,11 @@ function App() {
                                                 fallback={<AppSkeleton />}
                                               >
                                                 <AuthenticatedRoute>
-                                                  <Layout class="main-layout">
-                                                    <HomeScreen />
-                                                  </Layout>
+                                                  <RegionGate>
+                                                    <Layout class="main-layout">
+                                                      <HomeScreen />
+                                                    </Layout>
+                                                  </RegionGate>
                                                 </AuthenticatedRoute>
                                               </Suspense>
                                             )}
