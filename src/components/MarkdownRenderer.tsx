@@ -1,4 +1,4 @@
-import { marked } from "marked"
+import { marked, Marked } from "marked"
 import { createMemo, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -47,8 +47,13 @@ const sanitizeLinkTextNode = (node: Node): string => {
   return `<${tagName}>${children}</${tagName}>`
 }
 
+// Separate Marked instance for parsing link text — does NOT have a custom link
+// renderer, which prevents infinite recursion when the global marked instance's
+// link renderer calls renderLinkText → parseInline → link renderer → ...
+const linkTextParser = new Marked({ gfm: true, breaks: true })
+
 export const renderLinkText = (text: string) => {
-  const parsedText = marked.parseInline(text) as string
+  const parsedText = linkTextParser.parseInline(text) as string
   const template = document.createElement("template")
   template.innerHTML = parsedText
 
