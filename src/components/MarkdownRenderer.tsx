@@ -19,7 +19,7 @@ const unescapeHtml = (html: string) => {
   return unescapeTextarea.value
 }
 
-const allowedLinkTextTags = new Set(["EM", "STRONG"])
+const allowedLinkTextTags = new Set(["EM", "STRONG", "U"])
 const disallowedLinkTextTags = new Set(["SCRIPT", "STYLE"])
 
 const sanitizeLinkTextNode = (node: Node): string => {
