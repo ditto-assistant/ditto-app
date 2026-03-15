@@ -87,7 +87,9 @@ export default function Modal({
   } = useModal()
   // Don't destructure - access properties directly to maintain SolidJS reactivity
   const userQuery = useUser()
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let modalRef: HTMLDivElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let tabsContainerRef: HTMLDivElement | undefined
   const [isDragging, setIsDragging] = createSignal(false)
   const [dragOffset, setDragOffset] = createSignal({ x: 0, y: 0 })

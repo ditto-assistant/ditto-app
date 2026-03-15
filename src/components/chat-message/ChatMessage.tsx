@@ -72,6 +72,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // IntersectionObserver: track when assistant messages scroll into view
   // so we can lazy-load existing feedback from the server
   const [isVisible, setIsVisible] = createSignal(false)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let messageRef: HTMLDivElement | undefined
 
   onMount(() => {

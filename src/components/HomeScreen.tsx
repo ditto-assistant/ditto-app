@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, onMount, Suspense } from "solid-js"
+import { createEffect, createSignal, onMount } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import LayoutSelector from "@/components/LayoutSelector"

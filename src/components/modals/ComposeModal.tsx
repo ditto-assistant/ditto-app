@@ -26,6 +26,7 @@ export default function ComposeModal() {
     closeComposeModal,
   } = useComposeContext()
   const { isMobile, isMac } = getPlatformInfo()
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef: HTMLTextAreaElement | undefined
 
   const handleChange = (e: Event & { currentTarget: HTMLTextAreaElement }) => {

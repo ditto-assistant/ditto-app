@@ -284,33 +284,6 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
   )
 }
 
-// TopBar Logo Component
-const TopBarLogo: Component = () => {
-  return (
-    <div class="flex items-center">
-      <picture>
-        {/* Desktop: Large logo for wide screens */}
-        <source
-          media="(min-width: 1024px)"
-          srcset="/assets/logos/heyditto-icon-words-96.png"
-        />
-        {/* Tablet: Medium logo for medium screens */}
-        <source
-          media="(min-width: 640px)"
-          srcset="/assets/logos/heyditto-icon-words-64.png"
-        />
-        {/* Mobile: Compact logo for narrow screens */}
-        <img
-          src="/assets/logos/heyditto-icon-words-48.png"
-          alt="Hey Ditto"
-          class="h-8 sm:h-10 lg:h-12 w-auto"
-          loading="eager"
-        />
-      </picture>
-    </div>
-  )
-}
-
 // TopBar Button Group Component
 interface TopBarButtonGroupProps {
   children: JSX.Element

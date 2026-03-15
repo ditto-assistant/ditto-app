@@ -58,6 +58,7 @@ const ChatMessageSkeleton: Component<ChatMessageSkeletonProps> = (props) => {
             <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
               {lineWidths().map((width, i) => (
                 <div
+                  key={`${width}-${i}`}
                   class={cn("h-3 bg-muted-foreground/20 rounded-full", width)}
                   style={{ "animation-delay": `${i * 75}ms` }}
                 />

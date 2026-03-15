@@ -45,7 +45,9 @@ interface CustomScrollToBottomProps {
  * 4. Handle mobile keyboard offset for button positioning
  */
 const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let scrollContainerRef!: HTMLDivElement
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let scrollButtonRef!: HTMLButtonElement
   const prefersReducedMotion = useReducedMotion()
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)

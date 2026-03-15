@@ -1,17 +1,6 @@
 import { useNavigate } from "@solidjs/router"
 import { AlertTriangle, Bug, ExternalLink, Home } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  ErrorBoundary,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { createSignal, ErrorBoundary, For, JSX } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
