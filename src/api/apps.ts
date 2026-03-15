@@ -5,6 +5,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 export const GoogleAccountSchema = z.object({
   id: z.string(),
   email: z.string(),
+  isActive: z.boolean(),
   isPrimary: z.boolean(),
   connectedAt: z.coerce.date(),
 })
@@ -18,6 +19,7 @@ export const GoogleStatusSchema = z.object({
   driveEnabled: z.boolean(),
   homeEnabled: z.boolean(),
   gcpProjectId: z.string().nullable().optional(),
+  activeAccountId: z.string().nullable().optional(),
   accounts: z.array(GoogleAccountSchema),
 })
 

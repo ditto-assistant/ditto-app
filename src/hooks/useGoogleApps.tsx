@@ -26,6 +26,7 @@ export function useGoogleStatus() {
       driveEnabled: false,
       homeEnabled: false,
       gcpProjectId: null,
+      activeAccountId: null,
       accounts: [],
     },
     staleTime: 30_000,

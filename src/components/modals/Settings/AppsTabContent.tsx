@@ -1,4 +1,4 @@
-import { Crown, Link, Plus, Trash2, Unlink } from "lucide-solid"
+import { Check, Crown, Link, Plus, Trash2, Unlink } from "lucide-solid"
 import { Component, createMemo, For, Show } from "solid-js"
 import {
   type AppInfo,
@@ -71,30 +71,51 @@ const AppCard: Component<{
 
 const ConnectedAccountRow: Component<{
   account: GoogleAccount
+  onMakeActive: () => void
   onDisconnect: () => void
+  isUpdating: boolean
   isDisconnecting: boolean
 }> = (props) => {
   return (
-    <div class="flex items-center justify-between py-2">
+    <div class="flex items-center justify-between gap-3 py-2">
       <div class="flex items-center gap-2 min-w-0">
         <Link class="h-4 w-4 text-green-500 flex-shrink-0" />
         <span class="text-sm truncate">{props.account.email}</span>
+        <Show when={props.account.isActive}>
+          <Badge variant="default" class="text-[10px] px-1.5 py-0 gap-1">
+            <Check class="h-3 w-3" />
+            Active
+          </Badge>
+        </Show>
         <Show when={props.account.isPrimary}>
           <Badge variant="secondary" class="text-[10px] px-1.5 py-0">
             Primary
           </Badge>
         </Show>
       </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
-        onClick={props.onDisconnect}
-        disabled={props.isDisconnecting}
-        aria-label={`Disconnect ${props.account.email}`}
-      >
-        <Trash2 class="h-3.5 w-3.5" />
-      </Button>
+      <div class="flex items-center gap-1 flex-shrink-0">
+        <Show when={!props.account.isActive}>
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-7 px-2 text-xs"
+            onClick={props.onMakeActive}
+            disabled={props.isUpdating}
+          >
+            Use This Account
+          </Button>
+        </Show>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+          onClick={props.onDisconnect}
+          disabled={props.isDisconnecting}
+          aria-label={`Disconnect ${props.account.email}`}
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+        </Button>
+      </div>
     </div>
   )
 }
@@ -148,6 +169,11 @@ const AppsTabContent: Component = () => {
       },
       variant: "destructive",
     })
+  }
+
+  const handleMakeActive = (account: GoogleAccount) => {
+    track("apps", { action: "select_google_account", email: account.email })
+    updateSettings.mutate({ googleTokenId: account.id })
   }
 
   const isAppEnabled = (app: AppInfo): boolean => {
@@ -210,6 +236,11 @@ const AppsTabContent: Component = () => {
             </div>
           </CardHeader>
           <CardContent>
+            <p class="text-xs text-muted-foreground mb-3">
+              Ditto uses the active account for Google Workspace tools. Add
+              multiple accounts, then choose which one should power Gmail,
+              Calendar, Docs, Sheets, Drive, and Home actions.
+            </p>
             <Show
               when={!googleStatus.isLoading}
               fallback={
@@ -238,7 +269,9 @@ const AppsTabContent: Component = () => {
                     {(account) => (
                       <ConnectedAccountRow
                         account={account}
+                        onMakeActive={() => handleMakeActive(account)}
                         onDisconnect={() => handleDisconnect(account)}
+                        isUpdating={updateSettings.isPending}
                         isDisconnecting={disconnectAccount.isPending}
                       />
                     )}
