@@ -189,11 +189,11 @@
 }
 
 /* Live mode visualizer animations */
-@utility animate-spin-slow {
+.animate-spin-slow {
   animation: spin 3s linear infinite;
 }
 
-@utility animate-spin-slow-reverse {
+.animate-spin-slow-reverse {
   animation: spin 3s linear infinite reverse;
 }
 

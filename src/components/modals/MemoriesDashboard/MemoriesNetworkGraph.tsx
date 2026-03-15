@@ -216,6 +216,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
   const pairDetails = () => props.pairDetails || contextPairDetails()
 
   // Header state and functionality
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let searchInputRef: HTMLInputElement | undefined
   const [searchExpanded, setSearchExpanded] = createSignal(false)
 
@@ -899,7 +900,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       // Add external memory nodes (only show if similarity > 50%)
       externalMemories
         .filter((m) => (m.similarity ?? 0) > 0.5)
-        .forEach((extMem, idx) => {
+        .forEach((extMem, _idx) => {
           const nodeId = `external-memory-${extMem.id}`
           const preview =
             extMem.content.length > 25

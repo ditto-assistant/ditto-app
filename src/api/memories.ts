@@ -1,8 +1,6 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
-import { Result } from "@/types/common"
-
 // Import shared types
 import type { Memory } from "@/types/memory"
 

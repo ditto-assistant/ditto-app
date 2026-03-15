@@ -3,12 +3,12 @@ import { type Accessor, createEffect, createRoot } from "solid-js"
 import { toast } from "sonner-solid"
 import { z } from "zod"
 import {
-  type BookmarkedPair,
   createBookmark as apiCreateBookmark,
   createCollection as apiCreateCollection,
   deleteBookmark as apiDeleteBookmark,
   deleteCollection as apiDeleteCollection,
   moveBookmark as apiMoveBookmark,
+  type BookmarkedPair,
   BookmarkedPairSchema,
   PairCollectionSchema,
 } from "@/api/bookmarks"

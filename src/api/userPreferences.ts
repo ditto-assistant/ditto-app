@@ -4,7 +4,6 @@ import {
   MemoryPreferences,
   PreferredModels,
   ToolPreferences,
-  User,
   UserSchema,
 } from "./getUser"
 

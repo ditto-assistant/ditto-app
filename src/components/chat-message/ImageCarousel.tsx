@@ -1,12 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createSignal,
-  For,
-  onCleanup,
-  onMount,
-} from "solid-js"
+import { Component, createSignal, For, onCleanup, onMount } from "solid-js"
 import { ContentV2 } from "@/api/getMemories"
 import { cn } from "@/lib/utils"
 
@@ -18,6 +11,7 @@ interface ImageCarouselProps {
 
 export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
   const [currentIndex, setCurrentIndex] = createSignal(0)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
 
   // Update current index based on scroll position

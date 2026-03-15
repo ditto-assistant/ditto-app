@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 export default function LiveMode() {
   const liveMode = useLiveMode()
 
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let transcriptContainerRef: HTMLDivElement | undefined
 
   // Auto-scroll transcripts to bottom

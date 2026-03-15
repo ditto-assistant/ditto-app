@@ -2,7 +2,6 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
   createMCPKey,
-  listMCPKeys,
   MCPAPIKeyListResponseSchema,
   revokeMCPKey,
   verifyDeviceCode,

@@ -444,6 +444,7 @@ interface MessagesListProps {
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
 

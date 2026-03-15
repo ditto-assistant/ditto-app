@@ -38,7 +38,9 @@ export default function CameraModal(props: CameraModalProps) {
   const [zoomLevel, setZoomLevel] = createSignal(1)
   const [showZoomIndicator, setShowZoomIndicator] = createSignal(false)
 
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let videoRef!: HTMLVideoElement
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let canvasRef!: HTMLCanvasElement
   let streamRef: MediaStream | null = null
   let isMountedRef: boolean = true

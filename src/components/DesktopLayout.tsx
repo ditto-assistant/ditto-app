@@ -63,7 +63,9 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   // Right sidebar state
   const [sidebarWidth, setSidebarWidth] = createSignal(600)
   const [isResizing, setIsResizing] = createSignal(false)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let sidebarRef!: HTMLElement
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let resizeHandleRef!: HTMLDivElement
 
   // Left menu drawer (same overlay as mobile)

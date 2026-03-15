@@ -14,12 +14,22 @@ import {
  * @param text - The subject text to sanitize
  * @returns Sanitized subject text
  */
+function stripControlChars(text: string): string {
+  return Array.from(text)
+    .filter((char) => {
+      const code = char.charCodeAt(0)
+      return code > 0x1f && code !== 0x7f
+    })
+    .join("")
+}
+
 function sanitizeSubjectText(text: string): string {
-  return text
+  const sanitizedText = text
     .trim() // Remove leading/trailing whitespace
     .slice(0, 200) // Limit to 200 characters
     .replace(/[<>]/g, "") // Remove potential HTML/XML tags
-    .replace(/[\x00-\x1F\x7F]/g, "") // Remove control characters
+
+  return stripControlChars(sanitizedText)
 }
 
 /**
@@ -137,11 +147,9 @@ export function patchSubject({
 
   if (updates.description !== undefined) {
     // Sanitize description (allow up to 1000 chars)
-    const sanitizedDescription = updates.description
-      .trim()
-      .slice(0, 1000)
-      .replace(/[<>]/g, "")
-      .replace(/[\x00-\x1F\x7F]/g, "")
+    const sanitizedDescription = stripControlChars(
+      updates.description.trim().slice(0, 1000).replace(/[<>]/g, "")
+    )
 
     if (sanitizedDescription === "") {
       return Promise.resolve({ err: "Description cannot be empty" })

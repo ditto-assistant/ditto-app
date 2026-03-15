@@ -92,7 +92,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
   const userTier = () => userQuery.data?.planTier ?? 0
   const isAccessible = (minimumTier: number) => minimumTier <= userTier()
-  const hasLockedModels = () => sortedModels().some((model) => !isAccessible(model.minimumTier))
+  const hasLockedModels = () =>
+    sortedModels().some((model) => !isAccessible(model.minimumTier))
 
   return (
     <>
@@ -158,7 +159,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               </div>
               <Show when={hasLockedModels()}>
                 <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                  Upgrade to unlock stronger models. Spark plans can use Gemini 3.1 Flash Lite today.
+                  Upgrade to unlock stronger models. Spark plans can use Gemini
+                  3.1 Flash Lite today.
                 </div>
               </Show>
             </Show>
