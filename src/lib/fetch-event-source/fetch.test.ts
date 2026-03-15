@@ -606,7 +606,7 @@ describe("fetch-event-source/fetch", () => {
     })
 
     it("should resolve when the input signal is aborted", async () => {
-      const { response: _response, controller } = createHangingResponse()
+      const { response, controller } = createHangingResponse()
       const mockFetch = vi.fn().mockResolvedValue(response)
       const ac = new AbortController()
 
@@ -632,7 +632,7 @@ describe("fetch-event-source/fetch", () => {
       const removeSpy = vi.spyOn(document, "removeEventListener")
       const clearTimeoutSpy = vi.spyOn(window, "clearTimeout")
 
-      const { response: _response, controller } = createHangingResponse()
+      const { response, controller } = createHangingResponse()
       const mockFetch = vi.fn().mockResolvedValue(response)
       const ac = new AbortController()
 
@@ -670,7 +670,7 @@ describe("fetch-event-source/fetch", () => {
 
     it("should add visibilitychange listener by default", async () => {
       const addSpy = vi.spyOn(document, "addEventListener")
-      const { response: _response, controller } = createHangingResponse()
+      const { response, controller } = createHangingResponse()
       const mockFetch = vi.fn().mockResolvedValue(response)
       const ac = new AbortController()
 
@@ -695,7 +695,7 @@ describe("fetch-event-source/fetch", () => {
 
     it("should NOT add visibilitychange listener when openWhenHidden is true", async () => {
       const addSpy = vi.spyOn(document, "addEventListener")
-      const { response: _response, controller } = createHangingResponse()
+      const { response, controller } = createHangingResponse()
       const mockFetch = vi.fn().mockResolvedValue(response)
       const ac = new AbortController()
 
