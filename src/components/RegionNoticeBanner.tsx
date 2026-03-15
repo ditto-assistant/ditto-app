@@ -3,6 +3,7 @@ import { Component, createSignal, Show } from "solid-js"
 
 interface RegionNoticeBannerProps {
   notice: string
+  onDismiss?: () => void
 }
 
 /**
@@ -24,7 +25,10 @@ const RegionNoticeBanner: Component<RegionNoticeBannerProps> = (props) => {
         <p class="flex-1 text-foreground/80">{props.notice}</p>
         <button
           type="button"
-          onClick={() => setIsDismissed(true)}
+          onClick={() => {
+            setIsDismissed(true)
+            props.onDismiss?.()
+          }}
           class="shrink-0 p-1 rounded hover:bg-blue-500/10 text-muted-foreground hover:text-foreground transition-colors"
           aria-label="Dismiss region notice"
         >

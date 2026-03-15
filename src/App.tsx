@@ -55,6 +55,7 @@ import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { SubjectLinkHandler } from "@/hooks/useSubjectViewer"
 import { ThreadProvider } from "@/hooks/useThreads"
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
+import { track } from "@/lib/analytics"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
 import { LazyShow } from "@/lib/LazyShow"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
@@ -253,17 +254,40 @@ const modalRegistry: ModalRegistry = {
 const RegionGate: Component<{ children: JSX.Element }> = (props) => {
   const region = useRegionStatus()
 
+  // Track geoblock events once the region status resolves
+  let hasTracked = false
+  const trackRegionEvent = () => {
+    if (hasTracked || region.isLoading) return
+    hasTracked = true
+    if (region.isBlocked) {
+      track("Region Blocked", { country: region.countryCode, tier: "1" })
+    } else if (region.regionNotice) {
+      track("Region Notice", { country: region.countryCode, tier: "2" })
+    }
+  }
+
   return (
     <Show
       when={!region.isBlocked}
       fallback={
         <Suspense fallback={<FullScreenSpinner />}>
+          {trackRegionEvent()}
           <RegionBlocked />
         </Suspense>
       }
     >
+      {trackRegionEvent()}
       <Show when={region.regionNotice}>
-        {(notice) => <RegionNoticeBanner notice={notice()} />}
+        {(notice) => (
+          <RegionNoticeBanner
+            notice={notice()}
+            onDismiss={() =>
+              track("Region Notice Dismissed", {
+                country: region.countryCode,
+              })
+            }
+          />
+        )}
       </Show>
       {props.children}
     </Show>
