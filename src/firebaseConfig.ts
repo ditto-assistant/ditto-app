@@ -16,6 +16,25 @@ function getBaseURL(dittoEnv: string) {
 export const BASE_URL = getBaseURL(MODE)
 
 /**
+ * Returns the canonical app origin for OAuth redirect URIs.
+ * Google Cloud Console only allows pre-registered redirect URIs,
+ * so preview/PR deploy URLs won't work. We always redirect through
+ * the canonical origin for the current environment.
+ */
+export function getOAuthRedirectOrigin(): string {
+  switch (MODE) {
+    case "development":
+      return "http://localhost:5173"
+    case "staging":
+      return "https://ditto-app-dev.web.app"
+    case "production":
+      return "https://assistant.heyditto.ai"
+    default:
+      return "https://assistant.heyditto.ai"
+  }
+}
+
+/**
  * Legacy routes object - Only keep routes that REQUIRE full URLs.
  *
  * These are used for:
