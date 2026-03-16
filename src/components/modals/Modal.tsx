@@ -92,8 +92,8 @@ export default function Modal({
   } = useModal()
   // Don't destructure - access properties directly to maintain SolidJS reactivity
   const userQuery = useUser()
-  let modalRef: HTMLDivElement | null = null
-  let tabsContainerRef: HTMLDivElement | null = null
+  let modalRef: HTMLDivElement | undefined
+  let tabsContainerRef: HTMLDivElement | undefined
   let releaseAppRootLock: (() => void) | null = null
   const [isDragging, setIsDragging] = createSignal(false)
   const [dragOffset, setDragOffset] = createSignal({ x: 0, y: 0 })
@@ -278,6 +278,9 @@ export default function Modal({
   createEffect(() => {
     if (!modalState || !modalRef) return
 
+    const activeModalRef = modalRef
+    const activeTabsContainerRef = tabsContainerRef
+
     if (!releaseAppRootLock) {
       releaseAppRootLock = lockAppRootForModal()
     }
@@ -288,17 +291,18 @@ export default function Modal({
         : null
 
     queueMicrotask(() => {
-      if (!modalRef) return
-      const focusableElements = getFocusableElements(modalRef)
+      const focusableElements = getFocusableElements(activeModalRef)
       const fallbackFocusTarget =
-        tabsContainerRef?.querySelector<HTMLElement>("[data-state=active]") ||
+        activeTabsContainerRef?.querySelector<HTMLElement>(
+          "[data-state=active]"
+        ) ||
         focusableElements[0] ||
-        modalRef
+        activeModalRef
       fallbackFocusTarget.focus()
     })
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!modalRef || !isTopmostModalElement(modalRef)) return
+      if (!isTopmostModalElement(activeModalRef)) return
 
       if (event.key === "Escape") {
         event.preventDefault()
@@ -308,10 +312,10 @@ export default function Modal({
 
       if (event.key !== "Tab") return
 
-      const focusableElements = getFocusableElements(modalRef)
+      const focusableElements = getFocusableElements(activeModalRef)
       if (focusableElements.length === 0) {
         event.preventDefault()
-        modalRef.focus()
+        activeModalRef.focus()
         return
       }
 
@@ -443,7 +447,9 @@ export default function Modal({
         />
       </Show>
       <div
-        ref={modalRef}
+        ref={(el) => {
+          modalRef = el
+        }}
         data-modal-root="true"
         data-modal-z-index={String(zIndex)}
         class={cn(
@@ -546,7 +552,9 @@ export default function Modal({
             >
               <TabsList
                 class="h-12 w-max min-w-full bg-transparent justify-start px-2 rounded-none border-b border-border flex-nowrap"
-                ref={tabsContainerRef}
+                ref={(el) => {
+                  tabsContainerRef = el
+                }}
               >
                 <For each={tabs}>
                   {(tab) => {

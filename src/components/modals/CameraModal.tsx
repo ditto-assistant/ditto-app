@@ -50,10 +50,10 @@ export default function CameraModal(props: CameraModalProps) {
   const [zoomLevel, setZoomLevel] = createSignal(1)
   const [showZoomIndicator, setShowZoomIndicator] = createSignal(false)
 
-  let videoRef: HTMLVideoElement | null = null
-  let canvasRef: HTMLCanvasElement | null = null
-  let modalRef: HTMLDivElement | null = null
-  let closeButtonRef: HTMLButtonElement | null = null
+  let videoRef: HTMLVideoElement | undefined
+  let canvasRef: HTMLCanvasElement | undefined
+  let modalRef: HTMLDivElement | undefined
+  let closeButtonRef: HTMLButtonElement | undefined
   let releaseAppRootLock: (() => void) | null = null
   let streamRef: MediaStream | null = null
   let isMountedRef: boolean = true
@@ -188,6 +188,8 @@ export default function CameraModal(props: CameraModalProps) {
   createEffect(() => {
     if (!props.isOpen || !modalRef) return
 
+    const activeModalRef = modalRef
+
     if (!releaseAppRootLock) {
       releaseAppRootLock = lockAppRootForModal()
     }
@@ -207,7 +209,7 @@ export default function CameraModal(props: CameraModalProps) {
     })
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!modalRef || !isTopmostModalElement(modalRef)) return
+      if (!isTopmostModalElement(activeModalRef)) return
 
       if (event.key === "Escape") {
         event.preventDefault()
@@ -217,10 +219,10 @@ export default function CameraModal(props: CameraModalProps) {
 
       if (event.key !== "Tab") return
 
-      const focusableElements = getFocusableElements(modalRef)
+      const focusableElements = getFocusableElements(activeModalRef)
       if (focusableElements.length === 0) {
         event.preventDefault()
-        modalRef.focus()
+        activeModalRef.focus()
         return
       }
 
@@ -329,7 +331,9 @@ export default function CameraModal(props: CameraModalProps) {
     <Show when={props.isOpen}>
       <Portal mount={document.getElementById("modal-root")!}>
         <div
-          ref={modalRef}
+          ref={(el) => {
+            modalRef = el
+          }}
           data-modal-root="true"
           data-modal-z-index="300"
           class="fixed inset-0 z-[300] bg-black flex flex-col"
@@ -354,7 +358,9 @@ export default function CameraModal(props: CameraModalProps) {
             onTouchEnd={handleTouchEnd}
           >
             <video
-              ref={videoRef}
+              ref={(el) => {
+                videoRef = el
+              }}
               autoplay
               playsinline
               muted
@@ -395,7 +401,9 @@ export default function CameraModal(props: CameraModalProps) {
 
           <div class="absolute top-0 left-0 right-0 flex justify-end p-4 z-10">
             <button
-              ref={closeButtonRef}
+              ref={(el) => {
+                closeButtonRef = el
+              }}
               onClick={() => {
                 triggerHaptic(HapticPattern.Light)
                 handleClose()
@@ -449,7 +457,12 @@ export default function CameraModal(props: CameraModalProps) {
             </div>
           </div>
 
-          <canvas ref={canvasRef} class="hidden" />
+          <canvas
+            ref={(el) => {
+              canvasRef = el
+            }}
+            class="hidden"
+          />
         </div>
       </Portal>
     </Show>
