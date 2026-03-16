@@ -12,12 +12,37 @@ const APP_ROOT_LOCK_ATTR = "data-modal-root-lock-count"
 const PREV_ARIA_HIDDEN_ATTR = "data-modal-prev-aria-hidden"
 const PREV_INERT_ATTR = "data-modal-prev-inert"
 
+let backgroundObserver: MutationObserver | null = null
+
 function getBackgroundElements() {
   const modalRoot = document.getElementById("modal-root")
 
   return Array.from(document.body.children).filter((element) => {
     return element !== modalRoot && element.tagName !== "SCRIPT"
   })
+}
+
+function applyBackgroundIsolation() {
+  for (const element of getBackgroundElements()) {
+    const inertElement = element as HTMLElement & { inert?: boolean }
+
+    if (!element.hasAttribute(PREV_ARIA_HIDDEN_ATTR)) {
+      element.setAttribute(
+        PREV_ARIA_HIDDEN_ATTR,
+        element.getAttribute("aria-hidden") ?? "__unset__"
+      )
+    }
+
+    if (!element.hasAttribute(PREV_INERT_ATTR)) {
+      element.setAttribute(
+        PREV_INERT_ATTR,
+        inertElement.inert ? "true" : "false"
+      )
+    }
+
+    element.setAttribute("aria-hidden", "true")
+    inertElement.inert = true
+  }
 }
 
 function isFocusable(element: HTMLElement) {
@@ -58,19 +83,13 @@ export function lockAppRootForModal() {
   const currentCount = Number(body.getAttribute(APP_ROOT_LOCK_ATTR) || "0")
 
   if (currentCount === 0) {
-    for (const element of getBackgroundElements()) {
-      const inertElement = element as HTMLElement & { inert?: boolean }
-      element.setAttribute(
-        PREV_ARIA_HIDDEN_ATTR,
-        element.getAttribute("aria-hidden") ?? "__unset__"
-      )
-      element.setAttribute(
-        PREV_INERT_ATTR,
-        inertElement.inert ? "true" : "false"
-      )
-      element.setAttribute("aria-hidden", "true")
-      inertElement.inert = true
-    }
+    applyBackgroundIsolation()
+
+    backgroundObserver = new MutationObserver(() => {
+      applyBackgroundIsolation()
+    })
+
+    backgroundObserver.observe(document.body, { childList: true })
   }
 
   body.setAttribute(APP_ROOT_LOCK_ATTR, String(currentCount + 1))
@@ -83,6 +102,8 @@ export function lockAppRootForModal() {
 
     if (nextCount === 0) {
       body.removeAttribute(APP_ROOT_LOCK_ATTR)
+      backgroundObserver?.disconnect()
+      backgroundObserver = null
 
       for (const element of getBackgroundElements()) {
         const inertElement = element as HTMLElement & { inert?: boolean }
