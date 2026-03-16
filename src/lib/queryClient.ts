@@ -3,8 +3,9 @@ import { QueryClient } from "@tanstack/solid-query"
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 
 // Cache configuration
-const ONE_HOUR_MS = 1000 * 60 * 60
-const CACHE_BUSTER = "v1" // Increment to invalidate all caches on deploy
+const FIVE_MINUTES_MS = 1000 * 60 * 5
+const FIFTEEN_MINUTES_MS = 1000 * 60 * 15
+const CACHE_BUSTER = "v2" // Increment to invalidate all caches on deploy
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
@@ -154,16 +155,16 @@ const indexedDBStorage = {
 }
 
 /**
- * Configured QueryClient with 1h cache defaults for persistence
+ * Configured QueryClient with moderate cache defaults for persistence.
  *
  * gcTime must be >= maxAge (persister) to avoid garbage collection
- * discarding the cache before it expires in IndexedDB
+ * discarding the cache before it expires in IndexedDB.
  */
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: ONE_HOUR_MS,
-      gcTime: ONE_HOUR_MS,
+      staleTime: FIVE_MINUTES_MS,
+      gcTime: FIFTEEN_MINUTES_MS,
       refetchOnWindowFocus: false,
       retry: 1,
     },
@@ -185,6 +186,6 @@ export const persister = createAsyncStoragePersister({
 
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister,
-  maxAge: ONE_HOUR_MS,
+  maxAge: FIFTEEN_MINUTES_MS,
   buster: CACHE_BUSTER,
 }
