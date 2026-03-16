@@ -8,7 +8,6 @@ export const GoogleAccountSchema = z.object({
   givenName: z.string().optional().default(""),
   familyName: z.string().optional().default(""),
   nickname: z.string().optional().default(""),
-  isActive: z.boolean(),
   isPrimary: z.boolean(),
   connectedAt: z.coerce.date(),
 })
@@ -22,7 +21,6 @@ export const GoogleStatusSchema = z.object({
   driveEnabled: z.boolean(),
   homeEnabled: z.boolean(),
   gcpProjectId: z.string().nullable().optional(),
-  activeAccountId: z.string().nullable().optional(),
   accounts: z.array(GoogleAccountSchema),
 })
 
