@@ -3,7 +3,7 @@ import { createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { exchangeGoogleCode, getGoogleAuthURL } from "@/api/apps"
 import { useAuth } from "@/hooks/useAuth"
-import { BASE_URL, getOAuthRedirectOrigin } from "@/firebaseConfig"
+import { BASE_URL } from "@/firebaseConfig"
 
 /**
  * Hook for managing the Google OAuth popup flow.
@@ -24,7 +24,7 @@ export function useGoogleOAuth() {
 
     setIsConnecting(true)
     try {
-      const redirectUri = `${getOAuthRedirectOrigin()}/google/callback`
+      const redirectUri = `${window.location.origin}/google/callback`
       const authURL = await getGoogleAuthURL(uid, redirectUri)
 
       // Open popup
@@ -45,12 +45,10 @@ export function useGoogleOAuth() {
       }
 
       // Listen for the callback message
-      const oauthOrigin = getOAuthRedirectOrigin()
       const handleMessage = async (event: MessageEvent) => {
-        // Accept messages from our own origin, the canonical OAuth origin, or the backend
+        // Only accept messages from our own origin or the backend
         if (
           event.origin !== window.location.origin &&
-          event.origin !== oauthOrigin &&
           event.origin !== BASE_URL
         ) {
           return
