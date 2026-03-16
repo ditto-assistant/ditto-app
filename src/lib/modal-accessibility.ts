@@ -9,6 +9,16 @@ const FOCUSABLE_SELECTOR = [
 ].join(",")
 
 const APP_ROOT_LOCK_ATTR = "data-modal-root-lock-count"
+const PREV_ARIA_HIDDEN_ATTR = "data-modal-prev-aria-hidden"
+const PREV_INERT_ATTR = "data-modal-prev-inert"
+
+function getBackgroundElements() {
+  const modalRoot = document.getElementById("modal-root")
+
+  return Array.from(document.body.children).filter((element) => {
+    return element !== modalRoot && element.tagName !== "SCRIPT"
+  })
+}
 
 function isFocusable(element: HTMLElement) {
   const style = window.getComputedStyle(element)
@@ -43,17 +53,24 @@ export function isTopmostModalElement(element: HTMLElement) {
 }
 
 export function lockAppRootForModal() {
-  const appRoot = document.getElementById("root")
   const body = document.body
 
-  if (!appRoot) return () => {}
-
   const currentCount = Number(body.getAttribute(APP_ROOT_LOCK_ATTR) || "0")
-  const inertRoot = appRoot as HTMLElement & { inert?: boolean }
 
   if (currentCount === 0) {
-    appRoot.setAttribute("aria-hidden", "true")
-    inertRoot.inert = true
+    for (const element of getBackgroundElements()) {
+      const inertElement = element as HTMLElement & { inert?: boolean }
+      element.setAttribute(
+        PREV_ARIA_HIDDEN_ATTR,
+        element.getAttribute("aria-hidden") ?? "__unset__"
+      )
+      element.setAttribute(
+        PREV_INERT_ATTR,
+        inertElement.inert ? "true" : "false"
+      )
+      element.setAttribute("aria-hidden", "true")
+      inertElement.inert = true
+    }
   }
 
   body.setAttribute(APP_ROOT_LOCK_ATTR, String(currentCount + 1))
@@ -66,8 +83,23 @@ export function lockAppRootForModal() {
 
     if (nextCount === 0) {
       body.removeAttribute(APP_ROOT_LOCK_ATTR)
-      appRoot.removeAttribute("aria-hidden")
-      inertRoot.inert = false
+
+      for (const element of getBackgroundElements()) {
+        const inertElement = element as HTMLElement & { inert?: boolean }
+        const previousAriaHidden = element.getAttribute(PREV_ARIA_HIDDEN_ATTR)
+        const previousInert = element.getAttribute(PREV_INERT_ATTR)
+
+        if (previousAriaHidden === "__unset__") {
+          element.removeAttribute("aria-hidden")
+        } else if (previousAriaHidden !== null) {
+          element.setAttribute("aria-hidden", previousAriaHidden)
+        }
+
+        inertElement.inert = previousInert === "true"
+        element.removeAttribute(PREV_ARIA_HIDDEN_ATTR)
+        element.removeAttribute(PREV_INERT_ATTR)
+      }
+
       return
     }
 
