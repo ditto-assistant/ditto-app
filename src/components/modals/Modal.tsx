@@ -92,8 +92,9 @@ export default function Modal({
   } = useModal()
   // Don't destructure - access properties directly to maintain SolidJS reactivity
   const userQuery = useUser()
-  let modalRef: HTMLDivElement | undefined
-  let tabsContainerRef: HTMLDivElement | undefined
+  let modalRef: HTMLDivElement | null = null
+  let tabsContainerRef: HTMLDivElement | null = null
+  let releaseAppRootLock: (() => void) | null = null
   const [isDragging, setIsDragging] = createSignal(false)
   const [dragOffset, setDragOffset] = createSignal({ x: 0, y: 0 })
   const [position, setPosition] = createSignal({ x: 100, y: 100 })
@@ -277,7 +278,10 @@ export default function Modal({
   createEffect(() => {
     if (!modalState || !modalRef) return
 
-    const releaseAppRoot = lockAppRootForModal()
+    if (!releaseAppRootLock) {
+      releaseAppRootLock = lockAppRootForModal()
+    }
+
     const previouslyFocusedElement =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -333,10 +337,18 @@ export default function Modal({
 
     return () => {
       window.removeEventListener("keydown", handleKeyDown)
-      releaseAppRoot()
+      releaseAppRootLock?.()
+      releaseAppRootLock = null
       if (previouslyFocusedElement?.isConnected) {
         queueMicrotask(() => previouslyFocusedElement.focus())
       }
+    }
+  })
+
+  createEffect(() => {
+    if (!modalState && releaseAppRootLock) {
+      releaseAppRootLock()
+      releaseAppRootLock = null
     }
   })
 

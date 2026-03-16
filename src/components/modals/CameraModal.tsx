@@ -44,10 +44,11 @@ export default function CameraModal(props: CameraModalProps) {
   const [zoomLevel, setZoomLevel] = createSignal(1)
   const [showZoomIndicator, setShowZoomIndicator] = createSignal(false)
 
-  let videoRef!: HTMLVideoElement
-  let canvasRef!: HTMLCanvasElement
-  let modalRef: HTMLDivElement | undefined
-  let closeButtonRef: HTMLButtonElement | undefined
+  let videoRef: HTMLVideoElement | null = null
+  let canvasRef: HTMLCanvasElement | null = null
+  let modalRef: HTMLDivElement | null = null
+  let closeButtonRef: HTMLButtonElement | null = null
+  let releaseAppRootLock: (() => void) | null = null
   let streamRef: MediaStream | null = null
   let isMountedRef: boolean = true
   let initialPinchDistance = 0
@@ -181,14 +182,22 @@ export default function CameraModal(props: CameraModalProps) {
   createEffect(() => {
     if (!props.isOpen || !modalRef) return
 
-    const releaseAppRoot = lockAppRootForModal()
+    if (!releaseAppRootLock) {
+      releaseAppRootLock = lockAppRootForModal()
+    }
+
     const previouslyFocusedElement =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null
 
     queueMicrotask(() => {
-      closeButtonRef?.focus() || modalRef?.focus()
+      if (closeButtonRef) {
+        closeButtonRef.focus()
+        return
+      }
+
+      modalRef?.focus()
     })
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -231,10 +240,18 @@ export default function CameraModal(props: CameraModalProps) {
 
     return () => {
       window.removeEventListener("keydown", handleKeyDown)
-      releaseAppRoot()
+      releaseAppRootLock?.()
+      releaseAppRootLock = null
       if (previouslyFocusedElement?.isConnected) {
         queueMicrotask(() => previouslyFocusedElement.focus())
       }
+    }
+  })
+
+  createEffect(() => {
+    if (!props.isOpen && releaseAppRootLock) {
+      releaseAppRootLock()
+      releaseAppRootLock = null
     }
   })
 
