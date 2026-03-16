@@ -73,6 +73,9 @@ const VoiceSettingsContent: Component = () => {
 
   function stopPreview() {
     if (previewAudio) {
+      if (previewAudio.src.startsWith("blob:")) {
+        URL.revokeObjectURL(previewAudio.src)
+      }
       previewAudio.pause()
       previewAudio.src = ""
       previewAudio = null
@@ -98,14 +101,15 @@ const VoiceSettingsContent: Component = () => {
 
     try {
       const text = `${label}. ${description}.`
-      const res = await requestVoicePreview(voiceName, text, abort.signal)
-      const data = (await res.json()) as { url?: string }
-      const url = data.url
-      if (!url) throw new Error("Invalid response: missing url")
+      const { audioUrl } = await requestVoicePreview(
+        voiceName,
+        text,
+        abort.signal
+      )
 
       if (abort.signal.aborted) return
 
-      const audio = new Audio(url)
+      const audio = new Audio(audioUrl)
       previewAudio = audio
       setPreviewingVoice(voiceName)
       setPreviewLoading(null)

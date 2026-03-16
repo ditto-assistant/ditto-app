@@ -62,11 +62,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
@@ -99,9 +101,12 @@ export default function SendMessage(props: SendMessageProps) {
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
+  const liveMode = useLiveMode()
   const preferences = useModelPreferences()
+  const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => preferences.preferences?.mainModel
   const { setMediaUrl } = useMediaViewer()
@@ -709,11 +714,18 @@ export default function SendMessage(props: SendMessageProps) {
       }
     } else {
       if (e.key === "Enter") {
-        if (e.ctrlKey || e.metaKey) {
+        const wantsNewLine = enterKeyBehavior() === "newline"
+
+        if (wantsNewLine && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault()
+          handleSubmit()
+        } else if (!wantsNewLine && (e.ctrlKey || e.metaKey)) {
           e.preventDefault()
           appendToMessage("\n")
         } else if (e.shiftKey) {
           // Allow shift+enter for newlines
+        } else if (wantsNewLine) {
+          // Allow plain Enter for newlines when newline mode is enabled
         } else {
           e.preventDefault()
           handleSubmit()
@@ -1112,34 +1124,6 @@ export default function SendMessage(props: SendMessageProps) {
                       </TooltipContent>
                     </Tooltip>
 
-                    {/* Camera button - only shown if camera is available */}
-                    <Show when={hasCamera()}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            disabled={isUploading()}
-                            aria-label="Open camera"
-                            class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Camera class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {isUploading() ? "Uploading files..." : "Camera"}
-                        </TooltipContent>
-                      </Tooltip>
-                    </Show>
-
                     {/* Media dropdown menu */}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -1155,6 +1139,22 @@ export default function SendMessage(props: SendMessageProps) {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start">
+                        <Show when={hasCamera()}>
+                          <DropdownMenuItem
+                            onClick={() => {
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            onPointerDown={vibrateLight}
+                            class="h-12"
+                          >
+                            <Camera class="mr-2 h-4 w-4" />
+                            <span>Camera</span>
+                          </DropdownMenuItem>
+                        </Show>
                         <DropdownMenuItem
                           onClick={handleGalleryClick}
                           onPointerDown={vibrateLight}
@@ -1215,6 +1215,30 @@ export default function SendMessage(props: SendMessageProps) {
                   </div>
 
                   <div class="flex items-center gap-1.5">
+                    {/* Live mode button */}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => liveMode.startLiveMode()}
+                          disabled={isUploading() || isWaitingForResponse()}
+                          aria-label="Live mode"
+                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          onPointerDown={vibrateLight}
+                        >
+                          <AudioLines class="h-5 w-5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isUploading()
+                          ? "Uploading files..."
+                          : isWaitingForResponse()
+                            ? "Waiting for response..."
+                            : "Live mode"}
+                      </TooltipContent>
+                    </Tooltip>
+
                     {/* Voice input button */}
                     <Tooltip>
                       <TooltipTrigger asChild>

@@ -42,6 +42,7 @@ function makeUserResponse() {
       memory: {
         shortTermMemoryCount: 10,
       },
+      enterKeyBehavior: "send" as const,
     },
   }
 }
@@ -167,6 +168,7 @@ describe("updateUserPreferences", () => {
       preferredModels: { mainModel: "gpt-4o" },
       tools: { googleSearch: false },
       memory: { shortTermMemoryCount: 5 },
+      enterKeyBehavior: "newline",
     }
 
     await updateUserPreferences(prefs)
@@ -232,5 +234,14 @@ describe("updateUserPreferences", () => {
       const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
       expect(options.body).toEqual({ theme })
     }
+  })
+
+  it("sends enterKeyBehavior in body", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+
+    await updateUserPreferences({ enterKeyBehavior: "newline" })
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual({ enterKeyBehavior: "newline" })
   })
 })

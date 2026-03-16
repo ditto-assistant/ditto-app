@@ -179,6 +179,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const [isPlaying, setIsPlaying] = createSignal(false)
     const [currentTime, setCurrentTime] = createSignal(0)
     const [duration, setDuration] = createSignal(0)
+    // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
     let audioRef!: HTMLAudioElement
 
     createEffect(() => {

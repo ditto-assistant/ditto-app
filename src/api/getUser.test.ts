@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { z } from "zod"
 
 // ============================================================================
 // Mock Setup
@@ -50,6 +49,7 @@ function validUserData(overrides: Record<string, unknown> = {}) {
         shortTermMemoryCount: 10,
         longTermMemoryChain: [5, 10, 20],
       },
+      enterKeyBehavior: "send",
     },
     ...overrides,
   }
@@ -195,6 +195,36 @@ describe("UserSchema", () => {
     it("should reject invalid theme", () => {
       const data = validUserData()
       ;(data.preferences as Record<string, unknown>).theme = "midnight"
+      expect(() => UserSchema.parse(data)).toThrow()
+    })
+  })
+
+  describe("preferences.enterKeyBehavior", () => {
+    it("should accept 'send'", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).enterKeyBehavior = "send"
+      const result = UserSchema.parse(data)
+      expect(result.preferences.enterKeyBehavior).toBe("send")
+    })
+
+    it("should accept 'newline'", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).enterKeyBehavior =
+        "newline"
+      const result = UserSchema.parse(data)
+      expect(result.preferences.enterKeyBehavior).toBe("newline")
+    })
+
+    it("should allow enterKeyBehavior to be omitted", () => {
+      const data = validUserData()
+      delete (data.preferences as Record<string, unknown>).enterKeyBehavior
+      const result = UserSchema.parse(data)
+      expect(result.preferences.enterKeyBehavior).toBeUndefined()
+    })
+
+    it("should reject invalid enterKeyBehavior", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).enterKeyBehavior = "tab"
       expect(() => UserSchema.parse(data)).toThrow()
     })
   })

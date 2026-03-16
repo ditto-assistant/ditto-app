@@ -1,4 +1,4 @@
-import { marked } from "marked"
+import { marked, Marked } from "marked"
 import { createMemo, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -17,6 +17,55 @@ const unescapeTextarea = document.createElement("textarea")
 const unescapeHtml = (html: string) => {
   unescapeTextarea.innerHTML = html
   return unescapeTextarea.value
+}
+
+const allowedLinkTextTags = new Set(["EM", "STRONG", "U"])
+const disallowedLinkTextTags = new Set(["SCRIPT", "STYLE"])
+
+const sanitizeLinkTextNode = (node: Node): string => {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return escapeHtml(node.textContent ?? "")
+  }
+
+  if (!(node instanceof HTMLElement)) {
+    return ""
+  }
+
+  if (disallowedLinkTextTags.has(node.tagName)) {
+    return ""
+  }
+
+  const children = Array.from(node.childNodes)
+    .map((child) => sanitizeLinkTextNode(child))
+    .join("")
+
+  if (!allowedLinkTextTags.has(node.tagName)) {
+    return children
+  }
+
+  const tagName = node.tagName.toLowerCase()
+  return `<${tagName}>${children}</${tagName}>`
+}
+
+// Separate Marked instance for parsing link text — does NOT have a custom link
+// renderer, which prevents infinite recursion when the global marked instance's
+// link renderer calls renderLinkText → parseInline → link renderer → ...
+const linkTextParser = new Marked({ gfm: true, breaks: true })
+
+export const renderLinkText = (text: string) => {
+  const parsedText = linkTextParser.parseInline(text) as string
+  const template = document.createElement("template")
+  template.innerHTML = parsedText
+
+  return Array.from(template.content.childNodes)
+    .map((node) => sanitizeLinkTextNode(node))
+    .join("")
+}
+
+export const getAccessibleLinkText = (text: string) => {
+  const template = document.createElement("template")
+  template.innerHTML = renderLinkText(text)
+  return (template.content.textContent ?? "").replace(/\s+/g, " ").trim()
 }
 
 // Configure marked with custom renderer using marked.use() (v5+ API)
@@ -55,24 +104,26 @@ marked.use({
       // Handle ditto://subject/ links specially
       if (href && href.startsWith("ditto://subject/")) {
         const subjectID = href.replace("ditto://subject/", "")
-        const escapedText = escapeHtml(text)
+        const renderedText = renderLinkText(text)
+        const accessibleText = escapeHtml(getAccessibleLinkText(text))
         const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
         // Render as a styled button with network icon
-        return `<button type="button" class="subject-link-button" data-subjectid="${escapeHtml(subjectID)}"${escapedTitle} aria-label="View subject: ${escapedText}"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="subject-link-icon"><circle cx="12" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><circle cx="5" cy="19" r="3"/><line x1="12" y1="8" x2="19" y2="16"/><line x1="12" y1="8" x2="5" y2="16"/></svg>${escapedText}</button>`
+        return `<button type="button" class="subject-link-button" data-subjectid="${escapeHtml(subjectID)}"${escapedTitle} aria-label="View subject: ${accessibleText}"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="subject-link-icon"><circle cx="12" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><circle cx="5" cy="19" r="3"/><line x1="12" y1="8" x2="19" y2="16"/><line x1="12" y1="8" x2="5" y2="16"/></svg>${renderedText}</button>`
       }
       // Handle ditto://memory/ links specially
       if (href && href.startsWith("ditto://memory/")) {
         const pairID = href.replace("ditto://memory/", "")
-        const escapedText = escapeHtml(text)
+        const renderedText = renderLinkText(text)
+        const accessibleText = escapeHtml(getAccessibleLinkText(text))
         const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
         // Render as a styled button
-        return `<button type="button" class="memory-link-button" data-pairid="${escapeHtml(pairID)}"${escapedTitle} aria-label="View memory: ${escapedText}"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="memory-link-icon"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>${escapedText}</button>`
+        return `<button type="button" class="memory-link-button" data-pairid="${escapeHtml(pairID)}"${escapedTitle} aria-label="View memory: ${accessibleText}"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="memory-link-icon"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>${renderedText}</button>`
       }
       // Regular links - open in new tab
       const escapedHref = href ? escapeHtml(href) : ""
-      const escapedText = escapeHtml(text)
+      const renderedText = renderLinkText(text)
       const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
-      return `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer"${escapedTitle}>${escapedText}</a>`
+      return `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer"${escapedTitle}>${renderedText}</a>`
     },
     image({
       href,

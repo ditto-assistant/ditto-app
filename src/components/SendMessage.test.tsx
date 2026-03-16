@@ -21,6 +21,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { EnterKeyBehavior } from "@/api/getUser"
 
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
@@ -69,7 +70,11 @@ const mockAuthUser = createSignal<{ uid: string } | null>({
 const mockIsAuthLoading = createSignal(false)
 
 const mockUserRefetch = vi.fn()
-const mockUserData = { balance: 1000, planTier: 1 }
+const mockUserData = {
+  balance: 1000,
+  planTier: 1,
+  preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
+}
 
 const mockCameraHasCamera = createSignal(false)
 
@@ -101,6 +106,21 @@ const mockUploadFile = vi.fn(async (file: File) => ({
 // ============================================================================
 // Module Mocks
 // ============================================================================
+
+vi.mock("@/contexts/LiveModeContext", () => ({
+  useLiveMode: () => ({
+    isActive: () => false,
+    state: () => "idle",
+    transcripts: () => [],
+    activeToolCall: () => null,
+    amplitude: () => 0,
+    startLiveMode: vi.fn(),
+    stopLiveMode: vi.fn(),
+    sendText: vi.fn(),
+    isMuted: () => false,
+    toggleMute: vi.fn(),
+  }),
+}))
 
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
@@ -154,6 +174,14 @@ vi.mock("@/hooks/useUser", () => ({
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
     preferences: { mainModel: "claude-sonnet-4-20250514" },
+  }),
+}))
+
+vi.mock("@/hooks/useEnterKeyBehavior", () => ({
+  useEnterKeyBehavior: () => ({
+    enterKeyBehavior: () => mockUserData.preferences.enterKeyBehavior,
+    setEnterKeyBehavior: vi.fn(),
+    isPending: false,
   }),
 }))
 
@@ -508,7 +536,11 @@ beforeEach(() => {
   }))
 
   // Reset user data
-  Object.assign(mockUserData, { balance: 1000, planTier: 1 })
+  Object.assign(mockUserData, {
+    balance: 1000,
+    planTier: 1,
+    preferences: { enterKeyBehavior: "send" },
+  })
 })
 
 afterEach(() => {
@@ -604,24 +636,30 @@ describe("SendMessage", () => {
   // Camera Button Visibility
   // --------------------------------------------------------------------------
   describe("camera button", () => {
-    it("does not show camera button when no camera available", () => {
+    it("does not show camera option in dropdown when no camera available", () => {
       mockCameraHasCamera[1](false)
       renderSendMessage()
-      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
+      const mediaBtn = screen.getByLabelText("Add media")
+      fireEvent.click(mediaBtn)
+      expect(screen.queryByText("Camera")).not.toBeInTheDocument()
     })
 
-    it("shows camera button when camera is available", () => {
+    it("shows camera option in dropdown when camera is available", () => {
       mockCameraHasCamera[1](true)
       renderSendMessage()
-      expect(screen.getByLabelText("Open camera")).toBeInTheDocument()
+      const mediaBtn = screen.getByLabelText("Add media")
+      fireEvent.click(mediaBtn)
+      expect(screen.getByText("Camera")).toBeInTheDocument()
     })
 
-    it("calls onCameraOpen and tracks event when camera button is clicked", () => {
+    it("calls onCameraOpen and tracks event when camera option is clicked", () => {
       mockCameraHasCamera[1](true)
       const { onCameraOpen } = renderSendMessage()
 
-      const cameraBtn = screen.getByLabelText("Open camera")
-      fireEvent.click(cameraBtn)
+      const mediaBtn = screen.getByLabelText("Add media")
+      fireEvent.click(mediaBtn)
+      const cameraItem = screen.getByText("Camera")
+      fireEvent.click(cameraItem)
 
       expect(onCameraOpen).toHaveBeenCalled()
       expect(mockTrack).toHaveBeenCalledWith("media", {
@@ -1140,6 +1178,46 @@ describe("SendMessage", () => {
 
       // Should not submit or append — browser handles Shift+Enter natively
       expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("adds a newline on Enter when newline mode is enabled", () => {
+      mockMessage[1]("Hello")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("submits on Ctrl+Enter when newline mode is enabled", async () => {
+      mockMessage[1]("Hello!")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("submits on Meta+Enter when newline mode is enabled", async () => {
+      mockMessage[1]("Hello!")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
       expect(mockAppendToMessage).not.toHaveBeenCalled()
     })
   })

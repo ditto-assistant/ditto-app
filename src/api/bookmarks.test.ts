@@ -543,7 +543,7 @@ describe("Bookmarks API Functions", () => {
       await getCollections()
 
       expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
-      const [urlBuilder, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+      const [urlBuilder, _schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
       expect(urlBuilder("u1")).toBe("/api/v4/users/u1/collections")
       // Should not pass options (defaults to GET)
       expect(mockFetchDittoAPIOrThrow.mock.calls[0]).toHaveLength(2)

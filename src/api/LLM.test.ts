@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { z } from "zod"
 import { ErrorPaymentRequired } from "@/types/errors"
 import type { PromptV2Content, ToolCallInfo } from "./LLM"
 

@@ -88,7 +88,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
           </CardHeader>
           <CardContent class="space-y-6">
             <For each={Object.entries(props.results.dimension_scores)}>
-              {([dimensionId, dimension]) => (
+              {([_dimensionId, dimension]) => (
                 <div class="space-y-2">
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-3">

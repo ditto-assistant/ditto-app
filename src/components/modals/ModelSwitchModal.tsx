@@ -8,8 +8,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { getPlatformInfo } from "@/lib/platform"
@@ -31,16 +33,19 @@ interface ModelSwitchModalProps {
 export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { promptModels, isLoadingPromptModels } = useAllServices()
   const modelPrefs = useModelPreferences()
+  const userQuery = useUser()
+  const { createOpenHandler } = useModal()
   const { isMobile } = getPlatformInfo()
+  const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
 
   // Track which model's detail sheet is open (for long press)
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
 
   // Models grouped by provider, sorted by intelligence within each group
   const PROVIDER_ORDER: string[] = [
+    "google",
     "openai",
     "anthropic",
-    "google",
     "xai",
     "mistral",
     "meta",
@@ -84,6 +89,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     modelPrefs.updatePreferences({ mainModel: modelName })
     props.onClose()
   }
+
+  const userTier = () => userQuery.data?.planTier ?? 0
+  const isAccessible = (minimumTier: number) => minimumTier <= userTier()
+  const hasLockedModels = () =>
+    sortedModels().some((model) => !isAccessible(model.minimumTier))
 
   return (
     <>
@@ -132,12 +142,27 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         modelPrefs.isPending &&
                         modelPrefs.pendingModel === model.name
                       }
-                      onSelect={() => handleSelectModel(model.name)}
+                      isAccessible={isAccessible(model.minimumTier)}
+                      onSelect={() => {
+                        if (isAccessible(model.minimumTier)) {
+                          handleSelectModel(model.name)
+                          return
+                        }
+                        triggerHaptic(VibrationPatterns.Warning)
+                        props.onClose()
+                        openSettingsGeneral()
+                      }}
                       onLongPress={() => setDetailModel(model)}
                     />
                   )}
                 </For>
               </div>
+              <Show when={hasLockedModels()}>
+                <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+                  Upgrade to unlock stronger models. Spark plans can use Gemini
+                  3.1 Flash Lite today.
+                </div>
+              </Show>
             </Show>
           </div>
         </DialogContent>
@@ -157,6 +182,7 @@ interface ModelItemProps {
   model: LLMModel
   isSelected: boolean
   isPending: boolean
+  isAccessible: boolean
   onSelect: () => void
   onLongPress: () => void
 }
@@ -218,6 +244,7 @@ function ModelItem(props: ModelItemProps) {
       class={cn(
         "w-full flex items-center gap-3 px-4 py-3 text-left transition-colors select-none",
         "focus:outline-none",
+        !props.isAccessible && "opacity-55",
         props.isSelected
           ? "bg-accent" // Selected: strong highlight, matches checkmark
           : "hover:bg-accent/30" // Not selected: subtle hover only
@@ -239,6 +266,11 @@ function ModelItem(props: ModelItemProps) {
       </div>
       <div class="flex-1 min-w-0">
         <div class="font-medium truncate">{props.model.displayName}</div>
+        <Show when={!props.isAccessible}>
+          <div class="mt-0.5 text-[11px] text-muted-foreground">
+            Upgrade required
+          </div>
+        </Show>
 
         {/* Stats Row - speed, intelligence, image count */}
         <div class="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">

@@ -77,8 +77,11 @@ function MediaViewer(props: MediaViewerProps) {
   // This stays fixed as we zoom, making the zoom feel anchored to what you're looking at
   let pinchImagePoint = { x: 0, y: 0 }
 
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let imageRef!: HTMLImageElement
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let audioRef!: HTMLAudioElement
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
 
   // Audio event handlers

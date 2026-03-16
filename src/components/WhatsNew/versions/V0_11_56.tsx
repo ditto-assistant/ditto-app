@@ -1,14 +1,4 @@
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { For } from "solid-js"
 import { Section, VersionSection } from "./VersionTemplate"
 
 // Define sections for version 0.11.56

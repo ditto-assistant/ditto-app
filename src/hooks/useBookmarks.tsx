@@ -7,6 +7,8 @@ import {
   createCollection as apiCreateCollection,
   deleteBookmark as apiDeleteBookmark,
   deleteCollection as apiDeleteCollection,
+  moveBookmark as apiMoveBookmark,
+  type BookmarkedPair,
   BookmarkedPairSchema,
   PairCollectionSchema,
 } from "@/api/bookmarks"
@@ -148,6 +150,31 @@ export function useDeleteBookmark() {
     onError: (error) => {
       console.error("Failed to delete bookmark:", error)
       toast.error("Failed to remove bookmark")
+    },
+  }))
+}
+
+/**
+ * Move a bookmark to a different collection
+ */
+export function useMoveBookmark() {
+  const queryClient = useQueryClient()
+
+  return createMutation(() => ({
+    mutationFn: ({
+      bookmark,
+      targetCollectionId,
+    }: {
+      bookmark: BookmarkedPair
+      targetCollectionId: string
+    }) => apiMoveBookmark(bookmark.id, targetCollectionId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["bookmarks"] })
+      toast.success("Bookmark moved")
+    },
+    onError: (error) => {
+      console.error("Failed to move bookmark:", error)
+      toast.error("Failed to move bookmark")
     },
   }))
 }

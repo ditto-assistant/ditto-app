@@ -2,6 +2,7 @@ import {
   type Component,
   createEffect,
   createMemo,
+  createResource,
   createSignal,
   For,
   type JSX,
@@ -15,6 +16,10 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
+import {
+  generateStarterPrompts,
+  type StarterPrompt,
+} from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
@@ -165,6 +170,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             <ConversationSkeleton />
           </Match>
 
+          <Match when={!hasContent() && activeThreadId()}>
+            <ThreadEmptyState />
+          </Match>
+
           <Match when={!hasContent()}>
             <OnboardingEmptyState />
           </Match>
@@ -280,6 +289,104 @@ const OnboardingEmptyState: Component = () => {
 }
 
 // ----------------------------------------------------------------------------
+// ThreadEmptyState - Shown when a new thread has no messages yet.
+// Fetches dynamic starter prompts from the backend based on thread context.
+// Unlike OnboardingEmptyState, this acknowledges the user's existing memories.
+// ----------------------------------------------------------------------------
+
+const ThreadEmptyState: Component = () => {
+  const compose = useComposeContext()
+  const { activeThreadId, sessions } = useThreads()
+  const { user } = useAuth()
+
+  const activeSession = createMemo(() => {
+    const threadId = activeThreadId()
+    if (!threadId) return null
+    return sessions().find((s) => s.id === threadId) ?? null
+  })
+
+  const threadTitle = createMemo(() => activeSession()?.title || "New Thread")
+
+  // Fetch dynamic starter prompts from the backend
+  const [dynamicPrompts] = createResource(
+    () => {
+      const uid = user()?.uid
+      const sessionId = activeThreadId()
+      if (!uid || !sessionId) return null
+      return { uid, sessionId }
+    },
+    async (params) => {
+      if (!params) return null
+      try {
+        return await generateStarterPrompts(params.uid, params.sessionId)
+      } catch (err) {
+        console.warn("Failed to generate starter prompts:", err)
+        return null
+      }
+    }
+  )
+
+  const handleStarterClick = (label: string, prompt: string) => {
+    if (compose.isWaitingForResponse()) return
+    track("thread_starter_click", { label })
+    compose.setMessage(prompt)
+    compose.handleSubmit()
+  }
+
+  return (
+    <div class="empty-chat-message flex-1">
+      <div class="onboarding-welcome">
+        <div class="onboarding-avatar" aria-hidden="true">
+          <img
+            src="/icons/round/ditto-avatar-192x192.png"
+            alt=""
+            width={64}
+            height={64}
+          />
+        </div>
+        <h2 class="onboarding-title">{threadTitle()}</h2>
+        <p class="onboarding-subtitle">
+          All your memories from every thread are available here. Let's dive in!
+        </p>
+        <Switch>
+          <Match when={dynamicPrompts.loading}>
+            <div class="onboarding-starters" role="list">
+              <div class="onboarding-starter-btn skeleton-pulse" />
+              <div class="onboarding-starter-btn skeleton-pulse" />
+              <div class="onboarding-starter-btn skeleton-pulse" />
+            </div>
+          </Match>
+          <Match
+            when={
+              !dynamicPrompts.loading &&
+              dynamicPrompts() &&
+              (dynamicPrompts() as StarterPrompt[]).length > 0
+            }
+          >
+            <p class="onboarding-cta">Pick up where you left off:</p>
+            <div class="onboarding-starters" role="list">
+              <For each={dynamicPrompts() as StarterPrompt[]}>
+                {(item) => (
+                  <button
+                    class="onboarding-starter-btn"
+                    role="listitem"
+                    onClick={() => handleStarterClick(item.label, item.prompt)}
+                    type="button"
+                  >
+                    {item.label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Match>
+          <Match when={!dynamicPrompts.loading}>{null}</Match>
+        </Switch>
+      </div>
+    </div>
+  )
+}
+
+// ----------------------------------------------------------------------------
 // LoadMoreButton - Pagination button at top of message list
 // ----------------------------------------------------------------------------
 
@@ -337,6 +444,7 @@ interface MessagesListProps {
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
 

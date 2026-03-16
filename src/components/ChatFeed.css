@@ -246,3 +246,23 @@
 .onboarding-starter-btn:active {
   transform: translateY(0);
 }
+
+/* Skeleton pulse for loading starter prompts */
+.onboarding-starter-btn.skeleton-pulse {
+  height: 44px;
+  cursor: default;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--muted) 50%, var(--card));
+  border-color: transparent;
+  animation: skeletonPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes skeletonPulse {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}

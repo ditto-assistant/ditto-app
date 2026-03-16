@@ -12,6 +12,7 @@ import {
   Crown,
   ExternalLink,
   KeyRound,
+  LayoutGrid,
   Link,
   LogOut,
   MemoryStick,
@@ -26,6 +27,7 @@ import {
 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
 import { useTheme } from "@/components/theme-provider"
@@ -252,6 +254,38 @@ const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
           </div>
         </button>
 
+        {/* Connected Apps */}
+        <button
+          class="w-full p-4 border-b border-border hover:bg-muted/50 transition-colors text-left"
+          onClick={() => {
+            props.onModalOpen?.()
+            track("apps", { action: "view", entry: "sidebar" })
+            openSettingsModal("apps")
+          }}
+        >
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="h-8 w-8 rounded-full bg-green-500/10 flex items-center justify-center">
+                <LayoutGrid class="h-4 w-4 text-green-500" />
+              </div>
+              <div class="text-sm font-medium">Apps</div>
+            </div>
+            <Show
+              when={isSubscribed()}
+              fallback={
+                <Badge class="bg-primary text-primary-foreground text-xs">
+                  <Sparkles class="h-3 w-3 mr-1" />
+                  Pro
+                </Badge>
+              }
+            >
+              <Badge variant="outline" class="text-xs">
+                Manage
+              </Badge>
+            </Show>
+          </div>
+        </button>
+
         {/* Linked Accounts Section - Collapsible */}
         <div class="border-b border-border">
           <button
@@ -463,6 +497,8 @@ const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
                   </For>
                 </div>
               </div>
+
+              <EnterKeyBehaviorSelector />
             </div>
           </Show>
         </div>
