@@ -1,5 +1,12 @@
-import { Crown, Link, Plus, Trash2, Unlink } from "lucide-solid"
-import { Component, createMemo, For, Show } from "solid-js"
+import { Check, Crown, Link, Plus, Trash2, Unlink } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import {
   type AppInfo,
   GOOGLE_APP_ICONS,
@@ -8,12 +15,14 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDisconnectGoogleAccount,
   useGoogleStatus,
+  useUpdateGoogleAccount,
   useUpdateGoogleSettings,
 } from "@/hooks/useGoogleApps"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
@@ -71,30 +80,98 @@ const AppCard: Component<{
 
 const ConnectedAccountRow: Component<{
   account: GoogleAccount
+  onMakeActive: () => void
+  onSaveNickname: (nickname: string) => void
   onDisconnect: () => void
+  isUpdating: boolean
+  isSavingNickname: boolean
   isDisconnecting: boolean
 }> = (props) => {
+  const [nickname, setNickname] = createSignal(props.account.nickname)
+
+  createEffect(() => {
+    setNickname(props.account.nickname)
+  })
+
+  const displayName = createMemo(() => {
+    const fullName = [props.account.givenName, props.account.familyName]
+      .filter(Boolean)
+      .join(" ")
+      .trim()
+    return props.account.nickname || fullName || props.account.email
+  })
+
+  const nicknameDirty = createMemo(
+    () => nickname().trim() !== (props.account.nickname || "")
+  )
+
   return (
-    <div class="flex items-center justify-between py-2">
-      <div class="flex items-center gap-2 min-w-0">
+    <div class="flex items-start justify-between gap-3 py-3">
+      <div class="flex items-start gap-2 min-w-0 flex-1">
         <Link class="h-4 w-4 text-green-500 flex-shrink-0" />
-        <span class="text-sm truncate">{props.account.email}</span>
-        <Show when={props.account.isPrimary}>
-          <Badge variant="secondary" class="text-[10px] px-1.5 py-0">
-            Primary
-          </Badge>
-        </Show>
+        <div class="min-w-0 flex-1 space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-sm font-medium truncate max-w-full">
+              {displayName()}
+            </span>
+            <Show when={props.account.isActive}>
+              <Badge variant="default" class="text-[10px] px-1.5 py-0 gap-1">
+                <Check class="h-3 w-3" />
+                Active
+              </Badge>
+            </Show>
+            <Show when={props.account.isPrimary}>
+              <Badge variant="secondary" class="text-[10px] px-1.5 py-0">
+                Primary
+              </Badge>
+            </Show>
+          </div>
+          <p class="text-xs text-muted-foreground truncate">
+            {props.account.email}
+          </p>
+          <div class="flex flex-col sm:flex-row gap-2 sm:items-center">
+            <Input
+              value={nickname()}
+              onInput={(event) => setNickname(event.currentTarget.value)}
+              placeholder="Nickname (e.g. Work or Personal)"
+              aria-label={`Nickname for ${props.account.email}`}
+              class="h-8 text-xs"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-8 px-2 text-xs"
+              onClick={() => props.onSaveNickname(nickname().trim())}
+              disabled={!nicknameDirty() || props.isSavingNickname}
+            >
+              Save Nickname
+            </Button>
+          </div>
+        </div>
       </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
-        onClick={props.onDisconnect}
-        disabled={props.isDisconnecting}
-        aria-label={`Disconnect ${props.account.email}`}
-      >
-        <Trash2 class="h-3.5 w-3.5" />
-      </Button>
+      <div class="flex items-center gap-1 flex-shrink-0 pt-0.5">
+        <Show when={!props.account.isActive}>
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-7 px-2 text-xs"
+            onClick={props.onMakeActive}
+            disabled={props.isUpdating}
+          >
+            Use This Account
+          </Button>
+        </Show>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+          onClick={props.onDisconnect}
+          disabled={props.isDisconnecting}
+          aria-label={`Disconnect ${props.account.email}`}
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+        </Button>
+      </div>
     </div>
   )
 }
@@ -103,6 +180,7 @@ const AppsTabContent: Component = () => {
   const userQuery = useUser()
   const googleStatus = useGoogleStatus()
   const updateSettings = useUpdateGoogleSettings()
+  const updateAccount = useUpdateGoogleAccount()
   const disconnectAccount = useDisconnectGoogleAccount()
   const { connect, isConnecting } = useGoogleOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -147,6 +225,19 @@ const AppsTabContent: Component = () => {
         disconnectAccount.mutate(account.id)
       },
       variant: "destructive",
+    })
+  }
+
+  const handleMakeActive = (account: GoogleAccount) => {
+    track("apps", { action: "select_google_account", email: account.email })
+    updateSettings.mutate({ googleTokenId: account.id })
+  }
+
+  const handleSaveNickname = (account: GoogleAccount, nickname: string) => {
+    track("apps", { action: "nickname_google_account", email: account.email })
+    updateAccount.mutate({
+      accountId: account.id,
+      update: { nickname: nickname || null },
     })
   }
 
@@ -210,6 +301,13 @@ const AppsTabContent: Component = () => {
             </div>
           </CardHeader>
           <CardContent>
+            <p class="text-xs text-muted-foreground mb-3">
+              Ditto uses the active account for Google Workspace tools. Add
+              multiple accounts, then choose which one should power Gmail,
+              Calendar, Docs, Sheets, Drive, and Home actions. You can also save
+              a nickname like Work or Personal to make account selection
+              clearer.
+            </p>
             <Show
               when={!googleStatus.isLoading}
               fallback={
@@ -238,7 +336,13 @@ const AppsTabContent: Component = () => {
                     {(account) => (
                       <ConnectedAccountRow
                         account={account}
+                        onMakeActive={() => handleMakeActive(account)}
+                        onSaveNickname={(nickname) =>
+                          handleSaveNickname(account, nickname)
+                        }
                         onDisconnect={() => handleDisconnect(account)}
+                        isUpdating={updateSettings.isPending}
+                        isSavingNickname={updateAccount.isPending}
                         isDisconnecting={disconnectAccount.isPending}
                       />
                     )}
