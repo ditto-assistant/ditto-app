@@ -114,14 +114,9 @@ const ConnectedAccountRow: Component<{
             <span class="text-sm font-medium truncate max-w-full">
               {displayName()}
             </span>
-            <Show when={props.account.isActive}>
+            <Show when={props.account.isPrimary}>
               <Badge variant="default" class="text-[10px] px-1.5 py-0 gap-1">
                 <Check class="h-3 w-3" />
-                Active
-              </Badge>
-            </Show>
-            <Show when={props.account.isPrimary}>
-              <Badge variant="secondary" class="text-[10px] px-1.5 py-0">
                 Primary
               </Badge>
             </Show>
@@ -150,7 +145,7 @@ const ConnectedAccountRow: Component<{
         </div>
       </div>
       <div class="flex items-center gap-1 flex-shrink-0 pt-0.5">
-        <Show when={!props.account.isActive}>
+        <Show when={!props.account.isPrimary}>
           <Button
             variant="outline"
             size="sm"
@@ -302,7 +297,7 @@ const AppsTabContent: Component = () => {
           </CardHeader>
           <CardContent>
             <p class="text-xs text-muted-foreground mb-3">
-              Ditto uses the active account for Google Workspace tools. Add
+              Ditto uses the primary account for Google Workspace tools. Add
               multiple accounts, then choose which one should power Gmail,
               Calendar, Docs, Sheets, Drive, and Home actions. You can also save
               a nickname like Work or Personal to make account selection
