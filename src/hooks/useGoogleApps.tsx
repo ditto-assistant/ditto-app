@@ -2,8 +2,10 @@ import { createMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
   disconnectGoogleAccount,
+  GoogleAccountUpdate,
   GoogleSettingsUpdate,
   GoogleStatusSchema,
+  updateGoogleAccount,
   updateGoogleSettings,
 } from "@/api/apps"
 import { useAuth } from "@/hooks/useAuth"
@@ -80,6 +82,38 @@ export function useDisconnectGoogleAccount() {
     },
     onError: (error: Error) => {
       toast.error(error.message || "Failed to disconnect account")
+    },
+  }))
+}
+
+/**
+ * Mutation to update Google account metadata such as nickname.
+ */
+export function useUpdateGoogleAccount() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return createMutation(() => ({
+    mutationFn: ({
+      accountId,
+      update,
+    }: {
+      accountId: string
+      update: GoogleAccountUpdate
+    }) => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("Not authenticated")
+      return updateGoogleAccount(uid, accountId, update)
+    },
+    onSuccess: () => {
+      const uid = user()?.uid
+      if (uid) {
+        queryClient.invalidateQueries({ queryKey: ["google-status", uid] })
+      }
+      toast.success("Google account updated")
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to update Google account")
     },
   }))
 }
