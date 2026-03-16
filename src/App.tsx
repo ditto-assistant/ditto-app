@@ -10,6 +10,7 @@ import {
 } from "lucide-solid"
 import {
   Component,
+  createEffect,
   JSX,
   lazy,
   onCleanup,
@@ -256,27 +257,26 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
 
   // Track geoblock events once the region status resolves
   let hasTracked = false
-  const trackRegionEvent = () => {
+  createEffect(() => {
     if (hasTracked || region.isLoading) return
     hasTracked = true
+
     if (region.isBlocked) {
       track("Region Blocked", { country: region.countryCode, tier: "1" })
     } else if (region.regionNotice) {
       track("Region Notice", { country: region.countryCode, tier: "2" })
     }
-  }
+  })
 
   return (
     <Show
       when={!region.isBlocked}
       fallback={
         <Suspense fallback={<FullScreenSpinner />}>
-          {trackRegionEvent()}
           <RegionBlocked />
         </Suspense>
       }
     >
-      {trackRegionEvent()}
       <Show when={region.regionNotice}>
         {(notice) => (
           <RegionNoticeBanner
