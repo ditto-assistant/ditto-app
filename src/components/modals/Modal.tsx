@@ -6,6 +6,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  getFocusableElements,
+  isTopmostModalElement,
+  lockAppRootForModal,
+} from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 
 export interface ModalTab {
@@ -114,6 +119,7 @@ export default function Modal({
   const bringToFront = createBringToFrontHandler(id)
   const modalState = getModalState(id)
   const zIndex = modalState?.zIndex ?? DEFAULT_MODAL_STATE.zIndex
+  const titleId = `modal-title-${id}`
 
   // Update activeTabId when modal opens with an initialTabId
   if (
@@ -268,16 +274,70 @@ export default function Modal({
     }
   })
 
-  // Close modal on Escape key press
   createEffect(() => {
-    if (!modalState) return
+    if (!modalState || !modalRef) return
+
+    const releaseAppRoot = lockAppRootForModal()
+    const previouslyFocusedElement =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+
+    queueMicrotask(() => {
+      if (!modalRef) return
+      const focusableElements = getFocusableElements(modalRef)
+      const fallbackFocusTarget =
+        tabsContainerRef?.querySelector<HTMLElement>("[data-state=active]") ||
+        focusableElements[0] ||
+        modalRef
+      fallbackFocusTarget.focus()
+    })
+
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!modalRef || !isTopmostModalElement(modalRef)) return
+
       if (event.key === "Escape") {
+        event.preventDefault()
         closeModal()
+        return
+      }
+
+      if (event.key !== "Tab") return
+
+      const focusableElements = getFocusableElements(modalRef)
+      if (focusableElements.length === 0) {
+        event.preventDefault()
+        modalRef.focus()
+        return
+      }
+
+      const firstElement = focusableElements[0]
+      const lastElement = focusableElements[focusableElements.length - 1]
+      const activeElement = document.activeElement
+
+      if (event.shiftKey) {
+        if (activeElement === firstElement || activeElement === modalRef) {
+          event.preventDefault()
+          lastElement.focus()
+        }
+        return
+      }
+
+      if (activeElement === lastElement) {
+        event.preventDefault()
+        firstElement.focus()
       }
     }
+
     window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown)
+      releaseAppRoot()
+      if (previouslyFocusedElement?.isConnected) {
+        queueMicrotask(() => previouslyFocusedElement.focus())
+      }
+    }
   })
 
   // Focus the active tab content container to capture key events
@@ -372,12 +432,18 @@ export default function Modal({
       </Show>
       <div
         ref={modalRef}
+        data-modal-root="true"
+        data-modal-z-index={String(zIndex)}
         class={cn(
           "bg-background border shadow-lg flex flex-col rounded-lg overflow-hidden",
           isFullscreen() ? "fullscreen" : "",
           fixedCentered && "shadow-2xl"
         )}
         style={modalStyle()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {
             closeModal()
@@ -412,6 +478,7 @@ export default function Modal({
               <span class="shrink-0">{icon}</span>
             </Show>
             <h2
+              id={titleId}
               class={cn(
                 "text-lg font-medium truncate",
                 useGradientTitle && "gradient-title font-semibold"

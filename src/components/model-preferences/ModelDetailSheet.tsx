@@ -61,14 +61,20 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
                 {/* Header: Model Name + Close */}
                 <div class="flex items-start justify-between gap-2">
                   <div class="flex-1 min-w-0">
-                    <h3 class="font-semibold text-lg truncate">
+                    <DialogPrimitive.Title class="font-semibold text-lg truncate">
                       {model().displayName}
-                    </h3>
+                    </DialogPrimitive.Title>
+                    <DialogPrimitive.Description class="sr-only">
+                      Quick details for {model().displayName}
+                    </DialogPrimitive.Description>
                     <p class="text-sm text-muted-foreground">
                       {model().provider} • {model().modelFlavor}
                     </p>
                   </div>
-                  <DialogPrimitive.CloseButton class="p-1 rounded-full hover:bg-muted transition-colors">
+                  <DialogPrimitive.CloseButton
+                    class="p-1 rounded-full hover:bg-muted transition-colors"
+                    aria-label={`Close ${model().displayName} details`}
+                  >
                     <XIcon class="w-5 h-5 text-muted-foreground" />
                   </DialogPrimitive.CloseButton>
                 </div>
