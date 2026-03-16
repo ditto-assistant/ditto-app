@@ -1,5 +1,11 @@
 import { AlertCircle, RefreshCw, X } from "lucide-solid"
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Portal } from "solid-js/web"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
@@ -160,10 +166,10 @@ export default function CameraModal(props: CameraModalProps) {
   // Track component mount status
   createEffect(() => {
     isMountedRef = true
-    return () => {
+    onCleanup(() => {
       isMountedRef = false
       if (zoomIndicatorTimeout) clearTimeout(zoomIndicatorTimeout)
-    }
+    })
   })
 
   // Handle camera lifecycle based on modal open state
@@ -238,14 +244,14 @@ export default function CameraModal(props: CameraModalProps) {
 
     window.addEventListener("keydown", handleKeyDown)
 
-    return () => {
+    onCleanup(() => {
       window.removeEventListener("keydown", handleKeyDown)
       releaseAppRootLock?.()
       releaseAppRootLock = null
       if (previouslyFocusedElement?.isConnected) {
         queueMicrotask(() => previouslyFocusedElement.focus())
       }
-    }
+    })
   })
 
   createEffect(() => {

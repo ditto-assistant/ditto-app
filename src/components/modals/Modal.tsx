@@ -1,5 +1,5 @@
 import { Crown, Maximize2, Minimize2, X } from "lucide-solid"
-import { createEffect, createSignal, For, JSX, Show } from "solid-js"
+import { createEffect, createSignal, For, JSX, onCleanup, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -266,12 +266,12 @@ export default function Modal({
       window.addEventListener("touchmove", handleMove)
       window.addEventListener("touchend", handleEnd)
 
-      return () => {
+      onCleanup(() => {
         window.removeEventListener("mousemove", handleMove)
         window.removeEventListener("mouseup", handleEnd)
         window.removeEventListener("touchmove", handleMove)
         window.removeEventListener("touchend", handleEnd)
-      }
+      })
     }
   })
 
@@ -335,14 +335,14 @@ export default function Modal({
 
     window.addEventListener("keydown", handleKeyDown)
 
-    return () => {
+    onCleanup(() => {
       window.removeEventListener("keydown", handleKeyDown)
       releaseAppRootLock?.()
       releaseAppRootLock = null
       if (previouslyFocusedElement?.isConnected) {
         queueMicrotask(() => previouslyFocusedElement.focus())
       }
-    }
+    })
   })
 
   createEffect(() => {
