@@ -81,7 +81,7 @@
     "fake-indexeddb": "^6.2.5",
     "husky": "^9.1.7",
     "jsdom": "^28.1.0",
-    "knip": "^5.80.2",
+    "knip": "^5.87.0",
     "oxfmt": "^0.34.0",
     "oxlint": "^1.49.0",
     "playwright": "^1.58.2",
