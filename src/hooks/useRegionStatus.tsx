@@ -25,8 +25,9 @@ const REGION_BLOCKED_TYPE = "https://heyditto.ai/problems/region-blocked"
 /**
  * Lightweight region status check that runs on app initialization.
  *
- * For Tier 1 blocked users: the geoblock middleware returns a 403
- * application/problem+json response which we parse into {blocked: true}.
+ * For Tier 1 blocked users: the geoblock middleware returns a 451
+ * (Unavailable For Legal Reasons) application/problem+json response
+ * which we parse into {blocked: true}.
  *
  * For Tier 2 users: the handler returns {countryCode, regionNotice}.
  *
