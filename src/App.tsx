@@ -37,7 +37,6 @@ import LiveMode from "@/components/LiveMode"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
-import RegionNoticeBanner from "@/components/RegionNoticeBanner"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AuthProvider } from "@/hooks/useAuth"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -247,24 +246,18 @@ const modalRegistry: ModalRegistry = {
 
 /**
  * Region gate for authenticated routes.
- * Checks if the user is in a blocked region and shows the appropriate UI:
- * - Tier 1 (blocked): Shows RegionBlocked page instead of children
- * - Tier 2 (notice): Shows RegionNoticeBanner above children
- * - No restriction: Renders children normally
+ * Tier 1 blocked users see RegionBlocked page.
+ * Everyone else passes through — Tier 2 model filtering is handled server-side.
  */
 const RegionGate: Component<{ children: JSX.Element }> = (props) => {
   const region = useRegionStatus()
 
-  // Track geoblock events once the region status resolves
   let hasTracked = false
   createEffect(() => {
     if (hasTracked || region.isLoading) return
     hasTracked = true
-
     if (region.isBlocked) {
-      track("Region Blocked", { country: region.countryCode, tier: "1" })
-    } else if (region.regionNotice) {
-      track("Region Notice", { country: region.countryCode, tier: "2" })
+      track("Region Blocked", { country: region.countryCode })
     }
   })
 
@@ -277,18 +270,6 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
         </Suspense>
       }
     >
-      <Show when={region.regionNotice}>
-        {(notice) => (
-          <RegionNoticeBanner
-            notice={notice()}
-            onDismiss={() =>
-              track("Region Notice Dismissed", {
-                country: region.countryCode,
-              })
-            }
-          />
-        )}
-      </Show>
       {props.children}
     </Show>
   )
