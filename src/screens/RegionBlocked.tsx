@@ -1,4 +1,4 @@
-import { Globe, Mail, MessageCircle } from "lucide-solid"
+import { Globe, Mail } from "lucide-solid"
 import { Component } from "solid-js"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
@@ -60,15 +60,6 @@ const RegionBlocked: Component = () => {
               >
                 <Mail class="h-5 w-5 text-muted-foreground" />
                 <span class="text-sm text-foreground">support@heyditto.ai</span>
-              </a>
-              <a
-                href="https://discord.gg/heyditto"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="flex items-center gap-3 px-4 py-3 rounded-lg border border-border/50 bg-background/50 hover:bg-muted/60 transition-colors"
-              >
-                <MessageCircle class="h-5 w-5 text-muted-foreground" />
-                <span class="text-sm text-foreground">discord.gg/heyditto</span>
               </a>
             </div>
           </div>
