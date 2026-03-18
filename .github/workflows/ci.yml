@@ -62,7 +62,7 @@ jobs:
         run: bun install
 
       - name: Run knip (unused deps & dead code)
-        run: bun run knip
+        run: ./scripts/run-tool.ts knip
 
   typecheck:
     needs: preflight
