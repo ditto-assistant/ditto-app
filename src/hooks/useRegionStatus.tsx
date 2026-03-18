@@ -1,15 +1,13 @@
 import { z } from "zod"
-import { useDittoQuery } from "@/lib/useDittoQuery"
+import { useAuth } from "@/hooks/useAuth"
+import { createQuery } from "@tanstack/solid-query"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { ProblemDetailError } from "@/types/errors"
 
 // ============================================================================
 // Schema
 // ============================================================================
 
-/**
- * Schema for the region status response from the models/available endpoint.
- * On success (200): returns available models + region metadata.
- * On 403 with region_blocked: the user is Tier 1 blocked.
- */
 const RegionStatusSchema = z.object({
   countryCode: z.string().optional().default(""),
   regionNotice: z.string().nullable().optional().default(null),
@@ -18,6 +16,8 @@ const RegionStatusSchema = z.object({
 
 export type RegionStatus = z.infer<typeof RegionStatusSchema>
 
+const REGION_BLOCKED_TYPE = "https://heyditto.ai/problems/region-blocked"
+
 // ============================================================================
 // Hook
 // ============================================================================
@@ -25,25 +25,49 @@ export type RegionStatus = z.infer<typeof RegionStatusSchema>
 /**
  * Lightweight region status check that runs on app initialization.
  *
- * Calls GET /api/v2/region/status which returns the user's country code,
- * whether they are blocked (Tier 1), and an optional notice (Tier 2).
+ * For Tier 1 blocked users: the geoblock middleware returns a 403
+ * application/problem+json response which we parse into {blocked: true}.
+ *
+ * For Tier 2 users: the handler returns {countryCode, regionNotice}.
  *
  * Results are cached for the entire session (staleTime: Infinity).
  */
 export function useRegionStatus() {
-  const query = useDittoQuery({
-    queryKey: "regionStatus",
-    url: "/api/v2/region/status",
-    schema: RegionStatusSchema,
-    staleTime: Infinity,
-    gcTime: Infinity,
-    refetchOnWindowFocus: false,
-    refetchOnMount: false,
-    fallback: {
-      countryCode: "",
-      regionNotice: null,
-      blocked: false,
-    },
+  const { user: authUser } = useAuth()
+
+  const query = createQuery(() => {
+    const userId = authUser()?.uid
+    return {
+      queryKey: ["regionStatus", userId],
+      queryFn: async (): Promise<RegionStatus> => {
+        try {
+          const result = await fetchDittoAPI(
+            "/api/v4/region/status",
+            RegionStatusSchema
+          )
+          if (result.err) {
+            return { countryCode: "", regionNotice: null, blocked: false }
+          }
+          return result.ok
+        } catch (e) {
+          if (e instanceof ProblemDetailError) {
+            if (e.problem.type === REGION_BLOCKED_TYPE) {
+              return {
+                countryCode: (e.problem.country as string) ?? "",
+                regionNotice: null,
+                blocked: true,
+              }
+            }
+          }
+          return { countryCode: "", regionNotice: null, blocked: false }
+        }
+      },
+      enabled: !!userId,
+      staleTime: Infinity,
+      gcTime: Infinity,
+      refetchOnWindowFocus: false,
+      refetchOnMount: false,
+    }
   })
 
   return {
