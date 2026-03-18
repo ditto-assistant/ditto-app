@@ -49,7 +49,9 @@ export function useRegionStatus() {
           if (result.err) {
             return { countryCode: "", regionNotice: null, blocked: false }
           }
-          return result.ok ?? { countryCode: "", regionNotice: null, blocked: false }
+          return (
+            result.ok ?? { countryCode: "", regionNotice: null, blocked: false }
+          )
         } catch (e) {
           if (e instanceof ProblemDetailError) {
             if (e.problem.type === REGION_BLOCKED_TYPE) {
