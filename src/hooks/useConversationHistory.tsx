@@ -119,7 +119,7 @@ const ConversationContext = createContext<ConversationContextType | null>(null)
 export function ConversationProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const { activeThreadId } = useThreads()
+  const { activeThreadId, touchSession } = useThreads()
 
   // Streaming assistant store - tracks only the streaming output,
   // the user message is already in the query cache
@@ -283,6 +283,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       score: 0,
       vector_distance: 0,
       depth: 0,
+    }
+
+    // Optimistically bump thread's updatedAt so it sorts to top immediately
+    const threadId = activeThreadId()
+    if (threadId) {
+      touchSession(threadId)
     }
 
     // Add to query cache immediately - user message is now stable DOM
