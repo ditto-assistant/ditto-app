@@ -199,8 +199,6 @@ const AppsTabContent: Component = () => {
     if (s.calendarEnabled) count++
     if (s.docsEnabled) count++
     if (s.sheetsEnabled) count++
-    if (s.driveEnabled) count++
-    if (s.homeEnabled) count++
     return count
   })
 
@@ -261,9 +259,8 @@ const AppsTabContent: Component = () => {
                   Unlock Google Workspace Apps
                 </h3>
                 <p class="text-xs text-muted-foreground mt-1">
-                  Connect your Google account to let Ditto search your emails,
-                  manage your calendar, edit documents, and control smart home
-                  devices. Available on paid plans.
+                  Connect your Google account to let Ditto send emails, manage
+                  your calendar, and edit documents. Available on paid plans.
                 </p>
                 <Button size="sm" class="mt-3" onClick={openSubscription}>
                   <Crown class="h-3.5 w-3.5 mr-1.5" />
@@ -299,9 +296,8 @@ const AppsTabContent: Component = () => {
             <p class="text-xs text-muted-foreground mb-3">
               Ditto uses the primary account for Google Workspace tools. Add
               multiple accounts, then choose which one should power Gmail,
-              Calendar, Docs, Sheets, Drive, and Home actions. You can also save
-              a nickname like Work or Personal to make account selection
-              clearer.
+              Calendar, Docs, and Sheets actions. You can also save a nickname
+              like Work or Personal to make account selection clearer.
             </p>
             <Show
               when={!googleStatus.isLoading}
@@ -366,7 +362,7 @@ const AppsTabContent: Component = () => {
             when={!googleStatus.isLoading}
             fallback={
               <div class="space-y-3">
-                <For each={[1, 2, 3, 4, 5, 6]}>
+                <For each={[1, 2, 3, 4]}>
                   {() => <Skeleton class="h-16 w-full rounded-lg" />}
                 </For>
               </div>
