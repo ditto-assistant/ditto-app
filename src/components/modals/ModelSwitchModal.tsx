@@ -250,7 +250,12 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                           )
                           return
                         }
-                        selectModelAndClose(name)
+                        // Stay open if model supports reasoning so user can adjust it
+                        if (model.maxReasoningLevel > 0) {
+                          selectModel(name)
+                        } else {
+                          selectModelAndClose(name)
+                        }
                       }}
                       onSelectDefault={() => {
                         const best = getBestFlavor(family, userTier())
@@ -264,9 +269,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                           )
                           return
                         }
-                        // Multi-flavor: select but stay open
-                        // Single-flavor: select and close
-                        if (family.flavors.length > 1) {
+                        // Stay open if family has multiple flavors or reasoning support
+                        if (
+                          family.flavors.length > 1 ||
+                          best.maxReasoningLevel > 0
+                        ) {
                           selectModel(best.name)
                         } else {
                           selectModelAndClose(best.name)
@@ -481,7 +488,7 @@ function FamilyRow(props: FamilyRowProps) {
       {/* Flavor pills — always visible for multi-flavor families */}
       <Show when={hasFlavors()}>
         <div
-          class="flex flex-wrap items-center gap-1.5 px-3 pb-2.5 -mt-0.5"
+          class="flex flex-wrap items-center gap-2 sm:gap-1.5 px-3 pb-2.5 -mt-0.5"
           role="radiogroup"
           aria-label={`${props.family.name} variants`}
         >
@@ -519,7 +526,8 @@ function FamilyRow(props: FamilyRowProps) {
                       props.onSelectPill(flavor.name)
                     }}
                     class={cn(
-                      "flex flex-col items-center px-2.5 py-1 rounded-lg whitespace-nowrap",
+                      "flex flex-col items-center rounded-lg whitespace-nowrap",
+                      "px-3 py-1.5 sm:px-2.5 sm:py-1",
                       "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                       "transition-all duration-200",
                       isJustSelected() &&
@@ -537,7 +545,7 @@ function FamilyRow(props: FamilyRowProps) {
                             : "bg-muted/50 text-muted-foreground/50"
                     )}
                   >
-                    <span class="text-xs font-medium flex items-center">
+                    <span class="text-sm sm:text-xs font-medium flex items-center">
                       <Show when={isPending()}>
                         <Loader2 class="w-3 h-3 animate-spin mr-1" />
                       </Show>
@@ -579,7 +587,7 @@ function FamilyRow(props: FamilyRowProps) {
           <span class="text-[11px] text-muted-foreground shrink-0">
             Reasoning
           </span>
-          <div class="flex gap-0.5">
+          <div class="flex gap-1.5 sm:gap-0.5">
             <For
               each={REASONING_LEVELS.slice(0, displayModel().maxReasoningLevel)}
             >
@@ -593,7 +601,8 @@ function FamilyRow(props: FamilyRowProps) {
                     )
                   }}
                   class={cn(
-                    "px-2 py-0.5 rounded text-[10px] font-medium transition-all",
+                    "rounded font-medium transition-all",
+                    "px-3 py-1.5 text-xs sm:px-2 sm:py-0.5 sm:text-[10px]",
                     "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                     props.reasoningEffort === level.value
                       ? "bg-primary text-primary-foreground"
