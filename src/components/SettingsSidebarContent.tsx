@@ -605,9 +605,13 @@ const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
           <LogOut class="h-4 w-4 mr-2" />
           Log Out
         </Button>
-        <div class="text-center text-xs text-muted-foreground">
+        <button
+          type="button"
+          class="w-full text-center text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          onClick={() => modal.createOpenHandler(ModalId.whatsNew)()}
+        >
           Version {APP_VERSION}
-        </div>
+        </button>
       </div>
     </div>
   )
