@@ -1,5 +1,8 @@
+import { z } from "zod"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { ModelsV4ResponseSchema } from "@/api/v4/models"
+
+type ModelsV4Response = z.infer<typeof ModelsV4ResponseSchema>
 
 /**
  * Fetches all prompt models from the v4 API, pre-grouped by family.
@@ -12,6 +15,6 @@ export function useModelsV4() {
     schema: ModelsV4ResponseSchema,
     requiresAuth: false,
     staleTime: 5 * 60 * 1000,
-    fallback: { families: [] },
+    fallback: { families: [] } as ModelsV4Response,
   })
 }
