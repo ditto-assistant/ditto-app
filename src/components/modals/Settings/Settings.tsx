@@ -5,6 +5,7 @@ import {
   KeyRound,
   LayoutGrid,
   MemoryStick,
+  MessageSquareMore,
   Server,
   Settings as SettingsIcon,
   Skull,
@@ -17,6 +18,7 @@ import { deleteUserAccount } from "@/api/userContent"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
+import { ChatCustomizationSettings } from "@/components/ChatCustomizationSettings"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
@@ -48,7 +50,7 @@ export default function Settings() {
       const value = localStorage.getItem(key)
       if (value !== null) preserved[key] = value
     }
-    localStorage.clear()
+    clearStorage()
     for (const [key, value] of Object.entries(preserved)) {
       localStorage.setItem(key, value)
     }
@@ -141,6 +143,12 @@ export default function Settings() {
     </div>
   )
 
+  const chatTabContent = (
+    <div class="p-4">
+      <ChatCustomizationSettings />
+    </div>
+  )
+
   // Create the tab content for the danger zone
   const dangerTabContent = (
     <div class="p-4 space-y-6">
@@ -186,6 +194,12 @@ export default function Settings() {
       label: "Voice",
       content: <VoiceSettingsContent />,
       icon: <Volume2 size={16} />,
+    },
+    {
+      id: "chat",
+      label: "Chat",
+      content: chatTabContent,
+      icon: <MessageSquareMore size={16} />,
     },
     {
       id: "mcp",

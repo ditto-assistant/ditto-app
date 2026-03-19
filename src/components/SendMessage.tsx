@@ -4,6 +4,7 @@ import {
   Bot,
   Camera,
   Crown,
+  EllipsisVertical,
   Expand,
   FileText,
   Image,
@@ -11,6 +12,7 @@ import {
   Mic,
   Paperclip,
   SendHorizonal,
+  Settings,
   Square,
   X,
 } from "lucide-solid"
@@ -37,6 +39,7 @@ import {
 } from "@/api/LLM"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import { ChatCustomizationDialog } from "@/components/ChatCustomizationDialog"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { useTheme } from "@/components/theme-provider"
@@ -68,6 +71,7 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useDevicePreferences } from "@/hooks/useDevicePreferences"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -78,6 +82,7 @@ import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo } from "@/lib/platform"
+import { COMPOSER_SHORTCUT_ORDER } from "@/lib/chatCustomization"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import type { AudioMimeType } from "@/types/content"
@@ -99,12 +104,15 @@ export default function SendMessage(props: SendMessageProps) {
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [isChatCustomizationOpen, setIsChatCustomizationOpen] =
+    createSignal(false)
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
   const liveMode = useLiveMode()
+  const devicePreferences = useDevicePreferences()
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
@@ -143,17 +151,34 @@ export default function SendMessage(props: SendMessageProps) {
     ModalId.settings,
     "general"
   )
+  const openSettingsTab = modal.createOpenHandler(ModalId.settings)
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
+  const isDesktopComposer = () => !isMobile
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
   const showSalesPitch = createMemo(
     () =>
       paymentError() ||
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
+  )
+
+  const composerShortcutIds = createMemo(() =>
+    devicePreferences.getComposerShortcutIds({
+      hasCamera: hasCamera(),
+      isDesktop: isDesktopComposer(),
+    })
+  )
+
+  const overflowShortcutIds = createMemo(() =>
+    COMPOSER_SHORTCUT_ORDER.filter((shortcutId) => {
+      if (composerShortcutIds().includes(shortcutId)) return false
+      if (shortcutId === "camera" && !hasCamera()) return false
+      return true
+    })
   )
 
   // Track if THIS device has an active SSE stream
@@ -858,9 +883,9 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage(text)
   }
 
-  const handleExpandClick = (e: MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
+  const handleExpandClick = (e?: MouseEvent) => {
+    e?.preventDefault()
+    e?.stopPropagation()
     triggerHaptic(HapticPattern.Light)
     track("compose", { action: "view" })
     openComposeModal()
@@ -941,6 +966,100 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
+
+  const shortcutButtonClass =
+    "h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+
+  const openChatCustomization = () => {
+    track("settings", { action: "view", context: "chat_customization" })
+    setIsChatCustomizationOpen(true)
+  }
+
+  const attachmentOverflowShortcutIds = () =>
+    ["camera", "photo_library", "pdf", "audio_file"] as const
+
+  const overflowMenuShortcutIds = createMemo(() => {
+    const items = overflowShortcutIds().filter(
+      (shortcutId) => shortcutId !== "attachments"
+    )
+    if (!composerShortcutIds().includes("attachments")) {
+      for (const shortcutId of attachmentOverflowShortcutIds()) {
+        if (shortcutId === "camera" && !hasCamera()) continue
+        if (composerShortcutIds().includes(shortcutId)) continue
+        if (!items.includes(shortcutId)) {
+          items.push(shortcutId)
+        }
+      }
+    }
+    return items
+  })
+
+  const handleComposerShortcut = (shortcutId: string) => {
+    switch (shortcutId) {
+      case "expand":
+        handleExpandClick()
+        return
+      case "camera":
+        track("media", { action: "view", context: "camera" })
+        props.onCameraOpen()
+        return
+      case "photo_library":
+        handleGalleryClick()
+        return
+      case "pdf":
+        handlePDFClick()
+        return
+      case "audio_file":
+        handleAudioClick()
+        return
+      case "voice":
+        track("media", { action: "view", context: "voice" })
+        setIsVoiceRecording(true)
+        return
+      case "model":
+        track("settings", {
+          action: "view",
+          context: "model",
+          entry: "inline",
+        })
+        setIsModelSwitchOpen(true)
+        return
+      case "live_mode":
+        liveMode.startLiveMode()
+        return
+      case "settings":
+        track("settings", { action: "view", context: "composer_shortcut" })
+        openSettingsTab()
+        return
+    }
+  }
+
+  const getShortcutAriaLabel = (shortcutId: string) => {
+    switch (shortcutId) {
+      case "expand":
+        return "Expand message"
+      case "attachments":
+        return "Add media"
+      case "camera":
+        return "Camera"
+      case "photo_library":
+        return "Photo library"
+      case "pdf":
+        return "Upload PDF"
+      case "audio_file":
+        return "Upload audio"
+      case "voice":
+        return "Voice input"
+      case "model":
+        return "Switch model"
+      case "live_mode":
+        return "Live mode"
+      case "settings":
+        return "Settings"
+      default:
+        return "Shortcut"
+    }
+  }
 
   return (
     <div
@@ -1102,170 +1221,190 @@ export default function SendMessage(props: SendMessageProps) {
                   />
                 }
               >
-                <div class="flex items-center justify-between w-full relative">
-                  <div class="flex items-center gap-1.5">
-                    {/* Expand button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
+                <div class="flex items-center justify-between w-full gap-2 relative">
+                  <div class="flex min-w-0 items-center gap-1.5 overflow-x-auto pb-1">
+                    <For each={composerShortcutIds()}>
+                      {(shortcutId) => (
+                        <Show
+                          when={shortcutId === "attachments"}
+                          fallback={
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() =>
+                                    handleComposerShortcut(shortcutId)
+                                  }
+                                  disabled={
+                                    isUploading() ||
+                                    (shortcutId === "live_mode" &&
+                                      isWaitingForResponse())
+                                  }
+                                  aria-label={getShortcutAriaLabel(shortcutId)}
+                                  class={shortcutButtonClass}
+                                  onPointerDown={vibrateLight}
+                                >
+                                  {shortcutId === "expand" ? (
+                                    <Expand class="h-5 w-5" />
+                                  ) : shortcutId === "camera" ? (
+                                    <Camera class="h-5 w-5" />
+                                  ) : shortcutId === "photo_library" ? (
+                                    <Image class="h-5 w-5" />
+                                  ) : shortcutId === "pdf" ? (
+                                    <FileText class="h-5 w-5" />
+                                  ) : shortcutId === "audio_file" ? (
+                                    <AudioLines class="h-5 w-5" />
+                                  ) : shortcutId === "voice" ? (
+                                    <Mic class="h-5 w-5" />
+                                  ) : shortcutId === "live_mode" ? (
+                                    <AudioLines class="h-5 w-5" />
+                                  ) : shortcutId === "settings" ? (
+                                    <Settings class="h-5 w-5" />
+                                  ) : (
+                                    (getModelIcon(
+                                      currentModelName() ?? "",
+                                      undefined,
+                                      "h-5 w-5"
+                                    ) ?? <Bot class="h-5 w-5" />)
+                                  )}
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {getShortcutAriaLabel(shortcutId)}
+                              </TooltipContent>
+                            </Tooltip>
+                          }
+                        >
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                disabled={isUploading()}
+                                aria-label="Add media"
+                                class={shortcutButtonClass}
+                                onPointerDown={vibrateLight}
+                              >
+                                <Paperclip class="h-5 w-5" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start">
+                              <Show when={hasCamera()}>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    handleComposerShortcut("camera")
+                                  }
+                                  onPointerDown={vibrateLight}
+                                  class="h-12"
+                                >
+                                  <Camera class="mr-2 h-4 w-4" />
+                                  <span>Camera</span>
+                                </DropdownMenuItem>
+                              </Show>
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  handleComposerShortcut("photo_library")
+                                }
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <Image class="mr-2 h-4 w-4" />
+                                <span>Photo</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => handleComposerShortcut("pdf")}
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <FileText class="mr-2 h-4 w-4" />
+                                <span>PDF</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  handleComposerShortcut("audio_file")
+                                }
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <AudioLines class="mr-2 h-4 w-4" />
+                                <span>Audio</span>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </Show>
+                      )}
+                    </For>
+
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
-                          onClick={handleExpandClick}
                           disabled={isUploading()}
-                          aria-label="Expand message"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                        >
-                          <Expand class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Expand editor"}
-                      </TooltipContent>
-                    </Tooltip>
-
-                    {/* Media dropdown menu */}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          disabled={isUploading()}
-                          aria-label="Add media"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          aria-label="More composer actions"
+                          class={shortcutButtonClass}
                           onPointerDown={vibrateLight}
                         >
-                          <Paperclip class="h-5 w-5" />
+                          <EllipsisVertical class="h-5 w-5" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start">
-                        <Show when={hasCamera()}>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <Camera class="mr-2 h-4 w-4" />
-                            <span>Camera</span>
-                          </DropdownMenuItem>
-                        </Show>
+                        <For each={overflowMenuShortcutIds()}>
+                          {(shortcutId) => (
+                            <DropdownMenuItem
+                              onClick={() => handleComposerShortcut(shortcutId)}
+                              onPointerDown={vibrateLight}
+                              class="h-12"
+                              disabled={
+                                isUploading() ||
+                                (shortcutId === "live_mode" &&
+                                  isWaitingForResponse())
+                              }
+                            >
+                              {shortcutId === "camera" ? (
+                                <Camera class="mr-2 h-4 w-4" />
+                              ) : shortcutId === "photo_library" ? (
+                                <Image class="mr-2 h-4 w-4" />
+                              ) : shortcutId === "pdf" ? (
+                                <FileText class="mr-2 h-4 w-4" />
+                              ) : shortcutId === "audio_file" ? (
+                                <AudioLines class="mr-2 h-4 w-4" />
+                              ) : shortcutId === "voice" ? (
+                                <Mic class="mr-2 h-4 w-4" />
+                              ) : shortcutId === "live_mode" ? (
+                                <AudioLines class="mr-2 h-4 w-4" />
+                              ) : shortcutId === "settings" ? (
+                                <Settings class="mr-2 h-4 w-4" />
+                              ) : shortcutId === "expand" ? (
+                                <Expand class="mr-2 h-4 w-4" />
+                              ) : (
+                                (getModelIcon(
+                                  currentModelName() ?? "",
+                                  undefined,
+                                  "mr-2 h-4 w-4"
+                                ) ?? <Bot class="mr-2 h-4 w-4" />)
+                              )}
+                              <span>{getShortcutAriaLabel(shortcutId)}</span>
+                            </DropdownMenuItem>
+                          )}
+                        </For>
                         <DropdownMenuItem
-                          onClick={handleGalleryClick}
+                          onClick={openChatCustomization}
                           onPointerDown={vibrateLight}
                           class="h-12"
                         >
-                          <Image class="mr-2 h-4 w-4" />
-                          <span>Photo</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={handlePDFClick}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <FileText class="mr-2 h-4 w-4" />
-                          <span>PDF</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={handleAudioClick}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <AudioLines class="mr-2 h-4 w-4" />
-                          <span>Audio</span>
+                          <Paperclip class="mr-2 h-4 w-4" />
+                          <span>Customize layout</span>
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
-
-                    {/* Model switch button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            track("settings", {
-                              action: "view",
-                              context: "model",
-                              entry: "inline",
-                            })
-                            setIsModelSwitchOpen(true)
-                          }}
-                          disabled={isUploading()}
-                          aria-label="Switch model"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          {getModelIcon(
-                            currentModelName() ?? "",
-                            undefined,
-                            "h-5 w-5"
-                          ) ?? <Bot class="h-5 w-5" />}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Switch model"}
-                      </TooltipContent>
-                    </Tooltip>
                   </div>
 
-                  <div class="flex items-center gap-1.5">
-                    {/* Live mode button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => liveMode.startLiveMode()}
-                          disabled={isUploading() || isWaitingForResponse()}
-                          aria-label="Live mode"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          <AudioLines class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading()
-                          ? "Uploading files..."
-                          : isWaitingForResponse()
-                            ? "Waiting for response..."
-                            : "Live mode"}
-                      </TooltipContent>
-                    </Tooltip>
-
-                    {/* Voice input button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            track("media", {
-                              action: "view",
-                              context: "voice",
-                            })
-                            setIsVoiceRecording(true)
-                          }}
-                          disabled={isUploading()}
-                          aria-label="Voice input"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          <Mic class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Voice input"}
-                      </TooltipContent>
-                    </Tooltip>
-
-                    {/* Send/Stop button */}
+                  <div class="shrink-0">
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Show
@@ -1454,6 +1593,10 @@ export default function SendMessage(props: SendMessageProps) {
           onClose={() => setIsModelSwitchOpen(false)}
         />
       </Suspense>
+      <ChatCustomizationDialog
+        open={isChatCustomizationOpen()}
+        onOpenChange={setIsChatCustomizationOpen}
+      />
     </div>
   )
 }

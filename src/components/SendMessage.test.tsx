@@ -77,6 +77,23 @@ const mockUserData = {
 }
 
 const mockCameraHasCamera = createSignal(false)
+const mockDeviceComposerShortcuts = createSignal<
+  Array<
+    | "expand"
+    | "attachments"
+    | "camera"
+    | "photo_library"
+    | "pdf"
+    | "audio_file"
+    | "voice"
+    | "model"
+    | "live_mode"
+    | "settings"
+  >
+>(["expand", "attachments", "voice", "model", "live_mode"])
+const mockInlineMessageActions = createSignal<
+  Array<"copy" | "bookmark" | "show_memories" | "delete">
+>(["copy"])
 
 const mockSetMediaUrl = vi.fn()
 
@@ -171,6 +188,16 @@ vi.mock("@/hooks/useUser", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useDevicePreferences", () => ({
+  useDevicePreferences: () => ({
+    getComposerShortcutIds: () => mockDeviceComposerShortcuts[0](),
+    getInlineMessageActionIds: () => mockInlineMessageActions[0](),
+    savePreferences: vi.fn(),
+    query: { data: null, isLoading: false },
+    isPending: false,
+  }),
+}))
+
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
     preferences: { mainModel: "claude-sonnet-4-20250514" },
@@ -238,6 +265,10 @@ vi.mock("@/components/theme-provider", () => ({
   useTheme: () => ({
     effectiveTheme: () => "dark" as const,
   }),
+}))
+
+vi.mock("@/components/ChatCustomizationDialog", () => ({
+  ChatCustomizationDialog: () => null,
 }))
 
 vi.mock("@/api/LLM", () => ({
@@ -466,12 +497,14 @@ vi.mock("lucide-solid", () => ({
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
   Crown: () => <span data-testid="icon-crown" />,
+  EllipsisVertical: () => <span data-testid="icon-ellipsis" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
+  Settings: () => <span data-testid="icon-settings" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
   Square: () => <span data-testid="icon-square" />,
   X: () => <span data-testid="icon-x" />,
@@ -522,6 +555,14 @@ beforeEach(() => {
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
   mockCameraHasCamera[1](false)
+  mockDeviceComposerShortcuts[1]([
+    "expand",
+    "attachments",
+    "voice",
+    "model",
+    "live_mode",
+  ])
+  mockInlineMessageActions[1](["copy"])
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
 
@@ -649,7 +690,7 @@ describe("SendMessage", () => {
       renderSendMessage()
       const mediaBtn = screen.getByLabelText("Add media")
       fireEvent.click(mediaBtn)
-      expect(screen.getByText("Camera")).toBeInTheDocument()
+      expect(screen.getAllByText("Camera")[0]).toBeInTheDocument()
     })
 
     it("calls onCameraOpen and tracks event when camera option is clicked", () => {
@@ -658,7 +699,7 @@ describe("SendMessage", () => {
 
       const mediaBtn = screen.getByLabelText("Add media")
       fireEvent.click(mediaBtn)
-      const cameraItem = screen.getByText("Camera")
+      const cameraItem = screen.getAllByText("Camera")[0]
       fireEvent.click(cameraItem)
 
       expect(onCameraOpen).toHaveBeenCalled()

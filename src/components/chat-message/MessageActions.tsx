@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useBookmarkContext } from "@/contexts/BookmarkContext"
+import { useDevicePreferences } from "@/hooks/useDevicePreferences"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
@@ -50,6 +51,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const [copied, setCopied] = createSignal(false)
   const [commentDialogOpen, setCommentDialogOpen] = createSignal(false)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
+  const devicePreferences = useDevicePreferences()
 
   // Show toast with option to add comment after feedback is submitted
   const showFeedbackToast = (type: FeedbackType) => {
@@ -144,6 +146,11 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     }
   }
 
+  const inlineActionIds = () => devicePreferences.getInlineMessageActionIds()
+  const showInlineAction = (
+    actionId: "copy" | "bookmark" | "show_memories" | "delete"
+  ) => inlineActionIds().includes(actionId)
+
   return (
     <div class={cn("flex flex-col gap-2 w-full", props.isUser && "items-end")}>
       <div
@@ -152,18 +159,75 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           props.isUser && "flex-row-reverse"
         )}
       >
-        {/* Copy button - always visible, always enabled */}
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8 text-foreground/70 hover:bg-background/20"
-          onClick={handleCopy}
-          aria-label={copied() ? "Copied!" : "Copy message"}
+        <Show when={showInlineAction("copy")}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-8 w-8 text-foreground/70 hover:bg-background/20"
+            onClick={handleCopy}
+            aria-label={copied() ? "Copied!" : "Copy message"}
+          >
+            <Show when={copied()} fallback={<Copy class="h-5 w-5" />}>
+              <Check class="h-5 w-5 text-green-500" />
+            </Show>
+          </Button>
+        </Show>
+
+        <Show when={showInlineAction("bookmark")}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-8 w-8 text-foreground/70 hover:bg-background/20"
+            disabled={props.isOptimistic}
+            onClick={() => {
+              triggerLightHaptic()
+              bookmarks.toggleBookmark(props.pairID)
+            }}
+            aria-label={isBookmarked() ? "Remove bookmark" : "Bookmark"}
+          >
+            <Show when={isBookmarked()} fallback={<Bookmark class="h-5 w-5" />}>
+              <BookmarkCheck class="h-5 w-5 text-amber-500 fill-current" />
+            </Show>
+          </Button>
+        </Show>
+
+        <Show
+          when={
+            showInlineAction("show_memories") && !props.hideActions.memories
+          }
         >
-          <Show when={copied()} fallback={<Copy class="h-5 w-5" />}>
-            <Check class="h-5 w-5 text-green-500" />
-          </Show>
-        </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-8 w-8 text-foreground/70 hover:bg-background/20"
+            disabled={props.isOptimistic}
+            onClick={() => {
+              triggerLightHaptic()
+              track("memory_graph", { action: "view", entry: "inline" })
+              props.onShowMemories()
+            }}
+            aria-label="Show memories"
+          >
+            <Network class="h-5 w-5" />
+          </Button>
+        </Show>
+
+        <Show when={showInlineAction("delete") && !props.hideActions.delete}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-8 w-8 text-foreground/70 hover:bg-background/20"
+            disabled={props.isOptimistic}
+            onClick={() => {
+              triggerLightHaptic()
+              track("conversation", { action: "delete" })
+              props.onDelete()
+            }}
+            aria-label="Delete"
+          >
+            <Trash class="h-5 w-5" />
+          </Button>
+        </Show>
 
         {/* Feedback buttons - only for assistant messages, inline for quick access */}
         <Show when={!props.isUser && !props.hideActions.feedback}>
@@ -258,26 +322,42 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               </DropdownMenuItem>
             </Show>
 
-            {/* Bookmark */}
-            <DropdownMenuItem
-              class="gap-2"
-              disabled={props.isOptimistic}
-              onSelect={() => {
-                triggerLightHaptic()
-                bookmarks.toggleBookmark(props.pairID)
-              }}
-            >
-              <Show
-                when={isBookmarked()}
-                fallback={<Bookmark class="h-4 w-4" />}
+            <Show when={!showInlineAction("copy")}>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic}
+                onSelect={handleCopy}
               >
-                <BookmarkCheck class="h-4 w-4 text-amber-500 fill-current" />
-              </Show>
-              <span>{isBookmarked() ? "Remove bookmark" : "Bookmark"}</span>
-            </DropdownMenuItem>
+                <Copy class="h-4 w-4" />
+                <span>{copied() ? "Copied!" : "Copy"}</span>
+              </DropdownMenuItem>
+            </Show>
 
-            {/* Memories */}
-            <Show when={!props.hideActions.memories}>
+            <Show when={!showInlineAction("bookmark")}>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic}
+                onSelect={() => {
+                  triggerLightHaptic()
+                  bookmarks.toggleBookmark(props.pairID)
+                }}
+              >
+                <Show
+                  when={isBookmarked()}
+                  fallback={<Bookmark class="h-4 w-4" />}
+                >
+                  <BookmarkCheck class="h-4 w-4 text-amber-500 fill-current" />
+                </Show>
+                <span>{isBookmarked() ? "Remove bookmark" : "Bookmark"}</span>
+              </DropdownMenuItem>
+            </Show>
+
+            <Show
+              when={
+                !showInlineAction("show_memories") &&
+                !props.hideActions.memories
+              }
+            >
               <DropdownMenuItem
                 class="gap-2"
                 disabled={props.isOptimistic}
@@ -292,7 +372,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               </DropdownMenuItem>
             </Show>
 
-            <Show when={!props.hideActions.delete}>
+            <Show
+              when={!showInlineAction("delete") && !props.hideActions.delete}
+            >
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
