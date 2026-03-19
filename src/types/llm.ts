@@ -14,6 +14,12 @@ export type Vendor =
   | "cerebras"
   | "xai"
   | "moonshotai"
+  | "qwen"
+  | "deepseek"
+  | "nvidia"
+  | "bytedance"
+  | "inception"
+  | "zhipu"
 
 export type MemoryPreferences = {
   shortTermMemoryCount: number

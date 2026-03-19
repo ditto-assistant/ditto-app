@@ -16,6 +16,12 @@ describe("VENDOR_COLORS", () => {
     "cerebras",
     "xai",
     "moonshotai",
+    "qwen",
+    "deepseek",
+    "nvidia",
+    "bytedance",
+    "inception",
+    "zhipu",
   ]
 
   it("has an entry for every Vendor", () => {
@@ -58,6 +64,30 @@ describe("VENDOR_COLORS", () => {
 
   it("maps moonshotai to #2E5A8F", () => {
     expect(VENDOR_COLORS.moonshotai).toBe("#2E5A8F")
+  })
+
+  it("maps qwen to #6F3AFA", () => {
+    expect(VENDOR_COLORS.qwen).toBe("#6F3AFA")
+  })
+
+  it("maps deepseek to #4D6BFE", () => {
+    expect(VENDOR_COLORS.deepseek).toBe("#4D6BFE")
+  })
+
+  it("maps nvidia to #76B900", () => {
+    expect(VENDOR_COLORS.nvidia).toBe("#76B900")
+  })
+
+  it("maps bytedance to #325AB4", () => {
+    expect(VENDOR_COLORS.bytedance).toBe("#325AB4")
+  })
+
+  it("maps inception to #FF6B35", () => {
+    expect(VENDOR_COLORS.inception).toBe("#FF6B35")
+  })
+
+  it("maps zhipu to #3B82F6", () => {
+    expect(VENDOR_COLORS.zhipu).toBe("#3B82F6")
   })
 })
 
@@ -116,6 +146,12 @@ describe("getModelIcon", () => {
       "meta",
       "cerebras",
       "moonshotai",
+      "qwen",
+      "deepseek",
+      "nvidia",
+      "bytedance",
+      "inception",
+      "zhipu",
     ]
 
     it.each(vendors)("returns an icon when vendor=%s is provided", (vendor) => {
@@ -148,6 +184,13 @@ describe("getModelIcon", () => {
       ["mistral-large", "mistral"],
       ["codestral-latest", "mistral"],
       ["llama-3.3-70b", "meta"],
+      ["qwen-max", "qwen"],
+      ["deepseek-r1", "deepseek"],
+      ["nvidia/llama-3.1-nemotron-ultra-253b-v1", "nvidia"],
+      ["doubao-seed-1-6-thinking", "bytedance"],
+      ["inception-mercury", "inception"],
+      ["glm-4.5", "zhipu"],
+      ["chatglm-4.5", "zhipu"],
     ]
 
     it.each(inferCases)("infers an icon for %s (%s)", (modelName) => {
@@ -229,7 +272,7 @@ describe("getModelIcon", () => {
     })
 
     it("returns null when no vendor and name doesn't match any prefix", () => {
-      expect(getModelIcon("deepseek-r1")).toBeNull()
+      expect(getModelIcon("some-unknown-model")).toBeNull()
     })
 
     it("handles model name that is just a slash", () => {
