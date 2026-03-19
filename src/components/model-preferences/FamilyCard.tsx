@@ -276,5 +276,3 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
     </>
   )
 }
-
-export default FamilyCard
