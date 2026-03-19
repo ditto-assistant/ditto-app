@@ -14,7 +14,16 @@ export type UserPreferencesUpdate = {
   tools?: Partial<ToolPreferences>
   memory?: Partial<MemoryPreferences>
   enterKeyBehavior?: EnterKeyBehavior
+  reasoningEffort?: ReasoningEffort
 }
+
+export type ReasoningEffort =
+  | ""
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
 
 /**
  * Updates user preferences on the server

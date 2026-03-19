@@ -13,9 +13,10 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
-import { ModelCard } from "./ModelCard"
+import { getBestFlavor, groupIntoFamilies } from "@/lib/model-families"
+import { FamilyCard } from "./FamilyCard"
 import { ModelDetails } from "./ModelDetails"
-import { ModelRow } from "./ModelRow" // Keeping for list view if needed or fallback
+import { ModelRow } from "./ModelRow"
 
 interface ModelListProps {
   models: (LLMModel | ImageModel)[]
@@ -28,7 +29,6 @@ interface ModelListProps {
 export const ModelList = (props: ModelListProps) => {
   const userQuery = useUser()
   const { createOpenHandler } = useModal()
-  // Don't destructure - maintain SolidJS getter reactivity
   const modelPrefs = useModelPreferences()
   const [selectedModelDetails, setSelectedModelDetails] = createSignal<
     LLMModel | ImageModel | null
@@ -43,7 +43,43 @@ export const ModelList = (props: ModelListProps) => {
   const isLLMGroup = () =>
     props.models.length > 0 && "costPerMillionInputTokens" in props.models[0]
 
-  // Sort models based on active sort - must be before early returns
+  // Group models into families for the grid view
+  const sortedFamilies = createMemo(() => {
+    if (!isLLMGroup()) return []
+
+    const families = groupIntoFamilies(props.models as LLMModel[])
+
+    if (!sortBy()) return families
+
+    // Sort families by their best flavor's stats
+    return [...families].sort((a, b) => {
+      const aModel = getBestFlavor(a, user()?.planTier || 0)
+      const bModel = getBestFlavor(b, user()?.planTier || 0)
+      let aValue = 0
+      let bValue = 0
+
+      if (sortBy() === "speed") {
+        aValue = aModel.speedLevel
+        bValue = bModel.speedLevel
+      } else if (sortBy() === "intelligence") {
+        aValue = aModel.intelligenceLevel
+        bValue = bModel.intelligenceLevel
+      } else if (sortBy() === "cost") {
+        aValue =
+          (aModel.costPerMillionInputTokens +
+            aModel.costPerMillionOutputTokens) /
+          2
+        bValue =
+          (bModel.costPerMillionInputTokens +
+            bModel.costPerMillionOutputTokens) /
+          2
+      }
+
+      return sortDirection() === "asc" ? aValue - bValue : bValue - aValue
+    })
+  })
+
+  // Keep sorted models for list view fallback
   const sortedModels = createMemo(() => {
     if (!sortBy()) return props.models
 
@@ -77,13 +113,11 @@ export const ModelList = (props: ModelListProps) => {
     return sorted
   })
 
-  // Open Settings modal with initial tab "general" (Subscription)
   const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
   const redirectToGeneralTab = () => {
     openSettingsGeneral()
   }
 
-  // Determines if an item is selected
   const isModelSelected = (item: LLMModel | ImageModel) => {
     if (isLLMGroup()) {
       return item.name === modelPrefs.preferences?.mainModel
@@ -124,7 +158,7 @@ export const ModelList = (props: ModelListProps) => {
           {/* Header with Sort Controls */}
           <div class="flex justify-between items-center px-6 py-4 sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
             <h2 class="text-lg font-semibold tracking-tight">
-              {sortBy() ? `Sorted by ${sortBy()}` : "Recently Added"}
+              {sortBy() ? `Sorted by ${sortBy()}` : "Model Families"}
             </h2>
 
             <DropdownMenu>
@@ -167,7 +201,7 @@ export const ModelList = (props: ModelListProps) => {
             <Show
               when={viewMode() === "grid"}
               fallback={
-                /* Fallback/Mobile List View if enforced */
+                /* List View fallback — still shows individual models */
                 <div class="flex flex-col pb-8">
                   <For each={sortedModels()}>
                     {(item) => (
@@ -199,40 +233,65 @@ export const ModelList = (props: ModelListProps) => {
                 </div>
               }
             >
-              <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 pb-8">
-                <For each={sortedModels()}>
-                  {(item) => (
-                    <ModelCard
-                      model={item}
-                      isSelected={isModelSelected(item)}
-                      isAccessible={item.minimumTier <= (user()?.planTier || 0)}
-                      isPending={
-                        modelPrefs.isPending &&
-                        modelPrefs.pendingModel === item.name
-                      }
-                      onSelect={() => {
-                        if (isModelSelected(item)) return
+              {/* Family-based grid — fewer, richer cards */}
+              <div class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-8">
+                <For each={sortedFamilies()}>
+                  {(family) => (
+                    <FamilyCard
+                      family={family}
+                      currentModelName={modelPrefs.preferences?.mainModel}
+                      userTier={user()?.planTier || 0}
+                      isPending={modelPrefs.isPending}
+                      pendingModel={modelPrefs.pendingModel}
+                      onSelectModel={(name) => {
+                        if (name === modelPrefs.preferences?.mainModel) return
+                        const model = family.flavors.find(
+                          (f) => f.name === name
+                        )
+                        if (
+                          model &&
+                          model.minimumTier > (user()?.planTier || 0)
+                        ) {
+                          redirectToGeneralTab()
+                          return
+                        }
                         track("model_preferences", {
                           action: "select",
-                          context: item.name,
+                          context: name,
                         })
                         triggerHaptic(VibrationPatterns.Success)
-                        modelPrefs.updatePreferences({ mainModel: item.name })
+                        modelPrefs.updatePreferences({ mainModel: name })
+                      }}
+                      onSelectDefault={() => {
+                        const tier = user()?.planTier || 0
+                        const best = getBestFlavor(family, tier)
+                        if (best.minimumTier > tier) {
+                          redirectToGeneralTab()
+                          return
+                        }
+                        if (best.name === modelPrefs.preferences?.mainModel)
+                          return
+                        track("model_preferences", {
+                          action: "select",
+                          context: best.name,
+                        })
+                        triggerHaptic(VibrationPatterns.Success)
+                        modelPrefs.updatePreferences({ mainModel: best.name })
                       }}
                       onInaccessibleSelect={() => {
                         track("model_preferences", {
                           action: "upgrade_prompt",
-                          context: item.name,
+                          context: family.name,
                         })
                         triggerHaptic(VibrationPatterns.Warning)
                         redirectToGeneralTab()
                       }}
-                      onShowDetails={() => {
+                      onShowDetails={(model) => {
                         track("model_preferences", {
                           action: "view_details",
-                          context: item.name,
+                          context: model.name,
                         })
-                        setSelectedModelDetails(item)
+                        setSelectedModelDetails(model)
                       }}
                     />
                   )}

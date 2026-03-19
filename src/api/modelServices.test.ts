@@ -46,6 +46,7 @@ function makeLLMModel(
     attachableImageCount: 5,
     costPerMillionInputTokens: 2.5,
     costPerMillionOutputTokens: 10,
+    maxReasoningLevel: 0,
     ...overrides,
   }
 }

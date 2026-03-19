@@ -50,6 +50,7 @@ export const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
   attachableImageCount: z.number(),
   costPerMillionInputTokens: z.number(),
   costPerMillionOutputTokens: z.number(),
+  maxReasoningLevel: z.number().optional().default(0),
 })
 
 export type LLMModel = z.infer<typeof LLMModelSchema>
