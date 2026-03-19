@@ -1,7 +1,6 @@
 import gmailSvg from "@/components/apps/google-icons/gmail.svg?raw"
 import googleCalendarSvg from "@/components/apps/google-icons/google-calendar.svg?raw"
 import googleDocsSvg from "@/components/apps/google-icons/google-docs.svg?raw"
-import googleDriveSvg from "@/components/apps/google-icons/google-drive.svg?raw"
 import googleSheetsSvg from "@/components/apps/google-icons/google-sheets.svg?raw"
 import { Component, type JSX, splitProps } from "solid-js"
 
@@ -35,36 +34,13 @@ function createGoogleIcon(
   }
 }
 
-export const GmailIcon = createGoogleIcon(gmailSvg, "Gmail")
+const GmailIcon = createGoogleIcon(gmailSvg, "Gmail")
 
-export const CalendarIcon = createGoogleIcon(
-  googleCalendarSvg,
-  "Google Calendar"
-)
+const CalendarIcon = createGoogleIcon(googleCalendarSvg, "Google Calendar")
 
-export const DocsIcon = createGoogleIcon(googleDocsSvg, "Google Docs")
+const DocsIcon = createGoogleIcon(googleDocsSvg, "Google Docs")
 
-export const SheetsIcon = createGoogleIcon(googleSheetsSvg, "Google Sheets")
-
-export const DriveIcon = createGoogleIcon(googleDriveSvg, "Google Drive")
-
-export const GoogleHomeIcon: Component<IconProps> = (props) => {
-  const s = () => props.size ?? 24
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 48 48"
-      width={s()}
-      height={s()}
-      class={props.class}
-    >
-      <path fill="#ffc107" d="M24 4L6 20h4v20h28V20h4L24 4z" />
-      <path fill="#ff9800" d="M24 4L6 20h4v20h12V28h4v12h12V20h4L24 4z" />
-      <path fill="#fff" d="M24 28a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
-      <circle cx="24" cy="24" r="2" fill="#4caf50" />
-    </svg>
-  )
-}
+const SheetsIcon = createGoogleIcon(googleSheetsSvg, "Google Sheets")
 
 /** Map of app ID to icon component */
 export const GOOGLE_APP_ICONS: Record<string, Component<IconProps>> = {

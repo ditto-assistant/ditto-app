@@ -35,9 +35,9 @@ export const DeviceVerifyResponseSchema = z.object({
 
 // --- Types ---
 
-export type MCPAPIKey = z.infer<typeof MCPAPIKeySchema>
+type MCPAPIKey = z.infer<typeof MCPAPIKeySchema>
 export type MCPAPIKeyListItem = z.infer<typeof MCPAPIKeyListItemSchema>
-export type MCPAPIKeyListResponse = z.infer<typeof MCPAPIKeyListResponseSchema>
+type MCPAPIKeyListResponse = z.infer<typeof MCPAPIKeyListResponseSchema>
 
 // --- API Functions ---
 

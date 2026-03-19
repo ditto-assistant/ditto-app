@@ -2,7 +2,7 @@ import { z } from "zod"
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
-export const GoogleAccountSchema = z.object({
+const GoogleAccountSchema = z.object({
   id: z.string(),
   email: z.string(),
   givenName: z.string().optional().default(""),
@@ -23,7 +23,7 @@ export const GoogleStatusSchema = z.object({
 })
 
 export type GoogleAccount = z.infer<typeof GoogleAccountSchema>
-export type GoogleStatus = z.infer<typeof GoogleStatusSchema>
+type GoogleStatus = z.infer<typeof GoogleStatusSchema>
 
 export interface GoogleSettingsUpdate {
   gmailEnabled?: boolean

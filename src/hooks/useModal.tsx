@@ -36,7 +36,7 @@ type ModalRegistration = {
 // Registry uses string keys for lazy-loaded component mapping
 export type ModalRegistry = Partial<Record<ModalId, ModalRegistration>>
 
-export interface SingleModalState {
+interface SingleModalState {
   zIndex: number
   component: () => JSX.Element
   initialTabId?: string

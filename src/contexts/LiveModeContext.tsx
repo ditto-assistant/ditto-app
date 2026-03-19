@@ -12,20 +12,20 @@ import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
 import { useUser } from "@/hooks/useUser"
 
-export type LiveModeState =
+type LiveModeState =
   | "idle"
   | "connecting"
   | "listening"
   | "speaking"
   | "tool_calling"
 
-export interface Transcript {
+interface Transcript {
   role: "user" | "assistant"
   text: string
   timestamp: number
 }
 
-export interface ToolCallInfo {
+interface ToolCallInfo {
   id: string
   name: string
   args: Record<string, unknown>

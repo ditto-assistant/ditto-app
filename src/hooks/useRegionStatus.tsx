@@ -14,7 +14,7 @@ const RegionStatusSchema = z.object({
   blocked: z.boolean().optional().default(false),
 })
 
-export type RegionStatus = z.infer<typeof RegionStatusSchema>
+type RegionStatus = z.infer<typeof RegionStatusSchema>
 
 const REGION_BLOCKED_TYPE = "https://heyditto.ai/problems/region-blocked"
 

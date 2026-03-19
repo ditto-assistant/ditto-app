@@ -18,7 +18,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
 
-export interface UseReadAloud {
+interface UseReadAloud {
   isSupported: Accessor<boolean>
   isLoading: Accessor<boolean>
   isPlaying: Accessor<boolean>

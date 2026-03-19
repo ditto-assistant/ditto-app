@@ -18,7 +18,7 @@ export interface FilterValues {
 /**
  * Interface for the return type of useAllServices
  */
-export interface AllServicesData {
+interface AllServicesData {
   // Original data (Accessors from createMemo)
   promptModels: Accessor<LLMModel[]>
 

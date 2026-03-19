@@ -8,7 +8,7 @@ import { useAuth } from "./useAuth"
 const FIVE_MINUTES_MS = 1000 * 60 * 5
 const PAGE_SIZE = 15
 
-export interface TopSubjectsResult {
+interface TopSubjectsResult {
   /** All loaded subjects (flattened from all pages) */
   subjects: () => Subject[]
   /** Just the first page (top 15) for AI context */
