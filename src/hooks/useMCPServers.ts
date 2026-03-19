@@ -5,7 +5,6 @@ import {
   CreateMCPServerRequest,
   deleteMCPServer,
   MCPServerListResponseSchema,
-  MCPServerSchema,
   MCPServerToolsResponseSchema,
   updateMCPServer,
   UpdateMCPServerRequest,
@@ -18,15 +17,6 @@ export function useMCPServersList() {
     queryKey: "mcpServers",
     url: "/api/v2/mcp/servers",
     schema: MCPServerListResponseSchema,
-    staleTime: 60 * 1000,
-  })
-}
-
-export function useMCPServer(id: string) {
-  return useDittoQuery({
-    queryKey: ["mcpServer", id],
-    url: `/api/v2/mcp/servers/${id}`,
-    schema: MCPServerSchema,
     staleTime: 60 * 1000,
   })
 }

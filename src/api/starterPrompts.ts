@@ -1,12 +1,12 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
-export const StarterPromptSchema = z.object({
+const StarterPromptSchema = z.object({
   label: z.string(),
   prompt: z.string(),
 })
 
-export const StarterPromptsResponseSchema = z.object({
+const StarterPromptsResponseSchema = z.object({
   prompts: z.array(StarterPromptSchema),
 })
 

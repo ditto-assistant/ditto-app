@@ -16,7 +16,7 @@ export const FeedbackResponseSchema = z.object({
 
 export type FeedbackResponse = z.infer<typeof FeedbackResponseSchema>
 
-export interface SubmitFeedbackRequest {
+interface SubmitFeedbackRequest {
   feedbackType: FeedbackType
   comment?: string
 }

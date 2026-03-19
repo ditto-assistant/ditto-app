@@ -42,7 +42,7 @@ const conversationKeys = {
 } as const
 
 // Data needed to restore user input when stopping a stream
-export interface RollbackData {
+interface RollbackData {
   messageText: string
   images: Array<string | File>
   documents: File[]

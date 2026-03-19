@@ -2,7 +2,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 export type ReadTarget = "prompt" | "response"
 
-export interface ReadAloudResult {
+interface ReadAloudResult {
   audioUrl: string
   transcript: string | null
 }

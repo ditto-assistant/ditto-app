@@ -4,7 +4,7 @@
  * Uses a singleton cache for performance - platform info doesn't change during a session
  */
 
-export interface PlatformInfo {
+interface PlatformInfo {
   isMobile: boolean
   isIOS: boolean
   isAndroid: boolean
