@@ -18,7 +18,7 @@ interface UnifiedSearchState {
   error: string | null
 }
 
-export interface UnifiedSearchResult {
+interface UnifiedSearchResult {
   subjects: Subject[]
   memories: Memory[]
   externalMemories: ExternalMemory[]

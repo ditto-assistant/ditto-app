@@ -23,7 +23,7 @@ export const GoogleStatusSchema = z.object({
 })
 
 export type GoogleAccount = z.infer<typeof GoogleAccountSchema>
-export type GoogleStatus = z.infer<typeof GoogleStatusSchema>
+type GoogleStatus = z.infer<typeof GoogleStatusSchema>
 
 export interface GoogleSettingsUpdate {
   gmailEnabled?: boolean

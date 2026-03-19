@@ -12,7 +12,7 @@ export const ErrorPaymentRequired = new Error(
  * RFC 9457 Problem Details for HTTP APIs.
  * https://www.rfc-editor.org/rfc/rfc9457
  */
-export interface ProblemDetail {
+interface ProblemDetail {
   type: string
   title: string
   status: number

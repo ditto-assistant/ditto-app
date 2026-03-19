@@ -5,7 +5,7 @@ import { savePromptDraft } from "@/api/userDrafts"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-export interface PromptStorageData {
+interface PromptStorageData {
   promptData: { prompt: string } | undefined
   isLoading: boolean
   error: Error | null

@@ -59,10 +59,8 @@ export const UpdateMCPServerRequestSchema = z.object({
 // --- Types ---
 
 export type MCPServer = z.infer<typeof MCPServerSchema>
-export type MCPServerListResponse = z.infer<typeof MCPServerListResponseSchema>
-export type MCPServerToolsResponse = z.infer<
-  typeof MCPServerToolsResponseSchema
->
+type MCPServerListResponse = z.infer<typeof MCPServerListResponseSchema>
+type MCPServerToolsResponse = z.infer<typeof MCPServerToolsResponseSchema>
 export type CreateMCPServerRequest = z.infer<
   typeof CreateMCPServerRequestSchema
 >

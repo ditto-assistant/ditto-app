@@ -6,7 +6,7 @@ const TranscriptionResponseSchema = z.object({
   text: z.string(),
 })
 
-export type TranscriptionResponse = z.infer<typeof TranscriptionResponseSchema>
+type TranscriptionResponse = z.infer<typeof TranscriptionResponseSchema>
 
 function getTranscriptionErrorMessage(
   response: Response,

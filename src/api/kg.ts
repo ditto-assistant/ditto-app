@@ -46,7 +46,7 @@ const RenameSubjectResponseSchema = z.object({
   subject: SubjectSchema,
   message: z.string(),
 })
-export type RenameSubjectResponse = z.infer<typeof RenameSubjectResponseSchema>
+type RenameSubjectResponse = z.infer<typeof RenameSubjectResponseSchema>
 
 const GetTopSubjectsResponseSchema = z.object({
   results: z.array(SubjectSchema),
@@ -205,10 +205,7 @@ const ComprehensivePairDetailsResponseSchema = z
     }
     return map
   })
-export type ComprehensivePairDetailsResponse = Record<
-  string,
-  ComprehensivePairDetails
->
+type ComprehensivePairDetailsResponse = Record<string, ComprehensivePairDetails>
 
 /**
  * Get comprehensive pair details using GET request for HTTP caching.
