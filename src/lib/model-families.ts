@@ -32,15 +32,25 @@ export function groupIntoFamilies(models: LLMModel[]): ModelFamily[] {
   }))
 }
 
+/** Output cost threshold ($/M tokens) above which a flavor is considered expensive */
+const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
+
 /**
- * Picks the most capable flavor the user can access.
+ * Picks the most capable flavor the user can access, skipping expensive models.
  * Falls back to the cheapest flavor if nothing is accessible.
  */
 export function getBestFlavor(family: ModelFamily, userTier: number): LLMModel {
   const accessible = family.flavors.filter((f) => f.minimumTier <= userTier)
   if (accessible.length === 0) return family.flavors[0]
-  // Last element = highest intelligence among accessible (sorted asc)
-  return accessible[accessible.length - 1]
+
+  // Prefer the best non-expensive accessible flavor
+  const affordable = accessible.filter(
+    (f) => f.costPerMillionOutputTokens < EXPENSIVE_OUTPUT_COST_THRESHOLD
+  )
+  if (affordable.length > 0) return affordable[affordable.length - 1]
+
+  // All accessible flavors are expensive — return the cheapest accessible
+  return accessible[0]
 }
 
 /**
