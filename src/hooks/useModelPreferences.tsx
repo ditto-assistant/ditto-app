@@ -56,6 +56,11 @@ export function useModelPreferences() {
             modelPreferences.memory.shortTermMemoryCount,
         }
       }
+
+      // Update reasoning effort preference
+      if (prefs.reasoningEffort !== undefined) {
+        modelPreferences.reasoningEffort = prefs.reasoningEffort
+      }
     }
 
     return modelPreferences
@@ -73,6 +78,9 @@ export function useModelPreferences() {
       }
       if (newPreferences.memory) {
         userPreferencesUpdate.memory = newPreferences.memory
+      }
+      if (newPreferences.reasoningEffort !== undefined) {
+        userPreferencesUpdate.reasoningEffort = newPreferences.reasoningEffort
       }
       // Update backend if there's anything to update
       if (Object.keys(userPreferencesUpdate).length > 0) {

@@ -235,6 +235,14 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         promptStats.data?.medianOutputTokens ?? 0
                       }
                       medianSource={promptStats.data?.source ?? "global"}
+                      reasoningEffort={
+                        modelPrefs.preferences?.reasoningEffort ?? ""
+                      }
+                      onReasoningChange={(effort) => {
+                        modelPrefs.updatePreferences({
+                          reasoningEffort: effort as any,
+                        })
+                      }}
                       onSelectPill={(name) => {
                         const model = family.flavors.find(
                           (f) => f.name === name
@@ -318,6 +326,8 @@ interface FamilyRowProps {
   medianInputTokens: number
   medianOutputTokens: number
   medianSource: string
+  reasoningEffort: string
+  onReasoningChange: (effort: string) => void
   onSelectPill: (name: string) => void
   onSelectDefault: () => void
   onLongPress: (model: LLMModel) => void
@@ -540,9 +550,56 @@ function FamilyRow(props: FamilyRowProps) {
           </For>
         </div>
       </Show>
+
+      {/* Reasoning effort control — shown when active model supports reasoning */}
+      <Show when={isActiveFamily() && displayModel().maxReasoningLevel > 0}>
+        <div class="flex items-center gap-2 px-3 pb-2.5 -mt-0.5">
+          <Brain class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          <span class="text-[11px] text-muted-foreground shrink-0">
+            Reasoning
+          </span>
+          <div class="flex gap-0.5">
+            <For
+              each={REASONING_LEVELS.slice(0, displayModel().maxReasoningLevel)}
+            >
+              {(level) => (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    props.onReasoningChange(
+                      props.reasoningEffort === level.value ? "" : level.value
+                    )
+                  }}
+                  class={cn(
+                    "px-2 py-0.5 rounded text-[10px] font-medium transition-all",
+                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    props.reasoningEffort === level.value
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground hover:text-foreground hover:bg-muted-foreground/20"
+                  )}
+                  aria-pressed={props.reasoningEffort === level.value}
+                >
+                  {level.label}
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
     </div>
   )
 }
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const REASONING_LEVELS = [
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+] as const
 
 // ---------------------------------------------------------------------------
 // StatBar
