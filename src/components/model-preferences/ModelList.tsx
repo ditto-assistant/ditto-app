@@ -245,6 +245,16 @@ export const ModelList = (props: ModelListProps) => {
                       pendingModel={modelPrefs.pendingModel}
                       onSelectModel={(name) => {
                         if (name === modelPrefs.preferences?.mainModel) return
+                        const model = family.flavors.find(
+                          (f) => f.name === name
+                        )
+                        if (
+                          model &&
+                          model.minimumTier > (user()?.planTier || 0)
+                        ) {
+                          redirectToGeneralTab()
+                          return
+                        }
                         track("model_preferences", {
                           action: "select",
                           context: name,
@@ -253,10 +263,12 @@ export const ModelList = (props: ModelListProps) => {
                         modelPrefs.updatePreferences({ mainModel: name })
                       }}
                       onSelectDefault={() => {
-                        const best = getBestFlavor(
-                          family,
-                          user()?.planTier || 0
-                        )
+                        const tier = user()?.planTier || 0
+                        const best = getBestFlavor(family, tier)
+                        if (best.minimumTier > tier) {
+                          redirectToGeneralTab()
+                          return
+                        }
                         if (best.name === modelPrefs.preferences?.mainModel)
                           return
                         track("model_preferences", {
