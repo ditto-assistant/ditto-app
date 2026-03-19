@@ -2,7 +2,7 @@ import { z } from "zod"
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
-export const GoogleAccountSchema = z.object({
+const GoogleAccountSchema = z.object({
   id: z.string(),
   email: z.string(),
   givenName: z.string().optional().default(""),

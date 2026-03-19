@@ -2,7 +2,7 @@ import { z } from "zod"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import type { Result } from "@/types/common"
 
-export const TranscriptionResponseSchema = z.object({
+const TranscriptionResponseSchema = z.object({
   text: z.string(),
 })
 

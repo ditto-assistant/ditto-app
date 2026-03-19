@@ -24,7 +24,6 @@ export const BookmarkedPairSchema = z.object({
   assistant_message: z.string().optional(),
 })
 
-export type PairCollection = z.infer<typeof PairCollectionSchema>
 export type BookmarkedPair = z.infer<typeof BookmarkedPairSchema>
 
 const GetCollectionsResponseSchema = z.object({
