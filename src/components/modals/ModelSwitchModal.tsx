@@ -121,18 +121,6 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     }
   }
 
-  // Select model AND close modal — used for pill clicks and single-flavor families
-  const selectModelAndClose = (modelName: string) => {
-    if (modelName === currentModelName()) {
-      props.onClose()
-      return
-    }
-    track("settings", { action: "update", context: "model" })
-    triggerHaptic(VibrationPatterns.Success)
-    modelPrefs.updatePreferences({ mainModel: modelName })
-    props.onClose()
-  }
-
   const handleLocked = () => {
     triggerHaptic(VibrationPatterns.Warning)
     props.onClose()
@@ -245,9 +233,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                           return
                         }
                         if (isExpensiveModel(model)) {
-                          confirmExpensiveModel(model, () =>
-                            selectModelAndClose(name)
-                          )
+                          confirmExpensiveModel(model, () => selectModel(name))
                           return
                         }
                         selectModel(name)
