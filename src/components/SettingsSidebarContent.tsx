@@ -27,6 +27,7 @@ import {
 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { ChatCustomizationSettings } from "@/components/ChatCustomizationSettings"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
@@ -43,7 +44,7 @@ import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { track } from "@/lib/analytics"
 import { SiGithub, SiGoogle } from "@/lib/brand-icons"
-import { APP_VERSION } from "@/lib/deviceId"
+import { APP_VERSION, clearStorage } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
@@ -102,7 +103,7 @@ const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
 
   const handleLogout = () => {
     const hasSeenTOS = localStorage.getItem("hasSeenTOS")
-    localStorage.clear()
+    clearStorage()
     if (hasSeenTOS) {
       localStorage.setItem("hasSeenTOS", hasSeenTOS)
     }
@@ -499,6 +500,7 @@ const SettingsSidebarContent: Component<SettingsSidebarContentProps> = (
               </div>
 
               <EnterKeyBehaviorSelector />
+              <ChatCustomizationSettings />
             </div>
           </Show>
         </div>
