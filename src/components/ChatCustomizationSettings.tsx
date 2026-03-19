@@ -1,70 +1,46 @@
-import { MessageSquareMore, WandSparkles } from "lucide-solid"
+import { AppWindowMac, MessageSquareMore, WandSparkles } from "lucide-solid"
 import { createSignal } from "solid-js"
 import { Button } from "@/components/ui/button"
-import { useCameraAvailability } from "@/hooks/useCameraAvailability"
-import { useDevicePreferences } from "@/hooks/useDevicePreferences"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ChatCustomizationDialog } from "./ChatCustomizationDialog"
 
 export function ChatCustomizationSettings() {
   const [open, setOpen] = createSignal(false)
-  const preferences = useDevicePreferences()
-  const { info: cameraInfo } = useCameraAvailability()
-  const isDesktop = useMediaQuery("(min-width: 1024px)")
-
-  const pinned = () =>
-    preferences.getComposerShortcutIds({
-      hasCamera: cameraInfo().hasCamera,
-      isDesktop: isDesktop() ?? false,
-    })
-
-  const actions = () => preferences.getInlineMessageActionIds()
 
   return (
     <>
-      <div class="space-y-3 rounded-xl border p-4">
+      <div class="space-y-4 rounded-2xl border border-border/60 bg-linear-to-br from-card via-card to-card/80 p-5 shadow-sm">
         <div class="flex items-start gap-3">
-          <div class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-500/10 text-blue-500">
+          <div class="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-500/10 text-blue-500">
             <WandSparkles class="h-4 w-4" />
           </div>
           <div class="min-w-0 flex-1 space-y-1">
             <div class="font-medium">Chat controls</div>
             <p class="text-sm text-muted-foreground">
-              Customize the composer shortcuts and which message actions stay
-              inline.
+              Open the full-screen editor to arrange your bottom bar and message
+              actions like a homescreen dock.
             </p>
           </div>
         </div>
 
-        <div class="grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">
-          <div class="rounded-lg bg-muted/40 p-3">
-            <div class="font-medium text-foreground">Pinned shortcuts</div>
-            <div>
-              {pinned()
-                .map((shortcut) => shortcut.replaceAll("_", " "))
-                .join(" • ")}
-            </div>
+        <div class="rounded-xl border border-border/60 bg-muted/25 p-4 text-sm text-muted-foreground">
+          <div class="flex items-center gap-2 font-medium text-foreground">
+            <AppWindowMac class="h-4 w-4" />
+            Whole-screen editor
           </div>
-          <div class="rounded-lg bg-muted/40 p-3">
-            <div class="font-medium text-foreground">
-              Inline message actions
-            </div>
-            <div>
-              {actions()
-                .map((action) => action.replaceAll("_", " "))
-                .join(" • ")}
-            </div>
-          </div>
+          <p class="mt-2 leading-6">
+            Drag actions into the dock, pull them back out, and tune what stays
+            inline on each message.
+          </p>
         </div>
 
         <Button
           type="button"
-          variant="outline"
+          variant="default"
           class="w-full"
           onClick={() => setOpen(true)}
         >
           <MessageSquareMore class="h-4 w-4" />
-          Customize chat controls
+          Open chat dock editor
         </Button>
       </div>
 
