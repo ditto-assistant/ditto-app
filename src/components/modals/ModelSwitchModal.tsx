@@ -596,9 +596,11 @@ function FamilyRow(props: FamilyRowProps) {
 // ---------------------------------------------------------------------------
 
 const REASONING_LEVELS = [
+  { value: "minimal", label: "Min" },
   { value: "low", label: "Low" },
-  { value: "medium", label: "Medium" },
+  { value: "medium", label: "Med" },
   { value: "high", label: "High" },
+  { value: "xhigh", label: "Max" },
 ] as const
 
 // ---------------------------------------------------------------------------

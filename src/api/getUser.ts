@@ -34,7 +34,10 @@ const UserPreferencesSchema = z.object({
   tools: ToolPreferencesSchema,
   memory: MemoryPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
-  reasoningEffort: z.enum(["", "low", "medium", "high"]).optional().default(""),
+  reasoningEffort: z
+    .enum(["", "minimal", "low", "medium", "high", "xhigh"])
+    .optional()
+    .default(""),
 })
 
 // Define the user schema with the new preferences structure

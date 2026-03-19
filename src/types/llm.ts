@@ -4,7 +4,13 @@ export type ModelPreferences = {
   reasoningEffort: ReasoningEffort
 }
 
-export type ReasoningEffort = "" | "low" | "medium" | "high"
+export type ReasoningEffort =
+  | ""
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
 
 export type Model = string
 

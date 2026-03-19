@@ -17,7 +17,13 @@ export type UserPreferencesUpdate = {
   reasoningEffort?: ReasoningEffort
 }
 
-export type ReasoningEffort = "" | "low" | "medium" | "high"
+export type ReasoningEffort =
+  | ""
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
 
 /**
  * Updates user preferences on the server
