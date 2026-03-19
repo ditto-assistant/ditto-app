@@ -72,8 +72,6 @@ export const GOOGLE_APP_ICONS: Record<string, Component<IconProps>> = {
   calendar: CalendarIcon,
   docs: DocsIcon,
   sheets: SheetsIcon,
-  drive: DriveIcon,
-  home: GoogleHomeIcon,
 }
 
 /** App metadata for display */
@@ -90,16 +88,14 @@ export interface GoogleAppToggles {
   calendarEnabled: boolean
   docsEnabled: boolean
   sheetsEnabled: boolean
-  driveEnabled: boolean
-  homeEnabled: boolean
 }
 
 export const GOOGLE_APPS: AppInfo[] = [
   {
     id: "gmail",
     name: "Gmail",
-    toolCount: 5,
-    description: "Search, read, send emails and manage drafts",
+    toolCount: 1,
+    description: "Send emails on your behalf",
     settingsKey: "gmailEnabled",
   },
   {
@@ -122,19 +118,5 @@ export const GOOGLE_APPS: AppInfo[] = [
     toolCount: 4,
     description: "Create, read, update and search spreadsheets",
     settingsKey: "sheetsEnabled",
-  },
-  {
-    id: "drive",
-    name: "Drive",
-    toolCount: 4,
-    description: "List, search, upload and download files",
-    settingsKey: "driveEnabled",
-  },
-  {
-    id: "home",
-    name: "Google Home",
-    toolCount: 7,
-    description: "Control smart home devices and query state",
-    settingsKey: "homeEnabled",
   },
 ]
