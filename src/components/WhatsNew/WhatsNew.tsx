@@ -143,7 +143,7 @@ const versionComponents: Record<string, Component> = {
   "0.28.0": V0_28_0,
   "0.29.0": V0_29_0,
   "0.30.0": V0_30_0,
-    "0.30.1": V0_30_1,
+  "0.30.1": V0_30_1,
   // Add future versions here
 }
 
