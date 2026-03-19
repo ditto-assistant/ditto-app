@@ -50,6 +50,37 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId } = useThreads()
 
+  // Track thread switches to show loading skeleton instead of stale messages.
+  // placeholderData keeps old data visible during refetch, so we manually gate
+  // on the thread ID changing and clear once isFetchingNextPage settles.
+  const [switchingThread, setSwitchingThread] = createSignal(false)
+  let switchTimer: ReturnType<typeof setTimeout> | undefined
+  createEffect(
+    on(
+      () => activeThreadId(),
+      (_id, prevId) => {
+        if (_id !== prevId && prevId !== undefined) {
+          setSwitchingThread(true)
+          // Safety timeout — clear after 2s even if query hangs
+          clearTimeout(switchTimer)
+          switchTimer = setTimeout(() => setSwitchingThread(false), 2000)
+        }
+      }
+    )
+  )
+  // Clear switching state once the query settles (data swapped to new thread)
+  createEffect(
+    on(
+      () => messages(),
+      () => {
+        if (switchingThread()) {
+          clearTimeout(switchTimer)
+          setSwitchingThread(false)
+        }
+      }
+    )
+  )
+
   // Scroll preservation for "Load more messages" pagination
   const { preserveScrollPosition } = useScrollPreservation({
     containerSelector: ".messages-scroll-view",
@@ -108,7 +139,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const displayMessages = createMemo(() => messages().slice().reverse())
 
   const isLoading = createMemo(
-    () => isAuthLoading() || conversationHistory.isLoading()
+    () =>
+      isAuthLoading() || conversationHistory.isLoading() || switchingThread()
   )
   const hasContent = createMemo(() => messages().length > 0)
 
