@@ -24,7 +24,10 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { usePromptStats } from "@/hooks/usePromptStats"
 import {
+  estimateCostPerPrompt,
+  formatCostPerPrompt,
   getBestFlavor,
   groupIntoFamilies,
   ModelFamily,
@@ -32,6 +35,11 @@ import {
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { Vendor } from "@/types/llm"
 
 const LONG_PRESS_DURATION = 400
@@ -71,6 +79,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { isMobile } = getPlatformInfo()
   const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const promptStats = usePromptStats()
 
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
   // Brief highlight on newly selected model for feedback animation
@@ -219,6 +228,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       isPending={modelPrefs.isPending}
                       pendingModel={modelPrefs.pendingModel}
                       justSelected={justSelected()}
+                      medianInputTokens={
+                        promptStats.data?.medianInputTokens ?? 0
+                      }
+                      medianOutputTokens={
+                        promptStats.data?.medianOutputTokens ?? 0
+                      }
+                      medianSource={promptStats.data?.source ?? "global"}
                       onSelectPill={(name) => {
                         const model = family.flavors.find(
                           (f) => f.name === name
@@ -299,6 +315,9 @@ interface FamilyRowProps {
   isPending: boolean
   pendingModel: string | undefined
   justSelected: string | null
+  medianInputTokens: number
+  medianOutputTokens: number
+  medianSource: string
   onSelectPill: (name: string) => void
   onSelectDefault: () => void
   onLongPress: (model: LLMModel) => void
@@ -318,6 +337,22 @@ function FamilyRow(props: FamilyRowProps) {
 
   const displayModel = () =>
     activeFlavor() || getBestFlavor(props.family, props.userTier)
+
+  // Cost-per-prompt estimate for the displayed flavor
+  const costEstimate = () => {
+    if (props.medianInputTokens === 0 && props.medianOutputTokens === 0)
+      return null
+    return estimateCostPerPrompt(
+      displayModel(),
+      props.medianInputTokens,
+      props.medianOutputTokens
+    )
+  }
+
+  const costTooltipText = () =>
+    props.medianSource === "personal"
+      ? "Estimated cost based on your message history"
+      : "Estimated cost based on typical Ditto messages"
 
   // Long press handling
   let longPressTimer: ReturnType<typeof setTimeout> | null = null
@@ -386,9 +421,22 @@ function FamilyRow(props: FamilyRowProps) {
           )}
         </div>
 
-        {/* Family name + optional stats for single-model families */}
+        {/* Family name + cost estimate + optional stats */}
         <div class="flex-1 min-w-0">
-          <div class="font-medium truncate">{props.family.name}</div>
+          <div class="flex items-center gap-2">
+            <span class="font-medium truncate">{props.family.name}</span>
+            <Show when={costEstimate() !== null}>
+              <Tooltip>
+                <TooltipTrigger
+                  as="span"
+                  class="text-[10px] text-muted-foreground font-mono shrink-0"
+                >
+                  {formatCostPerPrompt(costEstimate()!)}/msg
+                </TooltipTrigger>
+                <TooltipContent>{costTooltipText()}</TooltipContent>
+              </Tooltip>
+            </Show>
+          </div>
 
           <Show when={!hasFlavors()}>
             <div class="flex items-center gap-3 mt-0.5 text-[10px] text-muted-foreground">

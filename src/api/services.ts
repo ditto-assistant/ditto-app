@@ -8,7 +8,7 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
 // Re-export types for backwards compatibility
-export type { ImageModel, LLMModel, PageParams } from "@/api/schemas/model"
+export type { ImageModel, LLMModel } from "@/api/schemas/model"
 
 import type { PageParams, PaginatedLLMModels } from "@/api/schemas/model"
 

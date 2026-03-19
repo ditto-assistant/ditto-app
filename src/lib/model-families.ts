@@ -42,3 +42,29 @@ export function getBestFlavor(family: ModelFamily, userTier: number): LLMModel {
   // Last element = highest intelligence among accessible (sorted asc)
   return accessible[accessible.length - 1]
 }
+
+/**
+ * Estimates the cost of a single prompt for a given model,
+ * using median token counts from the prompt-stats endpoint.
+ */
+export function estimateCostPerPrompt(
+  model: LLMModel,
+  medianInputTokens: number,
+  medianOutputTokens: number
+): number {
+  return (
+    (medianInputTokens * model.costPerMillionInputTokens) / 1_000_000 +
+    (medianOutputTokens * model.costPerMillionOutputTokens) / 1_000_000
+  )
+}
+
+/**
+ * Formats a cost-per-prompt value as a short, human-readable string.
+ */
+export function formatCostPerPrompt(cost: number): string {
+  if (cost === 0) return "Free"
+  if (cost < 0.001) return "<$0.001"
+  if (cost < 0.01) return `~$${cost.toFixed(4)}`
+  if (cost < 1) return `~$${cost.toFixed(3)}`
+  return `~$${cost.toFixed(2)}`
+}
