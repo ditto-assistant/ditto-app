@@ -4,15 +4,21 @@
 // automatically adapting to light/dark mode without CSS filter hacks.
 
 import anthropicSvg from "@lobehub/icons-static-svg/icons/anthropic.svg?raw"
+import bytedanceSvg from "@lobehub/icons-static-svg/icons/bytedance.svg?raw"
+import deepseekSvg from "@lobehub/icons-static-svg/icons/deepseek.svg?raw"
 import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
 import githubSvg from "@lobehub/icons-static-svg/icons/github.svg?raw"
 import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
+import inceptionSvg from "@lobehub/icons-static-svg/icons/inception.svg?raw"
 import kimiSvg from "@lobehub/icons-static-svg/icons/kimi.svg?raw"
 import mistralSvg from "@lobehub/icons-static-svg/icons/mistral.svg?raw"
 import moonshotSvg from "@lobehub/icons-static-svg/icons/moonshot.svg?raw"
+import nvidiaSvg from "@lobehub/icons-static-svg/icons/nvidia.svg?raw"
 import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
+import qwenSvg from "@lobehub/icons-static-svg/icons/qwen.svg?raw"
 import xaiSvg from "@lobehub/icons-static-svg/icons/xai.svg?raw"
+import zhipuSvg from "@lobehub/icons-static-svg/icons/zhipu.svg?raw"
 import { type JSX, splitProps } from "solid-js"
 
 interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
@@ -68,6 +74,12 @@ export const SiGoogle = createLobeIcon(googleSvg, "Google")
 export const SiX = createLobeIcon(xaiSvg, "xAI")
 export const SiMistral = createLobeIcon(mistralSvg, "Mistral")
 export const SiMoonshot = createLobeIcon(moonshotSvg, "Moonshot")
+export const SiQwen = createLobeIcon(qwenSvg, "Qwen")
+export const SiDeepseek = createLobeIcon(deepseekSvg, "DeepSeek")
+export const SiNvidia = createLobeIcon(nvidiaSvg, "NVIDIA")
+export const SiBytedance = createLobeIcon(bytedanceSvg, "ByteDance")
+export const SiInception = createLobeIcon(inceptionSvg, "Inception")
+export const SiZhipu = createLobeIcon(zhipuSvg, "Zhipu AI")
 
 // AI model icons (products)
 export const SiGemini = createLobeIcon(geminiSvg, "Gemini")
