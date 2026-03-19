@@ -50,6 +50,25 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId } = useThreads()
 
+  // Track thread switches to show loading skeleton instead of stale messages
+  const [switchingThread, setSwitchingThread] = createSignal(false)
+  createEffect(
+    on(
+      () => activeThreadId(),
+      (_id, prevId) => {
+        if (_id !== prevId && prevId !== undefined) {
+          setSwitchingThread(true)
+        }
+      }
+    )
+  )
+  // Clear switching state once new data arrives
+  createEffect(() => {
+    if (switchingThread() && !conversationHistory.isLoading()) {
+      setSwitchingThread(false)
+    }
+  })
+
   // Scroll preservation for "Load more messages" pagination
   const { preserveScrollPosition } = useScrollPreservation({
     containerSelector: ".messages-scroll-view",
@@ -108,7 +127,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const displayMessages = createMemo(() => messages().slice().reverse())
 
   const isLoading = createMemo(
-    () => isAuthLoading() || conversationHistory.isLoading()
+    () =>
+      isAuthLoading() || conversationHistory.isLoading() || switchingThread()
   )
   const hasContent = createMemo(() => messages().length > 0)
 
