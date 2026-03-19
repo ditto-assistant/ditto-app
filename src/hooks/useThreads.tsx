@@ -51,6 +51,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     queryKey: "sessions",
     url: (userId) => `/api/v3/users/${userId}/sessions?status=active&limit=50`,
     schema: SessionListSchema,
+    staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
+    gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
   })
 
   const setActiveThreadId = (id: string | null) => {
@@ -124,8 +126,15 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         setActiveThreadId,
         editingSession,
         setEditingSession,
-        sessions: () =>
-          sessionsQuery.isPending ? [] : (sessionsQuery.data?.items ?? []),
+        sessions: () => {
+          if (sessionsQuery.isPending) return []
+          const items = sessionsQuery.data?.items ?? []
+          // Sort by updatedAt descending so most-active threads bubble to top
+          return [...items].sort(
+            (a, b) =>
+              new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+          )
+        },
         isPending: () => sessionsQuery.isPending,
         isLoading: () => sessionsQuery.isLoading,
         isFetching: () => sessionsQuery.isFetching,
