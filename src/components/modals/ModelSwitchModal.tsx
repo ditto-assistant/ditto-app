@@ -1,4 +1,12 @@
-import { Brain, Check, Loader2, Lock, Zap } from "lucide-solid"
+import {
+  Brain,
+  Check,
+  CircleAlert,
+  DollarSign,
+  Loader2,
+  Lock,
+  Zap,
+} from "lucide-solid"
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
@@ -8,8 +16,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useAllServices } from "@/hooks/useAllServices"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
@@ -36,6 +46,9 @@ const PROVIDER_ORDER = [
   "moonshotai",
 ]
 
+/** Output cost threshold ($/M tokens) above which a model gets the "expensive" treatment */
+const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
+
 interface ModelSwitchModalProps {
   isOpen: boolean
   onClose: () => void
@@ -43,18 +56,25 @@ interface ModelSwitchModalProps {
 
 /**
  * Quick model switch modal — family-based picker.
- * One click selects the best flavor for your tier.
- * Flavor pills let you pick a specific variant.
+ *
+ * - Clicking a family row selects the best flavor for your tier
+ *   (stays open if family has multiple flavors so you can refine).
+ * - Clicking a specific flavor pill selects it and closes.
+ * - Pro/expensive flavors are styled red and trigger a cost warning.
  */
 export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { promptModels, isLoadingPromptModels } = useAllServices()
   const modelPrefs = useModelPreferences()
   const userQuery = useUser()
   const { createOpenHandler } = useModal()
+  const { showConfirmationDialog } = useConfirmationDialog()
   const { isMobile } = getPlatformInfo()
   const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
+  // Brief highlight on newly selected model for feedback animation
+  const [justSelected, setJustSelected] = createSignal<string | null>(null)
 
   const userTier = () => userQuery.data?.planTier ?? 0
   const currentModelName = () => modelPrefs.preferences?.mainModel
@@ -75,7 +95,6 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           (bP === -1 ? PROVIDER_ORDER.length : bP)
         )
       }
-      // Within same provider: newer/smarter family first
       const aMax = Math.max(...a.flavors.map((f) => f.intelligenceLevel))
       const bMax = Math.max(...b.flavors.map((f) => f.intelligenceLevel))
       return bMax - aMax
@@ -85,7 +104,24 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const hasLockedModels = () =>
     families().some((f) => f.flavors.some((m) => !isAccessible(m.minimumTier)))
 
-  const handleSelect = (modelName: string) => {
+  // Select model without closing — used when family has multiple flavors
+  const selectModel = (modelName: string) => {
+    if (modelName === currentModelName()) return
+    track("settings", { action: "update", context: "model" })
+    triggerHaptic(VibrationPatterns.Success)
+    modelPrefs.updatePreferences({ mainModel: modelName })
+
+    // Brief highlight animation
+    setJustSelected(modelName)
+    if (!reducedMotion()) {
+      setTimeout(() => setJustSelected(null), 600)
+    } else {
+      setJustSelected(null)
+    }
+  }
+
+  // Select model AND close modal — used for pill clicks and single-flavor families
+  const selectModelAndClose = (modelName: string) => {
     if (modelName === currentModelName()) {
       props.onClose()
       return
@@ -100,6 +136,44 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     triggerHaptic(VibrationPatterns.Warning)
     props.onClose()
     openSettingsGeneral()
+  }
+
+  // Show cost warning for expensive models before selecting
+  const confirmExpensiveModel = (model: LLMModel, onConfirm: () => void) => {
+    const inputCost = model.costPerMillionInputTokens.toFixed(2)
+    const outputCost = model.costPerMillionOutputTokens.toFixed(2)
+
+    showConfirmationDialog({
+      title: "Expensive Model",
+      content: (
+        <div class="space-y-3">
+          <div class="flex items-center gap-2 text-red-500">
+            <CircleAlert class="w-5 h-5 shrink-0" />
+            <span class="font-semibold">
+              {model.displayName} is extremely expensive
+            </span>
+          </div>
+          <div class="text-sm text-muted-foreground space-y-1">
+            <div>
+              Input: <span class="font-mono">${inputCost}</span> / million
+              tokens
+            </div>
+            <div>
+              Output: <span class="font-mono">${outputCost}</span> / million
+              tokens
+            </div>
+          </div>
+          <p class="text-sm text-muted-foreground">
+            Each message with this model will cost significantly more than
+            standard options.
+          </p>
+        </div>
+      ),
+      confirmLabel: "Switch Anyway",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm,
+    })
   }
 
   return (
@@ -144,22 +218,42 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       userTier={userTier()}
                       isPending={modelPrefs.isPending}
                       pendingModel={modelPrefs.pendingModel}
-                      onSelectModel={(name) => {
+                      justSelected={justSelected()}
+                      onSelectPill={(name) => {
                         const model = family.flavors.find(
                           (f) => f.name === name
                         )
-                        if (model && isAccessible(model.minimumTier)) {
-                          handleSelect(name)
-                        } else {
+                        if (!model) return
+                        if (!isAccessible(model.minimumTier)) {
                           handleLocked()
+                          return
                         }
+                        if (isExpensiveModel(model)) {
+                          confirmExpensiveModel(model, () =>
+                            selectModelAndClose(name)
+                          )
+                          return
+                        }
+                        selectModelAndClose(name)
                       }}
                       onSelectDefault={() => {
                         const best = getBestFlavor(family, userTier())
-                        if (isAccessible(best.minimumTier)) {
-                          handleSelect(best.name)
-                        } else {
+                        if (!isAccessible(best.minimumTier)) {
                           handleLocked()
+                          return
+                        }
+                        if (isExpensiveModel(best)) {
+                          confirmExpensiveModel(best, () =>
+                            selectModelAndClose(best.name)
+                          )
+                          return
+                        }
+                        // Multi-flavor: select but stay open
+                        // Single-flavor: select and close
+                        if (family.flavors.length > 1) {
+                          selectModel(best.name)
+                        } else {
+                          selectModelAndClose(best.name)
                         }
                       }}
                       onLongPress={(model) => setDetailModel(model)}
@@ -187,6 +281,14 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 }
 
 // ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function isExpensiveModel(model: LLMModel): boolean {
+  return model.costPerMillionOutputTokens >= EXPENSIVE_OUTPUT_COST_THRESHOLD
+}
+
+// ---------------------------------------------------------------------------
 // FamilyRow
 // ---------------------------------------------------------------------------
 
@@ -196,7 +298,8 @@ interface FamilyRowProps {
   userTier: number
   isPending: boolean
   pendingModel: string | undefined
-  onSelectModel: (name: string) => void
+  justSelected: string | null
+  onSelectPill: (name: string) => void
   onSelectDefault: () => void
   onLongPress: (model: LLMModel) => void
 }
@@ -213,11 +316,10 @@ function FamilyRow(props: FamilyRowProps) {
 
   const hasFlavors = () => props.family.flavors.length > 1
 
-  // For single-flavor families, show stats from the only model
   const displayModel = () =>
     activeFlavor() || getBestFlavor(props.family, props.userTier)
 
-  // Long press handling (shows detail sheet for the relevant flavor)
+  // Long press handling
   let longPressTimer: ReturnType<typeof setTimeout> | null = null
   let isLongPress = false
 
@@ -243,11 +345,7 @@ function FamilyRow(props: FamilyRowProps) {
       isLongPress = false
       return
     }
-    if (hasFlavors()) {
-      props.onSelectDefault()
-    } else {
-      props.onSelectModel(props.family.flavors[0].name)
-    }
+    props.onSelectDefault()
   }
 
   onCleanup(clearLongPress)
@@ -342,6 +440,8 @@ function FamilyRow(props: FamilyRowProps) {
               const isPending = () =>
                 props.isPending && props.pendingModel === flavor.name
               const accessible = () => flavor.minimumTier <= props.userTier
+              const expensive = () => isExpensiveModel(flavor)
+              const isJustSelected = () => props.justSelected === flavor.name
 
               return (
                 <button
@@ -351,22 +451,38 @@ function FamilyRow(props: FamilyRowProps) {
                   aria-label={`${props.family.name} ${flavor.modelFlavor || flavor.displayName}`}
                   onClick={(e) => {
                     e.stopPropagation()
-                    props.onSelectModel(flavor.name)
+                    props.onSelectPill(flavor.name)
                   }}
                   class={cn(
-                    "px-2.5 py-1 rounded-full text-xs font-medium transition-all whitespace-nowrap",
+                    "px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap",
                     "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                    isSelected()
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : accessible()
-                        ? "bg-muted text-foreground hover:bg-muted-foreground/20"
-                        : "bg-muted/50 text-muted-foreground/50"
+                    "transition-all duration-200",
+                    // Selection animation pop
+                    isJustSelected() &&
+                      "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
+                    // Expensive/Pro: red treatment
+                    expensive() && !isSelected()
+                      ? accessible()
+                        ? "bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/20"
+                        : "bg-red-500/5 text-red-400/50 border border-red-500/10"
+                      : // Normal styling
+                        isSelected()
+                        ? expensive()
+                          ? "bg-red-500 text-white shadow-sm"
+                          : "bg-primary text-primary-foreground shadow-sm"
+                        : accessible()
+                          ? "bg-muted text-foreground hover:bg-muted-foreground/20"
+                          : "bg-muted/50 text-muted-foreground/50"
                   )}
                 >
                   <Show when={isPending()}>
                     <Loader2 class="w-3 h-3 animate-spin inline-block mr-1 align-[-2px]" />
                   </Show>
                   {flavor.modelFlavor || flavor.displayName}
+                  <Show when={expensive() && accessible()}>
+                    <DollarSign class="w-3 h-3 inline-block ml-0.5 align-[-2px]" />
+                    <DollarSign class="w-3 h-3 inline-block -ml-1.5 align-[-2px]" />
+                  </Show>
                   <Show when={!accessible()}>
                     <Lock class="w-2.5 h-2.5 inline-block ml-1 align-[-1px]" />
                   </Show>
@@ -381,7 +497,7 @@ function FamilyRow(props: FamilyRowProps) {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
+// StatBar
 // ---------------------------------------------------------------------------
 
 function StatBar(props: { icon: any; value: number; label: string }) {
