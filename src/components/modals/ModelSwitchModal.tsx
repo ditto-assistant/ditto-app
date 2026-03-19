@@ -246,7 +246,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         }
                         if (isExpensiveModel(best)) {
                           confirmExpensiveModel(best, () =>
-                            selectModelAndClose(best.name)
+                            selectModel(best.name)
                           )
                           return
                         }
