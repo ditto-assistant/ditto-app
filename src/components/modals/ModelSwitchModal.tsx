@@ -1,12 +1,4 @@
-import {
-  Brain,
-  Check,
-  CircleAlert,
-  DollarSign,
-  Loader2,
-  Lock,
-  Zap,
-} from "lucide-solid"
+import { Brain, Check, CircleAlert, Loader2, Lock, Zap } from "lucide-solid"
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
@@ -431,11 +423,12 @@ function FamilyRow(props: FamilyRowProps) {
           )}
         </div>
 
-        {/* Family name + cost estimate + optional stats */}
+        {/* Family name + optional cost for single-flavor families */}
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2">
             <span class="font-medium truncate">{props.family.name}</span>
-            <Show when={costEstimate() !== null}>
+            {/* Show cost at family level only for single-flavor families */}
+            <Show when={!hasFlavors() && costEstimate() !== null}>
               <Tooltip>
                 <TooltipTrigger
                   as="span"
@@ -500,51 +493,79 @@ function FamilyRow(props: FamilyRowProps) {
               const accessible = () => flavor.minimumTier <= props.userTier
               const expensive = () => isExpensiveModel(flavor)
               const isJustSelected = () => props.justSelected === flavor.name
+              const flavorCost = () => {
+                if (
+                  props.medianInputTokens === 0 &&
+                  props.medianOutputTokens === 0
+                )
+                  return null
+                return estimateCostPerPrompt(
+                  flavor,
+                  props.medianInputTokens,
+                  props.medianOutputTokens
+                )
+              }
 
               return (
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected()}
-                  aria-label={`${props.family.name} ${flavor.modelFlavor || flavor.displayName}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    props.onSelectPill(flavor.name)
-                  }}
-                  class={cn(
-                    "px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap",
-                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                    "transition-all duration-200",
-                    // Selection animation pop
-                    isJustSelected() &&
-                      "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
-                    // Expensive/Pro: red treatment
-                    expensive() && !isSelected()
-                      ? accessible()
-                        ? "bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/20"
-                        : "bg-red-500/5 text-red-400/50 border border-red-500/10"
-                      : // Normal styling
-                        isSelected()
-                        ? expensive()
-                          ? "bg-red-500 text-white shadow-sm"
-                          : "bg-primary text-primary-foreground shadow-sm"
-                        : accessible()
-                          ? "bg-muted text-foreground hover:bg-muted-foreground/20"
-                          : "bg-muted/50 text-muted-foreground/50"
-                  )}
-                >
-                  <Show when={isPending()}>
-                    <Loader2 class="w-3 h-3 animate-spin inline-block mr-1 align-[-2px]" />
-                  </Show>
-                  {flavor.modelFlavor || flavor.displayName}
-                  <Show when={expensive() && accessible()}>
-                    <DollarSign class="w-3 h-3 inline-block ml-0.5 align-[-2px]" />
-                    <DollarSign class="w-3 h-3 inline-block -ml-1.5 align-[-2px]" />
-                  </Show>
-                  <Show when={!accessible()}>
-                    <Lock class="w-2.5 h-2.5 inline-block ml-1 align-[-1px]" />
-                  </Show>
-                </button>
+                <Tooltip>
+                  <TooltipTrigger
+                    as="button"
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected()}
+                    aria-label={`${props.family.name} ${flavor.modelFlavor || flavor.displayName}`}
+                    onClick={(e: MouseEvent) => {
+                      e.stopPropagation()
+                      props.onSelectPill(flavor.name)
+                    }}
+                    class={cn(
+                      "flex flex-col items-center px-2.5 py-1 rounded-lg whitespace-nowrap",
+                      "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      "transition-all duration-200",
+                      isJustSelected() &&
+                        "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
+                      expensive() && !isSelected()
+                        ? accessible()
+                          ? "bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/20"
+                          : "bg-red-500/5 text-red-400/50 border border-red-500/10"
+                        : isSelected()
+                          ? expensive()
+                            ? "bg-red-500 text-white shadow-sm"
+                            : "bg-primary text-primary-foreground shadow-sm"
+                          : accessible()
+                            ? "bg-muted text-foreground hover:bg-muted-foreground/20"
+                            : "bg-muted/50 text-muted-foreground/50"
+                    )}
+                  >
+                    <span class="text-xs font-medium flex items-center">
+                      <Show when={isPending()}>
+                        <Loader2 class="w-3 h-3 animate-spin mr-1" />
+                      </Show>
+                      {flavor.modelFlavor || flavor.displayName}
+                      <Show when={!accessible()}>
+                        <Lock class="w-2.5 h-2.5 ml-1" />
+                      </Show>
+                    </span>
+                    <Show when={flavorCost() !== null}>
+                      <span
+                        class={cn(
+                          "text-[9px] font-mono leading-tight",
+                          isSelected() ? "opacity-80" : "text-muted-foreground"
+                        )}
+                      >
+                        {formatCostPerPrompt(flavorCost()!)}
+                      </span>
+                    </Show>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {flavor.displayName}
+                    <Show when={flavorCost() !== null}>
+                      {" "}
+                      &mdash; {formatCostPerPrompt(flavorCost()!)}/msg
+                    </Show>
+                    <Show when={expensive()}> ($$$ expensive)</Show>
+                  </TooltipContent>
+                </Tooltip>
               )
             }}
           </For>
