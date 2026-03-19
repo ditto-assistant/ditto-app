@@ -1,5 +1,5 @@
-import { Brain, Check, ImageIcon, Loader2, Zap } from "lucide-solid"
-import { createSignal, For, onCleanup, Show } from "solid-js"
+import { Brain, Check, Loader2, Lock, Zap } from "lucide-solid"
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
 import {
@@ -14,12 +14,27 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import {
+  getBestFlavor,
+  groupIntoFamilies,
+  ModelFamily,
+} from "@/lib/model-families"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
 
-const LONG_PRESS_DURATION = 400 // ms
+const LONG_PRESS_DURATION = 400
+const PROVIDER_ORDER = [
+  "google",
+  "openai",
+  "anthropic",
+  "xai",
+  "mistral",
+  "meta",
+  "cerebras",
+  "moonshotai",
+]
 
 interface ModelSwitchModalProps {
   isOpen: boolean
@@ -27,8 +42,9 @@ interface ModelSwitchModalProps {
 }
 
 /**
- * Quick model switch modal - a shortcut to Settings → Models
- * Opens from the chat input bar for fast model switching
+ * Quick model switch modal — family-based picker.
+ * One click selects the best flavor for your tier.
+ * Flavor pills let you pick a specific variant.
  */
 export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { promptModels, isLoadingPromptModels } = useAllServices()
@@ -38,49 +54,39 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { isMobile } = getPlatformInfo()
   const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
 
-  // Track which model's detail sheet is open (for long press)
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
 
-  // Models grouped by provider, sorted by intelligence within each group
-  const PROVIDER_ORDER: string[] = [
-    "google",
-    "openai",
-    "anthropic",
-    "xai",
-    "mistral",
-    "meta",
-    "cerebras",
-    "moonshotai",
-  ]
+  const userTier = () => userQuery.data?.planTier ?? 0
+  const currentModelName = () => modelPrefs.preferences?.mainModel
+  const isAccessible = (tier: number) => tier <= userTier()
 
-  const sortedModels = () => {
+  const families = createMemo(() => {
     const models = promptModels()
     if (!models.length) return []
 
-    return [...models].sort((a, b) => {
-      const aProvider = a.provider.toLowerCase()
-      const bProvider = b.provider.toLowerCase()
+    const grouped = groupIntoFamilies(models)
 
-      // Group by provider first
-      if (aProvider !== bProvider) {
-        const aIdx = PROVIDER_ORDER.indexOf(aProvider)
-        const bIdx = PROVIDER_ORDER.indexOf(bProvider)
+    return grouped.sort((a, b) => {
+      const aP = PROVIDER_ORDER.indexOf(a.provider)
+      const bP = PROVIDER_ORDER.indexOf(b.provider)
+      if (aP !== bP) {
         return (
-          (aIdx === -1 ? PROVIDER_ORDER.length : aIdx) -
-          (bIdx === -1 ? PROVIDER_ORDER.length : bIdx)
+          (aP === -1 ? PROVIDER_ORDER.length : aP) -
+          (bP === -1 ? PROVIDER_ORDER.length : bP)
         )
       }
-
-      // Within same provider: intelligence (desc), then speed (desc)
-      if (b.intelligenceLevel !== a.intelligenceLevel) {
-        return b.intelligenceLevel - a.intelligenceLevel
-      }
-      return b.speedLevel - a.speedLevel
+      // Within same provider: newer/smarter family first
+      const aMax = Math.max(...a.flavors.map((f) => f.intelligenceLevel))
+      const bMax = Math.max(...b.flavors.map((f) => f.intelligenceLevel))
+      return bMax - aMax
     })
-  }
+  })
 
-  const handleSelectModel = (modelName: string) => {
-    if (modelName === modelPrefs.preferences?.mainModel) {
+  const hasLockedModels = () =>
+    families().some((f) => f.flavors.some((m) => !isAccessible(m.minimumTier)))
+
+  const handleSelect = (modelName: string) => {
+    if (modelName === currentModelName()) {
       props.onClose()
       return
     }
@@ -90,10 +96,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     props.onClose()
   }
 
-  const userTier = () => userQuery.data?.planTier ?? 0
-  const isAccessible = (minimumTier: number) => minimumTier <= userTier()
-  const hasLockedModels = () =>
-    sortedModels().some((model) => !isAccessible(model.minimumTier))
+  const handleLocked = () => {
+    triggerHaptic(VibrationPatterns.Warning)
+    props.onClose()
+    openSettingsGeneral()
+  }
 
   return (
     <>
@@ -107,13 +114,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             "flex flex-col gap-0 p-0 overflow-hidden",
             isMobile
               ? "fixed bottom-0 left-0 right-0 top-auto max-h-[70vh] w-full max-w-none rounded-t-2xl rounded-b-none border-t translate-x-0 translate-y-0"
-              : "max-w-md max-h-[60vh]"
+              : "max-w-lg max-h-[60vh]"
           )}
           style={
             isMobile
-              ? {
-                  "padding-bottom": "env(safe-area-inset-bottom)",
-                }
+              ? { "padding-bottom": "env(safe-area-inset-bottom)" }
               : undefined
           }
         >
@@ -130,37 +135,41 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 </div>
               }
             >
-              <div class="py-1">
-                <For each={sortedModels()}>
-                  {(model) => (
-                    <ModelItem
-                      model={model}
-                      isSelected={
-                        model.name === modelPrefs.preferences?.mainModel
-                      }
-                      isPending={
-                        modelPrefs.isPending &&
-                        modelPrefs.pendingModel === model.name
-                      }
-                      isAccessible={isAccessible(model.minimumTier)}
-                      onSelect={() => {
-                        if (isAccessible(model.minimumTier)) {
-                          handleSelectModel(model.name)
-                          return
+              <div class="py-2 px-2 flex flex-col gap-1">
+                <For each={families()}>
+                  {(family) => (
+                    <FamilyRow
+                      family={family}
+                      currentModelName={currentModelName()}
+                      userTier={userTier()}
+                      isPending={modelPrefs.isPending}
+                      pendingModel={modelPrefs.pendingModel}
+                      onSelectModel={(name) => {
+                        const model = family.flavors.find(
+                          (f) => f.name === name
+                        )
+                        if (model && isAccessible(model.minimumTier)) {
+                          handleSelect(name)
+                        } else {
+                          handleLocked()
                         }
-                        triggerHaptic(VibrationPatterns.Warning)
-                        props.onClose()
-                        openSettingsGeneral()
                       }}
-                      onLongPress={() => setDetailModel(model)}
+                      onSelectDefault={() => {
+                        const best = getBestFlavor(family, userTier())
+                        if (isAccessible(best.minimumTier)) {
+                          handleSelect(best.name)
+                        } else {
+                          handleLocked()
+                        }
+                      }}
+                      onLongPress={(model) => setDetailModel(model)}
                     />
                   )}
                 </For>
               </div>
               <Show when={hasLockedModels()}>
                 <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                  Upgrade to unlock stronger models. Spark plans can use Gemini
-                  3.1 Flash Lite today.
+                  Upgrade to unlock stronger models and variants.
                 </div>
               </Show>
             </Show>
@@ -168,7 +177,6 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
         </DialogContent>
       </Dialog>
 
-      {/* Model Details Dialog (triggered by long-press) */}
       <ModelDetails
         model={detailModel()}
         isOpen={!!detailModel()}
@@ -178,20 +186,38 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   )
 }
 
-interface ModelItemProps {
-  model: LLMModel
-  isSelected: boolean
+// ---------------------------------------------------------------------------
+// FamilyRow
+// ---------------------------------------------------------------------------
+
+interface FamilyRowProps {
+  family: ModelFamily
+  currentModelName: string | undefined
+  userTier: number
   isPending: boolean
-  isAccessible: boolean
-  onSelect: () => void
-  onLongPress: () => void
+  pendingModel: string | undefined
+  onSelectModel: (name: string) => void
+  onSelectDefault: () => void
+  onLongPress: (model: LLMModel) => void
 }
 
-function ModelItem(props: ModelItemProps) {
+function FamilyRow(props: FamilyRowProps) {
+  const provider = () => props.family.provider as Vendor
   const { isMobile } = getPlatformInfo()
-  const imageCount = () => props.model.attachableImageCount
 
-  // Long press handling
+  const isActiveFamily = () =>
+    props.family.flavors.some((f) => f.name === props.currentModelName)
+
+  const activeFlavor = () =>
+    props.family.flavors.find((f) => f.name === props.currentModelName)
+
+  const hasFlavors = () => props.family.flavors.length > 1
+
+  // For single-flavor families, show stats from the only model
+  const displayModel = () =>
+    activeFlavor() || getBestFlavor(props.family, props.userTier)
+
+  // Long press handling (shows detail sheet for the relevant flavor)
   let longPressTimer: ReturnType<typeof setTimeout> | null = null
   let isLongPress = false
 
@@ -201,18 +227,11 @@ function ModelItem(props: ModelItemProps) {
     longPressTimer = setTimeout(() => {
       isLongPress = true
       triggerHaptic(HapticPattern.Medium)
-      props.onLongPress()
+      props.onLongPress(displayModel())
     }, LONG_PRESS_DURATION)
   }
 
-  const handlePointerUp = () => {
-    if (longPressTimer) {
-      clearTimeout(longPressTimer)
-      longPressTimer = null
-    }
-  }
-
-  const handlePointerLeave = () => {
+  const clearLongPress = () => {
     if (longPressTimer) {
       clearTimeout(longPressTimer)
       longPressTimer = null
@@ -224,117 +243,165 @@ function ModelItem(props: ModelItemProps) {
       isLongPress = false
       return
     }
-    props.onSelect()
+    if (hasFlavors()) {
+      props.onSelectDefault()
+    } else {
+      props.onSelectModel(props.family.flavors[0].name)
+    }
   }
 
-  onCleanup(() => {
-    if (longPressTimer) {
-      clearTimeout(longPressTimer)
-    }
-  })
+  onCleanup(clearLongPress)
+
+  const isPendingInFamily = () =>
+    props.isPending &&
+    props.family.flavors.some((f) => f.name === props.pendingModel)
 
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
-      onPointerLeave={handlePointerLeave}
-      onPointerCancel={handlePointerLeave}
+    <div
       class={cn(
-        "w-full flex items-center gap-3 px-4 py-3 text-left transition-colors select-none",
-        "focus:outline-none",
-        !props.isAccessible && "opacity-55",
-        props.isSelected
-          ? "bg-accent" // Selected: strong highlight, matches checkmark
-          : "hover:bg-accent/30" // Not selected: subtle hover only
+        "rounded-lg transition-colors",
+        isActiveFamily() ? "bg-accent" : "hover:bg-accent/30"
       )}
     >
-      <div
-        class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 p-1.5"
-        style={{
-          "background-color":
-            VENDOR_COLORS[props.model.provider.toLowerCase() as Vendor] ||
-            "#999",
-        }}
+      {/* Family header — click to select default flavor */}
+      <button
+        type="button"
+        onClick={handleClick}
+        onPointerDown={handlePointerDown}
+        onPointerUp={clearLongPress}
+        onPointerLeave={clearLongPress}
+        onPointerCancel={clearLongPress}
+        class="w-full flex items-center gap-3 px-3 py-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+        aria-label={`Select ${props.family.name}`}
       >
-        {getModelIcon(
-          props.model.displayName,
-          props.model.provider.toLowerCase() as Vendor,
-          "text-white"
-        )}
-      </div>
-      <div class="flex-1 min-w-0">
-        <div class="font-medium truncate">{props.model.displayName}</div>
-        <Show when={!props.isAccessible}>
-          <div class="mt-0.5 text-[11px] text-muted-foreground">
-            Upgrade required
-          </div>
-        </Show>
+        {/* Provider icon */}
+        <div
+          class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 p-1.5"
+          style={{
+            "background-color": VENDOR_COLORS[provider()] || "#999",
+          }}
+        >
+          {getModelIcon(
+            props.family.flavors[0].displayName,
+            provider(),
+            "text-white"
+          )}
+        </div>
 
-        {/* Stats Row - speed, intelligence, image count */}
-        <div class="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
-          {/* Speed stat */}
-          <div class="flex items-center gap-1" title="Speed">
-            <Zap class="w-3 h-3" />
-            <div class="flex gap-0.5 h-1.5 items-center">
-              <For each={Array.from({ length: 10 }, (_, i) => i)}>
-                {(i) => (
-                  <div
-                    class={cn(
-                      "w-0.5 h-1 rounded-full",
-                      i < props.model.speedLevel
-                        ? "bg-muted-foreground"
-                        : "bg-muted-foreground/30"
-                    )}
-                  />
-                )}
-              </For>
+        {/* Family name + optional stats for single-model families */}
+        <div class="flex-1 min-w-0">
+          <div class="font-medium truncate">{props.family.name}</div>
+
+          <Show when={!hasFlavors()}>
+            <div class="flex items-center gap-3 mt-0.5 text-[10px] text-muted-foreground">
+              <StatBar
+                icon={<Zap class="w-3 h-3" />}
+                value={displayModel().speedLevel}
+                label="Speed"
+              />
+              <StatBar
+                icon={<Brain class="w-3 h-3" />}
+                value={displayModel().intelligenceLevel}
+                label="Intelligence"
+              />
             </div>
-          </div>
+          </Show>
 
-          {/* Intelligence stat */}
-          <div class="flex items-center gap-1" title="Intelligence">
-            <Brain class="w-3 h-3" />
-            <div class="flex gap-0.5 h-1.5 items-center">
-              <For each={Array.from({ length: 10 }, (_, i) => i)}>
-                {(i) => (
-                  <div
-                    class={cn(
-                      "w-0.5 h-1 rounded-full",
-                      i < props.model.intelligenceLevel
-                        ? "bg-muted-foreground"
-                        : "bg-muted-foreground/30"
-                    )}
-                  />
-                )}
-              </For>
-            </div>
-          </div>
-
-          {/* Image attachment count */}
-          <Show when={imageCount() > 0}>
-            <div
-              class="flex items-center gap-1"
-              title={`Supports up to ${imageCount()} image attachments`}
-            >
-              <ImageIcon class="w-3 h-3" />
-              <span class="font-mono">x{imageCount()}</span>
+          <Show
+            when={!hasFlavors() && displayModel().minimumTier > props.userTier}
+          >
+            <div class="mt-0.5 text-[11px] text-muted-foreground">
+              Upgrade required
             </div>
           </Show>
         </div>
-      </div>
 
-      <div class="flex-shrink-0 w-5 h-5">
-        <Show
-          when={!props.isPending}
-          fallback={<Loader2 class="h-5 w-5 animate-spin text-primary" />}
-        >
-          <Show when={props.isSelected}>
-            <Check class="h-5 w-5 text-primary" />
+        {/* Active indicator */}
+        <div class="flex-shrink-0 w-5 h-5">
+          <Show when={isActiveFamily()}>
+            <Show
+              when={!isPendingInFamily()}
+              fallback={<Loader2 class="h-5 w-5 animate-spin text-primary" />}
+            >
+              <Check class="h-5 w-5 text-primary" />
+            </Show>
           </Show>
-        </Show>
+        </div>
+      </button>
+
+      {/* Flavor pills — always visible for multi-flavor families */}
+      <Show when={hasFlavors()}>
+        <div
+          class="flex flex-wrap items-center gap-1.5 px-3 pb-2.5 -mt-0.5"
+          role="radiogroup"
+          aria-label={`${props.family.name} variants`}
+        >
+          <For each={props.family.flavors}>
+            {(flavor) => {
+              const isSelected = () => flavor.name === props.currentModelName
+              const isPending = () =>
+                props.isPending && props.pendingModel === flavor.name
+              const accessible = () => flavor.minimumTier <= props.userTier
+
+              return (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected()}
+                  aria-label={`${props.family.name} ${flavor.modelFlavor || flavor.displayName}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    props.onSelectModel(flavor.name)
+                  }}
+                  class={cn(
+                    "px-2.5 py-1 rounded-full text-xs font-medium transition-all whitespace-nowrap",
+                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    isSelected()
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : accessible()
+                        ? "bg-muted text-foreground hover:bg-muted-foreground/20"
+                        : "bg-muted/50 text-muted-foreground/50"
+                  )}
+                >
+                  <Show when={isPending()}>
+                    <Loader2 class="w-3 h-3 animate-spin inline-block mr-1 align-[-2px]" />
+                  </Show>
+                  {flavor.modelFlavor || flavor.displayName}
+                  <Show when={!accessible()}>
+                    <Lock class="w-2.5 h-2.5 inline-block ml-1 align-[-1px]" />
+                  </Show>
+                </button>
+              )
+            }}
+          </For>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function StatBar(props: { icon: any; value: number; label: string }) {
+  return (
+    <div class="flex items-center gap-1" title={props.label}>
+      {props.icon}
+      <div class="flex gap-0.5 h-1.5 items-center">
+        <For each={Array.from({ length: 10 }, (_, i) => i)}>
+          {(i) => (
+            <div
+              class={cn(
+                "w-0.5 h-1 rounded-full",
+                i < props.value
+                  ? "bg-muted-foreground"
+                  : "bg-muted-foreground/30"
+              )}
+            />
+          )}
+        </For>
       </div>
-    </button>
+    </div>
   )
 }
