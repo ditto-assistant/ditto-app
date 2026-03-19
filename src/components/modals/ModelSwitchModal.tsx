@@ -250,12 +250,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                           )
                           return
                         }
-                        // Stay open if model supports reasoning so user can adjust it
-                        if (model.maxReasoningLevel > 0) {
-                          selectModel(name)
-                        } else {
-                          selectModelAndClose(name)
-                        }
+                        selectModel(name)
                       }}
                       onSelectDefault={() => {
                         const best = getBestFlavor(family, userTier())
@@ -269,15 +264,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                           )
                           return
                         }
-                        // Stay open if family has multiple flavors or reasoning support
-                        if (
-                          family.flavors.length > 1 ||
-                          best.maxReasoningLevel > 0
-                        ) {
-                          selectModel(best.name)
-                        } else {
-                          selectModelAndClose(best.name)
-                        }
+                        selectModel(best.name)
                       }}
                       onLongPress={(model) => setDetailModel(model)}
                     />
