@@ -189,7 +189,7 @@ function highlightCode(code: string, lang: "json" | "bash"): string {
     // Apply other syntax highlighting
     processed = processed
       .replace(
-        /(claude|mcp|add|--transport|--header)/g,
+        /(claude|mcp|add|--transport|streamable-http|--header)/g,
         '<span class="text-blue-400">$1</span>'
       ) // Commands and flags
       .replace(
@@ -261,7 +261,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
   const cursorConfig = () => `{
   "mcpServers": {
     "ditto": {
-      "url": "${getCurrentMCPURL()}/sse",
+      "url": "${getCurrentMCPURL()}",
       "headers": {
         "Authorization": "Bearer ${apiKeyPlaceholder()}"
       }
@@ -272,7 +272,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
   const antigravityConfig = () => `{
   "mcpServers": {
     "ditto": {
-      "serverUrl": "${getCurrentMCPURL()}/sse",
+      "serverUrl": "${getCurrentMCPURL()}",
       "headers": {
         "Authorization": "Bearer ${apiKeyPlaceholder()}"
       }
@@ -281,7 +281,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
 }`
 
   const claudeCodeCommand =
-    () => `claude mcp add --transport sse ditto ${getCurrentMCPURL()}/sse \\
+    () => `claude mcp add --transport streamable-http ditto ${getCurrentMCPURL()} \\
   --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
 
   return (
@@ -316,7 +316,7 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
               <li>Use this MCP URL:</li>
             </ol>
             <CodeBlock
-              code={`${getCurrentMCPURL()}/sse`}
+              code={getCurrentMCPURL()}
               label="Copy MCP URL for Claude.ai"
             />
             <ol
