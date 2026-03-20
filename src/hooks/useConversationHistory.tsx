@@ -65,6 +65,8 @@ export interface StreamingAssistant {
   pendingMessageId: string // temp ID of message in cache
   output: ContentV2[]
   generatedImagePartial?: string
+  /** Live streaming args by tool call ID — signal-backed for guaranteed reactivity */
+  streamingArgs: Accessor<Map<string, string>>
 }
 
 interface ConversationContextType {
@@ -130,6 +132,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     rollbackData: RollbackData | null
   }>({ pendingMessageId: null, output: [], rollbackData: null })
 
+  // Signal-backed map for live streaming tool call args
+  // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
+  // property mutations, so we use a plain signal that's guaranteed to trigger re-renders.
+  const [streamingArgs, setStreamingArgs] = createSignal<Map<string, string>>(
+    new Map()
+  )
+
   // Create accessor for consumers
   const streamingAssistant = (): StreamingAssistant | null => {
     if (!streamingStore.pendingMessageId) return null
@@ -137,6 +146,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingMessageId: streamingStore.pendingMessageId,
       output: streamingStore.output,
       generatedImagePartial: streamingStore.generatedImagePartial,
+      streamingArgs,
     }
   }
   let refetchTimer: ReturnType<typeof setTimeout> | undefined
@@ -326,6 +336,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     // Initialize streaming state for the assistant response
     // Note: rollbackData is preserved - it was already set via setRollbackData()
+    setStreamingArgs(new Map())
     setStreamingStore(
       produce((state) => {
         state.pendingMessageId = tempPairId
@@ -630,38 +641,55 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     // Find existing block by ID, or fall back to the most recent tool_call block
     let existingIndex = -1
+    let existingId = ""
     if (toolCallData.id) {
       existingIndex = output.findIndex(
         (c) => c.type === "tool_call" && c.toolCall?.id === toolCallData.id
       )
+      if (existingIndex >= 0) existingId = toolCallData.id
     }
     if (existingIndex < 0 && !toolCallData.id) {
       // No ID — append to the most recent tool_call block
       for (let i = output.length - 1; i >= 0; i--) {
         if (output[i]?.type === "tool_call") {
           existingIndex = i
+          existingId = output[i].toolCall?.id || ""
           break
         }
       }
     }
 
     if (existingIndex >= 0) {
-      // Append arguments delta — use path-based mutation for fine-grained reactivity
-      const currentArgs = output[existingIndex].toolCall?.rawArguments || ""
+      // Append arguments delta to the signal-backed streaming args map
+      const prev = streamingArgs()
+      const currentArgs = prev.get(existingId) || ""
       const newArgs = toolCallData.arguments || ""
 
       // Skip if this delta was already appended (duplicate event protection)
       if (newArgs && currentArgs.endsWith(newArgs)) return
 
+      const updated = currentArgs + newArgs
+      const next = new Map(prev)
+      next.set(existingId, updated)
+      setStreamingArgs(next)
+
+      // Also update store for persistence (used after streaming completes)
       setStreamingStore(
         "output",
         existingIndex,
         "toolCall",
         "rawArguments",
-        currentArgs + newArgs
+        updated
       )
     } else if (toolCallData.id) {
       // First event for this tool call — create new block
+      // Seed the streaming args signal
+      const initialArgs = toolCallData.arguments || ""
+      if (initialArgs) {
+        const next = new Map(streamingArgs())
+        next.set(toolCallData.id!, initialArgs)
+        setStreamingArgs(next)
+      }
       setStreamingStore(
         produce((state) => {
           state.output.push({
@@ -671,7 +699,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               id: toolCallData.id!,
               name: toolCallData.name || "",
               args: {},
-              rawArguments: toolCallData.arguments || "",
+              rawArguments: initialArgs,
             },
           })
         })
