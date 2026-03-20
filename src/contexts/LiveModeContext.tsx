@@ -191,6 +191,17 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       ws = new WebSocket(wsUrl)
 
       ws.onopen = () => {
+        // Send VAD config matching ditto-desktop's tuned parameters
+        // so the backend can configure Gemini's built-in VAD
+        ws!.send(
+          JSON.stringify({
+            type: "vad_config",
+            startSensitivity: "high",
+            endSensitivity: "low",
+            silenceDurationMs: 500,
+            prefixPaddingMs: 20,
+          })
+        )
         setState("listening")
       }
 
