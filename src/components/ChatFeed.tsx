@@ -635,6 +635,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         {/* Streaming assistant response - no spacer needed with normal column flow */}
         <ChatMessage
           outputParts={props.streamingAssistant!.output}
+          streamingArgs={props.streamingAssistant!.streamingArgs}
           timestamp={props.message.timestamp}
           isUser={false}
           isOptimistic={true}
