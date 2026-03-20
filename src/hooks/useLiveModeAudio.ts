@@ -37,36 +37,6 @@ function base64ToInt16Array(base64: string): Int16Array {
   return new Int16Array(bytes.buffer)
 }
 
-// VAD configuration
-const VAD_RMS_THRESHOLD = 0.01 // RMS level to consider as speech
-const VAD_HOLD_CHUNKS = 8 // Keep sending for ~512ms after speech stops (8 * 64ms)
-const VAD_LEAD_IN_CHUNKS = 3 // Buffer 3 chunks (~192ms) to avoid clipping word starts
-
-interface VADState {
-  /** Circular buffer of recent silent chunks for lead-in */
-  leadInBuffer: string[]
-  /** How many chunks since last speech detected */
-  silenceCount: number
-  /** Whether we're currently in a speech segment */
-  isSpeaking: boolean
-}
-
-function createVADState(): VADState {
-  return {
-    leadInBuffer: [],
-    silenceCount: 0,
-    isSpeaking: false,
-  }
-}
-
-function computeRMS(samples: Float32Array): number {
-  let sum = 0
-  for (let i = 0; i < samples.length; i++) {
-    sum += samples[i] * samples[i]
-  }
-  return Math.sqrt(sum / samples.length)
-}
-
 export function useLiveModeAudio(): LiveModeAudio {
   const [amplitude, setAmplitude] = createSignal(0)
   const [isMuted, setIsMuted] = createSignal(false)
@@ -85,9 +55,6 @@ export function useLiveModeAudio(): LiveModeAudio {
   // Amplitude tracking
   let amplitudeFrameId: number | null = null
   let analyserDataArray: Uint8Array<ArrayBuffer> | null = null
-
-  // VAD state
-  let vad: VADState = createVADState()
 
   function updateAmplitude() {
     if (analyser && analyserDataArray) {
@@ -134,38 +101,9 @@ export function useLiveModeAudio(): LiveModeAudio {
     scriptProcessor.onaudioprocess = (e) => {
       if (isMuted()) return
       const inputData = e.inputBuffer.getChannelData(0)
-      const rms = computeRMS(inputData)
       const int16 = float32ToInt16(inputData)
       const base64 = int16ArrayToBase64(int16)
-      const isSpeech = rms >= VAD_RMS_THRESHOLD
-
-      if (isSpeech) {
-        // Speech detected — flush lead-in buffer first if transitioning from silence
-        if (!vad.isSpeaking) {
-          for (const buffered of vad.leadInBuffer) {
-            onAudioChunk(buffered)
-          }
-          vad.leadInBuffer = []
-        }
-        vad.isSpeaking = true
-        vad.silenceCount = 0
-        onAudioChunk(base64)
-      } else if (vad.isSpeaking) {
-        // In hold period — keep sending to avoid clipping word endings
-        vad.silenceCount++
-        onAudioChunk(base64)
-        if (vad.silenceCount >= VAD_HOLD_CHUNKS) {
-          vad.isSpeaking = false
-          vad.silenceCount = 0
-          vad.leadInBuffer = []
-        }
-      } else {
-        // Silence — buffer for lead-in only
-        vad.leadInBuffer.push(base64)
-        if (vad.leadInBuffer.length > VAD_LEAD_IN_CHUNKS) {
-          vad.leadInBuffer.shift()
-        }
-      }
+      onAudioChunk(base64)
     }
 
     // Start amplitude monitoring
@@ -200,7 +138,6 @@ export function useLiveModeAudio(): LiveModeAudio {
     }
 
     setAmplitude(0)
-    vad = createVADState()
   }
 
   function getPlaybackContext(): AudioContext {
