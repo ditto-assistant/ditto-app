@@ -631,16 +631,36 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
         const output = state.output
 
-        // Strategy: First event has ID+name → create block
-        // Subsequent events have no ID → append to most recent block
+        // Find existing block by ID, or fall back to the most recent tool_call block
+        let existingIndex = -1
         if (toolCallData.id) {
-          // First event with ID - check if already exists to prevent duplicates in Strict Mode
-          const exists = output.some(
+          existingIndex = output.findIndex(
             (c) => c.type === "tool_call" && c.toolCall?.id === toolCallData.id
           )
-          if (exists) return
+        }
+        if (existingIndex < 0 && !toolCallData.id) {
+          // No ID — append to the most recent tool_call block
+          for (let i = output.length - 1; i >= 0; i--) {
+            if (output[i]?.type === "tool_call") {
+              existingIndex = i
+              break
+            }
+          }
+        }
 
-          // Create new tool call block
+        if (existingIndex >= 0) {
+          // Append arguments delta to existing block
+          const currentArgs = output[existingIndex].toolCall?.rawArguments || ""
+          const newArgs = toolCallData.arguments || ""
+
+          // Check if this delta was already appended (Strict Mode protection)
+          if (newArgs && currentArgs.endsWith(newArgs)) return
+
+          if (output[existingIndex].toolCall) {
+            output[existingIndex].toolCall!.rawArguments = currentArgs + newArgs
+          }
+        } else if (toolCallData.id) {
+          // First event for this tool call — create new block
           const toolCallContentEntry: ContentV2 = {
             type: "tool_call",
             content: "",
@@ -652,20 +672,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             },
           }
           output.push(toolCallContentEntry)
-        } else {
-          // No ID - append arguments to the most recent tool call
-          const lastIndex = output.length - 1
-          if (lastIndex >= 0 && output[lastIndex]?.type === "tool_call") {
-            const currentArgs = output[lastIndex].toolCall?.rawArguments || ""
-            const newArgs = toolCallData.arguments || ""
-
-            // Check if this delta was already appended (Strict Mode protection)
-            if (currentArgs.endsWith(newArgs)) return
-
-            if (output[lastIndex].toolCall) {
-              output[lastIndex].toolCall!.rawArguments = currentArgs + newArgs
-            }
-          }
         }
       })
     )
