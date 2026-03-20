@@ -624,57 +624,59 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
     if (!toolCallData) return
+    if (!streamingStore.pendingMessageId) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    const output = streamingStore.output
 
-        const output = state.output
-
-        // Find existing block by ID, or fall back to the most recent tool_call block
-        let existingIndex = -1
-        if (toolCallData.id) {
-          existingIndex = output.findIndex(
-            (c) => c.type === "tool_call" && c.toolCall?.id === toolCallData.id
-          )
+    // Find existing block by ID, or fall back to the most recent tool_call block
+    let existingIndex = -1
+    if (toolCallData.id) {
+      existingIndex = output.findIndex(
+        (c) => c.type === "tool_call" && c.toolCall?.id === toolCallData.id
+      )
+    }
+    if (existingIndex < 0 && !toolCallData.id) {
+      // No ID — append to the most recent tool_call block
+      for (let i = output.length - 1; i >= 0; i--) {
+        if (output[i]?.type === "tool_call") {
+          existingIndex = i
+          break
         }
-        if (existingIndex < 0 && !toolCallData.id) {
-          // No ID — append to the most recent tool_call block
-          for (let i = output.length - 1; i >= 0; i--) {
-            if (output[i]?.type === "tool_call") {
-              existingIndex = i
-              break
-            }
-          }
-        }
+      }
+    }
 
-        if (existingIndex >= 0) {
-          // Append arguments delta to existing block
-          const currentArgs = output[existingIndex].toolCall?.rawArguments || ""
-          const newArgs = toolCallData.arguments || ""
+    if (existingIndex >= 0) {
+      // Append arguments delta — use path-based mutation for fine-grained reactivity
+      const currentArgs = output[existingIndex].toolCall?.rawArguments || ""
+      const newArgs = toolCallData.arguments || ""
 
-          // Check if this delta was already appended (Strict Mode protection)
-          if (newArgs && currentArgs.endsWith(newArgs)) return
+      // Skip if this delta was already appended (duplicate event protection)
+      if (newArgs && currentArgs.endsWith(newArgs)) return
 
-          if (output[existingIndex].toolCall) {
-            output[existingIndex].toolCall!.rawArguments = currentArgs + newArgs
-          }
-        } else if (toolCallData.id) {
-          // First event for this tool call — create new block
-          const toolCallContentEntry: ContentV2 = {
-            type: "tool_call",
+      setStreamingStore(
+        "output",
+        existingIndex,
+        "toolCall",
+        "rawArguments",
+        currentArgs + newArgs
+      )
+    } else if (toolCallData.id) {
+      // First event for this tool call — create new block
+      setStreamingStore(
+        produce((state) => {
+          state.output.push({
+            type: "tool_call" as const,
             content: "",
             toolCall: {
-              id: toolCallData.id,
+              id: toolCallData.id!,
               name: toolCallData.name || "",
               args: {},
               rawArguments: toolCallData.arguments || "",
             },
-          }
-          output.push(toolCallContentEntry)
-        }
-      })
-    )
+          })
+        })
+      )
+    }
   }
 
   const addToolCallCompleted = (id: string, name: string) => {
