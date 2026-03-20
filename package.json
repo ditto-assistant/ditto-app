@@ -91,7 +91,7 @@
     "vite": "8.0.0-beta.15",
     "vite-env": "^1.0.0",
     "vite-plugin-solid": "^2.11.10",
-    "vitest": "4.1.0-beta.4"
+    "vitest": "4.1.0"
   },
   "peerDependencies": {
     "typescript": "^5.9.3"
