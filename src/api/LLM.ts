@@ -107,7 +107,6 @@ export async function prompt(opts: {
     if (opts.sessionId) {
       body.sessionID = opts.sessionId
     }
-
     await fetchEventSource(routes.promptV2, {
       method: "POST",
       headers: {

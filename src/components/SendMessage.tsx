@@ -61,6 +61,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { ReasoningLevelSelector } from "@/components/ReasoningLevelSelector"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
@@ -74,6 +75,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
+import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
@@ -82,6 +84,7 @@ import { cn, validateFileSizeCallback } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import type { AudioMimeType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
+import type { ReasoningEffort } from "@/types/llm"
 
 interface SendMessageProps {
   onCameraOpen: () => void
@@ -109,6 +112,13 @@ export default function SendMessage(props: SendMessageProps) {
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => preferences.preferences?.mainModel
+  const modelDetails = useLLMModelDetails(currentModelName)
+  const maxReasoningLevel = () => modelDetails.data?.maxReasoningLevel ?? 0
+  const reasoningEffort = () =>
+    (preferences.preferences?.reasoningEffort as ReasoningEffort) ?? "medium"
+  const handleReasoningChange = (level: ReasoningEffort) => {
+    preferences.updatePreferences({ reasoningEffort: level })
+  }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
   const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
@@ -1091,6 +1101,16 @@ export default function SendMessage(props: SendMessageProps) {
                   </div>
                 </Show>
               </div>
+
+              {/* Reasoning level selector — shown when model supports reasoning */}
+              <Show when={maxReasoningLevel() >= 3}>
+                <ReasoningLevelSelector
+                  maxReasoningLevel={maxReasoningLevel()}
+                  value={reasoningEffort()}
+                  onChange={handleReasoningChange}
+                  disabled={isWaitingForResponse() || isUploading()}
+                />
+              </Show>
 
               <Show
                 when={!isVoiceRecording()}
