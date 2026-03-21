@@ -59,7 +59,7 @@ export default function MemoriesDashboardContent(
   props: MemoriesDashboardContentProps
 ) {
   const memoryNetworkContext = useMemoryNetwork({ optional: true })
-  const subjectGraphResult = useSubjectGraph(5)
+  const subjectGraphResult = useSubjectGraph(4)
   const unifiedSearch = useUnifiedMemorySearch()
 
   // Search input state (separate from view to preserve input across navigation)

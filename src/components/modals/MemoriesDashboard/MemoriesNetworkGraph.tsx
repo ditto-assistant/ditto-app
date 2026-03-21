@@ -104,7 +104,7 @@ interface MemoriesNetworkGraphProps {
 const SUBJECT_NODE_COLOR = "#2ECC71"
 const KEY_SUBJECT_COLOR = "#FFD700"
 const EXTERNAL_MEMORY_COLOR = "#00BCD4" // Cyan for external memories
-const SUBJECT_NODE_SIZE = 14
+const SUBJECT_NODE_SIZE = 18
 const MAX_SUBJECTS_PER_PAIR = 5
 
 // Memory type detection
@@ -637,7 +637,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       initializationRef = true
 
       // Enhanced root node with neural styling
-      const rootSize = 35 + Math.min(networkStats.totalSubjects * 2, 15)
+      const rootSize = 40 + Math.min(networkStats.totalSubjects * 2, 20)
 
       // Clean root node label by replacing markdown image syntax with emoji
       let cleanRootLabel = rootNodeConfig.label
@@ -841,8 +841,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
         // Calculate size based on total connections across the network
         const subjectSize = Math.min(
-          SUBJECT_NODE_SIZE + Math.log(connections + 1) * 4, // Larger scaling for shared nodes
-          35 // Increased max size for important subjects
+          SUBJECT_NODE_SIZE + Math.log(connections + 1) * 5, // Larger scaling for shared nodes
+          45 // Increased max size for important subjects
         )
 
         const subjectColor = subj.isKeySubject
