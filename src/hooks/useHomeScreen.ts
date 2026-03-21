@@ -1,9 +1,25 @@
 import { createSignal } from "solid-js"
 
 /**
- * Module-level signal for tracking whether the welcome/home screen is visible.
- * Shared between ChatFeed (controls visibility) and TopBar (shows branded header).
+ * isHomeVisible: read by TopBar to show branded header vs thread label.
+ * Set by ChatFeed based on whether the welcome dashboard is actually rendering.
+ *
+ * requestHome: called by TopBar's home button. ChatFeed watches this and
+ * sets wantsHome(true) in response.
  */
-const [isHomeVisible, setHomeVisible] = createSignal(true)
+const [isHomeVisible, setHomeVisible] = createSignal(false)
+const [homeRequested, setHomeRequested] = createSignal(false)
 
-export { isHomeVisible, setHomeVisible }
+function requestHome() {
+  setHomeRequested(true)
+}
+
+function consumeHomeRequest(): boolean {
+  if (homeRequested()) {
+    setHomeRequested(false)
+    return true
+  }
+  return false
+}
+
+export { isHomeVisible, setHomeVisible, requestHome, consumeHomeRequest }

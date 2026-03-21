@@ -16,7 +16,11 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
-import { isHomeVisible, setHomeVisible } from "@/hooks/useHomeScreen"
+import {
+  consumeHomeRequest,
+  isHomeVisible,
+  setHomeVisible,
+} from "@/hooks/useHomeScreen"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   generateStarterPrompts,
@@ -54,9 +58,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { activeThreadId } = useThreads()
   const { count: memoryCount } = useMemoryCount()
 
-  // Welcome dashboard uses shared signal so TopBar can read/write it too.
-  const showHome = isHomeVisible
-  const setShowHome = setHomeVisible
+  // Whether the user wants to see the home screen (intent signal).
+  // Starts true, dismissed on message send or thread switch.
+  const [wantsHome, setWantsHome] = createSignal(true)
+  const setShowHome = setWantsHome
+
+  // Watch for home requests from TopBar's home button
+  createEffect(() => {
+    if (consumeHomeRequest()) {
+      setWantsHome(true)
+    }
+  })
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
@@ -153,6 +165,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       isAuthLoading() || conversationHistory.isLoading() || switchingThread()
   )
   const hasContent = createMemo(() => messages().length > 0)
+
+  // Welcome dashboard: shows when user wants it, on main thread, has memories,
+  // and not in loading state. Syncs shared isHomeVisible for TopBar to read.
+  const showHome = createMemo(
+    () => wantsHome() && !activeThreadId() && !isLoading() && memoryCount > 0
+  )
+  createEffect(() => setHomeVisible(showHome()))
 
   // One-way latch: once content is ready, scrollOnReady stays true.
   // This prevents false→true re-triggers during optimistic message updates

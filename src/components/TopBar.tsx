@@ -19,7 +19,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { isHomeVisible, setHomeVisible } from "@/hooks/useHomeScreen"
+import { isHomeVisible, requestHome } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -155,7 +155,7 @@ const TopBar: Component = () => {
                           variant="ghost"
                           size="icon"
                           class="h-7 w-7 rounded-full"
-                          onClick={() => setHomeVisible(true)}
+                          onClick={() => requestHome()}
                           aria-label="Go to home screen"
                         >
                           <Home class="h-3.5 w-3.5 text-muted-foreground" />
