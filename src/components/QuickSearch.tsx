@@ -12,8 +12,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
-import { ModalId, useModal } from "@/hooks/useModal"
+import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -31,8 +30,6 @@ interface QuickSearchProps {
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
   const { viewSubject } = useSubjectViewer()
-  const { showMemoryNetwork } = useMemoryNetwork()
-  const modal = useModal()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
   const [inputValue, setInputValue] = createSignal("")
@@ -90,12 +87,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const handleMemoryClick = (memory: Memory) => {
     track("quick_search", { action: "memory_click" })
     props.onClose()
-    try {
-      showMemoryNetwork(memory)
-    } catch {
-      // Fallback: open memories modal
-      modal.createOpenHandler(ModalId.memories)()
-    }
+    setPendingMemory(memory)
   }
 
   const handleShowGraph = (subject: Subject) => {

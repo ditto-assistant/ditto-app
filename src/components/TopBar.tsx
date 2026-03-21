@@ -10,6 +10,7 @@ import {
   Search,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
+import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
@@ -248,8 +249,13 @@ const TopBar: Component = () => {
         </TopBarButtonGroup>
       </nav>
 
-      {/* Quick Search Modal */}
-      <QuickSearch isOpen={searchOpen()} onClose={() => setSearchOpen(false)} />
+      {/* Quick Search Modal — Portal to body so it's not clipped by header */}
+      <Portal>
+        <QuickSearch
+          isOpen={searchOpen()}
+          onClose={() => setSearchOpen(false)}
+        />
+      </Portal>
     </header>
   )
 }
