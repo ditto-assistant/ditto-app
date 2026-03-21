@@ -10,6 +10,8 @@ import {
 import { createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { track } from "@/lib/analytics"
@@ -30,9 +32,16 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const modal = useModal()
   const { user, signOut } = useAuth()
   const { setLeftSidebarOpen } = useSettingsSidebar()
+  const { sidebarOpen } = useMemoryNetwork()
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const [searchTerm, setSearchTerm] = createSignal("")
 
   const handleMemories = () => {
+    // On widescreen, if the right sidebar is already open, do nothing
+    if (isWidescreen() && sidebarOpen()) {
+      props.onClose()
+      return
+    }
     track("memory_graph", { action: "view", entry: "drawer" })
     modal.createOpenHandler(ModalId.memories)()
     props.onClose()
