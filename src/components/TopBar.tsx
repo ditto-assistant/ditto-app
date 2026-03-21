@@ -142,7 +142,7 @@ const TopBar: Component = () => {
                         <Button
                           variant="ghost"
                           size="icon"
-                          class="absolute right-full mr-1 h-7 w-7 rounded-full"
+                          class="absolute right-full mr-2 h-7 w-7 rounded-full"
                           onClick={() => requestHome()}
                           aria-label="Back to home"
                         >
