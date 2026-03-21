@@ -254,16 +254,23 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
   // Get query indicator text based on context
   const getQueryIndicatorText = () => {
+    // Subject graph: show the subject name directly
+    if (props.rootNodeConfig.isQueryNode && props.rootNodeConfig.label) {
+      const label = props.rootNodeConfig.label
+      return label.length > 40 ? label.substring(0, 40) + "..." : label
+    }
     if (context() === "chatfeed") {
       return "User's Message"
     }
     const label = props.rootNodeConfig.label || "Loading..."
-    // Truncate to 40 characters for better display in sidebar
     if (label.length > 40) {
       return label.substring(0, 40) + "..."
     }
     return label
   }
+
+  // Whether the root node is a subject (gold badge)
+  const isSubjectRoot = () => props.rootNodeConfig.isQueryNode === true
 
   // Track data changes to determine when network needs rebuilding
   // NOTE: We only update the ref inside the effect, not during render!
@@ -1384,9 +1391,27 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
               {/* Center - Query Title */}
               <div class="flex-1 flex justify-center">
-                <div class="h-10 px-4 md:px-5 rounded-full ring-1 ring-primary/70 shadow-sm shadow-primary/50 bg-background/80 flex items-center gap-2 max-w-[85vw] md:max-w-xl">
-                  <Target class="h-4 w-4 text-primary" />
-                  <span class="query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-primary">
+                <div
+                  class={
+                    isSubjectRoot()
+                      ? "h-10 px-4 md:px-5 rounded-full ring-1 ring-amber-500/70 shadow-sm shadow-amber-500/50 bg-background/80 flex items-center gap-2 max-w-[85vw] md:max-w-xl"
+                      : "h-10 px-4 md:px-5 rounded-full ring-1 ring-primary/70 shadow-sm shadow-primary/50 bg-background/80 flex items-center gap-2 max-w-[85vw] md:max-w-xl"
+                  }
+                >
+                  <Target
+                    class={
+                      isSubjectRoot()
+                        ? "h-4 w-4 text-amber-500"
+                        : "h-4 w-4 text-primary"
+                    }
+                  />
+                  <span
+                    class={
+                      isSubjectRoot()
+                        ? "query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-amber-500"
+                        : "query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-primary"
+                    }
+                  >
                     {getQueryIndicatorText()}
                   </span>
                 </div>

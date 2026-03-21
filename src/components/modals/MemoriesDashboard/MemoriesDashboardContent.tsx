@@ -234,6 +234,7 @@ export default function MemoriesDashboardContent(
         when={
           props.currentView.type !== "graph" &&
           props.currentView.type !== "top-graph" &&
+          props.currentView.type !== "subject-graph" &&
           props.currentView.type !== "subjects"
         }
       >
