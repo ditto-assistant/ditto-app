@@ -30,8 +30,8 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import {
   requestedDashboardView,
-  setRequestedDashboardView,
   requestedSidebarTab,
+  setRequestedDashboardView,
   setRequestedSidebarTab,
 } from "@/hooks/useHomeScreen"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
