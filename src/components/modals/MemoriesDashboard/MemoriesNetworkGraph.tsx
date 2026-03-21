@@ -89,6 +89,8 @@ interface MemoriesNetworkGraphProps {
   showCardViewControls?: boolean
   // New props for reorganization
   context?: "dashboard" | "chatfeed" | "widescreen" | "minimap"
+  /** Scale factor for memory nodes (default 1.0). Use 0.6 for dense graphs. */
+  nodeScale?: number
   onSearch?: (searchTerm: string) => Promise<void>
   onReset?: () => void
   searchLoading?: boolean
@@ -254,23 +256,46 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
   // Get query indicator text based on context
   const getQueryIndicatorText = () => {
-    // Subject graph: show the subject name directly
-    if (props.rootNodeConfig.isQueryNode && props.rootNodeConfig.label) {
-      const label = props.rootNodeConfig.label
+    const label = props.rootNodeConfig.label
+    // Always use the root node label when it's meaningful
+    if (label && label !== "Loading...") {
       return label.length > 40 ? label.substring(0, 40) + "..." : label
     }
     if (context() === "chatfeed") {
       return "User's Message"
     }
-    const label = props.rootNodeConfig.label || "Loading..."
-    if (label.length > 40) {
-      return label.substring(0, 40) + "..."
-    }
-    return label
+    return label || "Loading..."
   }
 
-  // Whether the root node is a subject (gold badge)
-  const isSubjectRoot = () => props.rootNodeConfig.isQueryNode === true
+  // Badge color based on root node type
+  const badgeColorClass = () => {
+    const color = props.rootNodeConfig.color
+    if (props.rootNodeConfig.isQueryNode) {
+      // Subject graph: gold
+      return {
+        ring: "ring-amber-500/70",
+        shadow: "shadow-amber-500/50",
+        icon: "text-amber-500",
+        text: "text-amber-500",
+      }
+    }
+    if (color === "#8B5CF6") {
+      // Top subjects: purple
+      return {
+        ring: "ring-violet-500/70",
+        shadow: "shadow-violet-500/50",
+        icon: "text-violet-500",
+        text: "text-violet-500",
+      }
+    }
+    // Default: primary
+    return {
+      ring: "ring-primary/70",
+      shadow: "shadow-primary/50",
+      icon: "text-primary",
+      text: "text-primary",
+    }
+  }
 
   // Track data changes to determine when network needs rebuilding
   // NOTE: We only update the ref inside the effect, not during render!
@@ -681,7 +706,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
         // Enhanced node with depth-based sizing - fully opaque for better glow
         // L1 memory nodes (depth = 1) are 30% larger for better visibility
-        let nodeSize = Math.max(28 - depth * 4, 12)
+        const scale = props.nodeScale ?? 1.0
+        let nodeSize = Math.max(Math.floor((28 - depth * 4) * scale), 8)
         if (depth === 1) {
           nodeSize = Math.floor(nodeSize * 1.3) // 30% larger for L1 memories
         }
@@ -1392,25 +1418,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               {/* Center - Query Title */}
               <div class="flex-1 flex justify-center">
                 <div
-                  class={
-                    isSubjectRoot()
-                      ? "h-10 px-4 md:px-5 rounded-full ring-1 ring-amber-500/70 shadow-sm shadow-amber-500/50 bg-background/80 flex items-center gap-2 max-w-[85vw] md:max-w-xl"
-                      : "h-10 px-4 md:px-5 rounded-full ring-1 ring-primary/70 shadow-sm shadow-primary/50 bg-background/80 flex items-center gap-2 max-w-[85vw] md:max-w-xl"
-                  }
+                  class={`h-10 px-4 md:px-5 rounded-full ring-1 ${badgeColorClass().ring} shadow-sm ${badgeColorClass().shadow} bg-background/80 flex items-center gap-2 max-w-[85vw] md:max-w-xl`}
                 >
-                  <Target
-                    class={
-                      isSubjectRoot()
-                        ? "h-4 w-4 text-amber-500"
-                        : "h-4 w-4 text-primary"
-                    }
-                  />
+                  <Target class={`h-4 w-4 ${badgeColorClass().icon}`} />
                   <span
-                    class={
-                      isSubjectRoot()
-                        ? "query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-amber-500"
-                        : "query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-primary"
-                    }
+                    class={`query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium ${badgeColorClass().text}`}
                   >
                     {getQueryIndicatorText()}
                   </span>

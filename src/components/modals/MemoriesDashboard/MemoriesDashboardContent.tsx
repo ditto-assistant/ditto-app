@@ -55,7 +55,7 @@ export default function MemoriesDashboardContent(
   props: MemoriesDashboardContentProps
 ) {
   const memoryNetworkContext = useMemoryNetwork({ optional: true })
-  const subjectGraphResult = useSubjectGraph(7)
+  const subjectGraphResult = useSubjectGraph(5)
   const unifiedSearch = useUnifiedMemorySearch()
 
   // Search input state (separate from view to preserve input across navigation)
@@ -467,6 +467,7 @@ export default function MemoriesDashboardContent(
                     rootNodeConfig={defaultRootNodeConfig()}
                     pairDetails={graphPairDetails()}
                     context="chatfeed"
+                    nodeScale={0.6}
                     defaultShowLegend={false}
                     defaultShowNeuralActivity={false}
                     onRootNodeClick={handleRootNodeClick}
