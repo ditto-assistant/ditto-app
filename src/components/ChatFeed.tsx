@@ -88,6 +88,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
   // Clear switching state once the query settles (data swapped to new thread)
+  // and scroll to bottom so the user sees the most recent messages
   createEffect(
     on(
       () => messages(),
@@ -95,6 +96,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (switchingThread()) {
           clearTimeout(switchTimer)
           setSwitchingThread(false)
+          // Scroll to bottom after messages render
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const el = document.querySelector(
+                ".messages-scroll-view"
+              ) as HTMLElement
+              if (el) el.scrollTop = el.scrollHeight
+            })
+          })
         }
       }
     )
