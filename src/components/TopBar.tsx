@@ -3,6 +3,7 @@ import {
   Brain,
   ChevronLeft,
   ChevronRight,
+  Home,
   LucideIcon,
   Menu,
   Pencil,
@@ -132,6 +133,23 @@ const TopBar: Component = () => {
             when={activeSession()}
             fallback={
               <div class="flex items-center gap-1.5">
+                {/* Home button */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="h-7 w-7 rounded-full"
+                      onClick={() =>
+                        window.dispatchEvent(new Event("ditto:show-home"))
+                      }
+                      aria-label="Go to home screen"
+                    >
+                      <Home class="h-3.5 w-3.5 text-muted-foreground" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">Home</TooltipContent>
+                </Tooltip>
                 {/* Main thread badge */}
                 <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
                   <img
