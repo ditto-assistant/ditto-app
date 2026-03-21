@@ -93,7 +93,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
     on(
       () => props.subject.subjectText,
       (subjectText) => {
-        subjectMemories.fetch(subjectText)
+        subjectMemories.fetch(subjectText, props.subject.id)
         // Reset local state for new subject
         setDisplayCount(INITIAL_DISPLAY_COUNT)
         setCurrentName(props.subject.subjectText)
