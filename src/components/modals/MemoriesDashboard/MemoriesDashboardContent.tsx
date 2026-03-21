@@ -8,7 +8,12 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { Memory } from "@/api/memories"
+import {
+  ComprehensivePairDetails,
+  getComprehensivePairDetails,
+  getPairIdsBySubjectId,
+} from "@/api/kg"
+import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
@@ -32,6 +37,7 @@ export type DashboardView =
   | { type: "home" }
   | { type: "search"; term: string }
   | { type: "subject-profile"; subject: Subject }
+  | { type: "subject-graph"; subject: Subject }
   | { type: "graph" }
   | { type: "top-graph" }
   | { type: "subjects" }
@@ -49,7 +55,7 @@ export default function MemoriesDashboardContent(
   props: MemoriesDashboardContentProps
 ) {
   const memoryNetworkContext = useMemoryNetwork({ optional: true })
-  const subjectGraphResult = useSubjectGraph(7)
+  const subjectGraphResult = useSubjectGraph(4)
   const unifiedSearch = useUnifiedMemorySearch()
 
   // Search input state (separate from view to preserve input across navigation)
@@ -129,8 +135,27 @@ export default function MemoriesDashboardContent(
   }
 
   const handleSubjectTextClick = (subjectText: string) => {
+    // Try to find the subject ID from loaded data (pair details, top subjects)
+    let subjectId = ""
+    // Search in pair details (graph or search results)
+    const allDetails = {
+      ...graphPairDetails(),
+      ...subjectGraphDetails(),
+    }
+    for (const detail of Object.values(allDetails)) {
+      const match = detail.subjects?.find((s) => s.subjectText === subjectText)
+      if (match?.id) {
+        subjectId = match.id
+        break
+      }
+    }
+    // Search in top subjects
+    if (!subjectId) {
+      const match = topSubjects().find((s) => s.subjectText === subjectText)
+      if (match?.id) subjectId = match.id
+    }
     const subject: Subject = {
-      id: "",
+      id: subjectId,
       subjectText,
       pairCount: 0,
     }
@@ -140,6 +165,88 @@ export default function MemoriesDashboardContent(
   const handleMemoryClick = (memory: Memory) => {
     setPendingMemory(memory)
   }
+
+  const handleGraphClick = (memory: Memory) => {
+    memoryNetworkContext.showMemoryNetwork(memory)
+  }
+
+  // Subject graph state — loaded when viewing a subject's graph
+  const [subjectGraphMemories, setSubjectGraphMemories] = createSignal<
+    Memory[]
+  >([])
+  const [subjectGraphDetails, setSubjectGraphDetails] = createSignal<
+    Record<string, ComprehensivePairDetails>
+  >({})
+  const [subjectGraphLoading, setSubjectGraphLoading] = createSignal(false)
+
+  const handleSubjectGraph = (subject: Subject) => {
+    props.setCurrentView({ type: "subject-graph", subject })
+  }
+
+  // Fetch memories when subject-graph view is activated (from any source)
+  createEffect(() => {
+    const view = props.currentView
+    if (view.type === "subject-graph") {
+      const subject = (view as { type: "subject-graph"; subject: Subject })
+        .subject
+      setSubjectGraphLoading(true)
+      setSubjectGraphMemories([])
+
+      const fetchGraph = async () => {
+        // Try pair-based approach first for complete data
+        if (subject.id) {
+          const pairResult = await getPairIdsBySubjectId(subject.id)
+          if (pairResult.ok && pairResult.ok.pairIds.length > 0) {
+            // Limit to 20 for graph readability
+            const pairIds = pairResult.ok.pairIds.slice(0, 20)
+            const detailsResult = await getComprehensivePairDetails({
+              pairIDs: pairIds,
+            })
+            const details: Record<string, ComprehensivePairDetails> =
+              detailsResult.ok || {}
+            // Build lightweight Memory objects from pair details
+            const memories = pairIds
+              .map((id): Memory | null => {
+                const d = details[id]
+                if (!d) return null
+                const prompt =
+                  d.title && d.title !== "Memory Pair"
+                    ? d.title
+                    : d.subjects?.length > 0
+                      ? d.subjects.map((s) => s.subjectText).join(", ")
+                      : "Memory"
+                return {
+                  id,
+                  timestamp: d.timestamp ? new Date(d.timestamp) : new Date(),
+                  input: [{ type: "text" as const, content: prompt }],
+                  output: [
+                    { type: "text" as const, content: d.description || "" },
+                  ],
+                } satisfies Memory
+              })
+              .filter((m): m is Memory => m !== null)
+            setSubjectGraphMemories(memories)
+            setSubjectGraphDetails(details)
+            return
+          }
+        }
+        // Fallback: semantic search
+        const query = subject.description
+          ? `${subject.subjectText} ${subject.description}`
+          : subject.subjectText
+        const result = await searchMemoriesWithDetails([query])
+        setSubjectGraphMemories(result.memories)
+        setSubjectGraphDetails(result.details)
+      }
+
+      fetchGraph()
+        .catch(() => {
+          setSubjectGraphMemories([])
+          setSubjectGraphDetails({})
+        })
+        .finally(() => setSubjectGraphLoading(false))
+    }
+  })
 
   // Default root node config for top subjects graph (narrow screen)
   const defaultRootNodeConfig = () => ({
@@ -191,6 +298,7 @@ export default function MemoriesDashboardContent(
         when={
           props.currentView.type !== "graph" &&
           props.currentView.type !== "top-graph" &&
+          props.currentView.type !== "subject-graph" &&
           props.currentView.type !== "subjects"
         }
       >
@@ -253,6 +361,7 @@ export default function MemoriesDashboardContent(
                   pairDetails={graphPairDetails()}
                   onSubjectClick={handleSubjectClick}
                   onMemoryClick={handleMemoryClick}
+                  onGraphClick={handleGraphClick}
                   onSubjectTextClick={handleSubjectTextClick}
                   onViewGraph={
                     props.context !== "sidebar"
@@ -306,6 +415,8 @@ export default function MemoriesDashboardContent(
                 }
               }}
               onMemoryClick={handleMemoryClick}
+              onGraphClick={handleGraphClick}
+              onSubjectGraph={handleSubjectGraph}
               onSubjectTextClick={handleSubjectTextClick}
             />
           </Match>
@@ -347,6 +458,7 @@ export default function MemoriesDashboardContent(
                       context="chatfeed"
                       defaultShowLegend={false}
                       defaultShowNeuralActivity={false}
+                      onBack={() => props.setCurrentView({ type: "home" })}
                     />
                   </Show>
                 </div>
@@ -375,9 +487,75 @@ export default function MemoriesDashboardContent(
                     rootNodeConfig={defaultRootNodeConfig()}
                     pairDetails={graphPairDetails()}
                     context="chatfeed"
+                    nodeScale={0.6}
                     defaultShowLegend={false}
                     defaultShowNeuralActivity={false}
                     onRootNodeClick={handleRootNodeClick}
+                    onBack={
+                      props.context === "sidebar"
+                        ? () => props.setCurrentView({ type: "home" })
+                        : undefined
+                    }
+                  />
+                </div>
+              </div>
+            </Show>
+          </Match>
+
+          {/* Subject-specific graph */}
+          <Match when={props.currentView.type === "subject-graph"}>
+            <Show
+              when={!subjectGraphLoading() && subjectGraphMemories().length > 0}
+              fallback={
+                <div class="flex flex-col items-center justify-center h-full gap-4">
+                  <Brain class="h-12 w-12 text-primary opacity-60" />
+                  <LoadingSpinner size={24} inline={true} />
+                  <p class="text-sm text-muted-foreground">
+                    Loading graph for{" "}
+                    {
+                      (
+                        props.currentView as {
+                          type: "subject-graph"
+                          subject: Subject
+                        }
+                      ).subject.subjectText
+                    }
+                    ...
+                  </p>
+                </div>
+              }
+            >
+              <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                <div class="flex-1 relative overflow-hidden">
+                  <MemoriesNetworkGraph
+                    memories={subjectGraphMemories()}
+                    rootNodeConfig={{
+                      id: `subject-${(props.currentView as { type: "subject-graph"; subject: Subject }).subject.id}`,
+                      label: (
+                        props.currentView as {
+                          type: "subject-graph"
+                          subject: Subject
+                        }
+                      ).subject.subjectText,
+                      title:
+                        (
+                          props.currentView as {
+                            type: "subject-graph"
+                            subject: Subject
+                          }
+                        ).subject.description || undefined,
+                      isQueryNode: true,
+                      color: "#D4A017",
+                    }}
+                    pairDetails={subjectGraphDetails()}
+                    context="chatfeed"
+                    defaultShowLegend={false}
+                    defaultShowNeuralActivity={false}
+                    onBack={
+                      props.context === "sidebar"
+                        ? () => props.setCurrentView({ type: "home" })
+                        : undefined
+                    }
                   />
                 </div>
               </div>

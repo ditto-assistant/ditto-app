@@ -28,6 +28,12 @@ import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
+import {
+  requestedDashboardView,
+  requestedSidebarTab,
+  setRequestedDashboardView,
+  setRequestedSidebarTab,
+} from "@/hooks/useHomeScreen"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -106,17 +112,26 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         const activeSubject = getActiveSubject()
         if (activeSubject) {
           clearActiveSubject()
-          // Open sidebar in dashboard view and navigate to subject profile
+          const reqTab = requestedSidebarTab()
+          if (reqTab) {
+            setRequestedSidebarTab(null)
+          }
           withScrollPreservation(() => {
-            setSidebarView("dashboard")
-            setDashboardView({
-              type: "subject-profile",
-              subject: {
-                id: activeSubject.id ?? "",
-                subjectText: activeSubject.name,
-                pairCount: 0,
-              },
-            })
+            if (reqTab === "graph") {
+              // Open the graph tab for this subject
+              setSidebarView("graph")
+            } else {
+              // Open sidebar in dashboard view and navigate to subject profile
+              setSidebarView("dashboard")
+              setDashboardView({
+                type: "subject-profile",
+                subject: {
+                  id: activeSubject.id ?? "",
+                  subjectText: activeSubject.name,
+                  pairCount: 0,
+                },
+              })
+            }
             setSidebarOpen(true)
           })
           return
@@ -125,6 +140,22 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         // If we have a root memory (from "Show memory graph" on a message),
         // the memory network effect will handle switching to graph view
         if (currentRootMemory()) {
+          return
+        }
+
+        // Check for a requested dashboard view (from WelcomeDashboard stat cards / QuickSearch)
+        const reqView = requestedDashboardView()
+        if (reqView) {
+          setRequestedDashboardView(null)
+          withScrollPreservation(() => {
+            setSidebarView("dashboard")
+            if (typeof reqView === "string") {
+              setDashboardView({ type: reqView } as DashboardView)
+            } else {
+              setDashboardView(reqView as DashboardView)
+            }
+            setSidebarOpen(true)
+          })
           return
         }
 
@@ -353,11 +384,15 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       class={cn(
                         "widescreen-sidebar-toggle-button",
                         sidebarView() === "dashboard" &&
+                          !["graph", "top-graph", "subject-graph"].includes(
+                            dashboardView().type
+                          ) &&
                           "widescreen-sidebar-toggle-button-active"
                       )}
                       onClick={() => {
                         triggerHaptic(HapticPattern.Light)
                         setSidebarView("dashboard")
+                        setDashboardView({ type: "home" })
                         setCurrentRootMemory(null)
                       }}
                       aria-label="Show memories dashboard"
@@ -368,7 +403,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                     <button
                       class={cn(
                         "widescreen-sidebar-toggle-button",
-                        sidebarView() === "graph" &&
+                        (sidebarView() === "graph" ||
+                          (sidebarView() === "dashboard" &&
+                            ["graph", "top-graph", "subject-graph"].includes(
+                              dashboardView().type
+                            ))) &&
                           "widescreen-sidebar-toggle-button-active"
                       )}
                       onClick={() => {
@@ -486,6 +525,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                               context="widescreen"
                               defaultShowLegend={false}
                               defaultShowNeuralActivity={false}
+                              onBack={() => {
+                                setCurrentRootMemory(null)
+                                setSidebarView("dashboard")
+                                setDashboardView({ type: "home" })
+                              }}
                             />
                           </div>
                         </div>

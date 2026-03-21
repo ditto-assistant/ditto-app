@@ -7,8 +7,19 @@ import {
   Menu,
   Pencil,
   Plus,
+  Search,
 } from "lucide-solid"
-import { Component, createMemo, JSX, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  JSX,
+  onCleanup,
+  Show,
+} from "solid-js"
+import { Portal } from "solid-js/web"
+import QuickSearch from "@/components/QuickSearch"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,6 +27,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { isHomeVisible, requestHome } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -34,6 +46,7 @@ const TopBar: Component = () => {
   const modal = useModal()
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
+  const [searchOpen, setSearchOpen] = createSignal(false)
 
   const activeSession = createMemo(() => {
     const id = activeThreadId()
@@ -74,6 +87,24 @@ const TopBar: Component = () => {
     }
   }
 
+  // Search button handler: open quick search modal
+  const handleSearchClick = () => {
+    track("search", { action: "view", entry: "nav" })
+    setSearchOpen(true)
+  }
+
+  // Ctrl/Cmd+K keyboard shortcut for search
+  createEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault()
+        setSearchOpen((open) => !open)
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown)
+    onCleanup(() => document.removeEventListener("keydown", handleKeyDown))
+  })
+
   // Menu button handler: always open the overlay drawer (same on all screen sizes)
   const handleSettingsClick = () => {
     track("settings", { action: "view", entry: "nav" })
@@ -99,7 +130,7 @@ const TopBar: Component = () => {
         aria-label="Main navigation"
         class="flex items-center justify-between w-full"
       >
-        {/* Left side - Menu/Settings button */}
+        {/* Left side - Menu + New Chat (New Chat hidden on narrow screens) */}
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={Menu}
@@ -108,41 +139,55 @@ const TopBar: Component = () => {
             ariaLabel="Open menu"
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
           />
+          <Show when={isWidescreen()}>
+            <TopBarIconButton
+              icon={Plus}
+              tooltip="New thread"
+              onClick={handleNewThread}
+              ariaLabel="Create new thread"
+              iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
+            />
+          </Show>
         </TopBarButtonGroup>
 
-        {/* Center - Thread indicator (consistent for main and named threads) */}
+        {/* Center - Brand / Thread indicator */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
           <Show
             when={activeSession()}
             fallback={
-              <div class="flex items-center gap-1.5">
-                {/* Main thread badge */}
-                <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
-                  <img
-                    src="/icons/clear/ditto-icon-192x192.png"
-                    alt=""
-                    class="h-5 w-5"
-                  />
-                  <span class="text-sm font-medium text-foreground">
-                    Main Thread
-                  </span>
-                </div>
-                {/* New thread button */}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="h-7 w-7 rounded-full"
-                      onClick={handleNewThread}
-                      aria-label="New thread"
+              <Show
+                when={isHomeVisible() && !activeThreadId()}
+                fallback={
+                  <div class="relative inline-flex items-center">
+                    {/* Back to home — absolute, anchored to the badge */}
+                    <button
+                      onClick={() => requestHome()}
+                      class="absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full hover:bg-muted transition-colors"
+                      aria-label="Back to home"
+                      title="Home"
                     >
-                      <Plus class="h-3.5 w-3.5 text-muted-foreground" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">New thread</TooltipContent>
-                </Tooltip>
-              </div>
+                      <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
+                    </button>
+                    <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
+                      <img
+                        src="/icons/clear/ditto-icon-192x192.png"
+                        alt=""
+                        class="h-5 w-5"
+                      />
+                      <span class="text-sm font-medium text-foreground">
+                        Main Thread
+                      </span>
+                    </div>
+                  </div>
+                }
+              >
+                {/* Branded header when home screen is showing */}
+                <img
+                  src="/assets/logos/heyditto-icon-words-128.png"
+                  alt="Hey Ditto"
+                  class="h-8"
+                />
+              </Show>
             }
           >
             <div class="flex items-center gap-1.5">
@@ -191,33 +236,40 @@ const TopBar: Component = () => {
           </Show>
         </div>
 
-        {/* Right - Memories button */}
+        {/* Right - Search + Memories (Brain hidden on narrow screens) */}
         <TopBarButtonGroup>
-          {/* Brain button - with chevron indicator in widescreen to show it controls sidebar */}
           <TopBarIconButton
-            icon={Brain}
-            tooltip={
-              isWidescreen()
-                ? sidebarOpen()
-                  ? "Close Memories"
-                  : "Open Memories"
-                : "Memories"
-            }
-            onClick={handleBrainClick}
-            ariaLabel={
-              isWidescreen()
-                ? sidebarOpen()
+            icon={Search}
+            tooltip={`Search (${navigator.platform?.includes("Mac") ? "⌘" : "Ctrl+"}K)`}
+            onClick={handleSearchClick}
+            ariaLabel="Search memories"
+            iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
+          />
+          {/* Brain button - widescreen only, with chevron indicator to show it controls sidebar */}
+          <Show when={isWidescreen()}>
+            <TopBarIconButton
+              icon={Brain}
+              tooltip={sidebarOpen() ? "Close Memories" : "Open Memories"}
+              onClick={handleBrainClick}
+              ariaLabel={
+                sidebarOpen()
                   ? "Close memories sidebar"
                   : "Open memories sidebar"
-                : "Open memories dashboard"
-            }
-            iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
-            showChevron={
-              isWidescreen() ? (sidebarOpen() ? "left" : "right") : undefined
-            }
-          />
+              }
+              iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
+              showChevron={sidebarOpen() ? "left" : "right"}
+            />
+          </Show>
         </TopBarButtonGroup>
       </nav>
+
+      {/* Quick Search Modal — Portal to body so it's not clipped by header */}
+      <Portal>
+        <QuickSearch
+          isOpen={searchOpen()}
+          onClose={() => setSearchOpen(false)}
+        />
+      </Portal>
     </header>
   )
 }
