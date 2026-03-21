@@ -2,8 +2,12 @@ import { ArrowLeft, Brain } from "lucide-solid"
 import { createEffect, createMemo, createSignal, on, Show } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
+import {
+  requestedDashboardView,
+  setRequestedDashboardView,
+} from "@/hooks/useHomeScreen"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
-import { ModalId } from "@/hooks/useModal"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { Subject } from "@/types/common"
 import MemoriesDashboardContent, {
   DashboardView,
@@ -19,6 +23,8 @@ export default function MemoriesDashboardOverlay() {
     type: "home",
   })
 
+  const modal = useModal()
+
   // When a root memory is set (from showMemoryNetwork), switch to graph view
   createEffect(
     on(currentRootMemory, (rootMemory) => {
@@ -27,6 +33,18 @@ export default function MemoriesDashboardOverlay() {
       }
     })
   )
+
+  // Consume requested dashboard view (e.g. from WelcomeDashboard stat cards on mobile)
+  createEffect(() => {
+    const modalState = modal.getModalState(ModalId.memories)
+    if (modalState) {
+      const reqView = requestedDashboardView()
+      if (reqView) {
+        setRequestedDashboardView(null)
+        setCurrentView({ type: reqView } as DashboardView)
+      }
+    }
+  })
 
   const isHome = createMemo(() => currentView().type === "home")
 
