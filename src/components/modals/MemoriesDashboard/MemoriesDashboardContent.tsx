@@ -148,19 +148,15 @@ export default function MemoriesDashboardContent(
   }
 
   const handleMemoryClick = async (memory: Memory) => {
-    // If memory has real content (input with substantial text), use directly
-    const hasContent =
-      memory.input &&
-      memory.input.length > 0 &&
-      memory.input.some(
-        (p) =>
-          "value" in p && typeof p.value === "string" && p.value.length > 50
-      )
-    if (hasContent) {
+    // Synthetic memories (from pair details) need real content fetched from Firestore
+    const isSynthetic =
+      "_synthetic" in memory &&
+      (memory as Record<string, unknown>)._synthetic === true
+    if (!isSynthetic) {
       setPendingMemory(memory)
       return
     }
-    // Otherwise fetch real content from Firestore (for synthetic memories from pair details)
+    // Fetch real content for synthetic memories
     try {
       const fetched = await getMemoryById(memory.id)
       if (fetched && fetched.length > 0) {
@@ -229,7 +225,8 @@ export default function MemoriesDashboardContent(
                   output: [
                     { type: "text" as const, value: d.description || "" },
                   ],
-                } as Memory
+                  _synthetic: true,
+                } as Memory & { _synthetic: boolean }
               })
               .filter((m): m is Memory => m !== null)
             setSubjectGraphMemories(memories)
