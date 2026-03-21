@@ -57,7 +57,11 @@ const WELCOME_PROMPTS = [
   },
 ] as const
 
-const WelcomeDashboard: Component = () => {
+interface WelcomeDashboardProps {
+  onDismiss: () => void
+}
+
+const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
   const { user } = useAuth()
   const userQuery = useUser()
   const { count: memoryCount } = useMemoryCount()
@@ -103,6 +107,7 @@ const WelcomeDashboard: Component = () => {
   const handlePromptClick = (label: string, prompt: string) => {
     if (compose.isWaitingForResponse()) return
     track("welcome_dashboard", { action: "prompt_click", label })
+    props.onDismiss()
     compose.setMessage(prompt)
     compose.handleSubmit()
   }

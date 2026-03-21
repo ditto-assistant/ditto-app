@@ -53,6 +53,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { activeThreadId } = useThreads()
   const { count: memoryCount } = useMemoryCount()
 
+  // Welcome dashboard: shown on app load for returning users on main thread.
+  // Dismissed when user sends a message or switches to a named thread.
+  const [showHome, setShowHome] = createSignal(true)
+
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
   // on the thread ID changing and clear once isFetchingNextPage settles.
@@ -101,6 +105,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => streamingAssistant()?.pendingMessageId,
       (pendingId, prevPendingId) => {
         if (pendingId && !prevPendingId) {
+          // Dismiss welcome dashboard when user sends a message
+          if (showHome()) setShowHome(false)
           // New streaming message started - scroll user message mostly out of view
           // to give maximum viewport space to the streaming assistant response
           requestAnimationFrame(() => {
@@ -164,6 +170,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => activeThreadId(),
       (_id, prevId) => {
         if (_id !== prevId) {
+          // Dismiss welcome dashboard when switching to a named thread
+          if (_id !== null) setShowHome(false)
+          // Show welcome dashboard when returning to main thread (no named thread)
+          if (_id === null && prevId !== undefined) setShowHome(true)
           // Wait for DOM to update with new thread's messages, then scroll to bottom
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
@@ -205,12 +215,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             <ConversationSkeleton />
           </Match>
 
-          <Match when={!hasContent() && activeThreadId()}>
-            <ThreadEmptyState />
+          <Match when={showHome() && !activeThreadId() && memoryCount > 0}>
+            <WelcomeDashboard onDismiss={() => setShowHome(false)} />
           </Match>
 
-          <Match when={!hasContent() && !activeThreadId() && memoryCount > 0}>
-            <WelcomeDashboard />
+          <Match when={!hasContent() && activeThreadId()}>
+            <ThreadEmptyState />
           </Match>
 
           <Match when={!hasContent()}>
