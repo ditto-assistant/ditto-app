@@ -11,12 +11,14 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
+import { setRequestedDashboardView } from "@/hooks/useHomeScreen"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
-import { type Memory, searchMemoriesWithDetails } from "@/api/memories"
+import type { Memory } from "@/api/memories"
 import { getMemoryText } from "@/lib/memory-utils"
 import type { Subject } from "@/types/common"
 
@@ -31,6 +33,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
   const { viewSubject } = useSubjectViewer()
   const { showMemoryNetwork } = useMemoryNetwork()
+  const modal = useModal()
 
   const [inputValue, setInputValue] = createSignal("")
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | null>(null)
@@ -90,21 +93,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     setPendingMemory(memory)
   }
 
-  const handleShowGraph = async (subject: Subject) => {
+  const handleShowGraph = (subject: Subject) => {
     track("quick_search", { action: "show_graph", context: "subject" })
     props.onClose()
-    // Search for a memory linked to this subject, then show its graph
-    try {
-      const result = await searchMemoriesWithDetails([subject.subjectText])
-      if (result.memories.length > 0) {
-        showMemoryNetwork(result.memories[0])
-      } else {
-        // Fallback: open subject profile
-        viewSubject({ id: subject.id, name: subject.subjectText })
-      }
-    } catch {
-      viewSubject({ id: subject.id, name: subject.subjectText })
-    }
+    setRequestedDashboardView({ type: "subject-graph", subject })
+    modal.createOpenHandler(ModalId.memories)()
   }
 
   const handleShowMemoryGraph = (memory: Memory) => {

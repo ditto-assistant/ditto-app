@@ -16,12 +16,15 @@ function requestHome() {
 }
 
 /**
- * requestedDashboardView: set by WelcomeDashboard stat cards to tell
- * DesktopLayout what view to open (e.g. "home", "subjects").
+ * requestedDashboardView: set by WelcomeDashboard/QuickSearch to tell
+ * DesktopLayout/MemoriesOverlay what view to open.
+ * Accepts either a string type (e.g. "home", "subjects") or a full
+ * DashboardView object (e.g. { type: "subject-graph", subject }).
  * DesktopLayout consumes and clears it when opening the sidebar.
  */
 const [requestedDashboardView, setRequestedDashboardView] = createSignal<
-  string | null
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  string | Record<string, any> | null
 >(null)
 
 /**

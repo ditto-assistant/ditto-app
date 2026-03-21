@@ -8,7 +8,8 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { Memory } from "@/api/memories"
+import { ComprehensivePairDetails } from "@/api/kg"
+import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
@@ -32,6 +33,7 @@ export type DashboardView =
   | { type: "home" }
   | { type: "search"; term: string }
   | { type: "subject-profile"; subject: Subject }
+  | { type: "subject-graph"; subject: Subject }
   | { type: "graph" }
   | { type: "top-graph" }
   | { type: "subjects" }
@@ -143,6 +145,33 @@ export default function MemoriesDashboardContent(
 
   const handleGraphClick = (memory: Memory) => {
     memoryNetworkContext.showMemoryNetwork(memory)
+  }
+
+  // Subject graph state — loaded when viewing a subject's graph
+  const [subjectGraphMemories, setSubjectGraphMemories] = createSignal<
+    Memory[]
+  >([])
+  const [subjectGraphDetails, setSubjectGraphDetails] = createSignal<
+    Record<string, ComprehensivePairDetails>
+  >({})
+  const [subjectGraphLoading, setSubjectGraphLoading] = createSignal(false)
+
+  const handleSubjectGraph = (subject: Subject) => {
+    props.setCurrentView({ type: "subject-graph", subject })
+    setSubjectGraphLoading(true)
+    const query = subject.description
+      ? `${subject.subjectText} ${subject.description}`
+      : subject.subjectText
+    searchMemoriesWithDetails([query])
+      .then((result) => {
+        setSubjectGraphMemories(result.memories)
+        setSubjectGraphDetails(result.details)
+      })
+      .catch(() => {
+        setSubjectGraphMemories([])
+        setSubjectGraphDetails({})
+      })
+      .finally(() => setSubjectGraphLoading(false))
   }
 
   // Default root node config for top subjects graph (narrow screen)
@@ -312,6 +341,7 @@ export default function MemoriesDashboardContent(
               }}
               onMemoryClick={handleMemoryClick}
               onGraphClick={handleGraphClick}
+              onSubjectGraph={handleSubjectGraph}
               onSubjectTextClick={handleSubjectTextClick}
             />
           </Match>
@@ -384,6 +414,61 @@ export default function MemoriesDashboardContent(
                     defaultShowLegend={false}
                     defaultShowNeuralActivity={false}
                     onRootNodeClick={handleRootNodeClick}
+                  />
+                </div>
+              </div>
+            </Show>
+          </Match>
+
+          {/* Subject-specific graph */}
+          <Match when={props.currentView.type === "subject-graph"}>
+            <Show
+              when={!subjectGraphLoading() && subjectGraphMemories().length > 0}
+              fallback={
+                <div class="flex flex-col items-center justify-center h-full gap-4">
+                  <Brain class="h-12 w-12 text-primary opacity-60" />
+                  <LoadingSpinner size={24} inline={true} />
+                  <p class="text-sm text-muted-foreground">
+                    Loading graph for{" "}
+                    {
+                      (
+                        props.currentView as {
+                          type: "subject-graph"
+                          subject: Subject
+                        }
+                      ).subject.subjectText
+                    }
+                    ...
+                  </p>
+                </div>
+              }
+            >
+              <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                <div class="flex-1 relative overflow-hidden">
+                  <MemoriesNetworkGraph
+                    memories={subjectGraphMemories()}
+                    rootNodeConfig={{
+                      id: `subject-${(props.currentView as { type: "subject-graph"; subject: Subject }).subject.id}`,
+                      label: (
+                        props.currentView as {
+                          type: "subject-graph"
+                          subject: Subject
+                        }
+                      ).subject.subjectText,
+                      title:
+                        (
+                          props.currentView as {
+                            type: "subject-graph"
+                            subject: Subject
+                          }
+                        ).subject.description || undefined,
+                      isQueryNode: true,
+                      color: "#D4A017",
+                    }}
+                    pairDetails={subjectGraphDetails()}
+                    context="chatfeed"
+                    defaultShowLegend={false}
+                    defaultShowNeuralActivity={false}
                   />
                 </div>
               </div>

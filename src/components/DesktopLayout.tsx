@@ -143,13 +143,17 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
           return
         }
 
-        // Check for a requested dashboard view (from WelcomeDashboard stat cards)
+        // Check for a requested dashboard view (from WelcomeDashboard stat cards / QuickSearch)
         const reqView = requestedDashboardView()
         if (reqView) {
           setRequestedDashboardView(null)
           withScrollPreservation(() => {
             setSidebarView("dashboard")
-            setDashboardView({ type: reqView } as DashboardView)
+            if (typeof reqView === "string") {
+              setDashboardView({ type: reqView } as DashboardView)
+            } else {
+              setDashboardView(reqView as DashboardView)
+            }
             setSidebarOpen(true)
           })
           return

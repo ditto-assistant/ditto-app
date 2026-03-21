@@ -41,7 +41,11 @@ export default function MemoriesDashboardOverlay() {
       const reqView = requestedDashboardView()
       if (reqView) {
         setRequestedDashboardView(null)
-        setCurrentView({ type: reqView } as DashboardView)
+        if (typeof reqView === "string") {
+          setCurrentView({ type: reqView } as DashboardView)
+        } else {
+          setCurrentView(reqView as DashboardView)
+        }
       }
     }
   })
@@ -74,6 +78,8 @@ export default function MemoriesDashboardOverlay() {
         return "Memory Network"
       case "top-graph":
         return "Memory Network"
+      case "subject-graph":
+        return `${(view as { type: "subject-graph"; subject: Subject }).subject.subjectText} — Graph`
       case "subjects":
         return "Top Subjects"
       default:
