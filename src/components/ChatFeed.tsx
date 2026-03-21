@@ -16,6 +16,7 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
+import { isHomeVisible, setHomeVisible } from "@/hooks/useHomeScreen"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   generateStarterPrompts,
@@ -53,16 +54,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { activeThreadId } = useThreads()
   const { count: memoryCount } = useMemoryCount()
 
-  // Welcome dashboard: shown on app load for returning users on main thread.
-  // Dismissed when user sends a message or switches to a named thread.
-  // Can be re-shown via the "ditto:show-home" custom event (e.g. from TopBar).
-  const [showHome, setShowHome] = createSignal(true)
-
-  createEffect(() => {
-    const handler = () => setShowHome(true)
-    window.addEventListener("ditto:show-home", handler)
-    onCleanup(() => window.removeEventListener("ditto:show-home", handler))
-  })
+  // Welcome dashboard uses shared signal so TopBar can read/write it too.
+  const showHome = isHomeVisible
+  const setShowHome = setHomeVisible
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate

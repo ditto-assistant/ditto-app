@@ -3,7 +3,6 @@ import {
   Brain,
   ChevronLeft,
   ChevronRight,
-  Home,
   LucideIcon,
   Menu,
   Pencil,
@@ -19,6 +18,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { isHomeVisible, setHomeVisible } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -127,41 +127,45 @@ const TopBar: Component = () => {
           />
         </TopBarButtonGroup>
 
-        {/* Center - Thread indicator (consistent for main and named threads) */}
+        {/* Center - Brand / Thread indicator */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
           <Show
             when={activeSession()}
             fallback={
-              <div class="flex items-center gap-1.5">
-                {/* Home button */}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="h-7 w-7 rounded-full"
-                      onClick={() =>
-                        window.dispatchEvent(new Event("ditto:show-home"))
-                      }
+              <Show
+                when={isHomeVisible() && !activeThreadId()}
+                fallback={
+                  <div class="flex items-center gap-1.5">
+                    {/* Main thread badge — clickable to go home */}
+                    <button
+                      onClick={() => setHomeVisible(true)}
+                      class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50 hover:bg-muted transition-colors cursor-pointer"
                       aria-label="Go to home screen"
                     >
-                      <Home class="h-3.5 w-3.5 text-muted-foreground" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">Home</TooltipContent>
-                </Tooltip>
-                {/* Main thread badge */}
-                <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
+                      <img
+                        src="/icons/clear/ditto-icon-192x192.png"
+                        alt=""
+                        class="h-5 w-5"
+                      />
+                      <span class="text-sm font-medium text-foreground">
+                        Main Thread
+                      </span>
+                    </button>
+                  </div>
+                }
+              >
+                {/* Branded header when home screen is showing */}
+                <div class="flex items-center gap-2.5">
                   <img
-                    src="/icons/clear/ditto-icon-192x192.png"
+                    src="/icons/round/ditto-avatar-192x192.png"
                     alt=""
-                    class="h-5 w-5"
+                    class="h-7 w-7"
                   />
-                  <span class="text-sm font-medium text-foreground">
-                    Main Thread
+                  <span class="text-base font-bold tracking-tight bg-linear-to-r from-cyan-500 via-emerald-500 to-violet-500 bg-clip-text text-transparent">
+                    Hey Ditto
                   </span>
                 </div>
-              </div>
+              </Show>
             }
           >
             <div class="flex items-center gap-1.5">
