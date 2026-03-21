@@ -15,4 +15,20 @@ function requestHome() {
   setHomeRequestCount((c) => c + 1)
 }
 
-export { isHomeVisible, setHomeVisible, homeRequestCount, requestHome }
+/**
+ * requestedDashboardView: set by WelcomeDashboard stat cards to tell
+ * DesktopLayout what view to open (e.g. "home", "subjects").
+ * DesktopLayout consumes and clears it when opening the sidebar.
+ */
+const [requestedDashboardView, setRequestedDashboardView] = createSignal<
+  string | null
+>(null)
+
+export {
+  isHomeVisible,
+  setHomeVisible,
+  homeRequestCount,
+  requestHome,
+  requestedDashboardView,
+  setRequestedDashboardView,
+}

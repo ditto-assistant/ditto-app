@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
+import { setRequestedDashboardView } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
@@ -129,6 +130,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
   // Stat card click handlers
   const handleMemoriesClick = () => {
     track("welcome_dashboard", { action: "stat_memories" })
+    setRequestedDashboardView("home")
     modal.createOpenHandler(ModalId.memories)()
   }
 
@@ -139,8 +141,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
 
   const handleSubjectsClick = () => {
     track("welcome_dashboard", { action: "stat_subjects" })
-    // Open memories modal — on desktop the DesktopLayout will intercept
-    // and open the sidebar. The subjects list view will need to be triggered separately.
+    setRequestedDashboardView("subjects")
     modal.createOpenHandler(ModalId.memories)()
   }
 

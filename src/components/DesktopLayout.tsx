@@ -28,6 +28,10 @@ import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
+import {
+  requestedDashboardView,
+  setRequestedDashboardView,
+} from "@/hooks/useHomeScreen"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -125,6 +129,18 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         // If we have a root memory (from "Show memory graph" on a message),
         // the memory network effect will handle switching to graph view
         if (currentRootMemory()) {
+          return
+        }
+
+        // Check for a requested dashboard view (from WelcomeDashboard stat cards)
+        const reqView = requestedDashboardView()
+        if (reqView) {
+          setRequestedDashboardView(null)
+          withScrollPreservation(() => {
+            setSidebarView("dashboard")
+            setDashboardView({ type: reqView } as DashboardView)
+            setSidebarOpen(true)
+          })
           return
         }
 
