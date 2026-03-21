@@ -52,7 +52,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId } = useThreads()
-  const { count: memoryCount } = useMemoryCount()
+  const memoryCountData = useMemoryCount()
 
   // Whether the user wants to see the home screen (intent signal).
   // Starts true, dismissed on message send or thread switch.
@@ -60,16 +60,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const setShowHome = setWantsHome
 
   // Watch for home requests from TopBar's home button (counter-based to avoid toggle issues)
-  createEffect(
-    on(
-      () => homeRequestCount(),
-      (count, prevCount) => {
-        if (count > 0 && count !== prevCount) {
-          setWantsHome(true)
-        }
-      }
-    )
-  )
+  let lastHomeCount = homeRequestCount()
+  createEffect(() => {
+    const count = homeRequestCount()
+    if (count !== lastHomeCount) {
+      lastHomeCount = count
+      setWantsHome(true)
+    }
+  })
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
@@ -170,7 +168,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Welcome dashboard: shows when user wants it, on main thread, has memories,
   // and not in loading state. Syncs shared isHomeVisible for TopBar to read.
   const showHome = createMemo(
-    () => wantsHome() && !activeThreadId() && !isLoading() && memoryCount > 0
+    () =>
+      wantsHome() &&
+      !activeThreadId() &&
+      !isLoading() &&
+      memoryCountData.count > 0
   )
   createEffect(() => setHomeVisible(showHome()))
 
@@ -236,7 +238,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             <ConversationSkeleton />
           </Match>
 
-          <Match when={showHome() && !activeThreadId() && memoryCount > 0}>
+          <Match
+            when={showHome() && !activeThreadId() && memoryCountData.count > 0}
+          >
             <WelcomeDashboard onDismiss={() => setShowHome(false)} />
           </Match>
 
