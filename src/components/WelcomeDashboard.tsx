@@ -189,6 +189,25 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
           />
         </div>
 
+        {/* Continue to main thread — shown when no threads exist */}
+        <Show when={recentThreads().length === 0}>
+          <div class="flex justify-center">
+            <button
+              onClick={handleContinueMainThread}
+              class={cn(
+                "flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
+                "text-emerald-600 dark:text-emerald-400",
+                "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
+                "border border-emerald-500/20 dark:border-emerald-500/15",
+                "transition-colors cursor-pointer"
+              )}
+            >
+              Continue in main thread
+              <ArrowRight class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </Show>
+
         {/* Recent Threads */}
         <Show when={recentThreads().length > 0}>
           <section>
