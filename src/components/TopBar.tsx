@@ -135,22 +135,16 @@ const TopBar: Component = () => {
               <Show
                 when={isHomeVisible() && !activeThreadId()}
                 fallback={
-                  <div class="relative flex items-center justify-center">
-                    {/* Back to home — absolute so it doesn't affect centering */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          class="absolute right-full mr-2 h-7 w-7 rounded-full"
-                          onClick={() => requestHome()}
-                          aria-label="Back to home"
-                        >
-                          <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom">Home</TooltipContent>
-                    </Tooltip>
+                  <div class="relative inline-flex items-center">
+                    {/* Back to home — absolute, anchored to the badge */}
+                    <button
+                      onClick={() => requestHome()}
+                      class="absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full hover:bg-muted transition-colors"
+                      aria-label="Back to home"
+                      title="Home"
+                    >
+                      <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
+                    </button>
                     <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
                       <img
                         src="/icons/clear/ditto-icon-192x192.png"
