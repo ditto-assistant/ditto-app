@@ -18,6 +18,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import type { Memory } from "@/api/memories"
+import { getMemoryText } from "@/lib/memory-utils"
 import type { Subject } from "@/types/common"
 
 interface QuickSearchProps {
@@ -245,10 +246,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 <div class="space-y-0.5">
                   <For each={unifiedSearch.memories.slice(0, 5)}>
                     {(memory) => {
-                      const prompt =
-                        memory.prompt?.substring(0, 100) ||
-                        memory.title ||
-                        "Memory"
+                      const { prompt: promptText } = getMemoryText(memory)
+                      const prompt = promptText?.substring(0, 100) || "Memory"
                       return (
                         <button
                           onClick={() => handleMemoryClick(memory)}
@@ -265,7 +264,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             </div>
                             <Show when={memory.timestamp}>
                               <div class="text-[10px] text-muted-foreground mt-0.5">
-                                {formatTimestamp(memory.timestamp)}
+                                {formatTimestamp(
+                                  memory.timestamp.toISOString()
+                                )}
                               </div>
                             </Show>
                           </div>
