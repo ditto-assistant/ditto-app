@@ -189,45 +189,29 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
           />
         </div>
 
-        {/* Continue to main thread — shown when no threads exist */}
-        <Show when={recentThreads().length === 0}>
-          <div class="flex justify-center">
-            <button
-              onClick={handleContinueMainThread}
-              class={cn(
-                "flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
-                "text-emerald-600 dark:text-emerald-400",
-                "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
-                "border border-emerald-500/20 dark:border-emerald-500/15",
-                "transition-colors cursor-pointer"
-              )}
-            >
-              Continue in main thread
-              <ArrowRight class="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </Show>
+        {/* Continue to main thread — always visible */}
+        <div class="flex justify-center">
+          <button
+            onClick={handleContinueMainThread}
+            class={cn(
+              "flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
+              "text-emerald-600 dark:text-emerald-400",
+              "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
+              "border border-emerald-500/20 dark:border-emerald-500/15",
+              "transition-colors cursor-pointer"
+            )}
+          >
+            Continue in main thread
+            <ArrowRight class="h-3.5 w-3.5" />
+          </button>
+        </div>
 
         {/* Recent Threads */}
         <Show when={recentThreads().length > 0}>
           <section>
-            <div class="flex items-center justify-between mb-3">
-              <h2 class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                Recent Threads
-              </h2>
-              <button
-                onClick={handleContinueMainThread}
-                class={cn(
-                  "flex items-center gap-1 text-xs font-medium",
-                  "text-emerald-600 dark:text-emerald-400",
-                  "hover:text-emerald-700 dark:hover:text-emerald-300",
-                  "transition-colors cursor-pointer"
-                )}
-              >
-                Continue in main
-                <ArrowRight class="h-3 w-3" />
-              </button>
-            </div>
+            <h2 class="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+              Recent Threads
+            </h2>
             <div class="flex gap-2.5 overflow-x-auto pb-2 -mx-1 px-1 scrollbar-none">
               <For each={recentThreads()}>
                 {(session) => (
