@@ -176,6 +176,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   createEffect(() => setHomeVisible(showHome()))
 
+  // Scroll to bottom when dismissing the welcome dashboard
+  createEffect(
+    on(showHome, (showing, prev) => {
+      if (prev === true && showing === false) {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const el = document.querySelector(
+              ".messages-scroll-view"
+            ) as HTMLElement
+            if (el) el.scrollTop = el.scrollHeight
+          })
+        })
+      }
+    })
+  )
+
   // One-way latch: once content is ready, scrollOnReady stays true.
   // This prevents false→true re-triggers during optimistic message updates
   // (e.g. addOptimisticMessage calling queryClient.setQueryData) from
