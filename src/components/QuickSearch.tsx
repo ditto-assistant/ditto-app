@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
@@ -30,6 +31,7 @@ interface QuickSearchProps {
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
   const { viewSubject } = useSubjectViewer()
+  const { showMemoryNetwork } = useMemoryNetwork()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
   const [inputValue, setInputValue] = createSignal("")
@@ -91,9 +93,16 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   }
 
   const handleShowGraph = (subject: Subject) => {
-    track("quick_search", { action: "show_graph" })
+    track("quick_search", { action: "show_graph", context: "subject" })
     props.onClose()
+    // Open subject profile view (which includes graph context)
     viewSubject({ id: subject.id, name: subject.subjectText })
+  }
+
+  const handleShowMemoryGraph = (memory: Memory) => {
+    track("quick_search", { action: "show_graph", context: "memory" })
+    props.onClose()
+    showMemoryNetwork(memory)
   }
 
   const hasResults = () =>
@@ -239,28 +248,40 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       const { prompt: promptText } = getMemoryText(memory)
                       const prompt = promptText?.substring(0, 100) || "Memory"
                       return (
-                        <button
-                          onClick={() => handleMemoryClick(memory)}
-                          class={cn(
-                            "w-full flex items-start gap-2 px-2.5 py-2 rounded-lg",
-                            "hover:bg-cyan-100/60 dark:hover:bg-cyan-900/20",
-                            "transition-colors text-left cursor-pointer"
-                          )}
-                        >
-                          <MessageSquare class="h-3.5 w-3.5 text-cyan-500/60 dark:text-cyan-400/50 mt-0.5 shrink-0" />
-                          <div class="flex-1 min-w-0">
-                            <div class="text-sm text-foreground truncate">
-                              {prompt}
-                            </div>
-                            <Show when={memory.timestamp}>
-                              <div class="text-[10px] text-muted-foreground mt-0.5">
-                                {formatTimestamp(
-                                  memory.timestamp.toISOString()
-                                )}
+                        <div class="flex items-center gap-1">
+                          <button
+                            onClick={() => handleMemoryClick(memory)}
+                            class={cn(
+                              "flex-1 flex items-start gap-2 px-2.5 py-2 rounded-lg",
+                              "hover:bg-cyan-100/60 dark:hover:bg-cyan-900/20",
+                              "transition-colors text-left cursor-pointer"
+                            )}
+                          >
+                            <MessageSquare class="h-3.5 w-3.5 text-cyan-500/60 dark:text-cyan-400/50 mt-0.5 shrink-0" />
+                            <div class="flex-1 min-w-0">
+                              <div class="text-sm text-foreground truncate">
+                                {prompt}
                               </div>
-                            </Show>
-                          </div>
-                        </button>
+                              <Show when={memory.timestamp}>
+                                <div class="text-[10px] text-muted-foreground mt-0.5">
+                                  {formatTimestamp(
+                                    memory.timestamp.toISOString()
+                                  )}
+                                </div>
+                              </Show>
+                            </div>
+                          </button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            class="h-7 w-7 shrink-0"
+                            onClick={() => handleShowMemoryGraph(memory)}
+                            aria-label="Show memory graph"
+                            title="Show graph"
+                          >
+                            <Network class="h-3.5 w-3.5 text-muted-foreground" />
+                          </Button>
+                        </div>
                       )
                     }}
                   </For>
