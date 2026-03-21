@@ -312,11 +312,6 @@ export default function MemoriesDashboardContent(
               }}
               onMemoryClick={handleMemoryClick}
               onGraphClick={handleGraphClick}
-              onShowSubjectGraph={
-                props.context === "sidebar"
-                  ? undefined
-                  : () => props.setCurrentView({ type: "top-graph" })
-              }
               onSubjectTextClick={handleSubjectTextClick}
             />
           </Match>

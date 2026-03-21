@@ -44,7 +44,6 @@ interface SubjectProfileViewProps {
   onBack: () => void
   onMemoryClick: (memory: Memory) => void
   onGraphClick?: (memory: Memory) => void
-  onShowSubjectGraph?: () => void
   onSubjectTextClick?: (subjectText: string) => void
 }
 
@@ -268,11 +267,11 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
             <h2 class="text-lg font-semibold text-foreground flex-1 truncate">
               {currentName()}
             </h2>
-            <Show when={props.onShowSubjectGraph}>
+            <Show when={props.onGraphClick && sortedMemories().length > 0}>
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={props.onShowSubjectGraph}
+                onClick={() => props.onGraphClick?.(sortedMemories()[0])}
                 class="h-7 w-7 p-0 opacity-60 hover:opacity-100"
                 aria-label="Show graph"
                 title="Show graph"
