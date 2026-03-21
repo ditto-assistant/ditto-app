@@ -38,7 +38,7 @@ function memoriesFromPairDetails(
   details: Record<string, ComprehensivePairDetails>
 ): Memory[] {
   return pairIds
-    .map((pairId) => {
+    .map((pairId): Memory | null => {
       const detail = details[pairId]
       if (!detail) return null
       // Use title as prompt, fall back to subject tags if title is generic
@@ -54,8 +54,7 @@ function memoriesFromPairDetails(
         timestamp: detail.timestamp ? new Date(detail.timestamp) : new Date(),
         input: [{ type: "text" as const, content: prompt }],
         output: [{ type: "text" as const, content: response }],
-        _synthetic: true,
-      } as Memory & { _synthetic: boolean }
+      } satisfies Memory
     })
     .filter((m): m is Memory => m !== null)
 }

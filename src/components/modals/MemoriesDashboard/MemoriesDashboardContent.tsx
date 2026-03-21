@@ -205,8 +205,8 @@ export default function MemoriesDashboardContent(
             const details: Record<string, ComprehensivePairDetails> =
               detailsResult.ok || {}
             // Build lightweight Memory objects from pair details
-            const memories: Memory[] = pairIds
-              .map((id) => {
+            const memories = pairIds
+              .map((id): Memory | null => {
                 const d = details[id]
                 if (!d) return null
                 const prompt =
@@ -222,8 +222,7 @@ export default function MemoriesDashboardContent(
                   output: [
                     { type: "text" as const, content: d.description || "" },
                   ],
-                  _synthetic: true,
-                } as Memory & { _synthetic: boolean }
+                } satisfies Memory
               })
               .filter((m): m is Memory => m !== null)
             setSubjectGraphMemories(memories)
