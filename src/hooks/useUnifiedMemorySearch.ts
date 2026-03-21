@@ -7,6 +7,7 @@ import {
 } from "@/api/kg"
 import {
   ExternalMemory,
+  getMemoryById,
   Memory,
   searchMemoriesWithDetails,
 } from "@/api/memories"
@@ -33,36 +34,6 @@ interface UnifiedSearchResult {
   error: string | null
   search: (term: string) => Promise<void>
   clear: () => void
-}
-
-/**
- * Build lightweight Memory objects from comprehensive pair details.
- * Mirrors the approach in useSubjectMemories.
- */
-function memoriesFromPairDetails(
-  pairIds: string[],
-  details: Record<string, ComprehensivePairDetails>
-): Memory[] {
-  return pairIds
-    .map((pairId) => {
-      const detail = details[pairId]
-      if (!detail) return null
-      const prompt =
-        detail.title && detail.title !== "Memory Pair"
-          ? detail.title
-          : detail.subjects?.length > 0
-            ? detail.subjects.map((s) => s.subjectText).join(", ")
-            : "Memory"
-      const response = detail.description || ""
-      return {
-        id: pairId,
-        timestamp: detail.timestamp ? new Date(detail.timestamp) : new Date(),
-        input: [{ type: "text" as const, content: prompt }],
-        output: [{ type: "text" as const, content: response }],
-        _synthetic: true,
-      } as Memory & { _synthetic: boolean }
-    })
-    .filter((m): m is Memory => m !== null)
 }
 
 /**
@@ -152,31 +123,36 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
           }
         })
 
-        // Fetch details for subject-linked pairs (up to 20)
-        const pairIdsToFetch = Array.from(newPairIds).slice(0, 20)
+        // Fetch real memory content for subject-linked pairs (up to 10)
+        const pairIdsToFetch = Array.from(newPairIds).slice(0, 10)
         if (pairIdsToFetch.length > 0) {
+          // Fetch pair details for metadata (subjects, timestamps)
           const detailsResult = await getComprehensivePairDetails({
             pairIDs: pairIdsToFetch,
           })
           if (detailsResult.ok) {
-            // Merge new details into existing
             pairDetails = { ...pairDetails, ...detailsResult.ok }
-            // Build Memory objects from subject-linked pairs
-            subjectLinkedMemories = memoriesFromPairDetails(
-              pairIdsToFetch,
-              detailsResult.ok
-            )
           }
+
+          // Fetch real memory content in parallel
+          const memoryResults = await Promise.allSettled(
+            pairIdsToFetch.map((id) => getMemoryById(id))
+          )
+          memoryResults.forEach((result) => {
+            if (result.status === "fulfilled" && result.value?.length > 0) {
+              subjectLinkedMemories.push(result.value[0])
+            }
+          })
         }
       }
 
       // Phase 3: Merge and deduplicate memories
-      // Subject-linked memories go first (more relevant via subject graph),
-      // then direct search results
+      // Direct search results go first (they have real prompt/response content),
+      // then subject-linked memories (synthetic, with summary previews)
       const seenIds = new Set<string>()
       const mergedMemories: Memory[] = []
 
-      for (const memory of [...subjectLinkedMemories, ...directMemories]) {
+      for (const memory of [...directMemories, ...subjectLinkedMemories]) {
         if (!seenIds.has(memory.id)) {
           seenIds.add(memory.id)
           mergedMemories.push(memory)

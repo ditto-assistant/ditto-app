@@ -238,7 +238,15 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                   Memories ({unifiedSearch.memories.length})
                 </div>
                 <div class="space-y-0.5">
-                  <For each={unifiedSearch.memories.slice(0, 5)}>
+                  <For
+                    each={[...unifiedSearch.memories]
+                      .sort(
+                        (a, b) =>
+                          new Date(b.timestamp).getTime() -
+                          new Date(a.timestamp).getTime()
+                      )
+                      .slice(0, 5)}
+                  >
                     {(memory) => {
                       const { prompt: promptText } = getMemoryText(memory)
                       const prompt = promptText?.substring(0, 100) || "Memory"

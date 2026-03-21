@@ -13,11 +13,7 @@ import {
   getComprehensivePairDetails,
   getPairIdsBySubjectId,
 } from "@/api/kg"
-import {
-  getMemoryById,
-  Memory,
-  searchMemoriesWithDetails,
-} from "@/api/memories"
+import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
@@ -166,26 +162,8 @@ export default function MemoriesDashboardContent(
     props.setCurrentView({ type: "subject-profile", subject })
   }
 
-  const handleMemoryClick = async (memory: Memory) => {
-    // Synthetic memories (from pair details) need real content fetched from Firestore
-    const isSynthetic =
-      "_synthetic" in memory &&
-      (memory as Record<string, unknown>)._synthetic === true
-    if (!isSynthetic) {
-      setPendingMemory(memory)
-      return
-    }
-    // Fetch real content for synthetic memories
-    try {
-      const fetched = await getMemoryById(memory.id)
-      if (fetched && fetched.length > 0) {
-        setPendingMemory(fetched[0])
-      } else {
-        setPendingMemory(memory)
-      }
-    } catch {
-      setPendingMemory(memory)
-    }
+  const handleMemoryClick = (memory: Memory) => {
+    setPendingMemory(memory)
   }
 
   const handleGraphClick = (memory: Memory) => {
