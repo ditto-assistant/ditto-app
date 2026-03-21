@@ -9,7 +9,15 @@ import {
   Plus,
   Search,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  JSX,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import { useTheme } from "@/components/theme-provider"
@@ -84,6 +92,18 @@ const TopBar: Component = () => {
     track("search", { action: "view", entry: "nav" })
     setSearchOpen(true)
   }
+
+  // Ctrl/Cmd+K keyboard shortcut for search
+  createEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault()
+        setSearchOpen((open) => !open)
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown)
+    onCleanup(() => document.removeEventListener("keydown", handleKeyDown))
+  })
 
   // Menu button handler: always open the overlay drawer (same on all screen sizes)
   const handleSettingsClick = () => {
@@ -218,7 +238,7 @@ const TopBar: Component = () => {
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={Search}
-            tooltip="Search"
+            tooltip={`Search (${navigator.platform?.includes("Mac") ? "⌘" : "Ctrl+"}K)`}
             onClick={handleSearchClick}
             ariaLabel="Search memories"
             iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
