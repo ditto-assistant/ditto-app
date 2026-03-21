@@ -109,7 +109,7 @@ const TopBar: Component = () => {
         aria-label="Main navigation"
         class="flex items-center justify-between w-full"
       >
-        {/* Left side - Menu + New Chat */}
+        {/* Left side - Menu + New Chat (+ Back when in main thread chat) */}
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={Menu}
@@ -126,6 +126,23 @@ const TopBar: Component = () => {
             iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
           />
         </TopBarButtonGroup>
+        {/* Back to home — only visible on main thread when chat is showing (not home screen) */}
+        <Show when={!isHomeVisible() && !activeThreadId()}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-full shrink-0"
+                onClick={() => requestHome()}
+                aria-label="Back to home"
+              >
+                <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Home</TooltipContent>
+          </Tooltip>
+        </Show>
 
         {/* Center - Brand / Thread indicator */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
@@ -135,33 +152,15 @@ const TopBar: Component = () => {
               <Show
                 when={isHomeVisible() && !activeThreadId()}
                 fallback={
-                  <div class="flex items-center gap-1.5">
-                    {/* Back to home */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          class="h-7 w-7 rounded-full"
-                          onClick={() => requestHome()}
-                          aria-label="Back to home"
-                        >
-                          <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom">Home</TooltipContent>
-                    </Tooltip>
-                    {/* Main thread badge */}
-                    <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
-                      <img
-                        src="/icons/clear/ditto-icon-192x192.png"
-                        alt=""
-                        class="h-5 w-5"
-                      />
-                      <span class="text-sm font-medium text-foreground">
-                        Main Thread
-                      </span>
-                    </div>
+                  <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
+                    <img
+                      src="/icons/clear/ditto-icon-192x192.png"
+                      alt=""
+                      class="h-5 w-5"
+                    />
+                    <span class="text-sm font-medium text-foreground">
+                      Main Thread
+                    </span>
                   </div>
                 }
               >
