@@ -9,7 +9,8 @@ import {
   Plus,
   Search,
 } from "lucide-solid"
-import { Component, createMemo, JSX, Show } from "solid-js"
+import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
+import QuickSearch from "@/components/QuickSearch"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
@@ -35,6 +36,7 @@ const TopBar: Component = () => {
   const modal = useModal()
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
+  const [searchOpen, setSearchOpen] = createSignal(false)
 
   const activeSession = createMemo(() => {
     const id = activeThreadId()
@@ -75,16 +77,10 @@ const TopBar: Component = () => {
     }
   }
 
-  // Search button handler: open memories dashboard (search mode on widescreen, modal on mobile)
+  // Search button handler: open quick search modal
   const handleSearchClick = () => {
     track("search", { action: "view", entry: "nav" })
-    if (isWidescreen()) {
-      withScrollPreservation(() => {
-        setSidebarOpen(true)
-      })
-    } else {
-      modal.createOpenHandler(ModalIdEnum.memories)()
-    }
+    setSearchOpen(true)
   }
 
   // Menu button handler: always open the overlay drawer (same on all screen sizes)
@@ -230,6 +226,9 @@ const TopBar: Component = () => {
           />
         </TopBarButtonGroup>
       </nav>
+
+      {/* Quick Search Modal */}
+      <QuickSearch isOpen={searchOpen()} onClose={() => setSearchOpen(false)} />
     </header>
   )
 }

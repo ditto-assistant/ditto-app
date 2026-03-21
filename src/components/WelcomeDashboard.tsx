@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   Brain,
   Hash,
   MessageSquare,
@@ -11,6 +12,8 @@ import { Badge } from "@/components/ui/badge"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
@@ -64,10 +67,16 @@ interface WelcomeDashboardProps {
 const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
   const { user } = useAuth()
   const userQuery = useUser()
+  const modal = useModal()
   const { count: memoryCount } = useMemoryCount()
   const { sessions, setActiveThreadId } = useThreads()
-  const { subjects, isLoading: subjectsLoading } = useTopSubjects()
+  const {
+    subjects,
+    totalCount: subjectTotalCount,
+    isLoading: subjectsLoading,
+  } = useTopSubjects()
   const { viewSubject } = useSubjectViewer()
+  const { setMobileDrawerOpen } = useSettingsSidebar()
   const compose = useComposeContext()
 
   const firstName = createMemo(() => {
@@ -99,6 +108,11 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
     setActiveThreadId(sessionId)
   }
 
+  const handleContinueMainThread = () => {
+    track("welcome_dashboard", { action: "continue_main" })
+    props.onDismiss()
+  }
+
   const handleSubjectClick = (subject: { id: string; subjectText: string }) => {
     track("welcome_dashboard", { action: "subject_click" })
     viewSubject({ id: subject.id, name: subject.subjectText })
@@ -110,6 +124,24 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
     props.onDismiss()
     compose.setMessage(prompt)
     compose.handleSubmit()
+  }
+
+  // Stat card click handlers
+  const handleMemoriesClick = () => {
+    track("welcome_dashboard", { action: "stat_memories" })
+    modal.createOpenHandler(ModalId.memories)()
+  }
+
+  const handleThreadsClick = () => {
+    track("welcome_dashboard", { action: "stat_threads" })
+    setMobileDrawerOpen(true)
+  }
+
+  const handleSubjectsClick = () => {
+    track("welcome_dashboard", { action: "stat_subjects" })
+    // Open memories modal — on desktop the DesktopLayout will intercept
+    // and open the sidebar. The subjects list view will need to be triggered separately.
+    modal.createOpenHandler(ModalId.memories)()
   }
 
   return (
@@ -133,34 +165,65 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
 
         {/* Stats */}
         <div class="grid grid-cols-3 gap-3">
-          <StatCard icon={Brain} label="Memories" value={memoryCount} />
+          <StatCard
+            icon={Brain}
+            label="Memories"
+            value={memoryCount}
+            color="cyan"
+            onClick={handleMemoriesClick}
+          />
           <StatCard
             icon={MessagesSquare}
             label="Threads"
             value={sessions().length}
+            color="emerald"
+            onClick={handleThreadsClick}
           />
-          <StatCard icon={Tags} label="Subjects" value={subjects().length} />
+          <StatCard
+            icon={Tags}
+            label="Subjects"
+            value={subjectTotalCount()}
+            color="violet"
+            onClick={handleSubjectsClick}
+          />
         </div>
 
         {/* Recent Threads */}
         <Show when={recentThreads().length > 0}>
           <section>
-            <h2 class="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-              Recent Threads
-            </h2>
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                Recent Threads
+              </h2>
+              <button
+                onClick={handleContinueMainThread}
+                class={cn(
+                  "flex items-center gap-1 text-xs font-medium",
+                  "text-emerald-600 dark:text-emerald-400",
+                  "hover:text-emerald-700 dark:hover:text-emerald-300",
+                  "transition-colors cursor-pointer"
+                )}
+              >
+                Continue in main
+                <ArrowRight class="h-3 w-3" />
+              </button>
+            </div>
             <div class="flex gap-2.5 overflow-x-auto pb-2 -mx-1 px-1 scrollbar-none">
               <For each={recentThreads()}>
                 {(session) => (
                   <button
                     onClick={() => handleThreadClick(session.id)}
                     class={cn(
-                      "flex-shrink-0 w-44 rounded-xl border border-border/60 p-3.5",
-                      "bg-card/50 hover:bg-card hover:border-border",
+                      "flex-shrink-0 w-44 rounded-xl border p-3.5",
+                      "border-emerald-500/20 dark:border-emerald-500/15",
+                      "bg-emerald-50/50 dark:bg-emerald-950/20",
+                      "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
+                      "hover:border-emerald-500/40 dark:hover:border-emerald-500/30",
                       "transition-all text-left group cursor-pointer"
                     )}
                   >
                     <div class="flex items-start gap-2 mb-2">
-                      <MessageSquare class="h-3.5 w-3.5 text-muted-foreground mt-0.5 shrink-0" />
+                      <MessageSquare class="h-3.5 w-3.5 text-emerald-600/60 dark:text-emerald-400/60 mt-0.5 shrink-0" />
                       <span class="text-sm font-medium text-foreground truncate leading-tight">
                         {session.title || "Untitled"}
                       </span>
@@ -192,11 +255,14 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                       variant="outline"
                       class={cn(
                         "px-3 py-1.5 text-xs cursor-pointer",
-                        "hover:bg-primary/10 hover:border-primary/30 hover:text-primary",
+                        "border-violet-500/20 dark:border-violet-500/15",
+                        "hover:bg-violet-100/60 dark:hover:bg-violet-900/30",
+                        "hover:border-violet-500/40 dark:hover:border-violet-500/30",
+                        "hover:text-violet-700 dark:hover:text-violet-300",
                         "transition-colors"
                       )}
                     >
-                      <Hash class="h-3 w-3 mr-1 text-muted-foreground group-hover:text-primary transition-colors" />
+                      <Hash class="h-3 w-3 mr-1 text-violet-500/60 dark:text-violet-400/50 group-hover:text-violet-600 dark:group-hover:text-violet-300 transition-colors" />
                       {subject.subjectText}
                       <Show when={subject.pairCount}>
                         <span class="ml-1.5 text-muted-foreground/70 text-[10px]">
@@ -222,13 +288,16 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                 <button
                   onClick={() => handlePromptClick(item.label, item.prompt)}
                   class={cn(
-                    "rounded-xl border border-border/60 px-4 py-3",
-                    "bg-card/50 hover:bg-card hover:border-border",
+                    "rounded-xl border px-4 py-3",
+                    "border-amber-500/20 dark:border-amber-500/15",
+                    "bg-amber-50/50 dark:bg-amber-950/20",
+                    "hover:bg-amber-100/60 dark:hover:bg-amber-900/30",
+                    "hover:border-amber-500/40 dark:hover:border-amber-500/30",
                     "transition-all text-left cursor-pointer group"
                   )}
                 >
                   <div class="flex items-center gap-2">
-                    <Sparkles class="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
+                    <Sparkles class="h-3.5 w-3.5 text-amber-500/70 dark:text-amber-400/60 group-hover:text-amber-600 dark:group-hover:text-amber-300 transition-colors shrink-0" />
                     <span class="text-sm text-foreground">{item.label}</span>
                   </div>
                 </button>
@@ -245,14 +314,44 @@ export default WelcomeDashboard
 
 // --- Subcomponents ---
 
+const COLOR_MAP = {
+  cyan: {
+    border: "border-cyan-500/20 dark:border-cyan-500/15",
+    bg: "bg-cyan-50/50 dark:bg-cyan-950/20",
+    hoverBg: "hover:bg-cyan-100/60 dark:hover:bg-cyan-900/30",
+    hoverBorder: "hover:border-cyan-500/40 dark:hover:border-cyan-500/30",
+    icon: "text-cyan-600 dark:text-cyan-400",
+    value: "text-cyan-700 dark:text-cyan-300",
+  },
+  emerald: {
+    border: "border-emerald-500/20 dark:border-emerald-500/15",
+    bg: "bg-emerald-50/50 dark:bg-emerald-950/20",
+    hoverBg: "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
+    hoverBorder: "hover:border-emerald-500/40 dark:hover:border-emerald-500/30",
+    icon: "text-emerald-600 dark:text-emerald-400",
+    value: "text-emerald-700 dark:text-emerald-300",
+  },
+  violet: {
+    border: "border-violet-500/20 dark:border-violet-500/15",
+    bg: "bg-violet-50/50 dark:bg-violet-950/20",
+    hoverBg: "hover:bg-violet-100/60 dark:hover:bg-violet-900/30",
+    hoverBorder: "hover:border-violet-500/40 dark:hover:border-violet-500/30",
+    icon: "text-violet-600 dark:text-violet-400",
+    value: "text-violet-700 dark:text-violet-300",
+  },
+} as const
+
 interface StatCardProps {
   icon: Component<{ class?: string }>
   label: string
   value: number
+  color: keyof typeof COLOR_MAP
+  onClick: () => void
 }
 
 const StatCard: Component<StatCardProps> = (props) => {
   const Icon = props.icon
+  const colors = () => COLOR_MAP[props.color]
   const formatCount = (n: number): string => {
     if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
     if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
@@ -260,19 +359,27 @@ const StatCard: Component<StatCardProps> = (props) => {
   }
 
   return (
-    <div
+    <button
+      onClick={props.onClick}
       class={cn(
-        "rounded-xl border border-border/60 px-4 py-3",
-        "bg-card/50 text-center"
+        "rounded-xl border px-4 py-3 text-center cursor-pointer",
+        "transition-all",
+        colors().border,
+        colors().bg,
+        colors().hoverBg,
+        colors().hoverBorder
       )}
+      aria-label={`${formatCount(props.value)} ${props.label}`}
     >
-      <Icon class="h-4 w-4 text-muted-foreground mx-auto mb-1.5" />
-      <div class="text-lg font-semibold text-foreground leading-none mb-0.5">
+      <Icon class={cn("h-4 w-4 mx-auto mb-1.5", colors().icon)} />
+      <div
+        class={cn("text-lg font-semibold leading-none mb-0.5", colors().value)}
+      >
         {formatCount(props.value)}
       </div>
       <div class="text-[10px] text-muted-foreground uppercase tracking-wide">
         {props.label}
       </div>
-    </div>
+    </button>
   )
 }

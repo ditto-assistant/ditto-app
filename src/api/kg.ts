@@ -53,6 +53,7 @@ const GetTopSubjectsResponseSchema = z.object({
   metadata: z.object({
     limit: z.number(),
     offset: z.number(),
+    totalCount: z.number().optional(),
   }),
 })
 
