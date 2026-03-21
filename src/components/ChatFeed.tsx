@@ -16,11 +16,7 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
-import {
-  consumeHomeRequest,
-  isHomeVisible,
-  setHomeVisible,
-} from "@/hooks/useHomeScreen"
+import { consumeHomeRequest, setHomeVisible } from "@/hooks/useHomeScreen"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   generateStarterPrompts,
