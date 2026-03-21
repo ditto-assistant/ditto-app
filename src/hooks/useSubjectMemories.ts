@@ -30,7 +30,8 @@ export interface SubjectMemoriesResult {
 
 /**
  * Build lightweight Memory objects from pair details.
- * These have enough content for MemoryListItem display (prompt/response text).
+ * Uses title (prompt summary) and description (response summary) from
+ * the pre-computed pair details. Falls back to subject tags if no summary.
  */
 function memoriesFromPairDetails(
   pairIds: string[],
@@ -40,11 +41,19 @@ function memoriesFromPairDetails(
     .map((pairId) => {
       const detail = details[pairId]
       if (!detail) return null
+      // Use title as prompt, fall back to subject tags if title is generic
+      const prompt =
+        detail.title && detail.title !== "Memory Pair"
+          ? detail.title
+          : detail.subjects?.length > 0
+            ? detail.subjects.map((s) => s.subjectText).join(", ")
+            : "Memory"
+      const response = detail.description || ""
       return {
         id: pairId,
         timestamp: detail.timestamp ? new Date(detail.timestamp) : new Date(),
-        input: [{ type: "text" as const, value: detail.title || "" }],
-        output: [{ type: "text" as const, value: detail.description || "" }],
+        input: [{ type: "text" as const, value: prompt }],
+        output: [{ type: "text" as const, value: response }],
       } as Memory
     })
     .filter((m): m is Memory => m !== null)

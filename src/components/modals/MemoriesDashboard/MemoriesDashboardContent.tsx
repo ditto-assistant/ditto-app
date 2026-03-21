@@ -190,10 +190,16 @@ export default function MemoriesDashboardContent(
               .map((id) => {
                 const d = details[id]
                 if (!d) return null
+                const prompt =
+                  d.title && d.title !== "Memory Pair"
+                    ? d.title
+                    : d.subjects?.length > 0
+                      ? d.subjects.map((s) => s.subjectText).join(", ")
+                      : "Memory"
                 return {
                   id,
                   timestamp: d.timestamp ? new Date(d.timestamp) : new Date(),
-                  input: [{ type: "text" as const, value: d.title || "" }],
+                  input: [{ type: "text" as const, value: prompt }],
                   output: [
                     { type: "text" as const, value: d.description || "" },
                   ],
