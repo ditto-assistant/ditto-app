@@ -158,21 +158,31 @@ export default function MemoriesDashboardContent(
 
   const handleSubjectGraph = (subject: Subject) => {
     props.setCurrentView({ type: "subject-graph", subject })
-    setSubjectGraphLoading(true)
-    const query = subject.description
-      ? `${subject.subjectText} ${subject.description}`
-      : subject.subjectText
-    searchMemoriesWithDetails([query])
-      .then((result) => {
-        setSubjectGraphMemories(result.memories)
-        setSubjectGraphDetails(result.details)
-      })
-      .catch(() => {
-        setSubjectGraphMemories([])
-        setSubjectGraphDetails({})
-      })
-      .finally(() => setSubjectGraphLoading(false))
   }
+
+  // Fetch memories when subject-graph view is activated (from any source)
+  createEffect(() => {
+    const view = props.currentView
+    if (view.type === "subject-graph") {
+      const subject = (view as { type: "subject-graph"; subject: Subject })
+        .subject
+      setSubjectGraphLoading(true)
+      setSubjectGraphMemories([])
+      const query = subject.description
+        ? `${subject.subjectText} ${subject.description}`
+        : subject.subjectText
+      searchMemoriesWithDetails([query])
+        .then((result) => {
+          setSubjectGraphMemories(result.memories)
+          setSubjectGraphDetails(result.details)
+        })
+        .catch(() => {
+          setSubjectGraphMemories([])
+          setSubjectGraphDetails({})
+        })
+        .finally(() => setSubjectGraphLoading(false))
+    }
+  })
 
   // Default root node config for top subjects graph (narrow screen)
   const defaultRootNodeConfig = () => ({
