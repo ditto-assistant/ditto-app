@@ -69,7 +69,7 @@ export default function MemoriesDashboardOverlay() {
       title={title()}
       icon={<Brain class="h-5 w-5 text-cyan-500" />}
       headerLeftContent={
-        <Show when={!isHome()}>
+        <Show when={!isHome() && currentView().type !== "subject-profile"}>
           <Button
             variant="ghost"
             size="sm"
