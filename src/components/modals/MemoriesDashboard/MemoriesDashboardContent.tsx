@@ -481,6 +481,7 @@ export default function MemoriesDashboardContent(
                       context="chatfeed"
                       defaultShowLegend={false}
                       defaultShowNeuralActivity={false}
+                      onBack={() => props.setCurrentView({ type: "home" })}
                     />
                   </Show>
                 </div>
@@ -513,6 +514,11 @@ export default function MemoriesDashboardContent(
                     defaultShowLegend={false}
                     defaultShowNeuralActivity={false}
                     onRootNodeClick={handleRootNodeClick}
+                    onBack={
+                      props.context === "sidebar"
+                        ? () => props.setCurrentView({ type: "home" })
+                        : undefined
+                    }
                   />
                 </div>
               </div>
@@ -568,6 +574,11 @@ export default function MemoriesDashboardContent(
                     context="chatfeed"
                     defaultShowLegend={false}
                     defaultShowNeuralActivity={false}
+                    onBack={
+                      props.context === "sidebar"
+                        ? () => props.setCurrentView({ type: "home" })
+                        : undefined
+                    }
                   />
                 </div>
               </div>

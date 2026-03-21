@@ -11,6 +11,7 @@ import { createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { setRequestedDashboardView } from "@/hooks/useHomeScreen"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
@@ -43,6 +44,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       return
     }
     track("memory_graph", { action: "view", entry: "drawer" })
+    setRequestedDashboardView("home")
     modal.createOpenHandler(ModalId.memories)()
     props.onClose()
   }

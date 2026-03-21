@@ -163,7 +163,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           </div>
 
           {/* Results */}
-          <div class="max-h-[60vh] overflow-y-auto">
+          <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
             <Show when={!inputValue().trim()}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
                 Search your memories and subjects
@@ -192,11 +192,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 <div class="space-y-0.5">
                   <For each={unifiedSearch.subjects.slice(0, 6)}>
                     {(subject) => (
-                      <div class="flex items-center gap-1">
+                      <div class="flex items-center gap-1 min-w-0">
                         <button
                           onClick={() => handleSubjectClick(subject)}
                           class={cn(
-                            "flex-1 flex items-center gap-2 px-2.5 py-2 rounded-lg",
+                            "flex-1 min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
                             "hover:bg-violet-100/60 dark:hover:bg-violet-900/20",
                             "transition-colors text-left group cursor-pointer"
                           )}
@@ -243,11 +243,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       const { prompt: promptText } = getMemoryText(memory)
                       const prompt = promptText?.substring(0, 100) || "Memory"
                       return (
-                        <div class="flex items-center gap-1">
+                        <div class="flex items-center gap-1 min-w-0">
                           <button
                             onClick={() => handleMemoryClick(memory)}
                             class={cn(
-                              "flex-1 flex items-start gap-2 px-2.5 py-2 rounded-lg",
+                              "flex-1 min-w-0 flex items-start gap-2 px-2.5 py-2 rounded-lg",
                               "hover:bg-cyan-100/60 dark:hover:bg-cyan-900/20",
                               "transition-colors text-left cursor-pointer"
                             )}

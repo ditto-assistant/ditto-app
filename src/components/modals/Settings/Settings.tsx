@@ -170,6 +170,12 @@ export default function Settings() {
       icon: <Crown size={16} />,
     },
     {
+      id: "apps",
+      label: "Apps",
+      content: <AppsTabContent />,
+      icon: <LayoutGrid size={16} />,
+    },
+    {
       id: "models",
       label: "Models",
       content: <ModelPreferencesModal />,
@@ -198,12 +204,6 @@ export default function Settings() {
       label: "MCP Servers",
       content: <MCPServersTabContent />,
       icon: <Server size={16} />,
-    },
-    {
-      id: "apps",
-      label: "Apps",
-      content: <AppsTabContent />,
-      icon: <LayoutGrid size={16} />,
     },
     {
       id: "danger",

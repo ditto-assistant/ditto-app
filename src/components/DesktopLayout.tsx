@@ -384,11 +384,15 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       class={cn(
                         "widescreen-sidebar-toggle-button",
                         sidebarView() === "dashboard" &&
+                          !["graph", "top-graph", "subject-graph"].includes(
+                            dashboardView().type
+                          ) &&
                           "widescreen-sidebar-toggle-button-active"
                       )}
                       onClick={() => {
                         triggerHaptic(HapticPattern.Light)
                         setSidebarView("dashboard")
+                        setDashboardView({ type: "home" })
                         setCurrentRootMemory(null)
                       }}
                       aria-label="Show memories dashboard"
@@ -399,7 +403,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                     <button
                       class={cn(
                         "widescreen-sidebar-toggle-button",
-                        sidebarView() === "graph" &&
+                        (sidebarView() === "graph" ||
+                          (sidebarView() === "dashboard" &&
+                            ["graph", "top-graph", "subject-graph"].includes(
+                              dashboardView().type
+                            ))) &&
                           "widescreen-sidebar-toggle-button-active"
                       )}
                       onClick={() => {
@@ -517,6 +525,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                               context="widescreen"
                               defaultShowLegend={false}
                               defaultShowNeuralActivity={false}
+                              onBack={() => {
+                                setCurrentRootMemory(null)
+                                setSidebarView("dashboard")
+                                setDashboardView({ type: "home" })
+                              }}
                             />
                           </div>
                         </div>

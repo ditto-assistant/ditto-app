@@ -4,6 +4,7 @@ import {
   Hash,
   MessageSquare,
   MessagesSquare,
+  Plus,
   Sparkles,
   Tags,
 } from "lucide-solid"
@@ -70,7 +71,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
   const userQuery = useUser()
   const modal = useModal()
   const { count: memoryCount } = useMemoryCount()
-  const { sessions, setActiveThreadId } = useThreads()
+  const { sessions, setActiveThreadId, setEditingSession } = useThreads()
   const {
     subjects,
     totalCount: subjectTotalCount,
@@ -189,8 +190,8 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
           />
         </div>
 
-        {/* Continue to main thread — always visible */}
-        <div class="flex justify-center">
+        {/* Actions — continue main thread or start new */}
+        <div class="flex justify-center gap-3">
           <button
             onClick={handleContinueMainThread}
             class={cn(
@@ -203,6 +204,23 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
           >
             Continue in main thread
             <ArrowRight class="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={() => {
+              track("welcome_dashboard", { action: "new_thread" })
+              setEditingSession(null)
+              modal.createOpenHandler(ModalId.newThread)()
+            }}
+            class={cn(
+              "flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
+              "text-primary",
+              "hover:bg-primary/10",
+              "border border-primary/20",
+              "transition-colors cursor-pointer"
+            )}
+          >
+            <Plus class="h-3.5 w-3.5" />
+            New thread
           </button>
         </div>
 

@@ -130,7 +130,7 @@ const TopBar: Component = () => {
         aria-label="Main navigation"
         class="flex items-center justify-between w-full"
       >
-        {/* Left side - Menu + New Chat (+ Back when in main thread chat) */}
+        {/* Left side - Menu + New Chat (New Chat hidden on narrow screens) */}
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={Menu}
@@ -139,13 +139,15 @@ const TopBar: Component = () => {
             ariaLabel="Open menu"
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
           />
-          <TopBarIconButton
-            icon={Plus}
-            tooltip="New thread"
-            onClick={handleNewThread}
-            ariaLabel="Create new thread"
-            iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
-          />
+          <Show when={isWidescreen()}>
+            <TopBarIconButton
+              icon={Plus}
+              tooltip="New thread"
+              onClick={handleNewThread}
+              ariaLabel="Create new thread"
+              iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
+            />
+          </Show>
         </TopBarButtonGroup>
 
         {/* Center - Brand / Thread indicator */}
@@ -234,7 +236,7 @@ const TopBar: Component = () => {
           </Show>
         </div>
 
-        {/* Right - Search + Memories */}
+        {/* Right - Search + Memories (Brain hidden on narrow screens) */}
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={Search}
@@ -243,29 +245,21 @@ const TopBar: Component = () => {
             ariaLabel="Search memories"
             iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
           />
-          {/* Brain button - with chevron indicator in widescreen to show it controls sidebar */}
-          <TopBarIconButton
-            icon={Brain}
-            tooltip={
-              isWidescreen()
-                ? sidebarOpen()
-                  ? "Close Memories"
-                  : "Open Memories"
-                : "Memories"
-            }
-            onClick={handleBrainClick}
-            ariaLabel={
-              isWidescreen()
-                ? sidebarOpen()
+          {/* Brain button - widescreen only, with chevron indicator to show it controls sidebar */}
+          <Show when={isWidescreen()}>
+            <TopBarIconButton
+              icon={Brain}
+              tooltip={sidebarOpen() ? "Close Memories" : "Open Memories"}
+              onClick={handleBrainClick}
+              ariaLabel={
+                sidebarOpen()
                   ? "Close memories sidebar"
                   : "Open memories sidebar"
-                : "Open memories dashboard"
-            }
-            iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
-            showChevron={
-              isWidescreen() ? (sidebarOpen() ? "left" : "right") : undefined
-            }
-          />
+              }
+              iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
+              showChevron={sidebarOpen() ? "left" : "right"}
+            />
+          </Show>
         </TopBarButtonGroup>
       </nav>
 
