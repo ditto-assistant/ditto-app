@@ -155,16 +155,11 @@ const TopBar: Component = () => {
                 }
               >
                 {/* Branded header when home screen is showing */}
-                <div class="flex items-center gap-2.5">
-                  <img
-                    src="/icons/round/ditto-avatar-192x192.png"
-                    alt=""
-                    class="h-7 w-7"
-                  />
-                  <span class="text-base font-bold tracking-tight bg-linear-to-r from-cyan-500 via-emerald-500 to-violet-500 bg-clip-text text-transparent">
-                    Hey Ditto
-                  </span>
-                </div>
+                <img
+                  src="/assets/logos/heyditto-icon-words-128.png"
+                  alt="Hey Ditto"
+                  class="h-8"
+                />
               </Show>
             }
           >
