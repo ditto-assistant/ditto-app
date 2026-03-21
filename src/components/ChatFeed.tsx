@@ -16,6 +16,7 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -32,6 +33,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
+import WelcomeDashboard from "./WelcomeDashboard"
 import ChatMessage from "./chat-message/ChatMessage"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 
@@ -49,6 +51,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId } = useThreads()
+  const { count: memoryCount } = useMemoryCount()
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
@@ -204,6 +207,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
           <Match when={!hasContent() && activeThreadId()}>
             <ThreadEmptyState />
+          </Match>
+
+          <Match when={!hasContent() && !activeThreadId() && memoryCount > 0}>
+            <WelcomeDashboard />
           </Match>
 
           <Match when={!hasContent()}>

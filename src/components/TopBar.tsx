@@ -7,6 +7,7 @@ import {
   Menu,
   Pencil,
   Plus,
+  Search,
 } from "lucide-solid"
 import { Component, createMemo, JSX, Show } from "solid-js"
 import { useTheme } from "@/components/theme-provider"
@@ -74,6 +75,18 @@ const TopBar: Component = () => {
     }
   }
 
+  // Search button handler: open memories dashboard (search mode on widescreen, modal on mobile)
+  const handleSearchClick = () => {
+    track("search", { action: "view", entry: "nav" })
+    if (isWidescreen()) {
+      withScrollPreservation(() => {
+        setSidebarOpen(true)
+      })
+    } else {
+      modal.createOpenHandler(ModalIdEnum.memories)()
+    }
+  }
+
   // Menu button handler: always open the overlay drawer (same on all screen sizes)
   const handleSettingsClick = () => {
     track("settings", { action: "view", entry: "nav" })
@@ -99,7 +112,7 @@ const TopBar: Component = () => {
         aria-label="Main navigation"
         class="flex items-center justify-between w-full"
       >
-        {/* Left side - Menu/Settings button */}
+        {/* Left side - Menu + New Chat */}
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={Menu}
@@ -107,6 +120,13 @@ const TopBar: Component = () => {
             onClick={handleSettingsClick}
             ariaLabel="Open menu"
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
+          />
+          <TopBarIconButton
+            icon={Plus}
+            tooltip="New thread"
+            onClick={handleNewThread}
+            ariaLabel="Create new thread"
+            iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
           />
         </TopBarButtonGroup>
 
@@ -127,21 +147,6 @@ const TopBar: Component = () => {
                     Main Thread
                   </span>
                 </div>
-                {/* New thread button */}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class="h-7 w-7 rounded-full"
-                      onClick={handleNewThread}
-                      aria-label="New thread"
-                    >
-                      <Plus class="h-3.5 w-3.5 text-muted-foreground" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">New thread</TooltipContent>
-                </Tooltip>
               </div>
             }
           >
@@ -191,8 +196,15 @@ const TopBar: Component = () => {
           </Show>
         </div>
 
-        {/* Right - Memories button */}
+        {/* Right - Search + Memories */}
         <TopBarButtonGroup>
+          <TopBarIconButton
+            icon={Search}
+            tooltip="Search"
+            onClick={handleSearchClick}
+            ariaLabel="Search memories"
+            iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
+          />
           {/* Brain button - with chevron indicator in widescreen to show it controls sidebar */}
           <TopBarIconButton
             icon={Brain}
