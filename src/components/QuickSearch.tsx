@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { setRequestedSidebarTab } from "@/hooks/useHomeScreen"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -93,7 +94,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const handleShowGraph = (subject: Subject) => {
     track("quick_search", { action: "show_graph", context: "subject" })
     props.onClose()
-    // Open subject profile view (which includes graph context)
+    // Request the graph tab, then open subject which triggers the sidebar
+    setRequestedSidebarTab("graph")
     viewSubject({ id: subject.id, name: subject.subjectText })
   }
 

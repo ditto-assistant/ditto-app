@@ -24,6 +24,14 @@ const [requestedDashboardView, setRequestedDashboardView] = createSignal<
   string | null
 >(null)
 
+/**
+ * requestedSidebarTab: set by QuickSearch graph button to tell
+ * DesktopLayout to switch to the "graph" tab instead of "dashboard".
+ */
+const [requestedSidebarTab, setRequestedSidebarTab] = createSignal<
+  string | null
+>(null)
+
 export {
   isHomeVisible,
   setHomeVisible,
@@ -31,4 +39,6 @@ export {
   requestHome,
   requestedDashboardView,
   setRequestedDashboardView,
+  requestedSidebarTab,
+  setRequestedSidebarTab,
 }

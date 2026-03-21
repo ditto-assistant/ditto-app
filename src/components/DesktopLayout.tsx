@@ -31,6 +31,8 @@ import { useSubjectGraph } from "@/hooks/useSubjectGraph"
 import {
   requestedDashboardView,
   setRequestedDashboardView,
+  requestedSidebarTab,
+  setRequestedSidebarTab,
 } from "@/hooks/useHomeScreen"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { track } from "@/lib/analytics"
@@ -110,17 +112,26 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         const activeSubject = getActiveSubject()
         if (activeSubject) {
           clearActiveSubject()
-          // Open sidebar in dashboard view and navigate to subject profile
+          const reqTab = requestedSidebarTab()
+          if (reqTab) {
+            setRequestedSidebarTab(null)
+          }
           withScrollPreservation(() => {
-            setSidebarView("dashboard")
-            setDashboardView({
-              type: "subject-profile",
-              subject: {
-                id: activeSubject.id ?? "",
-                subjectText: activeSubject.name,
-                pairCount: 0,
-              },
-            })
+            if (reqTab === "graph") {
+              // Open the graph tab for this subject
+              setSidebarView("graph")
+            } else {
+              // Open sidebar in dashboard view and navigate to subject profile
+              setSidebarView("dashboard")
+              setDashboardView({
+                type: "subject-profile",
+                subject: {
+                  id: activeSubject.id ?? "",
+                  subjectText: activeSubject.name,
+                  pairCount: 0,
+                },
+              })
+            }
             setSidebarOpen(true)
           })
           return
