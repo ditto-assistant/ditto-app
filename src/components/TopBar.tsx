@@ -3,6 +3,7 @@ import {
   Brain,
   ChevronLeft,
   ChevronRight,
+  Home,
   LucideIcon,
   Menu,
   Pencil,
@@ -136,12 +137,8 @@ const TopBar: Component = () => {
                 when={isHomeVisible() && !activeThreadId()}
                 fallback={
                   <div class="flex items-center gap-1.5">
-                    {/* Main thread badge — clickable to go home */}
-                    <button
-                      onClick={() => setHomeVisible(true)}
-                      class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50 hover:bg-muted transition-colors cursor-pointer"
-                      aria-label="Go to home screen"
-                    >
+                    {/* Main thread badge */}
+                    <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
                       <img
                         src="/icons/clear/ditto-icon-192x192.png"
                         alt=""
@@ -150,7 +147,22 @@ const TopBar: Component = () => {
                       <span class="text-sm font-medium text-foreground">
                         Main Thread
                       </span>
-                    </button>
+                    </div>
+                    {/* Home button */}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          class="h-7 w-7 rounded-full"
+                          onClick={() => setHomeVisible(true)}
+                          aria-label="Go to home screen"
+                        >
+                          <Home class="h-3.5 w-3.5 text-muted-foreground" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom">Home</TooltipContent>
+                    </Tooltip>
                   </div>
                 }
               >
