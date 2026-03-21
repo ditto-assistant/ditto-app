@@ -6,7 +6,6 @@ import {
 } from "@/api/kg"
 import {
   ExternalMemory,
-  getMemoryById,
   Memory,
   searchMemoriesWithDetails,
 } from "@/api/memories"
@@ -30,13 +29,35 @@ export interface SubjectMemoriesResult {
 }
 
 /**
+ * Build lightweight Memory objects from pair details.
+ * These have enough content for MemoryListItem display (prompt/response text).
+ */
+function memoriesFromPairDetails(
+  pairIds: string[],
+  details: Record<string, ComprehensivePairDetails>
+): Memory[] {
+  return pairIds
+    .map((pairId) => {
+      const detail = details[pairId]
+      if (!detail) return null
+      return {
+        id: pairId,
+        timestamp: detail.timestamp ? new Date(detail.timestamp) : new Date(),
+        input: [{ type: "text" as const, value: detail.title || "" }],
+        output: [{ type: "text" as const, value: detail.description || "" }],
+      } as Memory
+    })
+    .filter((m): m is Memory => m !== null)
+}
+
+/**
  * Hook to fetch memories linked to a specific subject.
- * Uses a two-step approach when subjectId is available:
- * 1. Get all pair IDs for the subject via getPairIdsBySubjectId
- * 2. Get comprehensive pair details for those pairs
- * 3. Fetch full memory content by pair IDs
+ * When subjectId is available, uses pair-based approach for complete results:
+ * 1. Get all pair IDs for the subject
+ * 2. Get comprehensive pair details (has title, description, timestamp, subjects)
+ * 3. Build lightweight Memory objects from details
  *
- * Falls back to semantic search when only subjectText is available.
+ * Falls back to semantic search when no subjectId.
  */
 export function useSubjectMemories(): SubjectMemoriesResult {
   const { user } = useAuth()
@@ -52,29 +73,20 @@ export function useSubjectMemories(): SubjectMemoriesResult {
   const fetch = async (subjectText: string, subjectId?: string) => {
     if (!user()?.uid || !subjectText.trim()) return
 
-    setState({
-      isLoading: true,
-      error: null,
-    })
+    setState({ isLoading: true, error: null })
 
     try {
-      // If we have a subject ID, use the pair-based approach for complete results
+      // If we have a subject ID, use pair-based approach for complete results
       if (subjectId) {
         const pairResult = await getPairIdsBySubjectId(subjectId)
         if (pairResult.ok && pairResult.ok.pairIds.length > 0) {
           const pairIds = pairResult.ok.pairIds
-
-          // Fetch pair details and memories in parallel
-          const [detailsResult, memoriesResult] = await Promise.all([
-            getComprehensivePairDetails({ pairIDs: pairIds }),
-            getMemoryById(pairIds.join(","), { stripImages: true }).catch(
-              () => [] as Memory[]
-            ),
-          ])
-
+          const detailsResult = await getComprehensivePairDetails({
+            pairIDs: pairIds,
+          })
           const details: Record<string, ComprehensivePairDetails> =
             detailsResult.ok || {}
-          const memories = Array.isArray(memoriesResult) ? memoriesResult : []
+          const memories = memoriesFromPairDetails(pairIds, details)
 
           setState({
             isLoading: false,

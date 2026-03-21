@@ -8,12 +8,12 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { ComprehensivePairDetails } from "@/api/kg"
 import {
-  getMemoryById,
-  Memory,
-  searchMemoriesWithDetails,
-} from "@/api/memories"
+  ComprehensivePairDetails,
+  getComprehensivePairDetails,
+  getPairIdsBySubjectId,
+} from "@/api/kg"
+import { Memory, searchMemoriesWithDetails } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
@@ -165,7 +165,6 @@ export default function MemoriesDashboardContent(
   }
 
   // Fetch memories when subject-graph view is activated (from any source)
-  // Uses pair-based approach for complete results, falls back to semantic search
   createEffect(() => {
     const view = props.currentView
     if (view.type === "subject-graph") {
@@ -174,39 +173,48 @@ export default function MemoriesDashboardContent(
       setSubjectGraphLoading(true)
       setSubjectGraphMemories([])
 
-      const fetchViaSubjectId = async () => {
-        if (!subject.id) throw new Error("no subject id")
-        const { getPairIdsBySubjectId } = await import("@/api/kg")
-        const pairResult = await getPairIdsBySubjectId(subject.id)
-        if (!pairResult.ok || pairResult.ok.pairIds.length === 0)
-          throw new Error("no pairs")
-        // Limit to 20 pairs for graph readability
-        const pairIds = pairResult.ok.pairIds.slice(0, 20)
-        const { getComprehensivePairDetails: getDetails } =
-          await import("@/api/kg")
-        const [detailsResult, memoriesResult] = await Promise.all([
-          getDetails({ pairIDs: pairIds }),
-          getMemoryById(pairIds.join(","), { stripImages: true }).catch(
-            () => [] as Memory[]
-          ),
-        ])
-        setSubjectGraphMemories(
-          Array.isArray(memoriesResult) ? memoriesResult : []
-        )
-        setSubjectGraphDetails(detailsResult.ok || {})
+      const fetchGraph = async () => {
+        // Try pair-based approach first for complete data
+        if (subject.id) {
+          const pairResult = await getPairIdsBySubjectId(subject.id)
+          if (pairResult.ok && pairResult.ok.pairIds.length > 0) {
+            // Limit to 20 for graph readability
+            const pairIds = pairResult.ok.pairIds.slice(0, 20)
+            const detailsResult = await getComprehensivePairDetails({
+              pairIDs: pairIds,
+            })
+            const details: Record<string, ComprehensivePairDetails> =
+              detailsResult.ok || {}
+            // Build lightweight Memory objects from pair details
+            const memories: Memory[] = pairIds
+              .map((id) => {
+                const d = details[id]
+                if (!d) return null
+                return {
+                  id,
+                  timestamp: d.timestamp ? new Date(d.timestamp) : new Date(),
+                  input: [{ type: "text" as const, value: d.title || "" }],
+                  output: [
+                    { type: "text" as const, value: d.description || "" },
+                  ],
+                } as Memory
+              })
+              .filter((m): m is Memory => m !== null)
+            setSubjectGraphMemories(memories)
+            setSubjectGraphDetails(details)
+            return
+          }
+        }
+        // Fallback: semantic search
+        const query = subject.description
+          ? `${subject.subjectText} ${subject.description}`
+          : subject.subjectText
+        const result = await searchMemoriesWithDetails([query])
+        setSubjectGraphMemories(result.memories)
+        setSubjectGraphDetails(result.details)
       }
 
-      fetchViaSubjectId()
-        .catch(() => {
-          // Fallback: semantic search
-          const query = subject.description
-            ? `${subject.subjectText} ${subject.description}`
-            : subject.subjectText
-          return searchMemoriesWithDetails([query]).then((result) => {
-            setSubjectGraphMemories(result.memories)
-            setSubjectGraphDetails(result.details)
-          })
-        })
+      fetchGraph()
         .catch(() => {
           setSubjectGraphMemories([])
           setSubjectGraphDetails({})
