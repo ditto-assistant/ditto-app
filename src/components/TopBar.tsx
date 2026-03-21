@@ -135,14 +135,14 @@ const TopBar: Component = () => {
               <Show
                 when={isHomeVisible() && !activeThreadId()}
                 fallback={
-                  <div class="flex items-center gap-1.5">
-                    {/* Back to home — invisible spacer on right keeps badge centered */}
+                  <div class="relative flex items-center justify-center">
+                    {/* Back to home — absolute so it doesn't affect centering */}
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Button
                           variant="ghost"
                           size="icon"
-                          class="h-7 w-7 rounded-full"
+                          class="absolute right-full mr-1 h-7 w-7 rounded-full"
                           onClick={() => requestHome()}
                           aria-label="Back to home"
                         >
@@ -161,8 +161,6 @@ const TopBar: Component = () => {
                         Main Thread
                       </span>
                     </div>
-                    {/* Invisible spacer to match the arrow width and keep badge centered */}
-                    <div class="w-7" aria-hidden="true" />
                   </div>
                 }
               >
