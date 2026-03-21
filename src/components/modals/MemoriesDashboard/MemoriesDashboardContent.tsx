@@ -141,6 +141,10 @@ export default function MemoriesDashboardContent(
     setPendingMemory(memory)
   }
 
+  const handleGraphClick = (memory: Memory) => {
+    memoryNetworkContext.showMemoryNetwork(memory)
+  }
+
   // Default root node config for top subjects graph (narrow screen)
   const defaultRootNodeConfig = () => ({
     id: "top-memories-root",
@@ -253,6 +257,7 @@ export default function MemoriesDashboardContent(
                   pairDetails={graphPairDetails()}
                   onSubjectClick={handleSubjectClick}
                   onMemoryClick={handleMemoryClick}
+                  onGraphClick={handleGraphClick}
                   onSubjectTextClick={handleSubjectTextClick}
                   onViewGraph={
                     props.context !== "sidebar"
@@ -306,6 +311,12 @@ export default function MemoriesDashboardContent(
                 }
               }}
               onMemoryClick={handleMemoryClick}
+              onGraphClick={handleGraphClick}
+              onShowSubjectGraph={
+                props.context === "sidebar"
+                  ? undefined
+                  : () => props.setCurrentView({ type: "top-graph" })
+              }
               onSubjectTextClick={handleSubjectTextClick}
             />
           </Match>

@@ -2,9 +2,11 @@ import {
   ArrowLeft,
   Brain,
   Check,
+  ChevronDown,
   Clock,
   Hash,
   Loader2,
+  Network,
   Pen,
   Target,
   X,
@@ -41,15 +43,21 @@ interface SubjectProfileViewProps {
   subject: Subject
   onBack: () => void
   onMemoryClick: (memory: Memory) => void
+  onGraphClick?: (memory: Memory) => void
+  onShowSubjectGraph?: () => void
   onSubjectTextClick?: (subjectText: string) => void
 }
 
 /**
  * Profile view for a subject showing its details and linked memories.
  */
+const INITIAL_DISPLAY_COUNT = 10
+const LOAD_MORE_COUNT = 10
+
 const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
   const { user } = useAuth()
   const subjectMemories: SubjectMemoriesResult = useSubjectMemories()
+  const [displayCount, setDisplayCount] = createSignal(INITIAL_DISPLAY_COUNT)
 
   const [sortMode, setSortMode] = createSignal<SortMode>("recency")
 
@@ -87,6 +95,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
       (subjectText) => {
         subjectMemories.fetch(subjectText)
         // Reset local state for new subject
+        setDisplayCount(INITIAL_DISPLAY_COUNT)
         setCurrentName(props.subject.subjectText)
         setCurrentDescription(props.subject.description ?? "")
         // Fetch full subject details to get description (may not be available from click context)
@@ -259,6 +268,18 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
             <h2 class="text-lg font-semibold text-foreground flex-1 truncate">
               {currentName()}
             </h2>
+            <Show when={props.onShowSubjectGraph}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={props.onShowSubjectGraph}
+                class="h-7 w-7 p-0 opacity-60 hover:opacity-100"
+                aria-label="Show graph"
+                title="Show graph"
+              >
+                <Network class="h-4 w-4" />
+              </Button>
+            </Show>
             <Button
               variant="ghost"
               size="sm"
@@ -417,12 +438,13 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
           }
         >
           <div class="p-4 space-y-2">
-            <For each={sortedMemories()}>
+            <For each={sortedMemories().slice(0, displayCount())}>
               {(memory) => (
                 <MemoryListItem
                   memory={memory}
                   details={subjectMemories.pairDetails[memory.id]}
                   onClick={props.onMemoryClick}
+                  onGraphClick={props.onGraphClick}
                   onSubjectClick={props.onSubjectTextClick}
                 />
               )}
@@ -430,6 +452,17 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
             <For each={subjectMemories.externalMemories}>
               {(em) => <ExternalMemoryListItem externalMemory={em} />}
             </For>
+            <Show when={sortedMemories().length > displayCount()}>
+              <Button
+                variant="outline"
+                size="sm"
+                class="w-full"
+                onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
+              >
+                <ChevronDown class="h-3.5 w-3.5 mr-1.5" />
+                Show more ({sortedMemories().length - displayCount()} remaining)
+              </Button>
+            </Show>
           </div>
         </Show>
       </div>

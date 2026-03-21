@@ -1,5 +1,5 @@
-import { Brain, Hash, List, Network } from "lucide-solid"
-import { Component, createMemo, For, Show } from "solid-js"
+import { Brain, ChevronDown, Hash, List, Network } from "lucide-solid"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { ComprehensivePairDetails } from "@/api/kg"
 import { ExternalMemory, Memory } from "@/api/memories"
 import { Button } from "@/components/ui/button"
@@ -16,6 +16,7 @@ interface MemoryDashboardHomeProps {
   pairDetails: Record<string, ComprehensivePairDetails>
   onSubjectClick: (subject: Subject) => void
   onMemoryClick: (memory: Memory) => void
+  onGraphClick?: (memory: Memory) => void
   onSubjectTextClick?: (subjectText: string) => void
   /** Opens the top subjects graph (only shown on narrow screens) */
   onViewGraph?: () => void
@@ -27,8 +28,12 @@ interface MemoryDashboardHomeProps {
  * The default at-a-glance dashboard view.
  * Shows stats, top subjects as chips, and recent memories as a vertical scroll list.
  */
+const INITIAL_DISPLAY_COUNT = 10
+const LOAD_MORE_COUNT = 10
+
 const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
   const { count: totalMemoryCount } = useMemoryCount()
+  const [displayCount, setDisplayCount] = createSignal(INITIAL_DISPLAY_COUNT)
 
   const formatCount = (count: number): string => {
     if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`
@@ -127,12 +132,13 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
             }
           >
             <div class="space-y-2">
-              <For each={sortedMemories()}>
+              <For each={sortedMemories().slice(0, displayCount())}>
                 {(memory) => (
                   <MemoryListItem
                     memory={memory}
                     details={props.pairDetails[memory.id]}
                     onClick={props.onMemoryClick}
+                    onGraphClick={props.onGraphClick}
                     onSubjectClick={props.onSubjectTextClick}
                   />
                 )}
@@ -140,6 +146,18 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               <For each={props.externalMemories}>
                 {(em) => <ExternalMemoryListItem externalMemory={em} />}
               </For>
+              <Show when={sortedMemories().length > displayCount()}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="w-full"
+                  onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
+                >
+                  <ChevronDown class="h-3.5 w-3.5 mr-1.5" />
+                  Show more ({sortedMemories().length - displayCount()}{" "}
+                  remaining)
+                </Button>
+              </Show>
             </div>
           </Show>
         </div>
