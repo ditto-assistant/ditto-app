@@ -139,8 +139,27 @@ export default function MemoriesDashboardContent(
   }
 
   const handleSubjectTextClick = (subjectText: string) => {
+    // Try to find the subject ID from loaded data (pair details, top subjects)
+    let subjectId = ""
+    // Search in pair details (graph or search results)
+    const allDetails = {
+      ...graphPairDetails(),
+      ...subjectGraphDetails(),
+    }
+    for (const detail of Object.values(allDetails)) {
+      const match = detail.subjects?.find((s) => s.subjectText === subjectText)
+      if (match?.id) {
+        subjectId = match.id
+        break
+      }
+    }
+    // Search in top subjects
+    if (!subjectId) {
+      const match = topSubjects().find((s) => s.subjectText === subjectText)
+      if (match?.id) subjectId = match.id
+    }
     const subject: Subject = {
-      id: "",
+      id: subjectId,
       subjectText,
       pairCount: 0,
     }
@@ -221,9 +240,9 @@ export default function MemoriesDashboardContent(
                 return {
                   id,
                   timestamp: d.timestamp ? new Date(d.timestamp) : new Date(),
-                  input: [{ type: "text" as const, value: prompt }],
+                  input: [{ type: "text" as const, content: prompt }],
                   output: [
-                    { type: "text" as const, value: d.description || "" },
+                    { type: "text" as const, content: d.description || "" },
                   ],
                   _synthetic: true,
                 } as Memory & { _synthetic: boolean }

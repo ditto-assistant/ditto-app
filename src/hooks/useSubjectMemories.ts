@@ -52,8 +52,8 @@ function memoriesFromPairDetails(
       return {
         id: pairId,
         timestamp: detail.timestamp ? new Date(detail.timestamp) : new Date(),
-        input: [{ type: "text" as const, value: prompt }],
-        output: [{ type: "text" as const, value: response }],
+        input: [{ type: "text" as const, content: prompt }],
+        output: [{ type: "text" as const, content: response }],
         _synthetic: true,
       } as Memory & { _synthetic: boolean }
     })
