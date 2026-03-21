@@ -4,22 +4,15 @@ import { createSignal } from "solid-js"
  * isHomeVisible: read by TopBar to show branded header vs thread label.
  * Set by ChatFeed based on whether the welcome dashboard is actually rendering.
  *
- * requestHome: called by TopBar's home button. ChatFeed watches this and
- * sets wantsHome(true) in response.
+ * homeRequestCount: incremented by requestHome(), watched by ChatFeed to
+ * set wantsHome(true). Using a counter avoids the boolean toggle problem
+ * where setting true→false in the same effect prevents re-triggering.
  */
 const [isHomeVisible, setHomeVisible] = createSignal(false)
-const [homeRequested, setHomeRequested] = createSignal(false)
+const [homeRequestCount, setHomeRequestCount] = createSignal(0)
 
 function requestHome() {
-  setHomeRequested(true)
+  setHomeRequestCount((c) => c + 1)
 }
 
-function consumeHomeRequest(): boolean {
-  if (homeRequested()) {
-    setHomeRequested(false)
-    return true
-  }
-  return false
-}
-
-export { isHomeVisible, setHomeVisible, requestHome, consumeHomeRequest }
+export { isHomeVisible, setHomeVisible, homeRequestCount, requestHome }

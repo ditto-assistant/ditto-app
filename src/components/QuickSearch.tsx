@@ -107,10 +107,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const hasResults = () =>
     unifiedSearch.subjects.length > 0 || unifiedSearch.memories.length > 0
 
-  if (!props.isOpen) return null
-
   return (
-    <>
+    <Show when={props.isOpen}>
       {/* Backdrop */}
       <div
         class="fixed inset-0 z-50 bg-black/20 dark:bg-black/40 backdrop-blur-[2px]"
@@ -290,7 +288,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           </Show>
         </div>
       </div>
-    </>
+    </Show>
   )
 }
 

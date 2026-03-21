@@ -16,7 +16,7 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
-import { consumeHomeRequest, setHomeVisible } from "@/hooks/useHomeScreen"
+import { homeRequestCount, setHomeVisible } from "@/hooks/useHomeScreen"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   generateStarterPrompts,
@@ -59,12 +59,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const [wantsHome, setWantsHome] = createSignal(true)
   const setShowHome = setWantsHome
 
-  // Watch for home requests from TopBar's home button
-  createEffect(() => {
-    if (consumeHomeRequest()) {
-      setWantsHome(true)
-    }
-  })
+  // Watch for home requests from TopBar's home button (counter-based to avoid toggle issues)
+  createEffect(
+    on(
+      () => homeRequestCount(),
+      (count, prevCount) => {
+        if (count > 0 && count !== prevCount) {
+          setWantsHome(true)
+        }
+      }
+    )
+  )
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
