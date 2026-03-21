@@ -14,7 +14,6 @@ import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import type { Memory } from "@/api/memories"
@@ -32,7 +31,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
   const { viewSubject } = useSubjectViewer()
   const { showMemoryNetwork } = useMemoryNetwork()
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
   const [inputValue, setInputValue] = createSignal("")
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | null>(null)
@@ -117,15 +115,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         aria-hidden="true"
       />
 
-      {/* Search panel */}
+      {/* Search panel — always centered */}
       <div
-        class={cn(
-          "fixed z-50",
-          // Position: top-center on mobile, dropdown from top-right on desktop
-          isWidescreen()
-            ? "top-16 right-4 w-[480px]"
-            : "top-3 left-3 right-3 max-w-lg mx-auto"
-        )}
+        class="fixed z-50 top-16 left-1/2 -translate-x-1/2 w-[min(480px,calc(100%-1.5rem))]"
         role="dialog"
         aria-label="Quick search"
         aria-modal="true"
