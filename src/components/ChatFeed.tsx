@@ -16,6 +16,8 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
+import { homeRequestCount, setHomeVisible } from "@/hooks/useHomeScreen"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -32,6 +34,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import CustomScrollToBottom from "./CustomScrollToBottom"
+import WelcomeDashboard from "./WelcomeDashboard"
 import ChatMessage from "./chat-message/ChatMessage"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 
@@ -49,6 +52,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId } = useThreads()
+  const memoryCountData = useMemoryCount()
+
+  // Whether the user wants to see the home screen (intent signal).
+  // Starts true, dismissed on message send or thread switch.
+  const [wantsHome, setWantsHome] = createSignal(true)
+  const setShowHome = setWantsHome
+
+  // Watch for home requests from TopBar's home button (counter-based to avoid toggle issues)
+  let lastHomeCount = homeRequestCount()
+  createEffect(() => {
+    const count = homeRequestCount()
+    if (count !== lastHomeCount) {
+      lastHomeCount = count
+      setWantsHome(true)
+    }
+  })
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
@@ -69,6 +88,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
   // Clear switching state once the query settles (data swapped to new thread)
+  // and scroll to bottom so the user sees the most recent messages
   createEffect(
     on(
       () => messages(),
@@ -76,6 +96,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (switchingThread()) {
           clearTimeout(switchTimer)
           setSwitchingThread(false)
+          // Scroll to bottom after messages render
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const el = document.querySelector(
+                ".messages-scroll-view"
+              ) as HTMLElement
+              if (el) el.scrollTop = el.scrollHeight
+            })
+          })
         }
       }
     )
@@ -98,6 +127,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => streamingAssistant()?.pendingMessageId,
       (pendingId, prevPendingId) => {
         if (pendingId && !prevPendingId) {
+          // Dismiss welcome dashboard when user sends a message
+          if (showHome()) setShowHome(false)
           // New streaming message started - scroll user message mostly out of view
           // to give maximum viewport space to the streaming assistant response
           requestAnimationFrame(() => {
@@ -144,6 +175,33 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const hasContent = createMemo(() => messages().length > 0)
 
+  // Welcome dashboard: shows when user wants it, on main thread, has memories,
+  // and not in loading state. Syncs shared isHomeVisible for TopBar to read.
+  const showHome = createMemo(
+    () =>
+      wantsHome() &&
+      !activeThreadId() &&
+      !isLoading() &&
+      memoryCountData.count > 0
+  )
+  createEffect(() => setHomeVisible(showHome()))
+
+  // Scroll to bottom when dismissing the welcome dashboard
+  createEffect(
+    on(showHome, (showing, prev) => {
+      if (prev === true && showing === false) {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const el = document.querySelector(
+              ".messages-scroll-view"
+            ) as HTMLElement
+            if (el) el.scrollTop = el.scrollHeight
+          })
+        })
+      }
+    })
+  )
+
   // One-way latch: once content is ready, scrollOnReady stays true.
   // This prevents false→true re-triggers during optimistic message updates
   // (e.g. addOptimisticMessage calling queryClient.setQueryData) from
@@ -161,6 +219,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => activeThreadId(),
       (_id, prevId) => {
         if (_id !== prevId) {
+          // Dismiss welcome dashboard when switching to a named thread
+          if (_id !== null) setShowHome(false)
+          // Show welcome dashboard when returning to main thread (no named thread)
+          if (_id === null && prevId !== undefined) setShowHome(true)
           // Wait for DOM to update with new thread's messages, then scroll to bottom
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
@@ -189,7 +251,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       <CustomScrollToBottom
         class="messages-container"
         scrollViewClassName="messages-scroll-view"
-        scrollOnReady={hasEverHadContent()}
+        scrollOnReady={hasEverHadContent() && !showHome()}
         style={{
           // opacity: messagesVisible() ? 1 : 0,
           transition: UI_CONSTANTS.OPACITY_TRANSITION,
@@ -200,6 +262,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         <Switch>
           <Match when={isLoading()}>
             <ConversationSkeleton />
+          </Match>
+
+          <Match
+            when={showHome() && !activeThreadId() && memoryCountData.count > 0}
+          >
+            <WelcomeDashboard onDismiss={() => setShowHome(false)} />
           </Match>
 
           <Match when={!hasContent() && activeThreadId()}>
@@ -635,6 +703,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         {/* Streaming assistant response - no spacer needed with normal column flow */}
         <ChatMessage
           outputParts={props.streamingAssistant!.output}
+          streamingArgs={props.streamingAssistant!.streamingArgs}
           timestamp={props.message.timestamp}
           isUser={false}
           isOptimistic={true}

@@ -1,4 +1,5 @@
 import {
+  Accessor,
   createMemo,
   createSignal,
   mergeProps,
@@ -42,6 +43,8 @@ interface ChatMessageProps {
   // v2 content arrays (already presigned by backend)
   inputParts?: ContentV2[]
   outputParts?: ContentV2[]
+  /** Live streaming tool call args signal (only present during streaming) */
+  streamingArgs?: Accessor<Map<string, string>>
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -150,6 +153,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <MessagePartsRenderer
                     parts={props.outputParts!}
                     keyPrefix="out"
+                    streamingArgs={props.streamingArgs}
                   />
                 </Show>
 

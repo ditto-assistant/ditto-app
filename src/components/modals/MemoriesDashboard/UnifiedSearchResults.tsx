@@ -27,7 +27,7 @@ interface UnifiedSearchResultsProps {
  * Displays combined subject + memory search results in a vertical scroll layout.
  */
 const UnifiedSearchResults: Component<UnifiedSearchResultsProps> = (props) => {
-  const [sortMode, setSortMode] = createSignal<SortMode>("relevance")
+  const [sortMode, setSortMode] = createSignal<SortMode>("recency")
 
   const totalResults = () =>
     props.subjects.length +

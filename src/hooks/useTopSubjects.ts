@@ -13,6 +13,8 @@ interface TopSubjectsResult {
   subjects: () => Subject[]
   /** Just the first page (top 15) for AI context */
   topSubjects: () => Subject[]
+  /** Total count of all key subjects (from API metadata) */
+  totalCount: () => number
   /** Whether the initial load is in progress (fetching with no cache) */
   isLoading: () => boolean
   /** Whether query is pending (no data yet, including when disabled/waiting for auth) */
@@ -47,7 +49,11 @@ export function useTopSubjects(): TopSubjectsResult {
     queryKey: ["top-subjects", user()?.uid],
     queryFn: async ({ pageParam = 0 }) => {
       if (!user()?.uid) {
-        return { results: [] as Subject[], nextOffset: null }
+        return {
+          results: [] as Subject[],
+          nextOffset: null,
+          totalCount: 0,
+        }
       }
       const result = await getTopSubjects({
         limit: PAGE_SIZE,
@@ -58,6 +64,7 @@ export function useTopSubjects(): TopSubjectsResult {
         results: subjects,
         nextOffset:
           subjects.length === PAGE_SIZE ? pageParam + PAGE_SIZE : null,
+        totalCount: result.metadata?.totalCount ?? subjects.length,
       }
     },
     initialPageParam: 0,
@@ -95,7 +102,13 @@ export function useTopSubjects(): TopSubjectsResult {
       ["top-subjects", uid],
       (
         oldData:
-          | { pages: { results: Subject[]; nextOffset: number | null }[] }
+          | {
+              pages: {
+                results: Subject[]
+                nextOffset: number | null
+                totalCount: number
+              }[]
+            }
           | undefined
       ) => {
         if (!oldData) return oldData
@@ -121,6 +134,13 @@ export function useTopSubjects(): TopSubjectsResult {
     // Just the first page (top 15) for AI context
     topSubjects: () =>
       query.isPending ? [] : (query.data?.pages[0]?.results ?? []),
+    // Total count from API metadata (falls back to loaded count)
+    totalCount: () =>
+      query.isPending
+        ? 0
+        : (query.data?.pages[0]?.totalCount ??
+          query.data?.pages.flatMap((p) => p.results).length ??
+          0),
     isLoading: () => query.isLoading,
     isPending: () => query.isPending,
     isFetchingNextPage: () => query.isFetchingNextPage,

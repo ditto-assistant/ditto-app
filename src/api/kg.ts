@@ -53,6 +53,7 @@ const GetTopSubjectsResponseSchema = z.object({
   metadata: z.object({
     limit: z.number(),
     offset: z.number(),
+    totalCount: z.number().optional(),
   }),
 })
 
@@ -206,6 +207,26 @@ const ComprehensivePairDetailsResponseSchema = z
     return map
   })
 type ComprehensivePairDetailsResponse = Record<string, ComprehensivePairDetails>
+
+const SubjectPairsResponseSchema = z.object({
+  pairIds: z.array(z.string()),
+  subjectCount: z.number().optional(),
+  totalPairs: z.number().optional(),
+})
+
+/**
+ * Get all Firestore pair IDs linked to a subject.
+ * Returns all memories (as pair IDs) associated with the given subject ID.
+ */
+export function getPairIdsBySubjectId(
+  subjectId: string
+): Promise<Result<z.infer<typeof SubjectPairsResponseSchema>>> {
+  return fetchDittoAPI(
+    (userId) =>
+      `/api/v4/users/${userId}/kg/subjects/pairs?subjectIds=${subjectId}`,
+    SubjectPairsResponseSchema
+  )
+}
 
 /**
  * Get comprehensive pair details using GET request for HTTP caching.

@@ -75,7 +75,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
   // Pure geometry check - show button only when overflow exists AND user scrolled away from bottom
   // With normal column flow: scrollTop = 0 is visual top, scrollHeight - clientHeight is max scroll
-  const handleScroll = () => {
+  const checkOverflow = () => {
     if (!scrollContainerRef) return
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef
     // Natural scroll math: distance from bottom = total scrollable - current scroll position
@@ -86,6 +86,22 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     // Only show button when there's overflow AND user is not at bottom
     setShowScrollToBottom(hasOverflow && !isAtBottom)
   }
+
+  const handleScroll = checkOverflow
+
+  // Check overflow on content size changes (e.g., welcome dashboard loads, messages arrive)
+  // This ensures the button appears even before the user scrolls
+  createEffect(() => {
+    const el = scrollContainerRef
+    if (!el) return
+    const observer = new ResizeObserver(() => checkOverflow())
+    // Observe both the container and its first child (content) for size changes
+    observer.observe(el)
+    if (el.firstElementChild) {
+      observer.observe(el.firstElementChild)
+    }
+    return () => observer.disconnect()
+  })
 
   // Scroll to bottom on button click
   // With normal column flow: scrollHeight is visual bottom

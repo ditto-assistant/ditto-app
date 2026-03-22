@@ -369,7 +369,7 @@ const ServerForm: Component<{
         </label>
         <Input
           id="server-url"
-          placeholder="https://example.com/mcp/sse"
+          placeholder="https://example.com/mcp"
           value={url()}
           onInput={(e) => setUrl(e.currentTarget.value)}
           required
