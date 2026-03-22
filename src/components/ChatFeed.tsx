@@ -251,7 +251,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       <CustomScrollToBottom
         class="messages-container"
         scrollViewClassName="messages-scroll-view"
-        scrollOnReady={hasEverHadContent()}
+        scrollOnReady={hasEverHadContent() && !showHome()}
         style={{
           // opacity: messagesVisible() ? 1 : 0,
           transition: UI_CONSTANTS.OPACITY_TRANSITION,
