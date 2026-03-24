@@ -508,6 +508,10 @@ export default function SendMessage(props: SendMessageProps) {
       setIsWaitingForResponse(false)
       setRollbackData(null)
 
+      // Refetch user to update balance display after token spend
+      if (!user.isLoading) {
+        user.refetch()
+      }
       // Invalidate conversation count so frontend stays in sync
       dispatchMemoryUpdated({ action: "created" })
     } catch (error) {
