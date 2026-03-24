@@ -419,8 +419,8 @@ const Login = () => {
   }
 
   return (
-    <div class="flex min-h-screen w-full items-center justify-center bg-background bg-linear-to-b from-background to-primary/10 p-4">
-      <div class="relative w-full max-w-md overflow-hidden rounded-xl border bg-card/95 backdrop-blur-sm shadow-2xl transition-all duration-300 hover:shadow-lg hover:shadow-primary/15">
+    <div class="flex h-dvh w-full justify-center overflow-y-auto bg-background bg-linear-to-b from-background to-primary/10 p-4">
+      <div class="relative my-auto w-full max-w-md overflow-hidden rounded-xl border bg-card/95 backdrop-blur-sm shadow-2xl transition-all duration-300 hover:shadow-lg hover:shadow-primary/15">
         <div
           class="absolute inset-x-0 -top-40 -z-10 transform-gpu overflow-hidden blur-3xl"
           aria-hidden="true"
