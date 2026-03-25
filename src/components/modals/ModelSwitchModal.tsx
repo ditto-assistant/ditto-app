@@ -1,6 +1,7 @@
 import { Brain, Check, CircleAlert, Loader2, Lock, Zap } from "lucide-solid"
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
+import { getReasoningLabel, getReasoningLevels } from "@/lib/reasoning"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
 import {
   Dialog,
@@ -561,29 +562,27 @@ function FamilyRow(props: FamilyRowProps) {
             Reasoning
           </span>
           <div class="flex gap-1.5 sm:gap-0.5">
-            <For
-              each={REASONING_LEVELS.slice(0, displayModel().maxReasoningLevel)}
-            >
+            <For each={getReasoningLevels(displayModel().maxReasoningLevel)}>
               {(level) => (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
                     props.onReasoningChange(
-                      props.reasoningEffort === level.value ? "" : level.value
+                      props.reasoningEffort === level ? "" : level
                     )
                   }}
                   class={cn(
                     "rounded font-medium transition-all",
                     "px-3 py-1.5 text-xs sm:px-2 sm:py-0.5 sm:text-[10px]",
                     "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                    props.reasoningEffort === level.value
+                    props.reasoningEffort === level
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted text-muted-foreground hover:text-foreground hover:bg-muted-foreground/20"
                   )}
-                  aria-pressed={props.reasoningEffort === level.value}
+                  aria-pressed={props.reasoningEffort === level}
                 >
-                  {level.label}
+                  {getReasoningLabel(level)}
                 </button>
               )}
             </For>
@@ -597,14 +596,6 @@ function FamilyRow(props: FamilyRowProps) {
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
-
-const REASONING_LEVELS = [
-  { value: "minimal", label: "Min" },
-  { value: "low", label: "Low" },
-  { value: "medium", label: "Med" },
-  { value: "high", label: "High" },
-  { value: "xhigh", label: "Max" },
-] as const
 
 // ---------------------------------------------------------------------------
 // StatBar
