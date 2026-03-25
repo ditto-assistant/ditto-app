@@ -2,8 +2,61 @@ import { type ClassValue, clsx } from "clsx"
 import { toast } from "sonner-solid"
 import { twMerge } from "tailwind-merge"
 
+const MIME_BY_EXTENSION: Record<string, string> = {
+  aac: "audio/aac",
+  avif: "image/avif",
+  bmp: "image/bmp",
+  flac: "audio/flac",
+  gif: "image/gif",
+  heic: "image/heic",
+  heif: "image/heif",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  m4a: "audio/m4a",
+  mp3: "audio/mpeg",
+  oga: "audio/ogg",
+  ogg: "audio/ogg",
+  opus: "audio/opus",
+  pdf: "application/pdf",
+  png: "image/png",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  wav: "audio/wav",
+  webm: "audio/webm",
+  webp: "image/webp",
+}
+
+const GENERIC_MIME_TYPES = new Set(["", "application/octet-stream"])
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
+}
+
+export function inferMimeTypeFromFilename(name: string): string | null {
+  const match = /\.([^.]+)$/.exec(name)
+  if (!match) return null
+
+  return MIME_BY_EXTENSION[match[1].toLowerCase()] ?? null
+}
+
+export function getEffectiveFileType(file: File): string {
+  if (!GENERIC_MIME_TYPES.has(file.type)) {
+    return file.type
+  }
+
+  return inferMimeTypeFromFilename(file.name) ?? file.type
+}
+
+export function isImageFile(file: File): boolean {
+  return getEffectiveFileType(file).startsWith("image/")
+}
+
+export function isPDFFile(file: File): boolean {
+  return getEffectiveFileType(file) === "application/pdf"
+}
+
+export function isAudioFile(file: File): boolean {
+  return getEffectiveFileType(file).startsWith("audio/")
 }
 
 // File size limits

@@ -685,6 +685,41 @@ describe("uploadImage", () => {
     expect(options.body.contentType).toBe("image/jpeg")
   })
 
+  it("should infer image/png from Android screenshot filename when MIME type is generic", async () => {
+    const file = new File(["image data"], "Screenshot_20260325-114422.png", {
+      type: "application/octet-stream",
+    })
+
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: {
+        uploadURL: "https://s3.example.com/upload",
+        fileURL:
+          "https://storage.example.com/test-user-456/attachments/gallery/Screenshot_20260325-114422.png",
+        expiration: new Date("2026-03-01T00:00:00Z"),
+      },
+    })
+
+    mockGlobalFetch.mockResolvedValue(createMockResponse("", { status: 200 }))
+
+    mockPresignURLV2.mockResolvedValue({
+      presignedURL:
+        "https://cdn.example.com/presigned/Screenshot_20260325-114422.png",
+      expiration: new Date(),
+    })
+
+    const result = await uploadImage(file)
+    expect(result).not.toBeInstanceOf(Error)
+
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.body.contentType).toBe("image/png")
+    expect(mockGlobalFetch).toHaveBeenCalledWith(
+      "https://s3.example.com/upload",
+      expect.objectContaining({
+        headers: { "Content-Type": "image/png" },
+      })
+    )
+  })
+
   it("should return Error when createPresignedUpload fails with err", async () => {
     mockFetchDittoAPI.mockResolvedValue({ err: "Server error" })
 
