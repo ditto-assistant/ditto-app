@@ -1,0 +1,595 @@
+{
+  "meta": {
+    "id": "college-student",
+    "name": "College Student",
+    "description": "A computer science student using Ditto to organize their studies, projects, and personal interests."
+  },
+  "user": {
+    "balance": 250000,
+    "email": "alex.demo@university.edu",
+    "firstName": "Alex",
+    "lastName": "Chen",
+    "subscriptionStatus": "active",
+    "cancelAtPeriodEnd": false,
+    "planTier": 1,
+    "preferences": {
+      "preferredModels": {
+        "mainModel": "claude-3-5-sonnet-v2",
+        "programmerModel": "claude-3-5-sonnet-v2",
+        "imageModel": "dall-e-3",
+        "imageModelSize": "1024x1024"
+      },
+      "theme": "dark",
+      "tools": {
+        "imageGeneration": true,
+        "googleSearch": true,
+        "readLinks": true
+      },
+      "memory": {
+        "shortTermMemoryCount": 5,
+        "longTermMemoryChain": [3, 2, 1]
+      },
+      "reasoningEffort": "medium"
+    }
+  },
+  "topMemorySubjects": {
+    "memories": [
+      {
+        "id": "pair-ml-project",
+        "score": 0.95,
+        "timestamp": "2026-03-20T14:30:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "I need help structuring my machine learning final project. I want to build a recommendation system for music playlists using collaborative filtering."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Great choice for a final project! Here's a structured approach for your music playlist recommendation system:\n\n**1. Data Collection & Preprocessing**\n- Use the Million Song Dataset or Spotify's API for user listening history\n- Create a user-item interaction matrix\n- Handle cold start problems with content-based fallbacks\n\n**2. Model Architecture**\n- Start with matrix factorization (SVD) as baseline\n- Implement neural collaborative filtering for comparison\n- Consider hybrid approach combining collaborative + content features\n\n**3. Evaluation**\n- Use NDCG@K and MAP for ranking quality\n- A/B test against random and popularity baselines\n- Cross-validation with temporal splits\n\nShall I help you set up the project structure and data pipeline first?"
+          }
+        ]
+      },
+      {
+        "id": "pair-study-schedule",
+        "score": 0.88,
+        "timestamp": "2026-03-18T09:15:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "Help me create a study schedule for finals. I have exams in Machine Learning, Distributed Systems, and Algorithms. Finals start April 10th."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Here's a 3-week study plan leading up to April 10th:\n\n**Week 1 (March 20-26): Foundation Review**\n- Mon/Wed/Fri: Machine Learning - review lecture notes, key algorithms\n- Tue/Thu: Distributed Systems - consensus protocols, replication\n- Weekends: Algorithms - review problem sets 1-5\n\n**Week 2 (March 27 - April 2): Deep Dive**\n- Focus on weak areas identified in week 1\n- Do practice problems for each subject daily\n- ML: Implement key algorithms from scratch\n- DS: Draw system diagrams for major architectures\n\n**Week 3 (April 3-9): Practice Exams**\n- Take full practice exams under timed conditions\n- Review mistakes same day\n- Light review only on April 9th\n\nBased on what you've told me about your ML project work, you're strongest in ML. I'd suggest spending more time on Distributed Systems where you mentioned struggling with Paxos."
+          }
+        ]
+      },
+      {
+        "id": "pair-cooking-ramen",
+        "score": 0.82,
+        "timestamp": "2026-03-15T19:45:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "What was that ramen recipe we talked about last week? The one with the miso broth?"
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Here's the miso ramen recipe we discussed! You mentioned wanting to make it for your roommates:\n\n**Miso Ramen (4 servings)**\n\n*Broth:*\n- 6 cups chicken stock\n- 3 tbsp white miso paste\n- 1 tbsp soy sauce\n- 1 tsp sesame oil\n- 2 cloves garlic, minced\n- 1 inch ginger, grated\n\n*Toppings:*\n- Soft-boiled eggs (6.5 min)\n- Chashu pork (or tofu for your roommate who's vegetarian)\n- Corn, green onions, nori\n- Chili oil to taste\n\n*Steps:*\n1. Sauté garlic and ginger, add stock\n2. Whisk in miso paste (don't boil after adding)\n3. Cook noodles separately\n4. Assemble bowls and top\n\nYou said you wanted to try adding kimchi next time - that's a great idea, it adds a nice fermented depth to the miso base."
+          }
+        ]
+      },
+      {
+        "id": "pair-guitar-practice",
+        "score": 0.75,
+        "timestamp": "2026-03-12T21:00:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "I've been learning guitar for 3 months now. I can play basic chords but my transitions are still slow. Any tips?"
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Three months in and playing chords is great progress! Here are some targeted exercises for faster transitions:\n\n**The 1-Minute Change Drill**\nSet a timer and switch between two chords as many times as you can in 60 seconds. Track your count daily. Focus on these pairs:\n- G → C (you use these in most songs you're learning)\n- Am → F (the F barre chord you mentioned struggling with)\n- D → A\n\n**Anchor Finger Technique**\nWhen switching chords, identify fingers that stay in the same position or move minimally. For example, G to C: your ring finger stays on the 3rd fret.\n\n**Slow Practice with Metronome**\nStart at 60 BPM, one strum per beat. Only speed up when transitions are clean at current tempo.\n\nSince you mentioned you're learning \"Wonderwall\" and \"Good Riddance\" - both are perfect for practicing these exact transitions. Try playing them at half speed first."
+          }
+        ]
+      },
+      {
+        "id": "pair-internship",
+        "score": 0.7,
+        "timestamp": "2026-03-10T11:30:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "I got an interview at Stripe for a summer internship! It's in two weeks. What should I focus on?"
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Congratulations on the Stripe interview! Based on what I know about your background, here's a focused prep plan:\n\n**Technical Prep (Stripe focuses on practical coding)**\n- System design: payment processing flows, idempotency, distributed transactions\n- Coding: medium-hard LeetCode, focus on strings, hashmaps, and graph problems\n- API design: RESTful principles, error handling, pagination\n\n**Stripe-Specific Prep**\n- Read their engineering blog (especially on API design philosophy)\n- Understand their product: Payments, Connect, Billing, Terminal\n- Be ready to discuss webhook reliability and retry mechanisms\n\n**Your Strengths to Highlight**\n- Your distributed systems coursework (directly relevant)\n- The ML recommendation project shows end-to-end thinking\n- Your hackathon project with the payment splitting app\n\n**Mock Interview Schedule**\n- Days 1-7: 2 LeetCode problems daily + 1 system design\n- Days 8-12: Mock interviews with your study group\n- Days 13-14: Light review, rest, and prepare questions for interviewer\n\nYou've got a strong foundation. The key is staying calm and thinking out loud during the interview."
+          }
+        ]
+      }
+    ],
+    "details": {
+      "pair-ml-project": {
+        "id": "pg-1",
+        "firestorePairId": "pair-ml-project",
+        "title": "ML Final Project - Music Recommendation System",
+        "description": "Structuring a collaborative filtering recommendation system for music playlists",
+        "timestamp": "2026-03-20T14:30:00Z",
+        "subjects": [
+          {
+            "id": "subj-ml",
+            "subjectText": "Machine Learning",
+            "pairCount": 12,
+            "isKeySubject": true
+          },
+          {
+            "id": "subj-school",
+            "subjectText": "School Projects",
+            "pairCount": 8,
+            "isKeySubject": true
+          }
+        ]
+      },
+      "pair-study-schedule": {
+        "id": "pg-2",
+        "firestorePairId": "pair-study-schedule",
+        "title": "Finals Study Schedule",
+        "description": "3-week study plan for ML, Distributed Systems, and Algorithms exams",
+        "timestamp": "2026-03-18T09:15:00Z",
+        "subjects": [
+          {
+            "id": "subj-school",
+            "subjectText": "School Projects",
+            "pairCount": 8,
+            "isKeySubject": true
+          },
+          {
+            "id": "subj-study",
+            "subjectText": "Study Habits",
+            "pairCount": 5,
+            "isKeySubject": false
+          }
+        ]
+      },
+      "pair-cooking-ramen": {
+        "id": "pg-3",
+        "firestorePairId": "pair-cooking-ramen",
+        "title": "Miso Ramen Recipe",
+        "description": "Detailed miso ramen recipe for roommate dinner",
+        "timestamp": "2026-03-15T19:45:00Z",
+        "subjects": [
+          {
+            "id": "subj-cooking",
+            "subjectText": "Cooking & Recipes",
+            "pairCount": 6,
+            "isKeySubject": true
+          }
+        ]
+      },
+      "pair-guitar-practice": {
+        "id": "pg-4",
+        "firestorePairId": "pair-guitar-practice",
+        "title": "Guitar Practice Tips",
+        "description": "Chord transition exercises for beginner guitar",
+        "timestamp": "2026-03-12T21:00:00Z",
+        "subjects": [
+          {
+            "id": "subj-guitar",
+            "subjectText": "Guitar & Music",
+            "pairCount": 4,
+            "isKeySubject": true
+          }
+        ]
+      },
+      "pair-internship": {
+        "id": "pg-5",
+        "firestorePairId": "pair-internship",
+        "title": "Stripe Internship Prep",
+        "description": "Interview preparation plan for Stripe summer internship",
+        "timestamp": "2026-03-10T11:30:00Z",
+        "subjects": [
+          {
+            "id": "subj-career",
+            "subjectText": "Career & Internships",
+            "pairCount": 7,
+            "isKeySubject": true
+          },
+          {
+            "id": "subj-interviews",
+            "subjectText": "Technical Interviews",
+            "pairCount": 5,
+            "isKeySubject": false
+          }
+        ]
+      }
+    },
+    "subjects": [
+      {
+        "id": "subj-ml",
+        "title": "Machine Learning",
+        "pairCount": 12,
+        "description": "ML coursework, projects, and algorithms"
+      },
+      {
+        "id": "subj-school",
+        "title": "School Projects",
+        "pairCount": 8,
+        "description": "Academic assignments and course projects"
+      },
+      {
+        "id": "subj-career",
+        "title": "Career & Internships",
+        "pairCount": 7,
+        "description": "Job search, interview prep, career planning"
+      },
+      {
+        "id": "subj-cooking",
+        "title": "Cooking & Recipes",
+        "pairCount": 6,
+        "description": "Recipes and cooking experiments"
+      },
+      {
+        "id": "subj-study",
+        "title": "Study Habits",
+        "pairCount": 5,
+        "description": "Study schedules and learning strategies"
+      },
+      {
+        "id": "subj-interviews",
+        "title": "Technical Interviews",
+        "pairCount": 5,
+        "description": "Coding interviews and system design prep"
+      },
+      {
+        "id": "subj-guitar",
+        "title": "Guitar & Music",
+        "pairCount": 4,
+        "description": "Learning guitar, music theory, songs"
+      }
+    ],
+    "externalMemories": []
+  },
+  "memories": {
+    "pair-ml-project": [
+      {
+        "id": "pair-ml-project",
+        "score": 0.95,
+        "timestamp": "2026-03-20T14:30:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "I need help structuring my machine learning final project. I want to build a recommendation system for music playlists using collaborative filtering."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Great choice for a final project! Here's a structured approach for your music playlist recommendation system:\n\n**1. Data Collection & Preprocessing**\n- Use the Million Song Dataset or Spotify's API for user listening history\n- Create a user-item interaction matrix\n- Handle cold start problems with content-based fallbacks\n\n**2. Model Architecture**\n- Start with matrix factorization (SVD) as baseline\n- Implement neural collaborative filtering for comparison\n- Consider hybrid approach combining collaborative + content features\n\n**3. Evaluation**\n- Use NDCG@K and MAP for ranking quality\n- A/B test against random and popularity baselines\n- Cross-validation with temporal splits\n\nShall I help you set up the project structure and data pipeline first?"
+          }
+        ]
+      }
+    ],
+    "pair-study-schedule": [
+      {
+        "id": "pair-study-schedule",
+        "score": 0.88,
+        "timestamp": "2026-03-18T09:15:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "Help me create a study schedule for finals. I have exams in Machine Learning, Distributed Systems, and Algorithms. Finals start April 10th."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Here's a 3-week study plan leading up to April 10th..."
+          }
+        ]
+      }
+    ],
+    "pair-cooking-ramen": [
+      {
+        "id": "pair-cooking-ramen",
+        "score": 0.82,
+        "timestamp": "2026-03-15T19:45:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "What was that ramen recipe we talked about last week? The one with the miso broth?"
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Here's the miso ramen recipe we discussed! You mentioned wanting to make it for your roommates..."
+          }
+        ]
+      }
+    ],
+    "pair-guitar-practice": [
+      {
+        "id": "pair-guitar-practice",
+        "score": 0.75,
+        "timestamp": "2026-03-12T21:00:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "I've been learning guitar for 3 months now. I can play basic chords but my transitions are still slow. Any tips?"
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Three months in and playing chords is great progress! Here are some targeted exercises for faster transitions..."
+          }
+        ]
+      }
+    ],
+    "pair-internship": [
+      {
+        "id": "pair-internship",
+        "score": 0.7,
+        "timestamp": "2026-03-10T11:30:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "I got an interview at Stripe for a summer internship! It's in two weeks. What should I focus on?"
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Congratulations on the Stripe interview! Based on what I know about your background, here's a focused prep plan..."
+          }
+        ]
+      }
+    ]
+  },
+  "subjects": {
+    "results": [
+      {
+        "id": "subj-ml",
+        "subjectText": "Machine Learning",
+        "description": "ML coursework, projects, and algorithms",
+        "pairCount": 12
+      },
+      {
+        "id": "subj-school",
+        "subjectText": "School Projects",
+        "description": "Academic assignments and course projects",
+        "pairCount": 8
+      },
+      {
+        "id": "subj-career",
+        "subjectText": "Career & Internships",
+        "description": "Job search, interview prep, career planning",
+        "pairCount": 7
+      },
+      {
+        "id": "subj-cooking",
+        "subjectText": "Cooking & Recipes",
+        "description": "Recipes and cooking experiments",
+        "pairCount": 6
+      },
+      {
+        "id": "subj-ds",
+        "subjectText": "Distributed Systems",
+        "description": "Distributed systems coursework and concepts",
+        "pairCount": 5
+      },
+      {
+        "id": "subj-study",
+        "subjectText": "Study Habits",
+        "description": "Study schedules and learning strategies",
+        "pairCount": 5
+      },
+      {
+        "id": "subj-interviews",
+        "subjectText": "Technical Interviews",
+        "description": "Coding interviews and system design prep",
+        "pairCount": 5
+      },
+      {
+        "id": "subj-guitar",
+        "subjectText": "Guitar & Music",
+        "description": "Learning guitar, music theory, songs",
+        "pairCount": 4
+      },
+      {
+        "id": "subj-fitness",
+        "subjectText": "Fitness & Running",
+        "description": "Running training and workout routines",
+        "pairCount": 3
+      },
+      {
+        "id": "subj-python",
+        "subjectText": "Python Programming",
+        "description": "Python tips, libraries, and best practices",
+        "pairCount": 3
+      }
+    ],
+    "metadata": {
+      "limit": 15,
+      "offset": 0,
+      "totalCount": 10
+    }
+  },
+  "sessions": {
+    "items": [
+      {
+        "id": "session-ml",
+        "title": "ML Project Planning",
+        "status": "active",
+        "metadata": null,
+        "createdAt": "2026-03-20T14:00:00Z",
+        "updatedAt": "2026-03-20T15:30:00Z"
+      },
+      {
+        "id": "session-finals",
+        "title": "Finals Prep",
+        "status": "active",
+        "metadata": null,
+        "createdAt": "2026-03-18T09:00:00Z",
+        "updatedAt": "2026-03-18T10:00:00Z"
+      },
+      {
+        "id": "session-cooking",
+        "title": "Recipe Ideas",
+        "status": "active",
+        "metadata": null,
+        "createdAt": "2026-03-15T19:00:00Z",
+        "updatedAt": "2026-03-15T20:00:00Z"
+      }
+    ],
+    "nextCursor": ""
+  },
+  "conversations": [
+    {
+      "id": "pair-ml-project",
+      "score": 0.95,
+      "timestamp": "2026-03-20T14:30:00Z",
+      "depth": 0,
+      "input": [
+        {
+          "type": "text",
+          "content": "I need help structuring my machine learning final project."
+        }
+      ],
+      "output": [
+        {
+          "type": "text",
+          "content": "Great choice for a final project! Here's a structured approach..."
+        }
+      ]
+    },
+    {
+      "id": "pair-study-schedule",
+      "score": 0.88,
+      "timestamp": "2026-03-18T09:15:00Z",
+      "depth": 0,
+      "input": [
+        {
+          "type": "text",
+          "content": "Help me create a study schedule for finals."
+        }
+      ],
+      "output": [
+        {
+          "type": "text",
+          "content": "Here's a 3-week study plan leading up to April 10th..."
+        }
+      ]
+    },
+    {
+      "id": "pair-cooking-ramen",
+      "score": 0.82,
+      "timestamp": "2026-03-15T19:45:00Z",
+      "depth": 0,
+      "input": [
+        {
+          "type": "text",
+          "content": "What was that ramen recipe we talked about last week?"
+        }
+      ],
+      "output": [
+        {
+          "type": "text",
+          "content": "Here's the miso ramen recipe we discussed!..."
+        }
+      ]
+    },
+    {
+      "id": "pair-guitar-practice",
+      "score": 0.75,
+      "timestamp": "2026-03-12T21:00:00Z",
+      "depth": 0,
+      "input": [
+        {
+          "type": "text",
+          "content": "I've been learning guitar for 3 months now."
+        }
+      ],
+      "output": [
+        {
+          "type": "text",
+          "content": "Three months in and playing chords is great progress!..."
+        }
+      ]
+    },
+    {
+      "id": "pair-internship",
+      "score": 0.7,
+      "timestamp": "2026-03-10T11:30:00Z",
+      "depth": 0,
+      "input": [
+        {
+          "type": "text",
+          "content": "I got an interview at Stripe for a summer internship!"
+        }
+      ],
+      "output": [
+        {
+          "type": "text",
+          "content": "Congratulations on the Stripe interview!..."
+        }
+      ]
+    }
+  ],
+  "cannedResponses": {
+    "default": "That's an interesting question! Based on what I know about your studies and interests, I can help with that. In the full version of Ditto, I'd draw on our entire conversation history and your knowledge graph to give you a deeply personalized response.\n\nWant to sign up and experience the real thing? Your memories, study plans, and all our conversations would be saved and searchable.",
+    "triggers": [
+      {
+        "match": [
+          "machine learning",
+          "ml",
+          "recommendation",
+          "collaborative filtering"
+        ],
+        "response": "Based on our previous discussions about your ML final project, I remember you're building a music playlist recommendation system using collaborative filtering.\n\nHere's where we left off:\n- You chose to use the Spotify API for data collection\n- We discussed using SVD as a baseline, then neural collaborative filtering\n- You still need to set up the evaluation pipeline with NDCG@K\n\nWould you like to work on the data preprocessing pipeline next, or shall we design the neural network architecture?"
+      },
+      {
+        "match": ["study", "exam", "finals", "schedule"],
+        "response": "Looking at your study schedule, here's your status heading into finals:\n\n**Machine Learning** - You're in good shape. Your project work has reinforced most concepts.\n**Distributed Systems** - This needs the most attention. You mentioned struggling with Paxos and Raft consensus.\n**Algorithms** - Solid on dynamic programming, need to review graph algorithms.\n\nFor today, I'd suggest spending 2 hours on Distributed Systems consensus protocols. Want me to create some practice problems?"
+      },
+      {
+        "match": ["recipe", "cook", "food", "ramen", "dinner"],
+        "response": "I remember your cooking adventures! Last time we talked about:\n- The miso ramen recipe (which your roommates loved)\n- You wanted to try adding kimchi to the broth next time\n- Your vegetarian roommate's tofu version\n\nAre you looking for a new recipe to try, or want to modify the ramen recipe? I also remember you mentioned wanting to learn to make homemade pasta."
+      },
+      {
+        "match": ["guitar", "music", "practice", "chord", "song"],
+        "response": "Great that you're keeping up with guitar practice! Last time we discussed:\n- You're working on the 1-minute chord change drill (G↔C was at 45 changes/min)\n- Still working on the F barre chord\n- Learning \"Wonderwall\" and \"Good Riddance\"\n\nHow's your F chord coming along? That's usually the biggest hurdle for beginners. Once you nail it, a huge number of songs open up."
+      },
+      {
+        "match": ["stripe", "interview", "internship", "job", "career"],
+        "response": "Your Stripe interview prep is looking solid! Let me check in on your progress:\n\n**Completed:**\n- System design: payment processing flows ✓\n- LeetCode: 15 medium problems this week ✓\n\n**Still to do:**\n- Mock interview with your study group (scheduled for Thursday)\n- Review Stripe's engineering blog posts on API design\n- Prepare 3-4 thoughtful questions for your interviewer\n\nRemember: Stripe values clear communication and practical problem-solving over tricky algorithmic solutions. Think out loud and explain your trade-offs."
+      },
+      {
+        "match": ["hello", "hi", "hey", "what's up", "how are you"],
+        "response": "Hey Alex! 👋 Good to see you. Here's what's on your radar:\n\n- **ML Project**: Data preprocessing pipeline is next\n- **Finals**: 16 days away — Distributed Systems needs the most work\n- **Stripe Interview**: Mock interview Thursday\n- **Guitar**: Time for your daily chord drill!\n\nWhat would you like to focus on?"
+      }
+    ]
+  }
+}

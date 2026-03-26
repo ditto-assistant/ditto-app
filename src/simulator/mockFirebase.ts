@@ -1,0 +1,63 @@
+/**
+ * Mock Firebase auth module for simulator mode.
+ * Replaces @/lib/firebase via Vite resolve alias.
+ * Provides the same `auth` export shape without importing Firebase SDK.
+ */
+
+import {
+  SIMULATOR_DISPLAY_NAME,
+  SIMULATOR_EMAIL,
+  SIMULATOR_TOKEN,
+  SIMULATOR_USER_ID,
+} from "./simulatorConfig"
+
+const fakeUser = {
+  uid: SIMULATOR_USER_ID,
+  email: SIMULATOR_EMAIL,
+  emailVerified: true,
+  displayName: SIMULATOR_DISPLAY_NAME,
+  photoURL: null,
+  isAnonymous: false,
+  metadata: {},
+  providerData: [],
+  refreshToken: "",
+  tenantId: null,
+  delete: async () => {},
+  getIdToken: async () => SIMULATOR_TOKEN,
+  getIdTokenResult: async () => ({
+    token: SIMULATOR_TOKEN,
+    claims: {},
+    authTime: new Date().toISOString(),
+    issuedAtTime: new Date().toISOString(),
+    expirationTime: new Date(Date.now() + 3600000).toISOString(),
+    signInProvider: "simulator",
+    signInSecondFactor: null,
+  }),
+  reload: async () => {},
+  toJSON: () => ({ uid: SIMULATOR_USER_ID, email: SIMULATOR_EMAIL }),
+}
+
+export const auth = {
+  currentUser: fakeUser,
+  onAuthStateChanged: (callback: (user: any) => void) => {
+    // Fire immediately with the fake user
+    setTimeout(() => callback(fakeUser), 0)
+    // Return unsubscribe function
+    return () => {}
+  },
+  signOut: async () => {},
+  languageCode: "en",
+  tenantId: null,
+  settings: { appVerificationDisabledForTesting: true },
+  name: "[DEFAULT]",
+  config: {},
+  onIdTokenChanged: (callback: (user: any) => void) => {
+    setTimeout(() => callback(fakeUser), 0)
+    return () => {}
+  },
+  authStateReady: () => Promise.resolve(),
+  beforeAuthStateChanged: () => () => {},
+  useDeviceLanguage: () => {},
+  updateCurrentUser: async () => {},
+  setPersistence: async () => {},
+} as any
