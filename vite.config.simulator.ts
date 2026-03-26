@@ -36,7 +36,12 @@ export default defineConfig({
     ),
     emptyOutDir: true,
     rollupOptions: {
-      external: ["solid-js", "solid-js/web", "solid-js/store"],
+      external: [
+        "solid-js",
+        "solid-js/web",
+        "solid-js/store",
+        "virtual:pwa-register",
+      ],
       output: {
         globals: {
           "solid-js": "SolidJS",
