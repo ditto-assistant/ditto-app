@@ -2,6 +2,8 @@ const MODE = import.meta.env.MODE
 
 function getBaseURL(dittoEnv: string) {
   switch (dittoEnv) {
+    case "simulator":
+      return "http://localhost:4100"
     case "development":
       return "http://localhost:3400"
     case "production":
@@ -63,11 +65,12 @@ export const firebaseConfig = {
   webSocketURL: import.meta.env.VITE_WEBSOCKET_URL,
 }
 
-// Validate configuration at startup
+// Validate configuration at startup (skip in simulator mode)
 if (
-  !firebaseConfig.apiKey ||
-  !firebaseConfig.authDomain ||
-  !firebaseConfig.projectId
+  MODE !== "simulator" &&
+  (!firebaseConfig.apiKey ||
+    !firebaseConfig.authDomain ||
+    !firebaseConfig.projectId)
 ) {
   console.error(
     "❌ Firebase configuration is incomplete. Did you run `just dev-setup`?"
