@@ -5,7 +5,8 @@
   "ignore": [
     "scripts/**",
     "src/components/ui/**",
-    "src/lib/fetch-event-source/**"
+    "src/lib/fetch-event-source/**",
+    "src/simulator/**"
   ],
   "ignoreDependencies": ["tw-animate-css", "vite-env", "@capacitor/ios"],
   "rules": {
