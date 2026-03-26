@@ -24,6 +24,8 @@ export default defineConfig({
         __dirname,
         "src/simulator/mockPwaRegister.ts"
       ),
+      "firebase/auth": resolve(__dirname, "src/simulator/mockFirebaseAuth.ts"),
+      "firebase/app": resolve(__dirname, "src/simulator/mockFirebaseApp.ts"),
     },
     extensions: [".js", ".jsx", ".ts", ".tsx"],
   },
