@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, onMount } from "solid-js"
+import { createEffect, createMemo, createSignal, onMount, Show } from "solid-js"
+import OnboardingOverlay from "@/components/onboarding/OnboardingOverlay"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import LayoutSelector from "@/components/LayoutSelector"
@@ -10,6 +11,7 @@ import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
+import { useOnboarding } from "@/hooks/useOnboarding"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
 import { prefetchModals } from "@/lib/prefetchModals"
@@ -21,6 +23,15 @@ export default function HomeScreen() {
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const onboarding = useOnboarding()
+
+  // Show onboarding overlay only when:
+  // 1. Not already dismissed
+  // 2. TOS is not currently showing (don't layer dialogs)
+  // 3. User is authenticated
+  const showOnboarding = createMemo(
+    () => !onboarding.isDismissed() && !showTOS() && !!user()
+  )
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
@@ -166,6 +177,10 @@ export default function HomeScreen() {
         onOpenChange={setShowTOS}
         isNewAccount={true} // Always show Accept/Decline for users who haven't accepted TOS
       />
+
+      <Show when={showOnboarding()}>
+        <OnboardingOverlay onDismiss={onboarding.dismiss} />
+      </Show>
     </>
   )
 }
