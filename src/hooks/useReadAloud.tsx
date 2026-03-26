@@ -242,17 +242,14 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
         setAudioUrl(currentAudio.src)
         setTranscript(transcript)
       } else {
-        // Fallback: wait for full audio then play
+        // Non-streaming: sends stream=false so backend generates TTS,
+        // uploads to storage, and returns a presigned URL as JSON.
         const { audioUrl, transcript } = await requestReadAloud(
           pairID,
           target,
           abort.signal,
           voice()
         )
-        // Track blob URLs for cleanup to prevent memory leaks
-        if (audioUrl.startsWith("blob:")) {
-          cleanupRef = () => URL.revokeObjectURL(audioUrl)
-        }
         setAudioUrl(audioUrl)
         setTranscript(transcript)
         currentAudio.src = audioUrl

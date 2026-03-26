@@ -30,10 +30,11 @@ function makeResponse(
   })
 }
 
+/** Default OK response for requestReadAloud (JSON with presigned URL). */
 function makeOkResponse(): Response {
-  return new Response("audio-data", {
-    status: 200,
-    headers: { "content-type": "audio/mpeg" },
+  return makeResponse(200, {
+    url: "https://b2.example.com/audio.mp3",
+    transcript: "Hello world",
   })
 }
 
@@ -80,7 +81,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("user-1")).toBe(
-        "/api/v3/users/user-1/conversations/pair-abc/response/readaloud"
+        "/api/v3/users/user-1/conversations/pair-abc/response/readaloud?stream=false"
       )
     })
 
@@ -91,7 +92,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("uid-42")).toBe(
-        "/api/v3/users/uid-42/conversations/pair-xyz/response/readaloud"
+        "/api/v3/users/uid-42/conversations/pair-xyz/response/readaloud?stream=false"
       )
     })
 
@@ -102,7 +103,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("user-2")).toBe(
-        "/api/v3/users/user-2/conversations/pair-456/prompt/readaloud"
+        "/api/v3/users/user-2/conversations/pair-456/prompt/readaloud?stream=false"
       )
     })
 
@@ -113,7 +114,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("user/with spaces")).toBe(
-        "/api/v3/users/user%2Fwith%20spaces/conversations/pair-1/response/readaloud"
+        "/api/v3/users/user%2Fwith%20spaces/conversations/pair-1/response/readaloud?stream=false"
       )
     })
 
@@ -124,7 +125,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("user-1")).toBe(
-        "/api/v3/users/user-1/conversations/pair%2Fwith%20spaces/response/readaloud"
+        "/api/v3/users/user-1/conversations/pair%2Fwith%20spaces/response/readaloud?stream=false"
       )
     })
 
@@ -135,10 +136,10 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("alice")).toBe(
-        "/api/v3/users/alice/conversations/pair-abc/response/readaloud"
+        "/api/v3/users/alice/conversations/pair-abc/response/readaloud?stream=false"
       )
       expect(urlBuilder("bob")).toBe(
-        "/api/v3/users/bob/conversations/pair-abc/response/readaloud"
+        "/api/v3/users/bob/conversations/pair-abc/response/readaloud?stream=false"
       )
     })
   })
@@ -191,16 +192,7 @@ describe("requestReadAloud", () => {
   // --------------------------------------------------------------------------
 
   describe("successful response", () => {
-    it("returns audioUrl and transcript for audio/mpeg response", async () => {
-      const response = makeOkResponse()
-      mockFetchWithDittoHeaders.mockResolvedValue(response)
-
-      const result = await requestReadAloud("pair-1")
-      expect(result.audioUrl).toBe("blob:http://localhost/fake-id")
-      expect(result.transcript).toBeNull()
-    })
-
-    it("returns audioUrl and transcript for JSON response", async () => {
+    it("returns audioUrl and transcript from JSON response", async () => {
       const response = makeResponse(200, {
         url: "https://example.com/audio.mp3",
         transcript: "Hello world",
@@ -212,19 +204,24 @@ describe("requestReadAloud", () => {
       expect(result.transcript).toBe("Hello world")
     })
 
-    it("reads transcript from X-Transcript header for audio response", async () => {
-      const response = new Response("audio-data", {
-        status: 200,
-        headers: {
-          "content-type": "audio/mpeg",
-          "x-transcript": encodeURIComponent("Hello world"),
-        },
+    it("returns empty audioUrl when JSON has no url", async () => {
+      const response = makeResponse(200, { transcript: "text only" })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      const result = await requestReadAloud("pair-1")
+      expect(result.audioUrl).toBe("")
+      expect(result.transcript).toBe("text only")
+    })
+
+    it("returns null transcript when JSON has no transcript", async () => {
+      const response = makeResponse(200, {
+        url: "https://example.com/audio.mp3",
       })
       mockFetchWithDittoHeaders.mockResolvedValue(response)
 
       const result = await requestReadAloud("pair-1")
-      expect(result.audioUrl).toBe("blob:http://localhost/fake-id")
-      expect(result.transcript).toBe("Hello world")
+      expect(result.audioUrl).toBe("https://example.com/audio.mp3")
+      expect(result.transcript).toBeNull()
     })
   })
 
@@ -430,7 +427,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("user-1")).toBe(
-        "/api/v3/users/user-1/conversations//response/readaloud"
+        "/api/v3/users/user-1/conversations//response/readaloud?stream=false"
       )
     })
 
@@ -461,7 +458,7 @@ describe("requestReadAloud", () => {
       await requestReadAloud("pair-1", "prompt", controller.signal)
 
       const [urlBuilder, options] = mockFetchWithDittoHeaders.mock.calls[0]
-      expect(urlBuilder("u1")).toContain("/prompt/readaloud")
+      expect(urlBuilder("u1")).toContain("/prompt/readaloud?stream=false")
       expect(options.signal).toBe(controller.signal)
       expect(options.method).toBe("GET")
     })
