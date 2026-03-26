@@ -93,12 +93,42 @@ const TopBar: Component = () => {
     setSearchOpen(true)
   }
 
-  // Ctrl/Cmd+K keyboard shortcut for search
+  // Global keyboard shortcuts: Cmd/Ctrl+K (search), +/ (shortcuts), +, (settings), +N (new thread)
   createEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault()
-        setSearchOpen((open) => !open)
+      if (!(e.metaKey || e.ctrlKey)) return
+      // Skip shortcuts when typing in inputs or textareas
+      const target = e.target as HTMLElement
+      if (
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "INPUT" ||
+        target.isContentEditable
+      )
+        return
+      switch (e.key) {
+        case "k":
+          e.preventDefault()
+          setSearchOpen((open) => !open)
+          break
+        case "/":
+          e.preventDefault()
+          modal.createOpenHandler(ModalIdEnum.keyboardShortcuts)()
+          break
+        case ",":
+          e.preventDefault()
+          track("settings", { action: "view", entry: "keyboard_shortcut" })
+          modal.createOpenHandler(ModalIdEnum.settings)()
+          break
+        case "n":
+        case "N":
+          e.preventDefault()
+          track("threads", {
+            action: "open_create",
+            entry: "keyboard_shortcut",
+          })
+          setEditingSession(null)
+          modal.createOpenHandler(ModalIdEnum.newThread)()
+          break
       }
     }
     document.addEventListener("keydown", handleKeyDown)
@@ -142,7 +172,7 @@ const TopBar: Component = () => {
           <Show when={isWidescreen()}>
             <TopBarIconButton
               icon={Plus}
-              tooltip="New thread"
+              tooltip={`New thread (${navigator.platform?.includes("Mac") ? "⌘" : "Ctrl+"}N)`}
               onClick={handleNewThread}
               ariaLabel="Create new thread"
               iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"

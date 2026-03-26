@@ -23,6 +23,7 @@ export const ModalId = {
   personalityAssessments: 8,
   artifacts: 9, // Artifacts hub (Library tab)
   newThread: 10,
+  keyboardShortcuts: 11,
 } as const
 
 export type ModalId = (typeof ModalId)[keyof typeof ModalId]
