@@ -20,6 +20,10 @@ export default defineConfig({
         __dirname,
         "src/simulator/SimulatorAuthProvider.tsx"
       ),
+      "virtual:pwa-register": resolve(
+        __dirname,
+        "src/simulator/mockPwaRegister.ts"
+      ),
     },
     extensions: [".js", ".jsx", ".ts", ".tsx"],
   },
@@ -30,18 +34,15 @@ export default defineConfig({
       fileName: "ditto-simulator",
       formats: ["es"],
     },
-    outDir: resolve(
-      __dirname,
-      "../landing-astro/src/components/DittoSimulator/dist"
-    ),
+    outDir: process.env.SIMULATOR_OUT_DIR
+      ? resolve(process.env.SIMULATOR_OUT_DIR)
+      : resolve(
+          __dirname,
+          "../landing-astro/src/components/DittoSimulator/dist"
+        ),
     emptyOutDir: true,
     rollupOptions: {
-      external: [
-        "solid-js",
-        "solid-js/web",
-        "solid-js/store",
-        "virtual:pwa-register",
-      ],
+      external: ["solid-js", "solid-js/web", "solid-js/store"],
       output: {
         globals: {
           "solid-js": "SolidJS",
