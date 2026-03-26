@@ -127,8 +127,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => streamingAssistant()?.pendingMessageId,
       (pendingId, prevPendingId) => {
         if (pendingId && !prevPendingId) {
-          // Dismiss welcome dashboard when user sends a message
-          if (showHome()) setShowHome(false)
+          // Dismiss welcome dashboard when user sends a message.
+          // Always clear wantsHome unconditionally — for new accounts showHome()
+          // is false (memoryCountData.count === 0) even though wantsHome is true,
+          // so guarding on showHome() would leave wantsHome=true. Once the first
+          // response completes and a memory is created, the welcome dashboard
+          // would flash on screen. See: #1058
+          setShowHome(false)
           // New streaming message started - scroll user message mostly out of view
           // to give maximum viewport space to the streaming assistant response
           requestAnimationFrame(() => {
