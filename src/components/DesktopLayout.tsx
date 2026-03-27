@@ -24,6 +24,7 @@ import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 import { ThreadDrawer } from "@/components/threads/ThreadDrawer"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+import Spinner from "@/components/ui/Spinner"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
@@ -543,7 +544,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                   <Suspense
                     fallback={
                       <div class="widescreen-sidebar-loading">
-                        <LoadingSpinner size={50} inline={true} />
+                        <Spinner size="lg" />
                       </div>
                     }
                   >
