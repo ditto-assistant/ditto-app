@@ -227,6 +227,7 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
+  onAfterSend?: () => void
 }
 
 export default function SendMessage(props: SendMessageProps) {
@@ -640,6 +641,7 @@ export default function SendMessage(props: SendMessageProps) {
       )
 
       addOptimisticMessage(optimisticInput)
+      props.onAfterSend?.()
 
       // Build input array per backend types.Content
       const input: PromptV2Content[] = []
