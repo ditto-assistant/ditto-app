@@ -40,8 +40,9 @@ const fakeUser = {
 export const auth = {
   currentUser: fakeUser,
   onAuthStateChanged: (callback: (user: any) => void) => {
-    // Fire immediately with the fake user
-    setTimeout(() => callback(fakeUser), 0)
+    // Use a small delay to ensure all bundled modules have initialized
+    // (setTimeout(0) can fire before TDZ-sensitive imports are ready)
+    setTimeout(() => callback(fakeUser), 50)
     // Return unsubscribe function
     return () => {}
   },
@@ -52,7 +53,7 @@ export const auth = {
   name: "[DEFAULT]",
   config: {},
   onIdTokenChanged: (callback: (user: any) => void) => {
-    setTimeout(() => callback(fakeUser), 0)
+    setTimeout(() => callback(fakeUser), 50)
     return () => {}
   },
   authStateReady: () => Promise.resolve(),
