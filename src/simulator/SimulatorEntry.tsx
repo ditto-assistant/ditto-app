@@ -44,6 +44,7 @@ import Layout from "@/components/ui/Layout"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import { persistOptions, queryClient } from "@/lib/queryClient"
+import { SimulatorGateProvider } from "./SimulatorGateDialog"
 
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 
@@ -171,22 +172,24 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                       <MemoryNodeViewerProvider>
                                         <ModalProvider registry={modalRegistry}>
                                           <BookmarkProvider>
-                                            <MemoryLinkHandler />
-                                            <SubjectLinkHandler />
-                                            <ComposeModal />
-                                            <Suspense
-                                              fallback={<AppSkeleton />}
-                                            >
-                                              <Layout class="main-layout simulator-layout dark">
-                                                <HomeScreen />
-                                              </Layout>
-                                            </Suspense>
-                                            <Toaster
-                                              position="top-center"
-                                              closeButton
-                                              richColors
-                                              offset={50}
-                                            />
+                                            <SimulatorGateProvider>
+                                              <MemoryLinkHandler />
+                                              <SubjectLinkHandler />
+                                              <ComposeModal />
+                                              <Suspense
+                                                fallback={<AppSkeleton />}
+                                              >
+                                                <Layout class="main-layout simulator-layout dark">
+                                                  <HomeScreen />
+                                                </Layout>
+                                              </Suspense>
+                                              <Toaster
+                                                position="top-center"
+                                                closeButton
+                                                richColors
+                                                offset={50}
+                                              />
+                                            </SimulatorGateProvider>
                                           </BookmarkProvider>
                                         </ModalProvider>
                                       </MemoryNodeViewerProvider>
