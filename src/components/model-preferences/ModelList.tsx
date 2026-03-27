@@ -1,4 +1,4 @@
-import { ArrowUpDown, Check } from "lucide-solid"
+import { ArrowUpDown, Check, SearchX } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
@@ -141,13 +141,20 @@ export const ModelList = (props: ModelListProps) => {
       <Show
         when={props.models.length > 0}
         fallback={
-          <div class="flex flex-col justify-center items-center h-64 text-muted-foreground">
-            <div class="text-4xl mb-4">👻</div>
-            <p>No models found in this crate.</p>
+          <div class="flex flex-col justify-center items-center h-64 text-center gap-3">
+            <div class="flex items-center justify-center h-12 w-12 rounded-full bg-muted">
+              <SearchX class="h-6 w-6 text-muted-foreground opacity-60" />
+            </div>
+            <div>
+              <p class="text-sm font-medium text-foreground">No models found</p>
+              <p class="text-xs text-muted-foreground mt-1">
+                Try adjusting your filters or search.
+              </p>
+            </div>
             <Button
-              variant="link"
+              variant="outline"
+              size="sm"
               onClick={props.onResetFilters || (() => window.location.reload())}
-              class="mt-2"
             >
               Reset filters
             </Button>
