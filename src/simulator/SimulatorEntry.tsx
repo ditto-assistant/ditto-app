@@ -6,6 +6,7 @@
  *   2. Standalone simulator dev mode
  */
 
+import { MemoryRouter, Route } from "@solidjs/router"
 import { Brain, Settings as SettingsIcon, UserCheck } from "lucide-solid"
 import { Component, lazy, Suspense } from "solid-js"
 import { Toaster } from "sonner-solid"
@@ -146,55 +147,64 @@ interface SimulatorEntryProps {
 const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
   return (
     <div class={props.class ?? "w-full h-full"}>
-      <PersistQueryClientProvider
-        client={queryClient}
-        persistOptions={persistOptions}
-      >
-        <AuthProvider>
-          <ImageViewerProvider>
-            <ThemeProvider>
-              <FontSizeProvider>
-                <ConfirmationDialogProvider>
-                  <MemoryNetworkProvider>
-                    <SettingsSidebarProvider>
-                      <ThreadProvider>
-                        <ConversationProvider>
-                          <LiveModeProvider>
-                            <ComposeProvider>
-                              <ReadAloudProvider>
-                                <MemoryNodeViewerProvider>
-                                  <ModalProvider registry={modalRegistry}>
-                                    <BookmarkProvider>
-                                      <MemoryLinkHandler />
-                                      <SubjectLinkHandler />
-                                      <ComposeModal />
-                                      <Suspense fallback={<AppSkeleton />}>
-                                        <Layout class="main-layout simulator-layout">
-                                          <HomeScreen />
-                                        </Layout>
-                                      </Suspense>
-                                      <Toaster
-                                        position="top-center"
-                                        closeButton
-                                        richColors
-                                        offset={50}
-                                      />
-                                    </BookmarkProvider>
-                                  </ModalProvider>
-                                </MemoryNodeViewerProvider>
-                              </ReadAloudProvider>
-                            </ComposeProvider>
-                          </LiveModeProvider>
-                        </ConversationProvider>
-                      </ThreadProvider>
-                    </SettingsSidebarProvider>
-                  </MemoryNetworkProvider>
-                </ConfirmationDialogProvider>
-              </FontSizeProvider>
-            </ThemeProvider>
-          </ImageViewerProvider>
-        </AuthProvider>
-      </PersistQueryClientProvider>
+      <MemoryRouter>
+        <Route
+          path="*"
+          component={() => (
+            <PersistQueryClientProvider
+              client={queryClient}
+              persistOptions={persistOptions}
+            >
+              <AuthProvider>
+                <ImageViewerProvider>
+                  <ThemeProvider>
+                    <FontSizeProvider>
+                      <ConfirmationDialogProvider>
+                        <MemoryNetworkProvider>
+                          <SettingsSidebarProvider>
+                            <ThreadProvider>
+                              <ConversationProvider>
+                                <LiveModeProvider>
+                                  <ComposeProvider>
+                                    <ReadAloudProvider>
+                                      <MemoryNodeViewerProvider>
+                                        <ModalProvider registry={modalRegistry}>
+                                          <BookmarkProvider>
+                                            <MemoryLinkHandler />
+                                            <SubjectLinkHandler />
+                                            <ComposeModal />
+                                            <Suspense
+                                              fallback={<AppSkeleton />}
+                                            >
+                                              <Layout class="main-layout simulator-layout">
+                                                <HomeScreen />
+                                              </Layout>
+                                            </Suspense>
+                                            <Toaster
+                                              position="top-center"
+                                              closeButton
+                                              richColors
+                                              offset={50}
+                                            />
+                                          </BookmarkProvider>
+                                        </ModalProvider>
+                                      </MemoryNodeViewerProvider>
+                                    </ReadAloudProvider>
+                                  </ComposeProvider>
+                                </LiveModeProvider>
+                              </ConversationProvider>
+                            </ThreadProvider>
+                          </SettingsSidebarProvider>
+                        </MemoryNetworkProvider>
+                      </ConfirmationDialogProvider>
+                    </FontSizeProvider>
+                  </ThemeProvider>
+                </ImageViewerProvider>
+              </AuthProvider>
+            </PersistQueryClientProvider>
+          )}
+        />
+      </MemoryRouter>
     </div>
   )
 }
