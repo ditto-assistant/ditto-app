@@ -24,6 +24,10 @@ import {
   type KnowledgeGraphSnapshotData,
   renderKnowledgeGraphSnapshot,
 } from "../snapshots/components/KnowledgeGraphSnapshot"
+import {
+  type PersonalitySnapshotData,
+  renderPersonalitySnapshot,
+} from "../snapshots/components/PersonalitySnapshot"
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -89,6 +93,12 @@ const graphData: KnowledgeGraphSnapshotData = {
   subjects: scenario.subjects.results,
 }
 const graphHtml = renderKnowledgeGraphSnapshot(graphData)
+
+// --- Personality Snapshot ---
+const personalityData: PersonalitySnapshotData = {
+  name: scenario.user.firstName ?? "Alex",
+}
+const personalityHtml = renderPersonalitySnapshot(personalityData)
 
 // ---------------------------------------------------------------------------
 // 4. Write self-contained HTML files
@@ -181,6 +191,7 @@ const snapshots: [string, string, string][] = [
   ["chat", chatHtml, "Chat Conversation"],
   ["dashboard", dashboardHtml, "Memory Dashboard"],
   ["knowledge-graph", graphHtml, "Knowledge Graph"],
+  ["personality", personalityHtml, "Personality Insights"],
 ]
 
 for (const [name, html, title] of snapshots) {
