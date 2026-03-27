@@ -48,7 +48,6 @@ function applyBackgroundIsolation() {
 function isFocusable(element: HTMLElement) {
   const style = window.getComputedStyle(element)
   return (
-    !element.hasAttribute("disabled") &&
     element.getAttribute("aria-hidden") !== "true" &&
     style.display !== "none" &&
     style.visibility !== "hidden"
@@ -85,8 +84,29 @@ export function lockAppRootForModal() {
   if (currentCount === 0) {
     applyBackgroundIsolation()
 
-    backgroundObserver = new MutationObserver(() => {
-      applyBackgroundIsolation()
+    backgroundObserver = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (!(node instanceof HTMLElement)) continue
+          if (node === document.getElementById("modal-root")) continue
+          if (node.tagName === "SCRIPT") continue
+          const inertNode = node as HTMLElement & { inert?: boolean }
+          if (!node.hasAttribute(PREV_ARIA_HIDDEN_ATTR)) {
+            node.setAttribute(
+              PREV_ARIA_HIDDEN_ATTR,
+              node.getAttribute("aria-hidden") ?? "__unset__"
+            )
+          }
+          if (!node.hasAttribute(PREV_INERT_ATTR)) {
+            node.setAttribute(
+              PREV_INERT_ATTR,
+              inertNode.inert ? "true" : "false"
+            )
+          }
+          node.setAttribute("aria-hidden", "true")
+          inertNode.inert = true
+        }
+      }
     })
 
     backgroundObserver.observe(document.body, { childList: true })

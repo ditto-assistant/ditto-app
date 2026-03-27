@@ -351,13 +351,6 @@ export default function Modal({
     })
   })
 
-  createEffect(() => {
-    if (!modalState && releaseAppRootLock) {
-      releaseAppRootLock()
-      releaseAppRootLock = null
-    }
-  })
-
   // Focus the active tab content container to capture key events
   createEffect(() => {
     if (!modalState || !tabsContainerRef) return
@@ -439,7 +432,7 @@ export default function Modal({
   }
 
   return (
-    <Portal mount={document.getElementById("modal-root")!}>
+    <Portal mount={document.getElementById("modal-root") ?? document.body}>
       {/* Backdrop overlay for fixedCentered modals */}
       <Show when={fixedCentered}>
         <div

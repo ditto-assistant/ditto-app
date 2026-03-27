@@ -256,13 +256,6 @@ export default function CameraModal(props: CameraModalProps) {
     })
   })
 
-  createEffect(() => {
-    if (!props.isOpen && releaseAppRootLock) {
-      releaseAppRootLock()
-      releaseAppRootLock = null
-    }
-  })
-
   const handleSnap = () => {
     triggerHaptic(VibrationPatterns.Success)
     if (canvasRef && videoRef) {
@@ -329,7 +322,7 @@ export default function CameraModal(props: CameraModalProps) {
 
   return (
     <Show when={props.isOpen}>
-      <Portal mount={document.getElementById("modal-root")!}>
+      <Portal mount={document.getElementById("modal-root") ?? document.body}>
         <div
           ref={(el) => {
             modalRef = el
