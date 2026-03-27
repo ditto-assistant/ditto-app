@@ -28,6 +28,18 @@ import {
   type PersonalitySnapshotData,
   renderPersonalitySnapshot,
 } from "../snapshots/components/PersonalitySnapshot"
+import {
+  type MobileChatSnapshotData,
+  renderMobileChatSnapshot,
+} from "../snapshots/components/MobileChatSnapshot"
+import {
+  type MobileDashboardSnapshotData,
+  renderMobileDashboardSnapshot,
+} from "../snapshots/components/MobileDashboardSnapshot"
+import {
+  type HeroSnapshotData,
+  renderHeroSnapshot,
+} from "../snapshots/components/HeroSnapshot"
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -99,6 +111,29 @@ const personalityData: PersonalitySnapshotData = {
   name: scenario.user.firstName ?? "Alex",
 }
 const personalityHtml = renderPersonalitySnapshot(personalityData)
+
+// --- Mobile Chat Snapshot ---
+const mobileChatData: MobileChatSnapshotData = {
+  memories: scenario.topMemorySubjects.memories,
+  userName: scenario.user.firstName ?? "Alex",
+}
+const mobileChatHtml = renderMobileChatSnapshot(mobileChatData)
+
+// --- Mobile Dashboard Snapshot ---
+const mobileDashData: MobileDashboardSnapshotData = {
+  subjects: scenario.topMemorySubjects.subjects,
+  memories: scenario.topMemorySubjects.memories,
+}
+const mobileDashHtml = renderMobileDashboardSnapshot(mobileDashData)
+
+// --- Hero (Widescreen) Snapshot ---
+const heroData: HeroSnapshotData = {
+  memories: scenario.topMemorySubjects.memories,
+  details: scenario.topMemorySubjects.details,
+  subjects: scenario.topMemorySubjects.subjects,
+  userName: scenario.user.firstName ?? "Alex",
+}
+const heroHtml = renderHeroSnapshot(heroData)
 
 // ---------------------------------------------------------------------------
 // 4. Write self-contained HTML files
@@ -192,6 +227,9 @@ const snapshots: [string, string, string][] = [
   ["dashboard", dashboardHtml, "Memory Dashboard"],
   ["knowledge-graph", graphHtml, "Knowledge Graph"],
   ["personality", personalityHtml, "Personality Insights"],
+  ["mobile-chat", mobileChatHtml, "Mobile Chat"],
+  ["mobile-dashboard", mobileDashHtml, "Mobile Dashboard"],
+  ["hero", heroHtml, "Desktop App"],
 ]
 
 for (const [name, html, title] of snapshots) {
