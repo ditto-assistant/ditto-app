@@ -171,7 +171,15 @@ export default defineConfig({
               __dirname,
               "src/simulator/mockFirebase.ts"
             ),
+            [resolve(__dirname, "src/lib/firebase.ts")]: resolve(
+              __dirname,
+              "src/simulator/mockFirebase.ts"
+            ),
             "@/hooks/useAuth": resolve(
+              __dirname,
+              "src/simulator/SimulatorAuthProvider.tsx"
+            ),
+            [resolve(__dirname, "src/hooks/useAuth.tsx")]: resolve(
               __dirname,
               "src/simulator/SimulatorAuthProvider.tsx"
             ),
