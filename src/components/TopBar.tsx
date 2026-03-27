@@ -27,8 +27,11 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
+import { getPlatformInfo } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
+
+const { isMac } = getPlatformInfo()
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
@@ -149,7 +152,7 @@ const TopBar: Component = () => {
           <Show when={isWidescreen()}>
             <TopBarIconButton
               icon={Plus}
-              tooltip={`New thread (${navigator.platform?.includes("Mac") ? "⌘" : "Ctrl+"}N)`}
+              tooltip={`New thread (${isMac ? "⌘" : "Ctrl+"}N)`}
               onClick={handleNewThread}
               ariaLabel="Create new thread"
               iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
@@ -247,7 +250,7 @@ const TopBar: Component = () => {
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={Search}
-            tooltip={`Search (${navigator.platform?.includes("Mac") ? "⌘" : "Ctrl+"}K)`}
+            tooltip={`Search (${isMac ? "⌘" : "Ctrl+"}K)`}
             onClick={handleSearchClick}
             ariaLabel="Search memories"
             iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
