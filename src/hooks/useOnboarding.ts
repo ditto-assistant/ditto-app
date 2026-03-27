@@ -18,6 +18,8 @@ export type OnboardingTooltipId =
   | "read-aloud"
   | "keyboard-shortcuts"
 
+export type MilestoneToastId = "memory" | "shortcuts"
+
 function readBool(key: string): boolean {
   try {
     return localStorage.getItem(key) === "true"
@@ -51,7 +53,8 @@ function readStringArray(key: string): string[] {
  * - Whether the onboarding overlay has been dismissed
  * - Which step of onboarding the user is on (0-4)
  * - Which feature tooltips have been seen
- * - Message count for progressive feature disclosure
+ * - Message count for progressive feature disclosure (stops at 5 messages)
+ * - Active milestone toast to show (phases 2 and 4)
  */
 export function useOnboarding() {
   const [isDismissed, setIsDismissed] = createSignal(
@@ -63,6 +66,9 @@ export function useOnboarding() {
   )
   const [messageCount, setMessageCount] = createSignal(
     readNumber(STORAGE_KEYS.messageCount, 0)
+  )
+  const [activeToast, setActiveToast] = createSignal<MilestoneToastId | null>(
+    null
   )
 
   const dismiss = (
@@ -101,6 +107,8 @@ export function useOnboarding() {
   const hasSeenTooltip = (id: OnboardingTooltipId) =>
     tooltipsSeen().includes(id)
 
+  const dismissToast = () => setActiveToast(null)
+
   const incrementMessageCount = () => {
     const next = messageCount() + 1
     try {
@@ -110,13 +118,15 @@ export function useOnboarding() {
     }
     setMessageCount(next)
 
-    // Phase 2: celebrate first message
+    // Phase 2: celebrate first message — Ditto is forming memories
     if (next === 1) {
       advanceStep(2)
+      setActiveToast("memory")
     }
-    // Phase 4: power user tips after 10 messages
-    if (next === 10 && step() < 4) {
+    // Phase 4: power user keyboard shortcut tip after 5 messages
+    if (next === 5 && step() < 4) {
       advanceStep(4)
+      setActiveToast("shortcuts")
     }
   }
 
@@ -125,10 +135,12 @@ export function useOnboarding() {
     step,
     tooltipsSeen,
     messageCount,
+    activeToast,
     dismiss,
     advanceStep,
     markTooltipSeen,
     hasSeenTooltip,
+    dismissToast,
     incrementMessageCount,
   }
 }
