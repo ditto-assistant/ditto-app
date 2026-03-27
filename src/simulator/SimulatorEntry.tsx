@@ -177,7 +177,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                             <Suspense
                                               fallback={<AppSkeleton />}
                                             >
-                                              <Layout class="main-layout simulator-layout">
+                                              <Layout class="main-layout simulator-layout dark">
                                                 <HomeScreen />
                                               </Layout>
                                             </Suspense>
