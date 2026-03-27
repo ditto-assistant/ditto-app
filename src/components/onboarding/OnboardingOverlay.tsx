@@ -45,7 +45,7 @@ const FEATURES: FeatureCardProps[] = [
     icon: <WandSparkles class="h-5 w-5" />,
     title: "Choose your AI model",
     description:
-      "Tap the model switcher to pick from GPT-4, Claude, Gemini, and more.",
+      "Tap the model switcher to pick from Gemini, GPT, Kimi, and more.",
   },
   {
     icon: <Settings class="h-5 w-5" />,
