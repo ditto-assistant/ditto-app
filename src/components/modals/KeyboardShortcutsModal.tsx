@@ -7,6 +7,7 @@ import { getPlatformInfo } from "@/lib/platform"
 
 const { isMac } = getPlatformInfo()
 const mod = isMac ? "⌘" : "Ctrl"
+const altKey = isMac ? "⌥" : "Alt"
 
 interface Shortcut {
   keys: string[]
@@ -49,7 +50,7 @@ const KeyboardShortcutsModal: Component = () => {
         { keys: [`${mod}`, "/"], description: "Show keyboard shortcuts" },
         { keys: [`${mod}`, "K"], description: "Quick search memories" },
         { keys: [`${mod}`, ","], description: "Open settings" },
-        { keys: [`${mod}`, "N"], description: "New thread" },
+        { keys: [altKey, "N"], description: "New thread" },
       ],
     },
     {
