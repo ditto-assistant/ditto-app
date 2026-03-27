@@ -61,6 +61,11 @@ export function getFocusableElements(container: HTMLElement) {
 }
 
 export function isTopmostModalElement(element: HTMLElement) {
+  // Guard: if the element has been detached from the DOM (e.g. during async
+  // Portal teardown), bail out immediately so we never try to focus a
+  // disconnected node, which can freeze the browser.
+  if (!element.isConnected) return false
+
   const modalElements = Array.from(
     document.querySelectorAll<HTMLElement>("[data-modal-root='true']")
   )
