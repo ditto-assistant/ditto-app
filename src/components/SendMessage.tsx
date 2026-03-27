@@ -83,6 +83,13 @@ import { getModelIcon } from "@/lib/vendor-utils"
 import type { AudioMimeType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
 
+/** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
@@ -95,7 +102,12 @@ export default function SendMessage(props: SendMessageProps) {
   const [isUploading, setIsUploading] = createSignal(false)
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
-    value: { current: number; total: number; currentFile: string } | null
+    value: {
+      current: number
+      total: number
+      currentFile: string
+      totalBytes: number
+    } | null
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
@@ -266,11 +278,21 @@ export default function SendMessage(props: SendMessageProps) {
       seen.add(audio.name)
     }
 
+    // Compute total bytes for all File entries (images stored as data-URL strings have no .size)
+    const totalBytes =
+      fileArrays.images.reduce(
+        (sum, img) => sum + (img instanceof File ? img.size : 0),
+        0
+      ) +
+      fileArrays.documents.reduce((sum, doc) => sum + doc.size, 0) +
+      fileArrays.audios.reduce((sum, audio) => sum + audio.size, 0)
+
     let completedCount = 0
     setUploadProgressStore("value", {
       current: 0,
       total: totalFiles,
       currentFile: "",
+      totalBytes,
     })
 
     setIsUploading(true)
@@ -284,6 +306,7 @@ export default function SendMessage(props: SendMessageProps) {
           current: completedCount,
           total: totalFiles,
           currentFile: "",
+          totalBytes,
         })
         return res
       })
@@ -296,6 +319,7 @@ export default function SendMessage(props: SendMessageProps) {
           current: completedCount,
           total: totalFiles,
           currentFile: "",
+          totalBytes,
         })
         return { url: res.downloadURL, originalFilename: res.filename }
       })
@@ -308,6 +332,7 @@ export default function SendMessage(props: SendMessageProps) {
           current: completedCount,
           total: totalFiles,
           currentFile: "",
+          totalBytes,
         })
         return {
           url: res.downloadURL,
@@ -1032,18 +1057,25 @@ export default function SendMessage(props: SendMessageProps) {
               <Show when={uploadProgress()}>
                 {(progress) => (
                   <div class="mb-2 px-1" role="status" aria-live="polite">
-                    <div class="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-                      <Loader2
-                        class="h-3 w-3 animate-spin"
-                        aria-hidden="true"
-                      />
-                      <span>
-                        Uploading {progress().current} of {progress().total}{" "}
-                        file
-                        {progress().total > 1 ? "s" : ""}
-                        {progress().currentFile &&
-                          ` - ${progress().currentFile}`}
-                      </span>
+                    <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground mb-1">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <Loader2
+                          class="h-3 w-3 animate-spin shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span class="truncate">
+                          Uploading {progress().current} of {progress().total}{" "}
+                          file
+                          {progress().total > 1 ? "s" : ""}
+                          {progress().currentFile &&
+                            ` — ${progress().currentFile}`}
+                        </span>
+                      </div>
+                      <Show when={progress().totalBytes > 0}>
+                        <span class="shrink-0 tabular-nums">
+                          {formatBytes(progress().totalBytes)}
+                        </span>
+                      </Show>
                     </div>
                     <div class="h-1 w-full bg-muted rounded-full overflow-hidden">
                       <div
