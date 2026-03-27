@@ -1,6 +1,11 @@
 /* Simulator-scoped Tailwind — skip preflight to avoid leaking resets into host page */
 @import "tailwindcss/theme" layer(theme);
-@import "tailwindcss/utilities" layer(utilities);
+/* Import utilities WITHOUT a layer() wrapper so they are "unlayered" CSS.
+   The host landing page has its own unlayered reset (*, ::before, ::after { padding:0; border-width:0; })
+   which would beat any @layer-ed utilities because unlayered CSS always wins over layered CSS
+   in the CSS cascade. By keeping utilities unlayered, normal specificity rules apply
+   and .px-3 (specificity 0,1,0) correctly overrides * (specificity 0,0,0). */
+@import "tailwindcss/utilities";
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
@@ -214,13 +219,18 @@
   line-height: 1.5;
 }
 
-.simulator-layout *,
-.simulator-layout *::before,
-.simulator-layout *::after {
-  box-sizing: border-box;
-  border-width: 0;
-  border-style: solid;
-  border-color: var(--border);
+/* Use @layer base so these defaults have lower priority than unlayered Tailwind utilities.
+   Without this, the border-width:0 reset (which appears after utilities in the output)
+   would override Tailwind's .border class since both are specificity (0,1,0). */
+@layer base {
+  .simulator-layout *,
+  .simulator-layout *::before,
+  .simulator-layout *::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--border);
+  }
 }
 
 .simulator-layout img,
@@ -230,12 +240,23 @@
   max-width: 100%;
 }
 
+/* Keep font/color resets unlayered (they don't conflict with Tailwind utilities).
+   background: transparent goes in @layer base so Tailwind bg-* utilities can override it. */
 .simulator-layout input,
 .simulator-layout button,
 .simulator-layout textarea,
 .simulator-layout select {
   font: inherit;
   color: inherit;
+}
+
+@layer base {
+  .simulator-layout input,
+  .simulator-layout button,
+  .simulator-layout textarea,
+  .simulator-layout select {
+    background: transparent;
+  }
 }
 
 /* Scoped scrollbar styles */
