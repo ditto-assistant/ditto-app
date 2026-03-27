@@ -1,73 +1,40 @@
 /**
- * ChatSnapshot — renders a conversation view as an HTML string.
+ * ChatSnapshot — faithfully recreates the chat conversation view.
  *
- * Takes scenario memory pairs and produces chat bubbles:
- *   - User messages right-aligned with blue background
- *   - Assistant messages left-aligned with dark card background
+ * Visual reference (from the real app):
+ *   - User messages: right-aligned, blue gradient background (#3684c9), white text
+ *   - Assistant messages: left-aligned, dark card background, with Ditto avatar
  *   - Markdown rendered in assistant responses
- *   - Timestamps and subject tags displayed
- *
- * Pure function: no hooks, no contexts, no signals.
+ *   - Timestamp + subject tags below assistant messages
+ *   - Action icons (copy, like, dislike) below responses
  */
 
-import type { Marked } from "marked"
+import { Marked } from "marked"
 
-interface ContentPart {
-  type: string
-  content: string
-}
+const marked = new Marked()
 
-interface Subject {
+interface SubjectTag {
   id: string
   subjectText: string
   pairCount: number
-  isKeySubject?: boolean
+  isKeySubject: boolean
 }
 
-interface MemoryDetail {
-  id: string
-  firestorePairId: string
-  title: string
-  description: string
-  timestamp: string
-  subjects: Subject[]
+interface PairDetail {
+  title: string | null
+  subjects: SubjectTag[]
 }
 
 interface Memory {
   id: string
-  score: number
   timestamp: string
-  depth: number
-  input: ContentPart[]
-  output: ContentPart[]
+  input: Array<{ type: string; content: string }>
+  output: Array<{ type: string; content: string }>
 }
 
 export interface ChatSnapshotData {
   memories: Memory[]
-  details: Record<string, MemoryDetail>
-}
-
-function formatTimestamp(iso: string): string {
-  const date = new Date(iso)
-  const now = new Date()
-  const diffMs = now.getTime() - date.getTime()
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-
-  if (diffDays === 0) {
-    return date.toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    })
-  } else if (diffDays === 1) {
-    return "Yesterday"
-  } else if (diffDays < 7) {
-    return date.toLocaleDateString("en-US", { weekday: "long" })
-  }
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  })
+  details: Record<string, PairDetail>
 }
 
 function escapeHtml(text: string): string {
@@ -78,92 +45,145 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;")
 }
 
-function renderSubjectTags(subjects: Subject[]): string {
-  if (!subjects || subjects.length === 0) return ""
-  return `<div class="flex flex-wrap gap-1.5 mt-2">${subjects
-    .map(
-      (s) =>
-        `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-          s.isKeySubject
-            ? "bg-primary/20 text-primary"
-            : "bg-muted text-muted-foreground"
-        }">${escapeHtml(s.subjectText)}</span>`
-    )
-    .join("")}</div>`
+function formatTime(ts: string): string {
+  const d = new Date(ts)
+  return (
+    d.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+    }) +
+    " " +
+    d.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    })
+  )
 }
 
-export function renderChatSnapshot(
-  data: ChatSnapshotData,
-  marked: Marked,
-  count = 3
-): string {
-  const pairs = data.memories.slice(0, count)
+function renderMarkdown(text: string): string {
+  return marked.parse(text) as string
+}
 
-  const messages = pairs
-    .map((pair) => {
-      const detail = data.details[pair.id]
-      const userContent = pair.input
-        .filter((p) => p.type === "text")
-        .map((p) => p.content)
-        .join("\n")
-      const assistantContent = pair.output
-        .filter((p) => p.type === "text")
-        .map((p) => p.content)
-        .join("\n")
-      const subjects = detail?.subjects ?? []
-      const timestamp = formatTimestamp(pair.timestamp)
-      const renderedMarkdown = marked.parse(assistantContent) as string
+export function renderChatSnapshot(data: ChatSnapshotData): string {
+  const messages = data.memories.slice(0, 4).flatMap((m) => {
+    const detail = data.details[m.id]
+    const subjects = detail?.subjects ?? []
+    const prompt = m.input?.[0]?.content ?? ""
+    const response = m.output?.[0]?.content ?? ""
 
-      // User message (right-aligned)
-      const userBubble = `
-      <div class="flex flex-col w-full items-end">
-        <div class="max-w-[85%] pt-2">
-          <div class="bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm py-0 shadow-sm">
-            <div class="p-3 sm:p-4">
-              <div class="prose dark:prose-invert max-w-none text-sm">
-                <p>${escapeHtml(userContent)}</p>
-              </div>
+    const subjectTags = subjects
+      .slice(0, 3)
+      .map(
+        (s) => `<span style="
+          display:inline-block; padding:2px 8px; border-radius:4px;
+          background:rgba(217,169,56,0.15); color:#d4a937;
+          font-size:10px; font-weight:500;
+        ">${escapeHtml(s.subjectText)}</span>`
+      )
+      .join(" ")
+
+    return `
+      <!-- User message -->
+      <div style="display:flex; justify-content:flex-end; padding:8px 16px;">
+        <div style="max-width:75%; display:flex; flex-direction:column; align-items:flex-end;">
+          <div style="
+            padding:10px 14px;
+            background:#3684c9;
+            color:#fff;
+            border-radius:16px 16px 4px 16px;
+            font-size:14px; line-height:1.5;
+          ">${escapeHtml(prompt)}</div>
+          <div style="display:flex; align-items:center; gap:6px; margin-top:4px; padding-right:4px;">
+            <span style="font-size:10px; color:rgba(255,255,255,0.3);">${formatTime(m.timestamp)}</span>
+            <div style="width:20px; height:20px; border-radius:50%; background:linear-gradient(135deg,#4f46e5,#7c3aed); display:flex; align-items:center; justify-content:center;">
+              <span style="font-size:9px; color:#fff; font-weight:700;">A</span>
             </div>
           </div>
         </div>
-        <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row-reverse">
-          <div class="shrink-0">
-            <div class="h-7 w-7 rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 bg-blue-600 flex items-center justify-center text-xs font-medium text-white">A</div>
+      </div>
+
+      <!-- Assistant message -->
+      <div style="display:flex; justify-content:flex-start; padding:8px 16px;">
+        <div style="max-width:80%; display:flex; flex-direction:column;">
+          <div style="
+            padding:12px 16px;
+            background:rgba(255,255,255,0.04);
+            border:1px solid rgba(255,255,255,0.06);
+            border-radius:4px 16px 16px 16px;
+            font-size:14px; line-height:1.6;
+            color:rgba(255,255,255,0.88);
+          ">
+            <div class="snapshot-prose">${renderMarkdown(response)}</div>
           </div>
-          <div class="flex items-center gap-1.5 flex-1 flex-row-reverse">
-            <div class="text-xs opacity-70 shrink-0">${timestamp}</div>
+          <div style="display:flex; align-items:center; gap:8px; margin-top:6px; padding-left:4px; flex-wrap:wrap;">
+            <!-- Ditto avatar -->
+            <div style="width:20px; height:20px; border-radius:50%; background:linear-gradient(135deg,#059669,#10b981); display:flex; align-items:center; justify-content:center;">
+              <span style="font-size:9px; color:#fff; font-weight:700;">D</span>
+            </div>
+            <span style="font-size:10px; color:rgba(255,255,255,0.3);">${formatTime(m.timestamp)}</span>
+            <!-- Action icons -->
+            <svg style="opacity:0.25;" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+            <svg style="opacity:0.25;" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="2"><path d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"/></svg>
+            <svg style="opacity:0.25;" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="2"><path d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3H10z"/></svg>
+            <div style="display:flex; gap:4px; margin-left:4px;">${subjectTags}</div>
           </div>
         </div>
       </div>`
+  })
 
-      // Assistant message (left-aligned)
-      const assistantBubble = `
-      <div class="flex flex-col w-full items-start">
-        <div class="max-w-[85%] pt-2">
-          <div class="bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm py-0 shadow-sm border border-border">
-            <div class="p-3 sm:p-4">
-              <div class="prose dark:prose-invert max-w-none text-sm">
-                ${renderedMarkdown}
-              </div>
-              ${renderSubjectTags(subjects)}
-            </div>
-          </div>
+  return `
+    <div style="
+      min-height:500px; background:#121212;
+      color:#f1f3f5;
+      font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+      display:flex; flex-direction:column;
+      border-radius:12px; overflow:hidden;
+    ">
+      <!-- Header bar -->
+      <div style="
+        display:flex; align-items:center; justify-content:center;
+        padding:10px 16px;
+        background:rgba(18,18,18,0.9);
+        border-bottom:1px solid rgba(255,255,255,0.06);
+        gap:8px;
+      ">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        <span style="font-size:13px; color:rgba(255,255,255,0.7); font-weight:500;">Main Thread</span>
+        <span style="font-size:11px; color:rgba(255,255,255,0.3);">+</span>
+      </div>
+
+      <!-- Messages -->
+      <div style="flex:1; overflow:hidden; padding:8px 0;">
+        ${messages.join("")}
+      </div>
+
+      <!-- Input bar -->
+      <div style="
+        padding:12px 16px;
+        border-top:1px solid rgba(255,255,255,0.06);
+        background:rgba(18,18,18,0.9);
+      ">
+        <div style="
+          display:flex; align-items:center; gap:8px;
+          padding:10px 14px;
+          background:rgba(255,255,255,0.04);
+          border:1px solid rgba(255,255,255,0.1);
+          border-radius:12px;
+        ">
+          <span style="font-size:13px; color:rgba(255,255,255,0.3); flex:1;">Message Ditto</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
         </div>
-        <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
-          <div class="shrink-0">
-            <div class="h-7 w-7 rounded-full ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-            </div>
-          </div>
-          <div class="flex items-center gap-1.5 flex-1 flex-row">
-            <div class="text-xs opacity-70 shrink-0">${timestamp}</div>
-          </div>
-        </div>
-      </div>`
+      </div>
+    </div>
 
-      return userBubble + assistantBubble
-    })
-    .join("")
-
-  return `<div class="flex flex-col gap-1 p-4 overflow-hidden">${messages}</div>`
+    <style>
+      .snapshot-prose h1,.snapshot-prose h2,.snapshot-prose h3 { color:rgba(255,255,255,0.95); margin:0 0 8px; font-size:15px; font-weight:600; }
+      .snapshot-prose p { margin:0 0 8px; }
+      .snapshot-prose p:last-child { margin-bottom:0; }
+      .snapshot-prose ul,.snapshot-prose ol { margin:4px 0 8px; padding-left:20px; }
+      .snapshot-prose li { margin:2px 0; }
+      .snapshot-prose strong { color:rgba(255,255,255,0.95); font-weight:600; }
+      .snapshot-prose code { background:rgba(255,255,255,0.08); padding:1px 4px; border-radius:3px; font-size:13px; }
+    </style>`
 }

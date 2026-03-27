@@ -11,7 +11,6 @@
  *   cd simulator && bun run generate:snapshots
  */
 
-import { Marked } from "marked"
 import { dirname, resolve } from "path"
 import {
   type ChatSnapshotData,
@@ -36,14 +35,6 @@ const CSS_PATH = resolve(
   SIMULATOR_DIR,
   "../../landing-astro/src/components/DittoSimulator/dist/ditto-simulator.css"
 )
-
-// ---------------------------------------------------------------------------
-// Markdown renderer (synchronous, no plugins needed)
-// ---------------------------------------------------------------------------
-const marked = new Marked({
-  gfm: true,
-  breaks: true,
-})
 
 // ---------------------------------------------------------------------------
 // 1. Load scenario data
@@ -80,12 +71,16 @@ const chatData: ChatSnapshotData = {
   memories: scenario.topMemorySubjects.memories,
   details: scenario.topMemorySubjects.details,
 }
-const chatHtml = renderChatSnapshot(chatData, marked, 3)
+const chatHtml = renderChatSnapshot(chatData)
 
 // --- Dashboard Snapshot ---
 const dashboardData: DashboardSnapshotData = {
   subjects: scenario.topMemorySubjects.subjects,
+  memories: scenario.topMemorySubjects.memories,
   details: scenario.topMemorySubjects.details,
+  memoryCount:
+    scenario.conversations?.length ??
+    scenario.topMemorySubjects.memories.length,
 }
 const dashboardHtml = renderDashboardSnapshot(dashboardData)
 
