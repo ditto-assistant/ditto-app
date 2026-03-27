@@ -9,15 +9,7 @@ import {
   Plus,
   Search,
 } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  JSX,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import { useTheme } from "@/components/theme-provider"
@@ -33,6 +25,7 @@ import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
@@ -93,47 +86,31 @@ const TopBar: Component = () => {
     setSearchOpen(true)
   }
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K (search), +/ (shortcuts), +, (settings), +N (new thread)
-  createEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return
-      // Skip shortcuts when typing in inputs or textareas
-      const target = e.target as HTMLElement
-      if (
-        target.tagName === "TEXTAREA" ||
-        target.tagName === "INPUT" ||
-        target.isContentEditable
-      )
-        return
-      switch (e.key) {
-        case "k":
-          e.preventDefault()
-          setSearchOpen((open) => !open)
-          break
-        case "/":
-          e.preventDefault()
-          modal.createOpenHandler(ModalIdEnum.keyboardShortcuts)()
-          break
-        case ",":
-          e.preventDefault()
-          track("settings", { action: "view", entry: "keyboard_shortcut" })
-          modal.createOpenHandler(ModalIdEnum.settings)()
-          break
-        case "n":
-        case "N":
-          e.preventDefault()
-          track("threads", {
-            action: "open_create",
-            entry: "keyboard_shortcut",
-          })
-          setEditingSession(null)
-          modal.createOpenHandler(ModalIdEnum.newThread)()
-          break
-      }
-    }
-    document.addEventListener("keydown", handleKeyDown)
-    onCleanup(() => document.removeEventListener("keydown", handleKeyDown))
-  })
+  // Global keyboard shortcuts via TanStack Hotkeys (ignoreInputs prevents firing in textarea/input)
+  const hotkeyOpts = { ignoreInputs: true }
+  createHotkey("Mod+K", () => setSearchOpen((open) => !open), hotkeyOpts)
+  createHotkey(
+    "Mod+/",
+    () => modal.createOpenHandler(ModalIdEnum.keyboardShortcuts)(),
+    hotkeyOpts
+  )
+  createHotkey(
+    "Mod+,",
+    () => {
+      track("settings", { action: "view", entry: "keyboard_shortcut" })
+      modal.createOpenHandler(ModalIdEnum.settings)()
+    },
+    hotkeyOpts
+  )
+  createHotkey(
+    "Mod+N",
+    () => {
+      track("threads", { action: "open_create", entry: "keyboard_shortcut" })
+      setEditingSession(null)
+      modal.createOpenHandler(ModalIdEnum.newThread)()
+    },
+    hotkeyOpts
+  )
 
   // Menu button handler: always open the overlay drawer (same on all screen sizes)
   const handleSettingsClick = () => {
