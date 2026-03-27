@@ -211,3 +211,6 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
 }
 
 export default SimulatorEntry
+
+// Re-export render for standalone iframe usage (solid-js is bundled in)
+export { render } from "solid-js/web"

@@ -79,15 +79,9 @@ export default defineConfig({
     emptyOutDir: true,
     cssCodeSplit: false,
     rollupOptions: {
-      external: ["solid-js", "solid-js/web", "solid-js/store"],
+      // solid-js is NOT externalized — bundled into the library
+      // so the iframe page needs zero dependencies
       output: {
-        globals: {
-          "solid-js": "SolidJS",
-          "solid-js/web": "SolidJSWeb",
-          "solid-js/store": "SolidJSStore",
-        },
-        // Force everything into a single chunk to avoid cross-chunk TDZ
-        // issues with aliased mock modules
         inlineDynamicImports: true,
       },
     },
