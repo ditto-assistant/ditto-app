@@ -6,7 +6,7 @@
  *   2. Standalone simulator dev mode
  */
 
-import "@/styles/global.css"
+import "./simulator-global.css"
 import { MemoryRouter, Route } from "@solidjs/router"
 import { Brain, Settings as SettingsIcon, UserCheck } from "lucide-solid"
 import { Component, lazy, Suspense } from "solid-js"
