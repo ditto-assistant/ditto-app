@@ -80,6 +80,9 @@ export default function PersonalityAssessmentOverlay() {
   const [selectedAssessment, setSelectedAssessment] =
     createSignal<PersonalityAssessment | null>(null)
   const [showInfoModal, setShowInfoModal] = createSignal(false)
+  const [lastHandledJobState, setLastHandledJobState] = createSignal<
+    string | null
+  >(null)
   const [expandedCards, setExpandedCards] = createStore<boolean[]>([])
   const toggleCard = (index: number) => {
     setExpandedCards(index, (prev) => !prev)
@@ -128,12 +131,27 @@ export default function PersonalityAssessmentOverlay() {
   // Handle sync completion
   createEffect(() => {
     const jobData = jobStatusQuery.data?.status
-    if (jobData?.status === "completed") {
+    if (!jobData) return
+
+    const jobStateKey = [
+      jobData.status,
+      jobData.startedAt ?? "",
+      jobData.completedAt ?? "",
+      jobData.errorMessage ?? "",
+    ].join("|")
+
+    if (jobStateKey === lastHandledJobState()) return
+
+    if (jobData.status === "completed") {
+      setLastHandledJobState(jobStateKey)
       refetch()
-    } else if (jobData?.status === "error") {
+    } else if (jobData.status === "error") {
+      setLastHandledJobState(jobStateKey)
       toast.error(
         jobData.errorMessage || "Ditto couldn't update their understanding"
       )
+    } else {
+      setLastHandledJobState(null)
     }
   })
 
