@@ -1,4 +1,12 @@
-import { ArrowLeft, Brain, Loader2, Search, Target } from "lucide-solid"
+import {
+  ArrowLeft,
+  Brain,
+  Loader2,
+  MessageSquare,
+  Network,
+  Search,
+  Target,
+} from "lucide-solid"
 import {
   createEffect,
   createMemo,
@@ -21,6 +29,7 @@ import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { track } from "@/lib/analytics"
@@ -57,6 +66,8 @@ export default function MemoriesDashboardContent(
   const memoryNetworkContext = useMemoryNetwork({ optional: true })
   const subjectGraphResult = useSubjectGraph(4)
   const unifiedSearch = useUnifiedMemorySearch()
+  const { createCloseHandler } = useModal()
+  const closeMemoriesModal = createCloseHandler(ModalId.memories)
 
   // Search input state (separate from view to preserve input across navigation)
   const [searchInput, setSearchInput] = createSignal("")
@@ -256,10 +267,6 @@ export default function MemoriesDashboardContent(
     isQueryNode: false,
     color: "#8B5CF6",
   })
-
-  const defaultGraphReady = createMemo(
-    () => !subjectGraphResult.isLoading && graphMemories().length > 0
-  )
 
   const handleRootNodeClick = () => {
     props.setCurrentView({ type: "subjects" })
@@ -469,7 +476,7 @@ export default function MemoriesDashboardContent(
           {/* Top subjects graph (narrow screen only) */}
           <Match when={props.currentView.type === "top-graph"}>
             <Show
-              when={defaultGraphReady()}
+              when={!subjectGraphResult.isLoading}
               fallback={
                 <div class="flex flex-col items-center justify-center h-full gap-4">
                   <Brain class="h-12 w-12 text-primary opacity-60" />
@@ -480,32 +487,59 @@ export default function MemoriesDashboardContent(
                 </div>
               }
             >
-              <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-                <div class="flex-1 relative overflow-hidden">
-                  <MemoriesNetworkGraph
-                    memories={graphMemories()}
-                    rootNodeConfig={defaultRootNodeConfig()}
-                    pairDetails={graphPairDetails()}
-                    context="chatfeed"
-                    nodeScale={0.6}
-                    defaultShowLegend={false}
-                    defaultShowNeuralActivity={false}
-                    onRootNodeClick={handleRootNodeClick}
-                    onBack={
-                      props.context === "sidebar"
-                        ? () => props.setCurrentView({ type: "home" })
-                        : undefined
-                    }
-                  />
+              <Show
+                when={graphMemories().length > 0}
+                fallback={
+                  <div class="flex flex-col items-center justify-center h-full gap-3 p-8 text-center">
+                    <div class="flex items-center justify-center h-14 w-14 rounded-full bg-cyan-500/10">
+                      <Network class="h-7 w-7 text-cyan-500 opacity-70" />
+                    </div>
+                    <div>
+                      <p class="text-sm font-medium text-foreground">
+                        Your memory graph is empty
+                      </p>
+                      <p class="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
+                        Start a conversation and Ditto will begin building your
+                        personal memory network.
+                      </p>
+                    </div>
+                    <button
+                      class="inline-flex items-center gap-2 mt-1 px-3 py-1.5 rounded-md border border-border bg-background text-sm hover:bg-muted transition-colors"
+                      onClick={closeMemoriesModal}
+                    >
+                      <MessageSquare class="h-3.5 w-3.5" />
+                      Start a conversation
+                    </button>
+                  </div>
+                }
+              >
+                <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                  <div class="flex-1 relative overflow-hidden">
+                    <MemoriesNetworkGraph
+                      memories={graphMemories()}
+                      rootNodeConfig={defaultRootNodeConfig()}
+                      pairDetails={graphPairDetails()}
+                      context="chatfeed"
+                      nodeScale={0.6}
+                      defaultShowLegend={false}
+                      defaultShowNeuralActivity={false}
+                      onRootNodeClick={handleRootNodeClick}
+                      onBack={
+                        props.context === "sidebar"
+                          ? () => props.setCurrentView({ type: "home" })
+                          : undefined
+                      }
+                    />
+                  </div>
                 </div>
-              </div>
+              </Show>
             </Show>
           </Match>
 
           {/* Subject-specific graph */}
           <Match when={props.currentView.type === "subject-graph"}>
             <Show
-              when={!subjectGraphLoading() && subjectGraphMemories().length > 0}
+              when={!subjectGraphLoading()}
               fallback={
                 <div class="flex flex-col items-center justify-center h-full gap-4">
                   <Brain class="h-12 w-12 text-primary opacity-60" />
@@ -525,40 +559,60 @@ export default function MemoriesDashboardContent(
                 </div>
               }
             >
-              <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-                <div class="flex-1 relative overflow-hidden">
-                  <MemoriesNetworkGraph
-                    memories={subjectGraphMemories()}
-                    rootNodeConfig={{
-                      id: `subject-${(props.currentView as { type: "subject-graph"; subject: Subject }).subject.id}`,
-                      label: (
-                        props.currentView as {
-                          type: "subject-graph"
-                          subject: Subject
-                        }
-                      ).subject.subjectText,
-                      title:
-                        (
+              <Show
+                when={subjectGraphMemories().length > 0}
+                fallback={
+                  <div class="flex flex-col items-center justify-center h-full gap-3 p-8 text-center">
+                    <div class="flex items-center justify-center h-14 w-14 rounded-full bg-cyan-500/10">
+                      <Network class="h-7 w-7 text-cyan-500 opacity-70" />
+                    </div>
+                    <div>
+                      <p class="text-sm font-medium text-foreground">
+                        No graph data for this subject yet
+                      </p>
+                      <p class="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
+                        Keep chatting with Ditto and this subject's memory
+                        network will grow over time.
+                      </p>
+                    </div>
+                  </div>
+                }
+              >
+                <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                  <div class="flex-1 relative overflow-hidden">
+                    <MemoriesNetworkGraph
+                      memories={subjectGraphMemories()}
+                      rootNodeConfig={{
+                        id: `subject-${(props.currentView as { type: "subject-graph"; subject: Subject }).subject.id}`,
+                        label: (
                           props.currentView as {
                             type: "subject-graph"
                             subject: Subject
                           }
-                        ).subject.description || undefined,
-                      isQueryNode: true,
-                      color: "#D4A017",
-                    }}
-                    pairDetails={subjectGraphDetails()}
-                    context="chatfeed"
-                    defaultShowLegend={false}
-                    defaultShowNeuralActivity={false}
-                    onBack={
-                      props.context === "sidebar"
-                        ? () => props.setCurrentView({ type: "home" })
-                        : undefined
-                    }
-                  />
+                        ).subject.subjectText,
+                        title:
+                          (
+                            props.currentView as {
+                              type: "subject-graph"
+                              subject: Subject
+                            }
+                          ).subject.description || undefined,
+                        isQueryNode: true,
+                        color: "#D4A017",
+                      }}
+                      pairDetails={subjectGraphDetails()}
+                      context="chatfeed"
+                      defaultShowLegend={false}
+                      defaultShowNeuralActivity={false}
+                      onBack={
+                        props.context === "sidebar"
+                          ? () => props.setCurrentView({ type: "home" })
+                          : undefined
+                      }
+                    />
+                  </div>
                 </div>
-              </div>
+              </Show>
             </Show>
           </Match>
 
