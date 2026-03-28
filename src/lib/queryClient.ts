@@ -189,3 +189,14 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   maxAge: FIFTEEN_MINUTES_MS,
   buster: CACHE_BUSTER,
 }
+
+/**
+ * Clear all query caches on logout to prevent stale data across sessions.
+ *
+ * Removes in-memory cache (queryClient.clear) and persisted IndexedDB
+ * entries (persister.removeClient) so the next login fetches fresh data.
+ */
+export function clearQueryCaches() {
+  queryClient.clear()
+  persister.removeClient()
+}
