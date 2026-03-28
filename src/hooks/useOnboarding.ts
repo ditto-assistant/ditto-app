@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { toast } from "sonner-solid"
 import { track } from "@/lib/analytics"
 
 const STORAGE_KEYS = {
@@ -17,8 +18,6 @@ export type OnboardingTooltipId =
   | "memories"
   | "read-aloud"
   | "keyboard-shortcuts"
-
-export type MilestoneToastId = "memory" | "shortcuts"
 
 function readBool(key: string): boolean {
   try {
@@ -54,7 +53,7 @@ function readStringArray(key: string): string[] {
  * - Which step of onboarding the user is on (0-4)
  * - Which feature tooltips have been seen
  * - Message count for progressive feature disclosure (stops at 5 messages)
- * - Active milestone toast to show (phases 2 and 4)
+ * - Milestone toasts fired via Sonner (phases 2 and 4)
  */
 export function useOnboarding() {
   const [isDismissed, setIsDismissed] = createSignal(
@@ -66,9 +65,6 @@ export function useOnboarding() {
   )
   const [messageCount, setMessageCount] = createSignal(
     readNumber(STORAGE_KEYS.messageCount, 0)
-  )
-  const [activeToast, setActiveToast] = createSignal<MilestoneToastId | null>(
-    null
   )
 
   const dismiss = (
@@ -107,8 +103,6 @@ export function useOnboarding() {
   const hasSeenTooltip = (id: OnboardingTooltipId) =>
     tooltipsSeen().includes(id)
 
-  const dismissToast = () => setActiveToast(null)
-
   const incrementMessageCount = () => {
     const next = messageCount() + 1
     try {
@@ -121,12 +115,20 @@ export function useOnboarding() {
     // Phase 2: celebrate first message — Ditto is forming memories
     if (next === 1) {
       advanceStep(2)
-      setActiveToast("memory")
+      toast("Ditto is forming memories 🧠", {
+        description:
+          "As you chat, Ditto builds a personal memory of you — no more repeating yourself.",
+        duration: 6000,
+      })
     }
     // Phase 4: power user keyboard shortcut tip after 5 messages
     if (next === 5 && step() < 4) {
       advanceStep(4)
-      setActiveToast("shortcuts")
+      toast("You're a power user now ⌨️", {
+        description:
+          "Press ⌘+/ (or Ctrl+/) anytime to see all keyboard shortcuts.",
+        duration: 6000,
+      })
     }
   }
 
@@ -135,12 +137,10 @@ export function useOnboarding() {
     step,
     tooltipsSeen,
     messageCount,
-    activeToast,
     dismiss,
     advanceStep,
     markTooltipSeen,
     hasSeenTooltip,
-    dismissToast,
     incrementMessageCount,
   }
 }

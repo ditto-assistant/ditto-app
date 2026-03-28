@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, createSignal, onMount, Show } from "solid-js"
-import MilestoneToast from "@/components/onboarding/MilestoneToast"
 import OnboardingOverlay from "@/components/onboarding/OnboardingOverlay"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -182,12 +181,6 @@ export default function HomeScreen() {
 
       <Show when={showOnboarding()}>
         <OnboardingOverlay onDismiss={onboarding.dismiss} />
-      </Show>
-
-      <Show when={onboarding.activeToast()}>
-        {(toastId) => (
-          <MilestoneToast id={toastId()} onDismiss={onboarding.dismissToast} />
-        )}
       </Show>
     </>
   )
