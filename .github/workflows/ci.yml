@@ -9,18 +9,13 @@ on:
 
 jobs:
   preflight:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
     outputs:
       runner: ${{ steps.runner.outputs.use-runner }}
     steps:
-      - name: Select runner
+      - name: Use self-hosted runner
         id: runner
-        uses: mikehardy/runner-fallback-action@v1
-        with:
-          primary-runner: mac-runner
-          fallback-runner: blacksmith-4vcpu-ubuntu-2404
-          fallback-on-error: true
-          github-token: ${{ secrets.RUNNER_TOKEN }}
+        run: echo 'use-runner=["self-hosted","linux"]' >> "$GITHUB_OUTPUT"
 
   lint:
     needs: preflight
