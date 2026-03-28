@@ -93,7 +93,7 @@ const TopBar: Component = () => {
   const hotkeyOpts = { ignoreInputs: true }
   createHotkey("Mod+K", () => setSearchOpen((open) => !open), hotkeyOpts)
   createHotkey(
-    "?",
+    { key: "?" },
     () => modal.createOpenHandler(ModalIdEnum.keyboardShortcuts)(),
     hotkeyOpts
   )
