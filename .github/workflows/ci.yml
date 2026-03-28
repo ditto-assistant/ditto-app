@@ -8,24 +8,15 @@ on:
   workflow_dispatch:
 
 jobs:
-  preflight:
-    runs-on: [self-hosted, linux]
-    outputs:
-      runner: ${{ steps.runner.outputs.use-runner }}
-    steps:
-      - name: Use self-hosted runner
-        id: runner
-        run: echo 'use-runner=["self-hosted","linux"]' >> "$GITHUB_OUTPUT"
-
   lint:
-    needs: preflight
-    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
+    runs-on: [self-hosted, linux]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
+          clean: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -39,14 +30,14 @@ jobs:
         run: ./scripts/run-tool.ts oxfmt --check
 
   knip:
-    needs: preflight
-    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
+    runs-on: [self-hosted, linux]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
+          clean: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -60,14 +51,14 @@ jobs:
         run: ./scripts/run-tool.ts knip
 
   typecheck:
-    needs: preflight
-    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
+    runs-on: [self-hosted, linux]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
+          clean: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -81,14 +72,14 @@ jobs:
         run: bun typecheck
 
   test:
-    needs: preflight
-    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
+    runs-on: [self-hosted, linux]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
+          clean: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2

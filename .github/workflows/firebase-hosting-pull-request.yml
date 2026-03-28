@@ -17,6 +17,8 @@ jobs:
           bun-version: latest
 
       - uses: actions/checkout@v4
+        with:
+          clean: true
       - run: bun install
       - run: bun run build:staging
         env:
