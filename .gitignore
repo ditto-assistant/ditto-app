@@ -52,4 +52,4 @@ screenshots/
 ios/App/Pods
 ios/DerivedData
 android/.gradle
-android/app/build
+android/app/buildsimulator/snapshots/*.html

@@ -1,0 +1,286 @@
+/* Simulator-scoped Tailwind — skip preflight to avoid leaking resets into host page */
+@import "tailwindcss/theme" layer(theme);
+/* Import utilities WITHOUT a layer() wrapper so they are "unlayered" CSS.
+   The host landing page has its own unlayered reset (*, ::before, ::after { padding:0; border-width:0; })
+   which would beat any @layer-ed utilities because unlayered CSS always wins over layered CSS
+   in the CSS cascade. By keeping utilities unlayered, normal specificity rules apply
+   and .px-3 (specificity 0,1,0) correctly overrides * (specificity 0,0,0). */
+@import "tailwindcss/utilities";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Re-declare variables.css under .simulator-layout instead of :root
+ * so they don't leak into the host page's :root scope.
+ */
+@import "../styles/buttons.css";
+
+/* Scoped theme variables — only apply inside the simulator container */
+.simulator-layout {
+  /* Base radius and animation values */
+  --radius: 0.625rem;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --border-radius-sm: var(--radius-sm);
+  --border-radius-md: var(--radius-md);
+  --border-radius-lg: var(--radius-lg);
+  --border-radius: var(--radius);
+
+  --transition-quick: 0.1s ease;
+  --transition-normal: 0.2s ease;
+  --transition-slow: 0.3s ease;
+
+  --font-size-small: 13px;
+  --font-size-medium: 14px;
+  --font-size-large: 16px;
+  --font-size-default: var(--font-size-medium);
+
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+
+  --z-index-dropdown: 1000;
+  --z-index-modal: 2000;
+  --z-index-overlay: 3000;
+
+  --header-height: 60px;
+  --footer-height: 70px;
+  --scrollbar-width: 8px;
+  --ios-keyboard-height: 0px;
+  --vh: 1vh;
+
+  /* Dark mode colors (simulator always renders in dark mode) */
+  --background: #121212;
+  --foreground: #f1f3f5;
+  --card: #1e1e1e;
+  --card-foreground: #f1f3f5;
+  --popover: #1e1e1e;
+  --popover-foreground: #f1f3f5;
+  --primary: #3684c9;
+  --primary-rgb: 54, 132, 201;
+  --primary-hover: #2563eb;
+  --primary-foreground: #ffffff;
+  --gradient-start-color: var(--background);
+  --gradient-end-color: transparent;
+  --secondary: #3684c9;
+  --secondary-foreground: #f1f3f5;
+  --muted: #2d2d2d;
+  --more-muted: #252525;
+  --muted-foreground: #adb5bd;
+  --accent: #2d2d2d;
+  --accent-foreground: #f1f3f5;
+  --destructive: #f87171;
+  --destructive-foreground: #121212;
+  --border: rgba(255, 255, 255, 0.15);
+  --input: rgba(255, 255, 255, 0.1);
+  --ring: rgba(255, 255, 255, 0.3);
+
+  --status-positive: #4ade80;
+  --status-warning: #fbbf24;
+  --status-danger: #f87171;
+
+  --sidebar: #1e1e1e;
+  --sidebar-foreground: #f1f3f5;
+  --sidebar-primary: #3684c9;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #2d2d2d;
+  --sidebar-accent-foreground: #f1f3f5;
+  --sidebar-border: rgba(255, 255, 255, 0.15);
+  --sidebar-ring: rgba(255, 255, 255, 0.3);
+
+  --interactive-normal: #d1d5db;
+  --interactive-hover: #e5e7eb;
+  --interactive-active: #f1f3f5;
+  --interactive-muted: #6b7280;
+
+  --background-primary: var(--background);
+  --background-secondary: var(--card);
+  --background-tertiary: var(--muted);
+  --background-input: var(--input);
+  --background-floating: var(--popover);
+  --background-editor: #1a1a1a;
+  --background-editor-header: #2d2d2d;
+  --background-hover: rgba(255, 255, 255, 0.05);
+  --background-active: rgba(255, 255, 255, 0.1);
+
+  --text-normal: var(--foreground);
+  --text-muted: var(--muted-foreground);
+  --text-link: #93c5fd;
+  --text-positive: var(--status-positive);
+  --text-warning: var(--status-warning);
+  --text-danger: var(--destructive);
+  --text-brand: var(--primary);
+  --text-white: #ffffff;
+  --text-secondary: #d1d5db;
+
+  --border-color: var(--border);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --border-dark: #000000;
+  --header-background: rgba(18, 18, 18, 0.9);
+  --footer-background: rgba(18, 18, 18, 0.9);
+  --hover-overlay: rgba(255, 255, 255, 0.1);
+  --hover-element: rgba(255, 255, 255, 0.05);
+
+  --scrollbar-track-color: rgba(255, 255, 255, 0.05);
+  --scrollbar-thumb-color: rgba(255, 255, 255, 0.2);
+  --scrollbar-thumb-hover-color: rgba(255, 255, 255, 0.3);
+
+  --chart-1: #3684c9;
+  --chart-2: #a78bfa;
+  --chart-3: #f472b6;
+  --chart-4: #fb7185;
+  --chart-5: #60a5fa;
+
+  --token-gold: #ffc107;
+  --token-gold-glow: rgba(255, 193, 7, 0.3);
+
+  --gradient-lavender-pink-peach: linear-gradient(
+    98deg,
+    #a78bfa 0%,
+    #f472b6 50%,
+    #fb923c 100%
+  );
+  --gradient-bg: linear-gradient(
+    135deg,
+    rgba(30, 30, 30, 1) 0%,
+    rgba(35, 35, 35, 1) 50%,
+    rgba(25, 25, 25, 1) 100%
+  );
+  --gradient-header-dark: linear-gradient(120deg, #3684c9 0%, #a78bfa 100%);
+  --gradient-title-dark: var(--gradient-header-dark);
+
+  /* Font size selector */
+  --font-size-selector-selected: #3b82f6;
+  --font-size-selector-selected-text: #ffffff;
+  --font-size-selector-unselected: #374151;
+  --font-size-selector-unselected-text: #d1d5db;
+  --font-size-selector-unselected-hover: #4b5563;
+}
+
+/* Tailwind v4 theme mapping — scoped under .simulator-layout */
+@theme inline {
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+/* Scoped base styles */
+.simulator-layout {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  color: var(--foreground);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+  background-color: var(--background);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-size: var(--font-size-default);
+  line-height: 1.5;
+}
+
+/* Use @layer base so these defaults have lower priority than unlayered Tailwind utilities.
+   Without this, the border-width:0 reset (which appears after utilities in the output)
+   would override Tailwind's .border class since both are specificity (0,1,0). */
+@layer base {
+  .simulator-layout *,
+  .simulator-layout *::before,
+  .simulator-layout *::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--border);
+  }
+}
+
+.simulator-layout img,
+.simulator-layout svg,
+.simulator-layout video {
+  display: block;
+  max-width: 100%;
+}
+
+/* Keep font/color resets unlayered (they don't conflict with Tailwind utilities).
+   background: transparent goes in @layer base so Tailwind bg-* utilities can override it. */
+.simulator-layout input,
+.simulator-layout button,
+.simulator-layout textarea,
+.simulator-layout select {
+  font: inherit;
+  color: inherit;
+}
+
+@layer base {
+  .simulator-layout input,
+  .simulator-layout button,
+  .simulator-layout textarea,
+  .simulator-layout select {
+    background: transparent;
+  }
+}
+
+/* Scoped scrollbar styles */
+.simulator-layout,
+.simulator-layout * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb-color) var(--scrollbar-track-color);
+}
+
+.simulator-layout *::-webkit-scrollbar {
+  width: var(--scrollbar-width);
+}
+
+.simulator-layout *::-webkit-scrollbar-track {
+  background: var(--scrollbar-track-color);
+  border-radius: var(--scrollbar-width);
+}
+
+.simulator-layout *::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb-color);
+  border-radius: var(--scrollbar-width);
+  border: 2px solid var(--background-primary);
+}
+
+.simulator-layout *::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover-color);
+}

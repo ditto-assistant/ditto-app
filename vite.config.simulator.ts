@@ -12,21 +12,55 @@ import { defineConfig } from "vite"
 export default defineConfig({
   plugins: [tailwindcss(), solidPlugin()],
   resolve: {
-    alias: {
-      "@": resolve(__dirname, "src"),
-      "@assets": resolve(__dirname, "src/assets"),
-      "@/lib/firebase": resolve(__dirname, "src/simulator/mockFirebase.ts"),
-      "@/hooks/useAuth": resolve(
-        __dirname,
-        "src/simulator/SimulatorAuthProvider.tsx"
-      ),
-      "virtual:pwa-register": resolve(
-        __dirname,
-        "src/simulator/mockPwaRegister.ts"
-      ),
-      "firebase/auth": resolve(__dirname, "src/simulator/mockFirebaseAuth.ts"),
-      "firebase/app": resolve(__dirname, "src/simulator/mockFirebaseApp.ts"),
-    },
+    alias: [
+      { find: "@assets", replacement: resolve(__dirname, "src/assets") },
+      // Simulator mock aliases — MUST come before the @ catch-all
+      {
+        find: "@/lib/firebase",
+        replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+      },
+      {
+        find: "@/lib/fetchDittoAPI",
+        replacement: resolve(__dirname, "src/simulator/mockFetchDittoAPI.ts"),
+      },
+      {
+        find: "@/hooks/useAuth",
+        replacement: resolve(
+          __dirname,
+          "src/simulator/SimulatorAuthProvider.tsx"
+        ),
+      },
+      // General @ alias
+      { find: "@", replacement: resolve(__dirname, "src") },
+      // Relative import aliases for the same modules
+      {
+        find: /^\.\/firebase$/,
+        replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+      },
+      {
+        find: /^\.\/fetchDittoAPI$/,
+        replacement: resolve(__dirname, "src/simulator/mockFetchDittoAPI.ts"),
+      },
+      {
+        find: /^\.\/useAuth$/,
+        replacement: resolve(
+          __dirname,
+          "src/simulator/SimulatorAuthProvider.tsx"
+        ),
+      },
+      {
+        find: "virtual:pwa-register",
+        replacement: resolve(__dirname, "src/simulator/mockPwaRegister.ts"),
+      },
+      {
+        find: "firebase/auth",
+        replacement: resolve(__dirname, "src/simulator/mockFirebaseAuth.ts"),
+      },
+      {
+        find: "firebase/app",
+        replacement: resolve(__dirname, "src/simulator/mockFirebaseApp.ts"),
+      },
+    ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
   },
   build: {
@@ -43,17 +77,14 @@ export default defineConfig({
           "../landing-astro/src/components/DittoSimulator/dist"
         ),
     emptyOutDir: true,
+    cssCodeSplit: false,
     rollupOptions: {
-      external: ["solid-js", "solid-js/web", "solid-js/store"],
+      // solid-js is NOT externalized — bundled into the library
+      // so the iframe page needs zero dependencies
       output: {
-        globals: {
-          "solid-js": "SolidJS",
-          "solid-js/web": "SolidJSWeb",
-          "solid-js/store": "SolidJSStore",
-        },
+        inlineDynamicImports: true,
       },
     },
-    cssCodeSplit: false, // Bundle all CSS into the JS
   },
   optimizeDeps: {
     exclude: ["@solidjs/router", "@kobalte/core"],

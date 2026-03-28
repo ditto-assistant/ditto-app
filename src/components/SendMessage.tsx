@@ -80,6 +80,7 @@ import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
+import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
 
@@ -158,6 +159,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
+  const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
@@ -862,14 +864,17 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleGalleryClick = () => {
+    if (isSimulator) return gate()
     document.getElementById("image-upload")?.click()
   }
 
   const handlePDFClick = () => {
+    if (isSimulator) return gate()
     document.getElementById("pdf-upload")?.click()
   }
 
   const handleAudioClick = () => {
+    if (isSimulator) return gate()
     document.getElementById("audio-upload")?.click()
   }
 
@@ -1178,6 +1183,7 @@ export default function SendMessage(props: SendMessageProps) {
                         <Show when={hasCamera()}>
                           <DropdownMenuItem
                             onClick={() => {
+                              if (isSimulator) return gate()
                               track("media", {
                                 action: "view",
                                 context: "camera",
@@ -1257,7 +1263,10 @@ export default function SendMessage(props: SendMessageProps) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => liveMode.startLiveMode()}
+                          onClick={() => {
+                            if (isSimulator) return gate()
+                            liveMode.startLiveMode()
+                          }}
                           disabled={isUploading() || isWaitingForResponse()}
                           aria-label="Live mode"
                           class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
@@ -1282,6 +1291,7 @@ export default function SendMessage(props: SendMessageProps) {
                           variant="ghost"
                           size="icon"
                           onClick={() => {
+                            if (isSimulator) return gate()
                             track("media", {
                               action: "view",
                               context: "voice",
