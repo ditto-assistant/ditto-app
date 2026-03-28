@@ -130,6 +130,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                 subject: {
                   id: activeSubject.id ?? "",
                   subjectText: activeSubject.name,
+                  description: activeSubject.description ?? "",
                   pairCount: 0,
                 },
               })

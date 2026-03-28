@@ -115,9 +115,17 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
     props.onDismiss()
   }
 
-  const handleSubjectClick = (subject: { id: string; subjectText: string }) => {
+  const handleSubjectClick = (subject: {
+    id: string
+    subjectText: string
+    description?: string | null
+  }) => {
     track("welcome_dashboard", { action: "subject_click" })
-    viewSubject({ id: subject.id, name: subject.subjectText })
+    viewSubject({
+      id: subject.id,
+      name: subject.subjectText,
+      description: subject.description,
+    })
   }
 
   const handlePromptClick = (label: string, prompt: string) => {
