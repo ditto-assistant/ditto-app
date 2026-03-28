@@ -1,37 +1,21 @@
+import { useQueryClient } from "@tanstack/solid-query"
 import { useMutation } from "@tanstack/solid-query"
-import { Accessor, batch, createEffect, createSignal } from "solid-js"
+import { batch, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   deletePairFeedback,
-  FeedbackResponse,
-  FeedbackResponseSchema,
   FeedbackType,
   submitPairFeedback,
 } from "@/api/pairFeedback"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
-import { useDittoQuery } from "@/lib/useDittoQuery"
-
-/**
- * Fetch existing feedback for a pair, enabled only when the message is visible.
- * Uses IntersectionObserver-driven `isVisible` to avoid fetching for off-screen messages.
- */
-function usePairFeedbackQuery(pairId: string, isVisible: Accessor<boolean>) {
-  return useDittoQuery<typeof FeedbackResponseSchema, FeedbackResponse | null>({
-    queryKey: ["pairFeedback", pairId],
-    url: (userId) => `/api/v4/users/${userId}/pairs/${pairId}/feedback`,
-    schema: FeedbackResponseSchema,
-    enabled: () => isVisible(),
-    staleTime: 5 * 60 * 1000,
-    refetchOnWindowFocus: false,
-    fallback: null,
-  })
-}
 
 interface UsePairFeedbackOptions {
   pairId: string
-  /** Signal from IntersectionObserver — enables GET when message is visible */
-  isVisible?: Accessor<boolean>
+  /** Initial feedback type from the conversations endpoint */
+  initialFeedbackType?: FeedbackType
+  /** Initial feedback comment from the conversations endpoint */
+  initialFeedbackComment?: string
   /** Called after successful feedback submission - use to show comment toast */
   onFeedbackSubmitted?: (type: FeedbackType) => void
 }
@@ -53,39 +37,31 @@ interface UsePairFeedbackResult {
 
 /**
  * Hook to manage feedback for a message pair
- * New UX: Submit immediately on click, then optionally add comment via toast
+ * Initializes from conversation data instead of fetching per-message.
+ * Submit/delete mutations still call the API and invalidate conversations cache.
  */
 export function usePairFeedback(
   options: UsePairFeedbackOptions
 ): UsePairFeedbackResult {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
 
-  // Fetch existing feedback from server when message scrolls into view
-  const feedbackQuery = usePairFeedbackQuery(
-    options.pairId,
-    options.isVisible ?? (() => true)
-  )
-
-  // Track both the confirmed and optimistic state separately to prevent flickering
+  // Initialize confirmed type from conversation data (no GET request needed)
   const [confirmedType, setConfirmedType] = createSignal<FeedbackType | null>(
-    null
+    options.initialFeedbackType ?? null
   )
   const [optimisticType, setOptimisticType] = createSignal<FeedbackType | null>(
     null
   )
   const [isPending, setIsPending] = createSignal(false)
 
-  // Seed confirmedType from server data when query resolves
-  createEffect(() => {
-    if (feedbackQuery.isLoading) return
-    const data = feedbackQuery.data
-    if (data?.feedbackType) {
-      setConfirmedType(data.feedbackType as FeedbackType)
-    }
-  })
-
   // The displayed feedback type - use optimistic if pending, otherwise confirmed
   const feedbackType = () => (isPending() ? optimisticType() : confirmedType())
+
+  // Invalidate conversations cache so feedback data stays fresh
+  const invalidateConversations = () => {
+    queryClient.invalidateQueries({ queryKey: ["conversations"] })
+  }
 
   // Mutation to submit feedback
   const submitMutation = useMutation(() => ({
@@ -141,6 +117,7 @@ export function usePairFeedback(
         setConfirmedType(type)
         setIsPending(false)
       })
+      invalidateConversations()
       track("feedback", {
         action: "create",
         context: response.feedbackType ?? type,
@@ -168,6 +145,7 @@ export function usePairFeedback(
 
     try {
       await submitMutation.mutateAsync({ type: currentType, comment })
+      invalidateConversations()
       track("feedback", { action: "update", context: "comment" })
       return true
     } catch (error) {
@@ -195,6 +173,7 @@ export function usePairFeedback(
         setConfirmedType(null)
         setIsPending(false)
       })
+      invalidateConversations()
       track("feedback", { action: "delete" })
     } catch (error) {
       // On error, rollback
