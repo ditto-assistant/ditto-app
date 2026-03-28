@@ -9,6 +9,7 @@ import {
 } from "solid-js"
 import { auth } from "../lib/firebase"
 import { prefetchQueries } from "../lib/prefetchQueries"
+import { clearQueryCaches } from "../lib/queryClient"
 import { preloadAvatar } from "./useUserAvatar"
 
 type AuthContextType = {
@@ -64,6 +65,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   const signOut = async () => {
     await auth.signOut()
+    clearQueryCaches()
     setUser(null)
   }
 

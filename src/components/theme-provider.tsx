@@ -29,7 +29,7 @@ const initialState: ThemeProviderState = {
 }
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState)
-const defaultTheme = "system"
+const defaultTheme = "dark"
 const storageKey = "ditto-ui-theme"
 
 export function ThemeProvider(props: ThemeProviderProps) {

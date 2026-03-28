@@ -8,6 +8,7 @@
   "trailingComma": "es5",
   "arrowParens": "always",
   "ignorePatterns": [
+    ".agents/**",
     "**/functions/**",
     "**/websocket-server/**",
     "**/node_modules/**",

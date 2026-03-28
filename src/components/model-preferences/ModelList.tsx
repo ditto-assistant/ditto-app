@@ -137,7 +137,7 @@ export const ModelList = (props: ModelListProps) => {
   const viewMode = () => props.viewMode ?? "grid"
 
   return (
-    <Show when={user() && modelPrefs.preferences} fallback={null}>
+    <Show when={modelPrefs.preferences} fallback={null}>
       <Show
         when={props.models.length > 0}
         fallback={

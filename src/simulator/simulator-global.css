@@ -1,11 +1,8 @@
-/* Simulator-scoped Tailwind — skip preflight to avoid leaking resets into host page */
+/* Simulator CSS — now runs in an iframe so full variables.css is safe */
 @import "tailwindcss/theme" layer(theme);
-/* Import utilities WITHOUT a layer() wrapper so they are "unlayered" CSS.
-   The host landing page has its own unlayered reset (*, ::before, ::after { padding:0; border-width:0; })
-   which would beat any @layer-ed utilities because unlayered CSS always wins over layered CSS
-   in the CSS cascade. By keeping utilities unlayered, normal specificity rules apply
-   and .px-3 (specificity 0,1,0) correctly overrides * (specificity 0,0,0). */
 @import "tailwindcss/utilities";
+@import "../styles/variables.css";
+@import "../styles/buttons.css";
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
