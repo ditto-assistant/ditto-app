@@ -12,7 +12,7 @@ import {
   Trash,
   Volume2,
 } from "lucide-solid"
-import { Component, createSignal, Show } from "solid-js"
+import { Accessor, Component, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
@@ -40,10 +40,7 @@ interface MessageActionsProps {
     feedback?: boolean
   }
   isOptimistic?: boolean
-  /** Initial feedback type from the conversations endpoint */
-  initialFeedbackType?: "like" | "dislike"
-  /** Initial feedback comment from the conversations endpoint */
-  initialFeedbackComment?: string
+  isVisible?: Accessor<boolean>
   onCopy: () => Promise<boolean>
   onDelete: () => void
   onShowMemories: () => void
@@ -87,11 +84,10 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     )
   }
 
-  // Use feedback hook with initial data from conversations endpoint
+  // Use feedback hook with callback for toast
   const feedback = usePairFeedback({
     pairId: props.pairID,
-    initialFeedbackType: props.initialFeedbackType,
-    initialFeedbackComment: props.initialFeedbackComment,
+    isVisible: props.isVisible,
     onFeedbackSubmitted: showFeedbackToast,
   })
 

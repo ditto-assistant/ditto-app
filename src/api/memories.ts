@@ -43,8 +43,6 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       predictedIntent: z.string(),
     })
     .optional(),
-  feedbackType: z.enum(["like", "dislike"]).optional(),
-  feedbackComment: z.string().optional(),
   hasImages: z.boolean().optional(),
   imageUrls: z.array(z.string()).optional(),
 })

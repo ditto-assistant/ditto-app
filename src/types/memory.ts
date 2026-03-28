@@ -64,9 +64,6 @@ export interface Memory {
     w3Frequency: number
     predictedIntent: string
   }
-  // Feedback data (populated by conversations endpoint)
-  feedbackType?: "like" | "dislike"
-  feedbackComment?: string
   // Fields populated by memory search endpoints (not single memory fetch)
   score?: number
   vector_distance?: number
