@@ -35,6 +35,7 @@ import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { track } from "@/lib/analytics"
 import { getMemoryText, memoryFromPairDetails } from "@/lib/memory-utils"
 import { Subject } from "@/types/common"
+import ExternalMemoriesView from "./ExternalMemoriesView"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import MemoryDashboardHome from "./MemoryDashboardHome"
 import SubjectProfileView from "./SubjectProfileView"
@@ -50,6 +51,7 @@ export type DashboardView =
   | { type: "graph" }
   | { type: "top-graph" }
   | { type: "subjects" }
+  | { type: "external-memories" }
 
 interface MemoriesDashboardContentProps {
   currentView: DashboardView
@@ -300,7 +302,8 @@ export default function MemoriesDashboardContent(
           props.currentView.type !== "graph" &&
           props.currentView.type !== "top-graph" &&
           props.currentView.type !== "subject-graph" &&
-          props.currentView.type !== "subjects"
+          props.currentView.type !== "subjects" &&
+          props.currentView.type !== "external-memories"
         }
       >
         <div class="p-3 border-b border-border flex-shrink-0">
@@ -371,6 +374,9 @@ export default function MemoriesDashboardContent(
                   }
                   onViewSubjects={() =>
                     props.setCurrentView({ type: "subjects" })
+                  }
+                  onViewExternalMemories={() =>
+                    props.setCurrentView({ type: "external-memories" })
                   }
                 />
               </Show>
@@ -639,6 +645,13 @@ export default function MemoriesDashboardContent(
                 />
               </div>
             </div>
+          </Match>
+
+          {/* External memories browse view */}
+          <Match when={props.currentView.type === "external-memories"}>
+            <ExternalMemoriesView
+              onBack={() => props.setCurrentView({ type: "home" })}
+            />
           </Match>
         </Switch>
       </div>
