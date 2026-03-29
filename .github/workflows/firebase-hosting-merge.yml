@@ -9,13 +9,15 @@ on:
       - main
 jobs:
   build_and_deploy:
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: [self-hosted, linux]
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
 
       - uses: actions/checkout@v4
+        with:
+          clean: true
 
       - run: bun install
       - run: bun run build
