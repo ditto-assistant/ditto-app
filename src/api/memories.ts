@@ -122,6 +122,53 @@ const ExternalMemorySchema = z.object({
 
 export type ExternalMemory = z.infer<typeof ExternalMemorySchema>
 
+// Schema for paginated external memories list
+const ExternalMemoryListResultSchema = z.object({
+  id: z.string(),
+  content: z.string(),
+  source: z.string(),
+  sourceContext: z.string().optional(),
+  description: z.string().optional(),
+  timestamp: z.string(),
+  subjectsGenerated: z.boolean().default(false),
+  kgLinked: z.boolean().default(false),
+})
+
+export type ExternalMemoryListResult = z.infer<
+  typeof ExternalMemoryListResultSchema
+>
+
+const ExternalMemoriesListResponseSchema = z.object({
+  externalMemories: z.array(ExternalMemoryListResultSchema),
+  limit: z.number(),
+  offset: z.number(),
+  hasMore: z.boolean(),
+})
+
+export type ExternalMemoriesListResponse = z.infer<
+  typeof ExternalMemoriesListResponseSchema
+>
+
+export async function getExternalMemories(
+  options: { limit?: number; offset?: number } = {}
+) {
+  const params = new URLSearchParams()
+  if (options.limit && options.limit !== 20)
+    params.set("limit", String(options.limit))
+  if (options.offset && options.offset > 0)
+    params.set("offset", String(options.offset))
+  const queryString = params.toString()
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/memories/external${queryString ? `?${queryString}` : ""}`
+  return await fetchDittoAPIOrThrow(url, ExternalMemoriesListResponseSchema)
+}
+
+export async function deleteExternalMemory(id: string) {
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/memories/external/${id}`
+  return await fetchDittoAPIOrThrow(url, z.void(), { method: "DELETE" })
+}
+
 // Full response schema with memories and details
 const SearchWithDetailsResponseSchema = z.object({
   memories: z.array(MemorySchema),

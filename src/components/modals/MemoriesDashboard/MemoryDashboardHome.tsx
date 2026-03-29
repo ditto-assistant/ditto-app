@@ -1,6 +1,7 @@
 import {
   Brain,
   ChevronDown,
+  ExternalLink,
   Hash,
   List,
   MessageSquare,
@@ -30,6 +31,8 @@ interface MemoryDashboardHomeProps {
   onViewGraph?: () => void
   /** Opens the subjects browser/management view */
   onViewSubjects?: () => void
+  /** Opens the external memories browse view */
+  onViewExternalMemories?: () => void
 }
 
 /**
@@ -82,6 +85,23 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               >
                 <List class="h-3 w-3" />
                 Subjects
+              </Button>
+            </Show>
+            <Show
+              when={
+                props.onViewExternalMemories &&
+                props.externalMemories.length > 0
+              }
+            >
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => props.onViewExternalMemories?.()}
+                class="h-6 px-2 text-[10px] gap-1 text-cyan-500 hover:text-cyan-400"
+                aria-label="Browse external memories"
+              >
+                <ExternalLink class="h-3 w-3" />
+                External ({props.externalMemories.length})
               </Button>
             </Show>
             <Show when={props.onViewGraph}>

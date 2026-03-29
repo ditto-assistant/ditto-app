@@ -82,6 +82,8 @@ export default function MemoriesDashboardOverlay() {
         return `${(view as { type: "subject-graph"; subject: Subject }).subject.subjectText} — Graph`
       case "subjects":
         return "Top Subjects"
+      case "external-memories":
+        return "External Memories"
       default:
         return "Memories"
     }
