@@ -190,11 +190,14 @@ export type TopMemorySubjectsResponse = z.infer<
 >
 
 export async function getTopMemorySubjects(
-  options: { limit?: number; stripImages?: boolean } = {}
+  options: { limit?: number; memoryLimit?: number; stripImages?: boolean } = {}
 ) {
   const params = new URLSearchParams()
   if (options.limit && options.limit !== 7) {
     params.set("limit", String(options.limit))
+  }
+  if (options.memoryLimit !== undefined && options.memoryLimit !== 20) {
+    params.set("memoryLimit", String(options.memoryLimit))
   }
   if (options.stripImages) {
     params.set("stripImages", "true")
