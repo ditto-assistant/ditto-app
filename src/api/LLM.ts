@@ -1,9 +1,10 @@
 import { z } from "zod"
 import { getToken } from "@/api/auth"
 import { routes } from "@/firebaseConfig"
-import { getDeviceID } from "@/lib/deviceId"
+import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
 import { PromptContentType } from "@/types/content"
@@ -84,7 +85,6 @@ export async function prompt(opts: {
   memoryStats?: string
   sessionId?: string | null
 }): Promise<string> {
-  const deviceID = getDeviceID()
   const timezoneOffset = getUserTimezoneOffset()
 
   // Use array for efficient string building instead of concatenation
@@ -101,7 +101,6 @@ export async function prompt(opts: {
       input: opts.input,
       personalitySummary: opts.personalitySummary ?? "",
       timezoneOffset,
-      deviceID,
       memoryStats: opts.memoryStats ?? "",
     }
     if (opts.sessionId) {
@@ -113,6 +112,10 @@ export async function prompt(opts: {
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${tok.ok.token}`,
+        "X-Device-ID": getDeviceID(),
+        "X-App-Version": APP_VERSION,
+        "X-Platform": getPlatformString(),
+        "X-Email": tok.ok.email ?? "",
       },
       openWhenHidden: true,
       body: JSON.stringify(body),
