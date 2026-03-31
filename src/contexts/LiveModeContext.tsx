@@ -91,6 +91,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "session_ended":
+        toast.info("Ditto ended the call")
         cleanupSession()
         break
 
