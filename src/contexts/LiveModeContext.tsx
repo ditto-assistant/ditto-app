@@ -73,6 +73,30 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   )
 
   let ws: WebSocket | null = null
+  // Track last audio received time to detect silence after tool responses
+  let lastAudioTime = 0
+  let silenceCheckTimer: ReturnType<typeof setTimeout> | null = null
+
+  const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
+
+  function resetSilenceTimer() {
+    if (silenceCheckTimer) clearTimeout(silenceCheckTimer)
+    silenceCheckTimer = null
+  }
+
+  function startSilenceTimer() {
+    resetSilenceTimer()
+    silenceCheckTimer = setTimeout(() => {
+      const currentState = state()
+      // If we're still "listening" after a tool result and no audio came, model is likely stuck
+      if (currentState === "listening" && isActive()) {
+        const elapsed = Date.now() - lastAudioTime
+        if (elapsed >= SILENCE_TIMEOUT_MS) {
+          toast.info("Ditto seems unresponsive — try speaking again")
+        }
+      }
+    }, SILENCE_TIMEOUT_MS)
+  }
 
   function handleMessage(event: MessageEvent) {
     let data: Record<string, unknown>
@@ -92,11 +116,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "session_ended":
         toast.info("Ditto ended the call")
+        resetSilenceTimer()
         cleanupSession()
         break
 
       case "audio":
-        setState("speaking")
+        if (state() !== "speaking") setState("speaking")
+        lastAudioTime = Date.now()
+        resetSilenceTimer()
         if (typeof data.data === "string") {
           audio.playPCM(data.data)
         }
@@ -110,8 +137,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             ...prev,
             { role, text, timestamp: Date.now() },
           ])
-          // If assistant transcript arrives, we may be back to listening
-          if (role === "assistant") {
+          // turnComplete on assistant transcript means model is done speaking
+          if (role === "assistant" && state() === "speaking") {
             setState("listening")
           }
         }
@@ -129,11 +156,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "tool_result":
         setActiveToolCall(null)
-        setState("listening")
+        // Don't set "listening" yet — Gemini may still produce audio after the
+        // tool response. Stay in "tool_calling" briefly; the next audio or
+        // transcript message will transition the state.
+        startSilenceTimer()
         break
 
       case "interrupt":
         audio.flushPlayback()
+        resetSilenceTimer()
         setState("listening")
         break
 
@@ -238,6 +269,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function cleanupSession() {
+    resetSilenceTimer()
     audio.stopCapture()
     audio.flushPlayback()
 
