@@ -76,8 +76,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Track last audio received time to detect silence after tool responses
   let lastAudioTime = 0
   let silenceCheckTimer: ReturnType<typeof setTimeout> | null = null
+  // Timer to transition from "speaking" back to "listening" when audio stops
+  let speakingEndTimer: ReturnType<typeof setTimeout> | null = null
 
   const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
+  const SPEAKING_GAP_MS = 300 // 300ms gap in audio chunks = done speaking
 
   function resetSilenceTimer() {
     if (silenceCheckTimer) clearTimeout(silenceCheckTimer)
@@ -124,6 +127,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         if (state() !== "speaking") setState("speaking")
         lastAudioTime = Date.now()
         resetSilenceTimer()
+        // Reset the speaking-end timer — when audio stops arriving for
+        // SPEAKING_GAP_MS, transition back to "listening".
+        if (speakingEndTimer) clearTimeout(speakingEndTimer)
+        speakingEndTimer = setTimeout(() => {
+          if (state() === "speaking") setState("listening")
+        }, SPEAKING_GAP_MS)
         if (typeof data.data === "string") {
           audio.playPCM(data.data)
         }
@@ -270,6 +279,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function cleanupSession() {
     resetSilenceTimer()
+    if (speakingEndTimer) clearTimeout(speakingEndTimer)
+    speakingEndTimer = null
     audio.stopCapture()
     audio.flushPlayback()
 
