@@ -203,6 +203,7 @@ export default defineConfig({
   build: {
     outDir: "build",
     sourcemap: false,
+    cssMinify: "esbuild",
     rolldownOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
