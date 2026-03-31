@@ -75,13 +75,13 @@
     "@tailwindcss/typography": "^0.5.19",
     "@tailwindcss/vite": "4.2.2",
     "@testing-library/jest-dom": "^6.9.1",
-    "@types/bun": "^1.3.9",
+    "@types/bun": "1.3.11",
     "@types/node": "^25.3.0",
     "@typescript/native-preview": "^7.0.0-dev.20260221.1",
     "fake-indexeddb": "^6.2.5",
     "husky": "^9.1.7",
     "jsdom": "^28.1.0",
-    "knip": "^5.87.0",
+    "knip": "6.1.1",
     "oxfmt": "^0.34.0",
     "oxlint": "^1.49.0",
     "playwright": "^1.58.2",
@@ -95,6 +95,15 @@
   },
   "peerDependencies": {
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "@babel/helper-module-imports": "7.27.1",
+    "@exodus/bytes": "1.12.0",
+    "@types/node": "25.3.1",
+    "fsevents": "2.3.3",
+    "minipass": "7.1.3",
+    "path-scurry": "2.0.2",
+    "sax": "1.5.0"
   },
   "browserslist": {
     "production": [
