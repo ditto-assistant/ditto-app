@@ -19,6 +19,7 @@ type LiveModeState =
   | "listening"
   | "speaking"
   | "tool_calling"
+  | "muted"
 
 interface Transcript {
   role: "user" | "assistant"
@@ -134,7 +135,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         // SPEAKING_GAP_MS, transition back to "listening".
         if (speakingEndTimer) clearTimeout(speakingEndTimer)
         speakingEndTimer = setTimeout(() => {
-          if (state() === "speaking") setState("listening")
+          if (state() === "speaking") {
+            setState(audio.isMuted() ? "muted" : "listening")
+          }
         }, SPEAKING_GAP_MS)
         if (typeof data.data === "string") {
           audio.playPCM(data.data)
@@ -151,7 +154,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           ])
           // turnComplete on assistant transcript means model is done speaking
           if (role === "assistant" && state() === "speaking") {
-            setState("listening")
+            setState(audio.isMuted() ? "muted" : "listening")
           }
         }
         break
@@ -369,10 +372,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     isMuted: audio.isMuted,
     toggleMute: () => {
       audio.toggleMute()
-      // When muting, transition to "speaking" so the UI shows Ditto can respond.
-      // When unmuting, transition to "listening" so the UI shows we're capturing.
       if (isActive()) {
-        setState(audio.isMuted() ? "speaking" : "listening")
+        setState(audio.isMuted() ? "muted" : "listening")
       }
     },
   }
