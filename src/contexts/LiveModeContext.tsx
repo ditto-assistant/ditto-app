@@ -7,6 +7,7 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { track } from "@/lib/analytics"
 import { BASE_URL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
@@ -73,6 +74,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   )
 
   let ws: WebSocket | null = null
+  let wakeLock: WakeLockSentinel | null = null
+
   // Track last audio received time to detect silence after tool responses
   let lastAudioTime = 0
   let silenceCheckTimer: ReturnType<typeof setTimeout> | null = null
@@ -217,6 +220,18 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setTranscripts([])
     setActiveToolCall(null)
 
+    // Keep screen awake during live mode
+    try {
+      if ("wakeLock" in navigator) {
+        wakeLock = await navigator.wakeLock.request("screen")
+        wakeLock.addEventListener("release", () => {
+          wakeLock = null
+        })
+      }
+    } catch {
+      // Wake lock not supported or denied — non-fatal
+    }
+
     try {
       // Start audio capture first to request mic permissions
       await audio.startCapture((base64) => {
@@ -244,6 +259,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           })
         )
         setState("listening")
+        track("Live Mode Started", {
+          wakeLock: wakeLock != null,
+        })
       }
 
       ws.onmessage = handleMessage
@@ -262,6 +280,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           cleanupSession()
         }
       }
+
+      // Re-acquire wake lock when screen turns back on (browser releases it on screen lock)
+      document.addEventListener("visibilitychange", handleVisibilityChange)
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to start live mode"
@@ -277,12 +298,35 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     cleanupSession()
   }
 
+  async function handleVisibilityChange() {
+    if (document.visibilityState === "visible" && isActive()) {
+      // Screen came back on — re-acquire wake lock
+      try {
+        if ("wakeLock" in navigator && !wakeLock) {
+          wakeLock = await navigator.wakeLock.request("screen")
+          wakeLock.addEventListener("release", () => {
+            wakeLock = null
+          })
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+  }
+
   function cleanupSession() {
     resetSilenceTimer()
     if (speakingEndTimer) clearTimeout(speakingEndTimer)
     speakingEndTimer = null
     audio.stopCapture()
     audio.flushPlayback()
+    document.removeEventListener("visibilitychange", handleVisibilityChange)
+
+    // Release wake lock
+    if (wakeLock) {
+      wakeLock.release().catch(() => {})
+      wakeLock = null
+    }
 
     if (ws) {
       ws.onopen = null
