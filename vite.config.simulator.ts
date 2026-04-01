@@ -70,6 +70,7 @@ export default defineConfig({
       fileName: "ditto-simulator",
       formats: ["es"],
     },
+    cssMinify: "esbuild",
     outDir: process.env.SIMULATOR_OUT_DIR
       ? resolve(process.env.SIMULATOR_OUT_DIR)
       : resolve(
