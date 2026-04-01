@@ -367,7 +367,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     stopLiveMode,
     sendText,
     isMuted: audio.isMuted,
-    toggleMute: audio.toggleMute,
+    toggleMute: () => {
+      audio.toggleMute()
+      // When muting, transition to "speaking" so the UI shows Ditto can respond.
+      // When unmuting, transition to "listening" so the UI shows we're capturing.
+      if (isActive()) {
+        setState(audio.isMuted() ? "speaking" : "listening")
+      }
+    },
   }
 
   return (
