@@ -149,7 +149,7 @@ const SubjectMemoryPairItemSchema = z.object({
   input: z.array(SubjectMemoryContentSchema),
   output: z.array(SubjectMemoryContentSchema),
   timestamp: z.iso.datetime({ offset: true }),
-  subjects: z.array(SubjectMemorySubjectSchema),
+  subjects: z.array(SubjectMemorySubjectSchema).nullable(),
 })
 
 function parseToolArgs(args: string): {
@@ -209,7 +209,7 @@ export interface SubjectMemoryPairDetails {
   sourceContext: string | null
   timestamp: string
   timestampFormatted: string
-  subjects: SubjectMemorySubject[]
+  subjects: SubjectMemorySubject[] | null
 }
 
 export interface SubjectMemoryItem {

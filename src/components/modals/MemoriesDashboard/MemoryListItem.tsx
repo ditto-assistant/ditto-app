@@ -10,7 +10,7 @@ interface MemoryListItemSubject {
 
 interface MemoryListItemDetails {
   timestampFormatted?: string
-  subjects?: MemoryListItemSubject[]
+  subjects?: MemoryListItemSubject[] | null
 }
 
 interface MemoryListItemProps {
