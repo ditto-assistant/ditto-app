@@ -51,15 +51,19 @@ interface SubjectProfileViewProps {
 /**
  * Profile view for a subject showing its details and linked memories.
  */
-const INITIAL_DISPLAY_COUNT = 10
-const LOAD_MORE_COUNT = 10
-
 const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
   const { user } = useAuth()
   const subjectMemories: SubjectMemoriesResult = useSubjectMemories()
-  const [displayCount, setDisplayCount] = createSignal(INITIAL_DISPLAY_COUNT)
 
   const [sortMode, setSortMode] = createSignal<SortMode>("recency")
+
+  const totalMemoryCount = createMemo(() =>
+    Math.max(props.subject.pairCount ?? 0, subjectMemories.memories.length)
+  )
+
+  const remainingMemoryCount = createMemo(() =>
+    Math.max(totalMemoryCount() - subjectMemories.memories.length, 0)
+  )
 
   const sortedMemories = createMemo(() => {
     const sorted = [...subjectMemories.memories]
@@ -91,11 +95,9 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
   // Fetch memories and full subject details when subject changes
   createEffect(
     on(
-      () => props.subject.subjectText,
-      (subjectText) => {
-        subjectMemories.fetch(subjectText, props.subject.id)
-        // Reset local state for new subject
-        setDisplayCount(INITIAL_DISPLAY_COUNT)
+      () => `${props.subject.id ?? ""}:${props.subject.subjectText}`,
+      () => {
+        subjectMemories.fetch(props.subject.subjectText, props.subject.id)
         setCurrentName(props.subject.subjectText)
         setCurrentDescription(props.subject.description ?? "")
         const hasDescription = !!props.subject.description?.trim()
@@ -108,12 +110,14 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
           })
         } else if (!props.subject.id && !hasDescription) {
           // No id available (e.g. clicked from memory card tag) — search by text
-          searchSubjects({ query: subjectText, topK: 1 }).then((result) => {
-            if (result.ok && result.ok.results.length > 0) {
-              const found = result.ok.results[0]
-              setCurrentDescription(found.description ?? "")
+          searchSubjects({ query: props.subject.subjectText, topK: 1 }).then(
+            (result) => {
+              if (result.ok && result.ok.results.length > 0) {
+                const found = result.ok.results[0]
+                setCurrentDescription(found.description ?? "")
+              }
             }
-          })
+          )
         }
       }
     )
@@ -369,14 +373,8 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
         <div class="flex items-center justify-between text-sm text-muted-foreground">
           <span class="inline-flex items-center gap-1.5">
             <Hash class="h-3.5 w-3.5" />
-            {subjectMemories.memories.length > 0
-              ? subjectMemories.memories.length
-              : (props.subject.pairCount ?? 0)}{" "}
-            {(subjectMemories.memories.length > 0
-              ? subjectMemories.memories.length
-              : (props.subject.pairCount ?? 0)) === 1
-              ? "memory"
-              : "memories"}
+            {totalMemoryCount()}{" "}
+            {totalMemoryCount() === 1 ? "memory" : "memories"}
           </span>
           <Button
             variant="ghost"
@@ -439,7 +437,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
           }
         >
           <div class="p-4 space-y-2">
-            <For each={sortedMemories().slice(0, displayCount())}>
+            <For each={sortedMemories()}>
               {(memory) => (
                 <MemoryListItem
                   memory={memory}
@@ -453,15 +451,31 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
             <For each={subjectMemories.externalMemories}>
               {(em) => <ExternalMemoryListItem externalMemory={em} />}
             </For>
-            <Show when={sortedMemories().length > displayCount()}>
+            <Show when={subjectMemories.hasMore}>
               <Button
                 variant="outline"
                 size="sm"
                 class="w-full"
-                onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
+                disabled={subjectMemories.isLoadingMore}
+                onClick={() => void subjectMemories.fetchNextPage()}
               >
-                <ChevronDown class="h-3.5 w-3.5 mr-1.5" />
-                Show more ({sortedMemories().length - displayCount()} remaining)
+                <Show
+                  when={subjectMemories.isLoadingMore}
+                  fallback={
+                    <>
+                      <ChevronDown class="h-3.5 w-3.5 mr-1.5" />
+                      Show more
+                      <Show when={remainingMemoryCount() > 0}>
+                        {` (${remainingMemoryCount()} remaining)`}
+                      </Show>
+                    </>
+                  }
+                >
+                  <>
+                    <Loader2 class="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                    Loading more...
+                  </>
+                </Show>
               </Button>
             </Show>
           </div>

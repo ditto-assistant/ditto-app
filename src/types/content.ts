@@ -4,6 +4,15 @@
  */
 
 /**
+ * Supported image MIME types for stored content.
+ */
+export type ImageMimeType =
+  | "image/png"
+  | "image/jpeg"
+  | "image/webp"
+  | "image/gif"
+
+/**
  * Supported audio MIME types for file uploads and processing.
  * These are accepted by the backend for audio transcription and storage.
  */
@@ -23,6 +32,14 @@ export type AudioMimeType =
   | "audio/x-m4a"
   | "audio/x-wav"
 
+export type UnderlyingContentType =
+  | "unknown"
+  | "image"
+  | "file"
+  | "audio"
+  | "tool_call"
+  | "text"
+
 /**
  * Content types for the prompt API (LLM.ts).
  * Used when sending content to the backend for processing.
@@ -30,6 +47,7 @@ export type AudioMimeType =
 export type PromptContentType =
   | "text"
   | "image"
+  | ImageMimeType
   | "application/pdf"
   | AudioMimeType
 

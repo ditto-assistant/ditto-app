@@ -1,104 +1,232 @@
 import { createStore } from "solid-js/store"
 import {
-  ComprehensivePairDetails,
-  getComprehensivePairDetails,
-  getPairIdsBySubjectId,
-} from "@/api/kg"
+  getSubjectMemoriesPage,
+  SubjectMemoriesPage,
+  SubjectMemoryPairDetails,
+} from "@/api/v5/subjectMemories"
 import {
   ExternalMemory,
   Memory,
   searchMemoriesWithDetails,
 } from "@/api/memories"
-import { memoryFromPairDetails } from "@/lib/memory-utils"
+import type { ComprehensivePairDetails } from "@/api/kg"
 import { useAuth } from "./useAuth"
 
+const SUBJECT_MEMORIES_PAGE_SIZE = 10
+
 interface SubjectMemoriesState {
-  isLoading: boolean
-  memories: Memory[]
-  externalMemories: ExternalMemory[]
-  pairDetails: Record<string, ComprehensivePairDetails>
+  currentSubjectId?: string
+  currentSubjectText?: string
   error: string | null
+  externalMemories: ExternalMemory[]
+  hasMore: boolean
+  isLoading: boolean
+  isLoadingMore: boolean
+  memories: Memory[]
+  nextPage: number
+  pageSize: number
+  pairDetails: Record<string, SubjectMemoryPairDetails>
 }
 
 export interface SubjectMemoriesResult {
   memories: Memory[]
   externalMemories: ExternalMemory[]
-  pairDetails: Record<string, ComprehensivePairDetails>
+  pairDetails: Record<string, SubjectMemoryPairDetails>
   isLoading: boolean
+  isLoadingMore: boolean
+  hasMore: boolean
   error: string | null
   fetch: (subjectText: string, subjectId?: string) => Promise<void>
+  fetchNextPage: () => Promise<void>
+}
+
+function appendPage(
+  page: SubjectMemoriesPage,
+  state: SubjectMemoriesState
+): Pick<
+  SubjectMemoriesState,
+  "memories" | "pairDetails" | "hasMore" | "nextPage" | "pageSize"
+> {
+  const pageDetails = Object.fromEntries(
+    page.items.map((item) => [item.memory.id, item.details])
+  )
+
+  return {
+    memories: [...state.memories, ...page.items.map((item) => item.memory)],
+    pairDetails: {
+      ...state.pairDetails,
+      ...pageDetails,
+    },
+    hasMore: page.items.length >= page.pageSize,
+    nextPage: page.nextPage,
+    pageSize: page.pageSize,
+  }
+}
+
+function toSubjectMemoryPairDetails(
+  detail: ComprehensivePairDetails
+): SubjectMemoryPairDetails {
+  return {
+    id: detail.id,
+    title: detail.title,
+    description: detail.description,
+    source: null,
+    sourceContext: null,
+    timestamp: detail.timestamp ?? "",
+    timestampFormatted: detail.timestampFormatted,
+    subjects: detail.subjects.map((subject) => ({
+      id: subject.id,
+      subjectText: subject.subjectText,
+      description: subject.description ?? null,
+    })),
+  }
 }
 
 /**
  * Hook to fetch memories linked to a specific subject.
- * When subjectId is available, uses pair-based approach for complete results:
- * 1. Get all pair IDs for the subject
- * 2. Get comprehensive pair details (includes real input/output, timestamp, subjects)
- * 3. Build Memory objects from the real stored conversation content
  *
- * Falls back to semantic search when no subjectId.
+ * When a subject ID is available, uses the v5 paginated subject memories endpoint.
+ * Falls back to semantic search when no subject ID is available.
  */
 export function useSubjectMemories(): SubjectMemoriesResult {
   const { user } = useAuth()
 
   const [state, setState] = createStore<SubjectMemoriesState>({
-    isLoading: false,
-    memories: [],
-    externalMemories: [],
-    pairDetails: {},
+    currentSubjectId: undefined,
+    currentSubjectText: undefined,
     error: null,
+    externalMemories: [],
+    hasMore: false,
+    isLoading: false,
+    isLoadingMore: false,
+    memories: [],
+    nextPage: 2,
+    pageSize: SUBJECT_MEMORIES_PAGE_SIZE,
+    pairDetails: {},
   })
 
   const fetch = async (subjectText: string, subjectId?: string) => {
     if (!user()?.uid || !subjectText.trim()) return
 
-    setState({ isLoading: true, error: null })
+    setState({
+      currentSubjectId: subjectId,
+      currentSubjectText: subjectText,
+      error: null,
+      externalMemories: [],
+      hasMore: false,
+      isLoading: true,
+      isLoadingMore: false,
+      memories: [],
+      nextPage: 2,
+      pageSize: SUBJECT_MEMORIES_PAGE_SIZE,
+      pairDetails: {},
+    })
 
     try {
-      // If we have a subject ID, use pair-based approach for complete results
       if (subjectId) {
-        const pairResult = await getPairIdsBySubjectId(subjectId)
-        if (pairResult.ok && pairResult.ok.pairIds.length > 0) {
-          const pairIds = pairResult.ok.pairIds
-          const detailsResult = await getComprehensivePairDetails({
-            pairIDs: pairIds,
-          })
-          const details: Record<string, ComprehensivePairDetails> =
-            detailsResult.ok || {}
-          const memories = pairIds
-            .map((pairId): Memory | null => {
-              const detail = details[pairId]
-              if (!detail) return null
-              return memoryFromPairDetails(pairId, detail)
-            })
-            .filter((memory): memory is Memory => memory !== null)
+        const result = await getSubjectMemoriesPage({
+          page: 1,
+          pageSize: SUBJECT_MEMORIES_PAGE_SIZE,
+          subjectId,
+        })
 
-          setState({
-            isLoading: false,
-            memories,
-            externalMemories: [],
-            pairDetails: details,
-            error: null,
-          })
-          return
+        if (result.err) {
+          throw new Error(result.err)
         }
+
+        const page = result.ok
+        if (!page) {
+          throw new Error("Failed to load subject memories")
+        }
+
+        setState({
+          ...appendPage(page, {
+            ...state,
+            memories: [],
+            pairDetails: {},
+          }),
+          currentSubjectId: subjectId,
+          currentSubjectText: subjectText,
+          error: null,
+          externalMemories: [],
+          isLoading: false,
+          isLoadingMore: false,
+        })
+        return
       }
 
-      // Fallback: semantic search by subject text
       const result = await searchMemoriesWithDetails([subjectText.trim()])
+      const pairDetails = Object.fromEntries(
+        Object.entries(result.details).map(([pairId, detail]) => [
+          pairId,
+          toSubjectMemoryPairDetails(detail),
+        ])
+      )
+
       setState({
-        isLoading: false,
-        memories: result.memories,
-        externalMemories: result.externalMemories ?? [],
-        pairDetails: result.details,
+        currentSubjectId: undefined,
+        currentSubjectText: subjectText,
         error: null,
+        externalMemories: result.externalMemories ?? [],
+        hasMore: false,
+        isLoading: false,
+        isLoadingMore: false,
+        memories: result.memories,
+        nextPage: 2,
+        pageSize: SUBJECT_MEMORIES_PAGE_SIZE,
+        pairDetails,
       })
     } catch (error) {
       console.error("Error fetching subject memories:", error)
       setState({
         isLoading: false,
+        isLoadingMore: false,
         error:
           error instanceof Error ? error.message : "Failed to load memories",
+      })
+    }
+  }
+
+  const fetchNextPage = async () => {
+    if (
+      !state.currentSubjectId ||
+      !user()?.uid ||
+      !state.hasMore ||
+      state.isLoading ||
+      state.isLoadingMore
+    ) {
+      return
+    }
+
+    setState({ error: null, isLoadingMore: true })
+
+    try {
+      const result = await getSubjectMemoriesPage({
+        page: state.nextPage,
+        pageSize: state.pageSize,
+        subjectId: state.currentSubjectId,
+      })
+
+      if (result.err) {
+        throw new Error(result.err)
+      }
+
+      const page = result.ok
+      if (!page) {
+        throw new Error("Failed to load subject memories")
+      }
+
+      setState({
+        ...appendPage(page, state),
+        error: null,
+        isLoadingMore: false,
+      })
+    } catch (error) {
+      console.error("Error fetching more subject memories:", error)
+      setState({
+        error:
+          error instanceof Error ? error.message : "Failed to load memories",
+        isLoadingMore: false,
       })
     }
   }
@@ -116,9 +244,16 @@ export function useSubjectMemories(): SubjectMemoriesResult {
     get isLoading() {
       return state.isLoading
     },
+    get isLoadingMore() {
+      return state.isLoadingMore
+    },
+    get hasMore() {
+      return state.hasMore
+    },
     get error() {
       return state.error
     },
     fetch,
+    fetchNextPage,
   }
 }

@@ -3,7 +3,7 @@
  * Single source of truth for memory-related types used across API and components.
  */
 
-import { StoredContentType } from "@/types/content"
+import { StoredContentType, UnderlyingContentType } from "@/types/content"
 
 // ============================================================================
 // Content Types (shared across memories API)
@@ -26,6 +26,7 @@ export interface ToolCallResponse {
 export interface ContentV2 {
   type: ContentTypeV2
   content: string
+  underlyingContentType?: UnderlyingContentType
   // optional fields present in some tool/file responses
   toolCall?: ToolCallData
   toolCallResponse?: ToolCallResponse
