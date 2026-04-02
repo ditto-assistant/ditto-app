@@ -128,13 +128,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     Record<string, boolean>
   >({})
 
-  const isImagePart = (part: ContentV2) =>
-    part.underlyingContentType === "image" || part.type === "image"
-
   // Separate image parts from other parts for carousel rendering
-  const imageParts = createMemo(() => props.parts.filter(isImagePart))
+  const imageParts = createMemo(() =>
+    props.parts.filter((p) => p.type === "image")
+  )
   const nonImageParts = createMemo(() =>
-    props.parts.filter((p) => !isImagePart(p))
+    props.parts.filter((p) => p.type !== "image")
   )
 
   // Map tool call IDs to their tool names (for looking up names in tool_result rendering)

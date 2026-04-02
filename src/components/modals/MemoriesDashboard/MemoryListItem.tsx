@@ -1,21 +1,13 @@
 import { Clock, MessageCircle, Network, User } from "lucide-solid"
 import { Component, For, Show } from "solid-js"
+import { ComprehensivePairDetails } from "@/api/kg"
 import { Memory } from "@/api/memories"
 import { getMemoryText } from "@/lib/memory-utils"
 import SubjectChip from "./SubjectChip"
 
-interface MemoryListItemSubject {
-  subjectText: string
-}
-
-interface MemoryListItemDetails {
-  timestampFormatted?: string
-  subjects?: MemoryListItemSubject[] | null
-}
-
 interface MemoryListItemProps {
   memory: Memory
-  details?: MemoryListItemDetails
+  details?: ComprehensivePairDetails
   onClick: (memory: Memory) => void
   onSubjectClick?: (subjectText: string) => void
   onGraphClick?: (memory: Memory) => void

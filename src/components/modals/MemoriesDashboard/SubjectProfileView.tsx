@@ -8,6 +8,7 @@ import {
   Loader2,
   Network,
   Pen,
+  Target,
   X,
 } from "lucide-solid"
 import {
@@ -20,9 +21,12 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import type { Memory } from "@/api/memories"
 import { getSubjectById, patchSubject, searchSubjects } from "@/api/kg"
 import { Button } from "@/components/ui/button"
+
+type SortMode = "recency" | "relevance"
+
+import { Memory } from "@/api/memories"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
@@ -31,11 +35,9 @@ import {
   useSubjectMemories,
 } from "@/hooks/useSubjectMemories"
 import { getPlatformInfo } from "@/lib/platform"
-import type { Subject } from "@/types/common"
+import { Subject } from "@/types/common"
 import ExternalMemoryListItem from "./ExternalMemoryListItem"
 import MemoryListItem from "./MemoryListItem"
-
-type SortDirection = "desc" | "asc"
 
 interface SubjectProfileViewProps {
   subject: Subject
@@ -49,27 +51,26 @@ interface SubjectProfileViewProps {
 /**
  * Profile view for a subject showing its details and linked memories.
  */
+const INITIAL_DISPLAY_COUNT = 10
+const LOAD_MORE_COUNT = 10
+
 const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
   const { user } = useAuth()
   const subjectMemories: SubjectMemoriesResult = useSubjectMemories()
+  const [displayCount, setDisplayCount] = createSignal(INITIAL_DISPLAY_COUNT)
 
-  const [sortDirection, setSortDirection] = createSignal<SortDirection>("desc")
-
-  const totalMemoryCount = createMemo(() =>
-    Math.max(props.subject.pairCount ?? 0, subjectMemories.memories.length)
-  )
-
-  const remainingMemoryCount = createMemo(() =>
-    Math.max(totalMemoryCount() - subjectMemories.memories.length, 0)
-  )
+  const [sortMode, setSortMode] = createSignal<SortMode>("recency")
 
   const sortedMemories = createMemo(() => {
     const sorted = [...subjectMemories.memories]
-    sorted.sort((a, b) => {
-      const diff =
-        new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-      return sortDirection() === "asc" ? diff : -diff
-    })
+    if (sortMode() === "recency") {
+      sorted.sort(
+        (a, b) =>
+          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      )
+    } else {
+      sorted.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    }
     return sorted
   })
 
@@ -87,25 +88,14 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
     props.subject.description ?? ""
   )
 
-  // Fetch memories when subject or sort order changes.
+  // Fetch memories and full subject details when subject changes
   createEffect(
     on(
-      () =>
-        `${props.subject.id ?? ""}:${props.subject.subjectText}:${sortDirection()}`,
-      () => {
-        subjectMemories.fetch(props.subject.subjectText, props.subject.id, {
-          orderBy: "timestamp",
-          direction: sortDirection(),
-        })
-      }
-    )
-  )
-
-  // Fetch subject details when the selected subject changes.
-  createEffect(
-    on(
-      () => `${props.subject.id ?? ""}:${props.subject.subjectText}`,
-      () => {
+      () => props.subject.subjectText,
+      (subjectText) => {
+        subjectMemories.fetch(subjectText, props.subject.id)
+        // Reset local state for new subject
+        setDisplayCount(INITIAL_DISPLAY_COUNT)
         setCurrentName(props.subject.subjectText)
         setCurrentDescription(props.subject.description ?? "")
         const hasDescription = !!props.subject.description?.trim()
@@ -118,14 +108,12 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
           })
         } else if (!props.subject.id && !hasDescription) {
           // No id available (e.g. clicked from memory card tag) — search by text
-          searchSubjects({ query: props.subject.subjectText, topK: 1 }).then(
-            (result) => {
-              if (result.ok && result.ok.results.length > 0) {
-                const found = result.ok.results[0]
-                setCurrentDescription(found.description ?? "")
-              }
+          searchSubjects({ query: subjectText, topK: 1 }).then((result) => {
+            if (result.ok && result.ok.results.length > 0) {
+              const found = result.ok.results[0]
+              setCurrentDescription(found.description ?? "")
             }
-          )
+          })
         }
       }
     )
@@ -381,22 +369,31 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
         <div class="flex items-center justify-between text-sm text-muted-foreground">
           <span class="inline-flex items-center gap-1.5">
             <Hash class="h-3.5 w-3.5" />
-            {totalMemoryCount()}{" "}
-            {totalMemoryCount() === 1 ? "memory" : "memories"}
+            {subjectMemories.memories.length > 0
+              ? subjectMemories.memories.length
+              : (props.subject.pairCount ?? 0)}{" "}
+            {(subjectMemories.memories.length > 0
+              ? subjectMemories.memories.length
+              : (props.subject.pairCount ?? 0)) === 1
+              ? "memory"
+              : "memories"}
           </span>
           <Button
             variant="ghost"
             size="sm"
             onClick={() =>
-              setSortDirection((direction) =>
-                direction === "desc" ? "asc" : "desc"
-              )
+              setSortMode((m) => (m === "recency" ? "relevance" : "recency"))
             }
             class="h-6 px-2 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
-            aria-label={`Sort ${sortDirection() === "desc" ? "oldest first" : "newest first"}`}
+            aria-label={`Sort by ${sortMode() === "recency" ? "relevance" : "recency"}`}
           >
-            <Clock class="h-3 w-3" />
-            {sortDirection() === "desc" ? "Newest first" : "Oldest first"}
+            <Show
+              when={sortMode() === "recency"}
+              fallback={<Clock class="h-3 w-3" />}
+            >
+              <Target class="h-3 w-3" />
+            </Show>
+            {sortMode() === "recency" ? "Relevance" : "Recent"}
           </Button>
         </div>
       </div>
@@ -442,7 +439,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
           }
         >
           <div class="p-4 space-y-2">
-            <For each={sortedMemories()}>
+            <For each={sortedMemories().slice(0, displayCount())}>
               {(memory) => (
                 <MemoryListItem
                   memory={memory}
@@ -456,31 +453,15 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
             <For each={subjectMemories.externalMemories}>
               {(em) => <ExternalMemoryListItem externalMemory={em} />}
             </For>
-            <Show when={subjectMemories.hasMore}>
+            <Show when={sortedMemories().length > displayCount()}>
               <Button
                 variant="outline"
                 size="sm"
                 class="w-full"
-                disabled={subjectMemories.isLoadingMore}
-                onClick={() => void subjectMemories.fetchNextPage()}
+                onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
               >
-                <Show
-                  when={subjectMemories.isLoadingMore}
-                  fallback={
-                    <>
-                      <ChevronDown class="h-3.5 w-3.5 mr-1.5" />
-                      Show more
-                      <Show when={remainingMemoryCount() > 0}>
-                        {` (${remainingMemoryCount()} remaining)`}
-                      </Show>
-                    </>
-                  }
-                >
-                  <>
-                    <Loader2 class="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                    Loading more...
-                  </>
-                </Show>
+                <ChevronDown class="h-3.5 w-3.5 mr-1.5" />
+                Show more ({sortedMemories().length - displayCount()} remaining)
               </Button>
             </Show>
           </div>

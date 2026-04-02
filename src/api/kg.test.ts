@@ -35,14 +35,23 @@ import {
 // Helpers
 // ============================================================================
 
+/** Extract the URL builder from a mock call and invoke it */
+function resolveUrlBuilderAtCall(
+  mockFn: ReturnType<typeof vi.fn>,
+  callIndex: number,
+  userId = "test-user-123"
+): string {
+  const urlBuilder = mockFn.mock.calls[callIndex][0]
+  expect(typeof urlBuilder).toBe("function")
+  return urlBuilder(userId)
+}
+
 /** Extract the URL builder from the first argument of a mock call and invoke it */
 function resolveUrlBuilder(
   mockFn: ReturnType<typeof vi.fn>,
   userId = "test-user-123"
 ): string {
-  const urlBuilder = mockFn.mock.calls[0][0]
-  expect(typeof urlBuilder).toBe("function")
-  return urlBuilder(userId)
+  return resolveUrlBuilderAtCall(mockFn, 0, userId)
 }
 
 // ============================================================================
@@ -741,7 +750,7 @@ describe("getComprehensivePairDetails", () => {
     expect(mockFetchDittoAPI).not.toHaveBeenCalled()
   })
 
-  it("should call fetchDittoAPI with sorted pair IDs joined by comma", async () => {
+  it("should call fetchDittoAPI once with sorted pair IDs when under the chunk limit", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: {} })
 
     await getComprehensivePairDetails({ pairIDs: ["c-id", "a-id", "b-id"] })
@@ -777,6 +786,108 @@ describe("getComprehensivePairDetails", () => {
     await getComprehensivePairDetails({ pairIDs: original })
 
     expect(original).toEqual(["c", "a", "b"])
+  })
+
+  it("should de-duplicate pair IDs before fetching", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
+
+    await getComprehensivePairDetails({
+      pairIDs: ["pair-2", "pair-1", "pair-2", "pair-1"],
+    })
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toContain("pairIds=pair-1,pair-2")
+  })
+
+  it("should split large pair ID lists into concurrent chunked requests", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
+
+    const pairIDs = Array.from(
+      { length: 51 },
+      (_, index) => `pair-${String(index + 1).padStart(2, "0")}`
+    )
+
+    await getComprehensivePairDetails({ pairIDs })
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledTimes(2)
+    expect(resolveUrlBuilderAtCall(mockFetchDittoAPI, 0)).toContain(
+      "pairIds=pair-01,pair-02,pair-03,pair-04,pair-05,pair-06,pair-07,pair-08,pair-09,pair-10,pair-11,pair-12,pair-13,pair-14,pair-15,pair-16,pair-17,pair-18,pair-19,pair-20,pair-21,pair-22,pair-23,pair-24,pair-25,pair-26,pair-27,pair-28,pair-29,pair-30,pair-31,pair-32,pair-33,pair-34,pair-35,pair-36,pair-37,pair-38,pair-39,pair-40,pair-41,pair-42,pair-43,pair-44,pair-45,pair-46,pair-47,pair-48,pair-49,pair-50"
+    )
+    expect(resolveUrlBuilderAtCall(mockFetchDittoAPI, 1)).toContain(
+      "pairIds=pair-51"
+    )
+  })
+
+  it("should merge chunked responses into a single result map", async () => {
+    mockFetchDittoAPI
+      .mockResolvedValueOnce({
+        ok: {
+          "pair-1": {
+            id: "pair-1",
+            title: "First",
+            description: "",
+            timestamp: null,
+            subjects: [],
+            timestampFormatted: "",
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: {
+          "pair-51": {
+            id: "pair-51",
+            title: "Second",
+            description: "",
+            timestamp: null,
+            subjects: [],
+            timestampFormatted: "",
+          },
+        },
+      })
+
+    const pairIDs = Array.from(
+      { length: 51 },
+      (_, index) => `pair-${String(index + 1).padStart(2, "0")}`
+    )
+
+    const result = await getComprehensivePairDetails({ pairIDs })
+
+    expect(result).toEqual({
+      ok: {
+        "pair-1": {
+          id: "pair-1",
+          title: "First",
+          description: "",
+          timestamp: null,
+          subjects: [],
+          timestampFormatted: "",
+        },
+        "pair-51": {
+          id: "pair-51",
+          title: "Second",
+          description: "",
+          timestamp: null,
+          subjects: [],
+          timestampFormatted: "",
+        },
+      },
+    })
+  })
+
+  it("should return the first chunk error when any chunk request fails", async () => {
+    mockFetchDittoAPI
+      .mockResolvedValueOnce({ ok: {} })
+      .mockResolvedValueOnce({ err: "HTTP 414: URI Too Long" })
+
+    const pairIDs = Array.from(
+      { length: 51 },
+      (_, index) => `pair-${String(index + 1).padStart(2, "0")}`
+    )
+
+    const result = await getComprehensivePairDetails({ pairIDs })
+
+    expect(result).toEqual({ err: "HTTP 414: URI Too Long" })
   })
 
   it("should return the transformed result from fetchDittoAPI", async () => {
