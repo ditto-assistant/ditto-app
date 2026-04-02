@@ -1640,15 +1640,17 @@ export default function SendMessage(props: SendMessageProps) {
         return // Skip files that are too large
       }
 
-      if (isImageFile(file)) {
+      if (validateFile(file, ALLOWED_IMAGE_TYPES, "image", false)) {
         if (supportsImageInput()) {
           imageFiles.push(file)
         } else {
           unsupportedImageCount += 1
         }
-      } else if (isPDFFile(file) || isMarkdownFile(file)) {
+      } else if (
+        validateFile(file, ALLOWED_DOCUMENT_TYPES, "PDF document", false)
+      ) {
         documentFiles.push(file)
-      } else if (isAudioFile(file)) {
+      } else if (validateFile(file, ALLOWED_AUDIO_TYPES, "audio", false)) {
         if (supportsAudioInput()) {
           audioFiles.push(file)
         } else {
