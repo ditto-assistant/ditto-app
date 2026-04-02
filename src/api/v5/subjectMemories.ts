@@ -148,7 +148,7 @@ const SubjectMemoryPairItemSchema = z.object({
   sourceContext: z.string().nullable(),
   input: z.array(SubjectMemoryContentSchema),
   output: z.array(SubjectMemoryContentSchema),
-  timestamp: z.iso.datetime(),
+  timestamp: z.iso.datetime({ offset: true }),
   subjects: z.array(SubjectMemorySubjectSchema),
 })
 
