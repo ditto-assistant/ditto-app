@@ -8,7 +8,6 @@ import {
   Loader2,
   Network,
   Pen,
-  Target,
   X,
 } from "lucide-solid"
 import {
@@ -21,12 +20,9 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import type { Memory } from "@/api/memories"
 import { getSubjectById, patchSubject, searchSubjects } from "@/api/kg"
 import { Button } from "@/components/ui/button"
-
-type SortMode = "recency" | "relevance"
-
-import { Memory } from "@/api/memories"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
@@ -35,9 +31,11 @@ import {
   useSubjectMemories,
 } from "@/hooks/useSubjectMemories"
 import { getPlatformInfo } from "@/lib/platform"
-import { Subject } from "@/types/common"
+import type { Subject } from "@/types/common"
 import ExternalMemoryListItem from "./ExternalMemoryListItem"
 import MemoryListItem from "./MemoryListItem"
+
+type SortDirection = "desc" | "asc"
 
 interface SubjectProfileViewProps {
   subject: Subject
@@ -55,7 +53,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
   const { user } = useAuth()
   const subjectMemories: SubjectMemoriesResult = useSubjectMemories()
 
-  const [sortMode, setSortMode] = createSignal<SortMode>("recency")
+  const [sortDirection, setSortDirection] = createSignal<SortDirection>("desc")
 
   const totalMemoryCount = createMemo(() =>
     Math.max(props.subject.pairCount ?? 0, subjectMemories.memories.length)
@@ -67,14 +65,11 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
 
   const sortedMemories = createMemo(() => {
     const sorted = [...subjectMemories.memories]
-    if (sortMode() === "recency") {
-      sorted.sort(
-        (a, b) =>
-          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-      )
-    } else {
-      sorted.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-    }
+    sorted.sort((a, b) => {
+      const diff =
+        new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+      return sortDirection() === "asc" ? diff : -diff
+    })
     return sorted
   })
 
@@ -92,12 +87,25 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
     props.subject.description ?? ""
   )
 
-  // Fetch memories and full subject details when subject changes
+  // Fetch memories when subject or sort order changes.
+  createEffect(
+    on(
+      () =>
+        `${props.subject.id ?? ""}:${props.subject.subjectText}:${sortDirection()}`,
+      () => {
+        subjectMemories.fetch(props.subject.subjectText, props.subject.id, {
+          orderBy: "timestamp",
+          direction: sortDirection(),
+        })
+      }
+    )
+  )
+
+  // Fetch subject details when the selected subject changes.
   createEffect(
     on(
       () => `${props.subject.id ?? ""}:${props.subject.subjectText}`,
       () => {
-        subjectMemories.fetch(props.subject.subjectText, props.subject.id)
         setCurrentName(props.subject.subjectText)
         setCurrentDescription(props.subject.description ?? "")
         const hasDescription = !!props.subject.description?.trim()
@@ -380,18 +388,15 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
             variant="ghost"
             size="sm"
             onClick={() =>
-              setSortMode((m) => (m === "recency" ? "relevance" : "recency"))
+              setSortDirection((direction) =>
+                direction === "desc" ? "asc" : "desc"
+              )
             }
             class="h-6 px-2 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
-            aria-label={`Sort by ${sortMode() === "recency" ? "relevance" : "recency"}`}
+            aria-label={`Sort ${sortDirection() === "desc" ? "oldest first" : "newest first"}`}
           >
-            <Show
-              when={sortMode() === "recency"}
-              fallback={<Clock class="h-3 w-3" />}
-            >
-              <Target class="h-3 w-3" />
-            </Show>
-            {sortMode() === "recency" ? "Relevance" : "Recent"}
+            <Clock class="h-3 w-3" />
+            {sortDirection() === "desc" ? "Newest first" : "Oldest first"}
           </Button>
         </div>
       </div>

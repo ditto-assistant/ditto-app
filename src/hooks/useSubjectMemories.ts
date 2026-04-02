@@ -1,6 +1,8 @@
 import { createStore } from "solid-js/store"
 import {
   getSubjectMemoriesPage,
+  SubjectMemoriesOrderBy,
+  SubjectMemoriesOrderDirection,
   SubjectMemoriesPage,
   SubjectMemoryPairDetails,
 } from "@/api/v5/subjectMemories"
@@ -24,6 +26,8 @@ interface SubjectMemoriesState {
   isLoadingMore: boolean
   memories: Memory[]
   nextPage: number
+  orderBy: SubjectMemoriesOrderBy
+  orderDirection: SubjectMemoriesOrderDirection
   pageSize: number
   pairDetails: Record<string, SubjectMemoryPairDetails>
 }
@@ -36,7 +40,14 @@ export interface SubjectMemoriesResult {
   isLoadingMore: boolean
   hasMore: boolean
   error: string | null
-  fetch: (subjectText: string, subjectId?: string) => Promise<void>
+  fetch: (
+    subjectText: string,
+    subjectId?: string,
+    options?: {
+      orderBy?: SubjectMemoriesOrderBy
+      direction?: SubjectMemoriesOrderDirection
+    }
+  ) => Promise<void>
   fetchNextPage: () => Promise<void>
 }
 
@@ -101,12 +112,24 @@ export function useSubjectMemories(): SubjectMemoriesResult {
     isLoadingMore: false,
     memories: [],
     nextPage: 2,
+    orderBy: "timestamp",
+    orderDirection: "desc",
     pageSize: SUBJECT_MEMORIES_PAGE_SIZE,
     pairDetails: {},
   })
 
-  const fetch = async (subjectText: string, subjectId?: string) => {
+  const fetch = async (
+    subjectText: string,
+    subjectId?: string,
+    options?: {
+      orderBy?: SubjectMemoriesOrderBy
+      direction?: SubjectMemoriesOrderDirection
+    }
+  ) => {
     if (!user()?.uid || !subjectText.trim()) return
+
+    const orderBy = options?.orderBy ?? "timestamp"
+    const orderDirection = options?.direction ?? "desc"
 
     setState({
       currentSubjectId: subjectId,
@@ -118,6 +141,8 @@ export function useSubjectMemories(): SubjectMemoriesResult {
       isLoadingMore: false,
       memories: [],
       nextPage: 2,
+      orderBy,
+      orderDirection,
       pageSize: SUBJECT_MEMORIES_PAGE_SIZE,
       pairDetails: {},
     })
@@ -128,6 +153,8 @@ export function useSubjectMemories(): SubjectMemoriesResult {
           page: 1,
           pageSize: SUBJECT_MEMORIES_PAGE_SIZE,
           subjectId,
+          orderBy,
+          direction: orderDirection,
         })
 
         if (result.err) {
@@ -205,6 +232,8 @@ export function useSubjectMemories(): SubjectMemoriesResult {
         page: state.nextPage,
         pageSize: state.pageSize,
         subjectId: state.currentSubjectId,
+        orderBy: state.orderBy,
+        direction: state.orderDirection,
       })
 
       if (result.err) {

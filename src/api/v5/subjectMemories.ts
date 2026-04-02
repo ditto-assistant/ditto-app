@@ -9,6 +9,13 @@ const SUBJECT_MEMORIES_DEFAULT_PAGE = 1
 const SUBJECT_MEMORIES_DEFAULT_PAGE_SIZE = 10
 const SUBJECT_MEMORIES_MAX_PAGE_SIZE = 100
 
+export type SubjectMemoriesOrderBy = "timestamp"
+export type SubjectMemoriesOrderDirection = "asc" | "desc"
+
+const SUBJECT_MEMORIES_DEFAULT_ORDER_BY: SubjectMemoriesOrderBy = "timestamp"
+const SUBJECT_MEMORIES_DEFAULT_ORDER_DIRECTION: SubjectMemoriesOrderDirection =
+  "desc"
+
 const SubjectMemoriesPageParamsSchema = z.object({
   page: z.number().int().min(1).default(SUBJECT_MEMORIES_DEFAULT_PAGE),
   pageSize: z
@@ -17,6 +24,12 @@ const SubjectMemoriesPageParamsSchema = z.object({
     .min(1)
     .max(SUBJECT_MEMORIES_MAX_PAGE_SIZE)
     .default(SUBJECT_MEMORIES_DEFAULT_PAGE_SIZE),
+  orderBy: z
+    .literal(SUBJECT_MEMORIES_DEFAULT_ORDER_BY)
+    .default(SUBJECT_MEMORIES_DEFAULT_ORDER_BY),
+  direction: z
+    .enum(["asc", "desc"])
+    .default(SUBJECT_MEMORIES_DEFAULT_ORDER_DIRECTION),
 })
 
 const SubjectMemorySubjectSchema = z.object({
@@ -259,20 +272,28 @@ export function getSubjectMemoriesPage({
   subjectId,
   page = SUBJECT_MEMORIES_DEFAULT_PAGE,
   pageSize = SUBJECT_MEMORIES_DEFAULT_PAGE_SIZE,
+  orderBy = SUBJECT_MEMORIES_DEFAULT_ORDER_BY,
+  direction = SUBJECT_MEMORIES_DEFAULT_ORDER_DIRECTION,
 }: {
   subjectId: string
   page?: number
   pageSize?: number
+  orderBy?: SubjectMemoriesOrderBy
+  direction?: SubjectMemoriesOrderDirection
 }): Promise<Result<SubjectMemoriesPage>> {
   const params = SubjectMemoriesPageParamsSchema.parse({
     page,
     pageSize,
+    orderBy,
+    direction,
   })
 
   return fetchDittoAPI((userId) => {
     const query = new URLSearchParams({
       page: String(params.page),
       pageSize: String(params.pageSize),
+      orderBy: params.orderBy,
+      direction: params.direction,
     })
     return `/api/v5/users/${userId}/kg/subjects/${subjectId}/pairs?${query.toString()}`
   }, SubjectMemoriesPageSchema)
