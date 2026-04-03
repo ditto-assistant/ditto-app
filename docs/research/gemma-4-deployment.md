@@ -161,9 +161,29 @@ WebLLM supports Gemma models via WebGPU with MLC-compiled model artifacts. Curre
 
 Capacitor apps run in a WebView (WKWebView on iOS, Android System WebView on Android). **Neither supports WebGPU.** This means in-browser inference libraries (Transformers.js, WebLLM) cannot use GPU acceleration in the Capacitor mobile app.
 
-### Solution: Custom Capacitor Plugin with LiteRT-LM
+### Existing Plugin: @capgo/capacitor-llm
 
-LiteRT-LM is Google's production-ready, open-source inference framework for on-device LLMs. It supports Gemma 4 E2B and E4B with GPU/NPU acceleration.
+Before building a custom plugin, consider [`@capgo/capacitor-llm`](https://github.com/Cap-go/capacitor-llm) — a community Capacitor plugin that already bridges on-device LLM inference:
+
+- **Android**: Uses MediaPipe `tasks-genai` under the hood
+- **iOS**: Apple Intelligence as default (iOS 26+), MediaPipe fallback for custom models (experimental)
+- **Web**: Supports Gemma models via `.task` files
+- **API**: `createChat()`, `sendMessage()`, `setModel()`, `downloadModel()`, `getReadiness()`
+- **Model download**: Supports runtime model downloads (important since models are 2-3 GB)
+- **Current status**: Tested with Gemma 3 (270M, 1B); Gemma 4 E2B/E4B support needs verification
+
+```bash
+npm install @capgo/capacitor-llm && npx cap sync
+```
+
+**Trade-offs vs custom plugin**:
+- Pro: Already built, maintained, handles platform differences
+- Con: May need updates for Gemma 4 `.task`/`.litertlm` format; iOS support is experimental
+- Recommendation: **Try this first.** If it works with Gemma 4 E2B, it saves 2-4 weeks of custom plugin development.
+
+### Alternative: Custom Capacitor Plugin with LiteRT-LM
+
+If `@capgo/capacitor-llm` doesn't meet requirements, build a custom plugin. LiteRT-LM is Google's production-ready, open-source inference framework for on-device LLMs. It supports Gemma 4 E2B and E4B with GPU/NPU acceleration.
 
 #### LiteRT-LM Performance on Gemma 4 E2B (2.58 GB)
 
@@ -319,6 +339,16 @@ dependencies {
 4. **Version models** to support updates without re-downloading unchanged files
 5. **Check available storage** before download (need ~3 GB free)
 
+#### Android AICore (Alternative for Android)
+
+Google also offers **AICore Developer Preview** — a system-level service on supported Android devices:
+- Gemma 4 E2B and E4B available through AICore
+- Uses the **ML Kit Prompt API** for integration
+- Up to 4x faster than MediaPipe, 60% less battery consumption
+- Leverages hardware accelerators from Google, MediaTek, Qualcomm
+- Falls back to CPU on non-AICore devices
+- Limitation: Only available on AICore-enabled devices (Pixel 9+, select Samsung/others)
+
 #### Device Requirements
 
 - **Minimum RAM**: 4 GB (6+ GB recommended)
@@ -337,10 +367,15 @@ The simplest approach - add Gemma 4 as another model option served from the back
 **Recommended backend model**: **26B A4B (MoE)** - only 3.8B active params gives fast inference while delivering near-31B quality.
 
 **Backend options**:
-- **Ollama**: `ollama run gemma4:26b-a4b` (simplest)
+- **Ollama**: `ollama run gemma4:26b` (simplest). Available tags:
+  - `gemma4:e2b` (7.2 GB download)
+  - `gemma4:e4b` (9.6 GB download, also `gemma4:latest`)
+  - `gemma4:26b` (18 GB download)
+  - `gemma4:31b` (20 GB download)
 - **llama.cpp server**: `llama-server -hf ggml-org/gemma-4-26B-A4B-it-GGUF:Q4_K_M` (OpenAI-compatible API)
-- **vLLM**: Production-grade serving with batching and paged attention
-- **Vertex AI**: Managed deployment on Google Cloud
+- **vLLM**: Production-grade serving with batching and paged attention (day-one Gemma 4 support)
+- **Vertex AI**: Managed deployment on Google Cloud, supports fine-tuning with TRL
+- **NVIDIA**: Optimized NVFP4 quantization available at `nvidia/Gemma-4-31B-IT-NVFP4` for RTX GPUs
 
 ### Option B: Hybrid (On-Device + Backend Fallback)
 
@@ -416,12 +451,17 @@ Build a custom Capacitor plugin wrapping LiteRT-LM:
 - [ ] Add WebGPU detection and graceful fallback
 - [ ] Test across browsers (Chrome, Firefox, Safari, Edge)
 
-### Phase 3: Mobile On-Device (2-4 weeks)
-- [ ] Create `capacitor-litert-lm` plugin scaffold
-- [ ] Implement Android Kotlin plugin with LiteRT-LM
-- [ ] Implement iOS plugin (C++ bridge or MediaPipe fallback)
+### Phase 3: Mobile On-Device (1-4 weeks)
+- [ ] **Try `@capgo/capacitor-llm` first** (1 week):
+  - [ ] Install plugin, test with Gemma 4 E2B `.task`/`.litertlm` model
+  - [ ] Verify streaming works on Android and iOS
+  - [ ] If it works: integrate with Ditto chat flow, skip custom plugin
+- [ ] **If custom plugin needed** (2-4 additional weeks):
+  - [ ] Create `capacitor-litert-lm` plugin scaffold
+  - [ ] Implement Android Kotlin plugin with LiteRT-LM
+  - [ ] Implement iOS plugin (C++ bridge or MediaPipe fallback)
 - [ ] Build model download manager with progress UI
-- [ ] Add device capability detection
+- [ ] Add device capability detection (RAM, GPU, storage)
 - [ ] Integrate with Ditto's existing streaming chat flow
 - [ ] Test on target devices (various Android/iOS hardware)
 - [ ] Handle edge cases: background/foreground, memory pressure, storage limits
@@ -441,5 +481,10 @@ Build a custom Capacitor plugin wrapping LiteRT-LM:
 - [GGUF Models (Unsloth)](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF)
 - [ONNX Models](https://huggingface.co/onnx-community/gemma-4-E2B-it-ONNX)
 - [Capacitor WebGPU Feature Request](https://github.com/ionic-team/capacitor/issues/8044)
+- [@capgo/capacitor-llm Plugin](https://github.com/Cap-go/capacitor-llm)
 - [Gemma 4 Model Card](https://ai.google.dev/gemma/docs/core/model_card_4)
+- [Android AICore Developer Preview](https://android-developers.googleblog.com/2026/04/AI-Core-Developer-Preview.html)
 - [Google AI Edge Gallery (App Store / Play Store)](https://ai.google.dev/edge)
+- [Ollama Gemma 4](https://ollama.com/library/gemma4)
+- [NVIDIA Gemma 4 NVFP4](https://huggingface.co/nvidia/Gemma-4-31B-IT-NVFP4)
+- [Gemma 4 on Arm](https://newsroom.arm.com/blog/gemma-4-on-arm-optimized-on-device-ai)
