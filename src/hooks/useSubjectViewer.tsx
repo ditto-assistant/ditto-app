@@ -19,7 +19,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
  * 5. On desktop: DesktopLayout intercepts the modal open, reads activeSubject,
  *    opens the sidebar in graph view, and triggers handleGraphSearch(subject.name)
  */
-export interface SubjectViewerSubject {
+interface SubjectViewerSubject {
   id: string
   name: string
   description?: string | null
