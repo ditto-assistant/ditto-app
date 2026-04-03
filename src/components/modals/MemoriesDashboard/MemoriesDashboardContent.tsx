@@ -33,7 +33,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { track } from "@/lib/analytics"
-import { getMemoryText } from "@/lib/memory-utils"
+import { getMemoryText, memoryFromPairDetails } from "@/lib/memory-utils"
 import { Subject } from "@/types/common"
 import MemoriesNetworkGraph from "./MemoriesNetworkGraph"
 import MemoryDashboardHome from "./MemoryDashboardHome"
@@ -114,6 +114,7 @@ export default function MemoriesDashboardContent(
       const subject: Subject = {
         id: active.id ?? "",
         subjectText: active.name,
+        description: active.description ?? "",
         pairCount: 0,
       }
       props.setCurrentView({ type: "subject-profile", subject })
@@ -168,6 +169,13 @@ export default function MemoriesDashboardContent(
     const subject: Subject = {
       id: subjectId,
       subjectText,
+      description:
+        topSubjects().find((s) => s.subjectText === subjectText)?.description ??
+        Object.values(allDetails)
+          .flatMap((detail) => detail.subjects ?? [])
+          .find((subject) => subject.subjectText === subjectText)
+          ?.description ??
+        "",
       pairCount: 0,
     }
     props.setCurrentView({ type: "subject-profile", subject })
@@ -215,25 +223,11 @@ export default function MemoriesDashboardContent(
             })
             const details: Record<string, ComprehensivePairDetails> =
               detailsResult.ok || {}
-            // Build lightweight Memory objects from pair details
             const memories = pairIds
               .map((id): Memory | null => {
                 const d = details[id]
                 if (!d) return null
-                const prompt =
-                  d.title && d.title !== "Memory Pair"
-                    ? d.title
-                    : d.subjects?.length > 0
-                      ? d.subjects.map((s) => s.subjectText).join(", ")
-                      : "Memory"
-                return {
-                  id,
-                  timestamp: d.timestamp ? new Date(d.timestamp) : new Date(),
-                  input: [{ type: "text" as const, content: prompt }],
-                  output: [
-                    { type: "text" as const, content: d.description || "" },
-                  ],
-                } satisfies Memory
+                return memoryFromPairDetails(id, d)
               })
               .filter((m): m is Memory => m !== null)
             setSubjectGraphMemories(memories)

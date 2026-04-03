@@ -19,12 +19,18 @@ vi.mock("@/api/auth", () => ({
 
 const mockGetDeviceID = vi.fn(() => "test-device-id")
 vi.mock("@/lib/deviceId", () => ({
+  APP_VERSION: "1.0.0-test",
   getDeviceID: () => mockGetDeviceID(),
 }))
 
 const mockGetUserTimezoneOffset = vi.fn(() => -300)
 vi.mock("@/lib/time", () => ({
   getUserTimezoneOffset: () => mockGetUserTimezoneOffset(),
+}))
+
+const mockGetPlatformString = vi.fn(() => "web")
+vi.mock("@/lib/platform", () => ({
+  getPlatformString: () => mockGetPlatformString(),
 }))
 
 const mockFetchEventSource = vi.fn()
@@ -301,7 +307,6 @@ describe("prompt", () => {
       input: [{ type: "text", content: "Hello, world!" }],
       personalitySummary: "friendly",
       timezoneOffset: -300,
-      deviceID: "test-device-id",
       memoryStats: "100 memories",
     })
   })
@@ -323,6 +328,10 @@ describe("prompt", () => {
     expect(init.headers).toEqual({
       "Content-Type": "application/json",
       Authorization: "Bearer test-token-123",
+      "X-Device-ID": "test-device-id",
+      "X-App-Version": "1.0.0-test",
+      "X-Platform": "web",
+      "X-Email": "test@example.com",
     })
   })
 
@@ -340,12 +349,12 @@ describe("prompt", () => {
     expect(init.method).toBe("POST")
   })
 
-  it("uses device ID from getDeviceID()", async () => {
+  it("uses device ID from getDeviceID() in headers", async () => {
     mockGetDeviceID.mockReturnValue("custom-device")
     await promptFn({ input: [makeInput()] })
 
-    const body = JSON.parse(mockFetchEventSource.mock.calls[0][1].body)
-    expect(body.deviceID).toBe("custom-device")
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers["X-Device-ID"]).toBe("custom-device")
   })
 
   it("uses timezone offset from getUserTimezoneOffset()", async () => {

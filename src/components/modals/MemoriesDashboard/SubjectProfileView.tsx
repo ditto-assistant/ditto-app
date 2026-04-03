@@ -98,14 +98,15 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
         setDisplayCount(INITIAL_DISPLAY_COUNT)
         setCurrentName(props.subject.subjectText)
         setCurrentDescription(props.subject.description ?? "")
-        // Fetch full subject details to get description (may not be available from click context)
-        if (props.subject.id) {
+        const hasDescription = !!props.subject.description?.trim()
+        // Fetch full subject details only when the click context did not already include it.
+        if (props.subject.id && !hasDescription) {
           getSubjectById({ subjectId: props.subject.id }).then((result) => {
             if (result.ok) {
               setCurrentDescription(result.ok.description ?? "")
             }
           })
-        } else {
+        } else if (!props.subject.id && !hasDescription) {
           // No id available (e.g. clicked from memory card tag) — search by text
           searchSubjects({ query: subjectText, topK: 1 }).then((result) => {
             if (result.ok && result.ok.results.length > 0) {

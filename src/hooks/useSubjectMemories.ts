@@ -9,6 +9,7 @@ import {
   Memory,
   searchMemoriesWithDetails,
 } from "@/api/memories"
+import { memoryFromPairDetails } from "@/lib/memory-utils"
 import { useAuth } from "./useAuth"
 
 interface SubjectMemoriesState {
@@ -29,42 +30,11 @@ export interface SubjectMemoriesResult {
 }
 
 /**
- * Build lightweight Memory objects from pair details.
- * Uses title (prompt summary) and description (response summary) from
- * the pre-computed pair details. Falls back to subject tags if no summary.
- */
-function memoriesFromPairDetails(
-  pairIds: string[],
-  details: Record<string, ComprehensivePairDetails>
-): Memory[] {
-  return pairIds
-    .map((pairId): Memory | null => {
-      const detail = details[pairId]
-      if (!detail) return null
-      // Use title as prompt, fall back to subject tags if title is generic
-      const prompt =
-        detail.title && detail.title !== "Memory Pair"
-          ? detail.title
-          : detail.subjects?.length > 0
-            ? detail.subjects.map((s) => s.subjectText).join(", ")
-            : "Memory"
-      const response = detail.description || ""
-      return {
-        id: pairId,
-        timestamp: detail.timestamp ? new Date(detail.timestamp) : new Date(),
-        input: [{ type: "text" as const, content: prompt }],
-        output: [{ type: "text" as const, content: response }],
-      } satisfies Memory
-    })
-    .filter((m): m is Memory => m !== null)
-}
-
-/**
  * Hook to fetch memories linked to a specific subject.
  * When subjectId is available, uses pair-based approach for complete results:
  * 1. Get all pair IDs for the subject
- * 2. Get comprehensive pair details (has title, description, timestamp, subjects)
- * 3. Build lightweight Memory objects from details
+ * 2. Get comprehensive pair details (includes real input/output, timestamp, subjects)
+ * 3. Build Memory objects from the real stored conversation content
  *
  * Falls back to semantic search when no subjectId.
  */
@@ -95,7 +65,13 @@ export function useSubjectMemories(): SubjectMemoriesResult {
           })
           const details: Record<string, ComprehensivePairDetails> =
             detailsResult.ok || {}
-          const memories = memoriesFromPairDetails(pairIds, details)
+          const memories = pairIds
+            .map((pairId): Memory | null => {
+              const detail = details[pairId]
+              if (!detail) return null
+              return memoryFromPairDetails(pairId, detail)
+            })
+            .filter((memory): memory is Memory => memory !== null)
 
           setState({
             isLoading: false,

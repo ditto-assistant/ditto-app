@@ -628,6 +628,38 @@ describe("API functions", () => {
       expect(url).toContain("stripImages=true")
     })
 
+    it("includes memoryLimit when it differs from default", async () => {
+      mockFetchDittoAPIOrThrow.mockResolvedValue({
+        memories: [],
+        details: {},
+        subjects: [],
+        externalMemories: [],
+      })
+
+      await getTopMemorySubjects({ memoryLimit: 40 })
+
+      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
+      expect(urlBuilder("u1")).toBe(
+        "/api/v4/users/u1/memories/top-subjects?memoryLimit=40"
+      )
+    })
+
+    it("includes both limit and memoryLimit params when both differ", async () => {
+      mockFetchDittoAPIOrThrow.mockResolvedValue({
+        memories: [],
+        details: {},
+        subjects: [],
+        externalMemories: [],
+      })
+
+      await getTopMemorySubjects({ limit: 4, memoryLimit: 25 })
+
+      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
+      const url = urlBuilder("u1")
+      expect(url).toContain("limit=4")
+      expect(url).toContain("memoryLimit=25")
+    })
+
     it("does not include limit when limit is 0 (falsy)", async () => {
       mockFetchDittoAPIOrThrow.mockResolvedValue({
         memories: [],
@@ -640,6 +672,20 @@ describe("API functions", () => {
 
       const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
       // limit 0 is falsy, so the condition `options.limit && options.limit !== 7` is false
+      expect(urlBuilder("u1")).toBe("/api/v4/users/u1/memories/top-subjects")
+    })
+
+    it("does not include memoryLimit when it is the default", async () => {
+      mockFetchDittoAPIOrThrow.mockResolvedValue({
+        memories: [],
+        details: {},
+        subjects: [],
+        externalMemories: [],
+      })
+
+      await getTopMemorySubjects({ memoryLimit: 20 })
+
+      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
       expect(urlBuilder("u1")).toBe("/api/v4/users/u1/memories/top-subjects")
     })
 

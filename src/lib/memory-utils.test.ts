@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
+import type { ComprehensivePairDetails } from "@/api/kg"
 import type { ContentV2, Memory } from "@/api/getMemories"
-import { getMemoryText } from "./memory-utils"
+import { getMemoryText, memoryFromPairDetails } from "./memory-utils"
 
 describe("getMemoryText", () => {
   describe("with text content", () => {
@@ -342,6 +343,48 @@ describe("getMemoryText", () => {
       expect(result.response).toBe(
         "useEffect is a React hook that...\nHere's an example:"
       )
+    })
+  })
+})
+
+describe("memoryFromPairDetails", () => {
+  it("should prefer real input and output content over title and description", () => {
+    const detail = {
+      id: "internal-1",
+      firestorePairId: "pair-1",
+      input: [{ type: "text", content: "Actual user message" }],
+      output: [{ type: "text", content: "Actual assistant reply" }],
+      title: "Summary title",
+      description: "Summary description",
+      timestamp: "2025-01-15T10:00:00Z",
+      timestampFormatted: "formatted",
+      subjects: [],
+    } as ComprehensivePairDetails
+
+    const memory = memoryFromPairDetails("pair-1", detail)
+
+    expect(getMemoryText(memory)).toEqual({
+      prompt: "Actual user message",
+      response: "Actual assistant reply",
+    })
+  })
+
+  it("should only fall back to title and description when content arrays are missing", () => {
+    const detail = {
+      id: "internal-2",
+      firestorePairId: "pair-2",
+      title: "Summary title",
+      description: "Summary description",
+      timestamp: null,
+      timestampFormatted: "",
+      subjects: [],
+    } as ComprehensivePairDetails
+
+    const memory = memoryFromPairDetails("pair-2", detail)
+
+    expect(getMemoryText(memory)).toEqual({
+      prompt: "Summary title",
+      response: "Summary description",
     })
   })
 })

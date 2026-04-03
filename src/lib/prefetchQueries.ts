@@ -52,9 +52,9 @@ export function prefetchQueries(uid: string) {
 
     // useSubjectGraph(7) - MemoriesDashboard primary visualization
     queryClient.prefetchQuery({
-      queryKey: subjectGraphKeys.graph(uid, 7),
+      queryKey: subjectGraphKeys.graph(uid, 7, 20),
       queryFn: async () => {
-        return await getTopMemorySubjects({ limit: 7 })
+        return await getTopMemorySubjects({ limit: 7, memoryLimit: 20 })
       },
       staleTime: TEN_MINUTES_MS,
     })

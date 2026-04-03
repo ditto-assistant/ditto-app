@@ -84,7 +84,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const handleSubjectClick = (subject: Subject) => {
     track("quick_search", { action: "subject_click" })
     props.onClose()
-    viewSubject({ id: subject.id, name: subject.subjectText })
+    viewSubject({
+      id: subject.id,
+      name: subject.subjectText,
+      description: subject.description,
+    })
   }
 
   const handleMemoryClick = (memory: Memory) => {

@@ -75,6 +75,10 @@ describe("updateService", () => {
   let mockLocalStorage: ReturnType<typeof createMockLocalStorage>
 
   beforeEach(() => {
+    // Use fake timers to prevent scheduled setTimeout callbacks
+    // (e.g. window.location.reload() in __updateSW) from leaking across tests
+    vi.useFakeTimers()
+
     // Set up localStorage mock
     mockLocalStorage = createMockLocalStorage()
     Object.defineProperty(globalThis, "localStorage", {
@@ -114,6 +118,7 @@ describe("updateService", () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllEnvs()
   })
@@ -489,8 +494,6 @@ describe("updateService", () => {
     })
 
     it("should set up periodic update checks on successful registration", async () => {
-      vi.useFakeTimers()
-
       const mockRegistration = {
         update: vi.fn(() => Promise.resolve()),
         installing: null,
@@ -516,8 +519,6 @@ describe("updateService", () => {
 
       // Initial check should have been called
       expect(mockRegistration.update).toHaveBeenCalledTimes(1)
-
-      vi.useRealTimers()
     })
 
     it("should handle localStorage failures gracefully during init", async () => {
@@ -636,8 +637,6 @@ describe("updateService", () => {
     })
 
     it("should schedule a page reload", async () => {
-      vi.useFakeTimers()
-
       const { initUpdateService } = await freshImport()
       initUpdateService()
 
@@ -647,8 +646,6 @@ describe("updateService", () => {
       vi.advanceTimersByTime(600)
 
       expect(window.location.reload).toHaveBeenCalled()
-
-      vi.useRealTimers()
     })
 
     it("should fall back to reload if updateSW throws", async () => {

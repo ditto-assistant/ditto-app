@@ -697,6 +697,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               outputParts={finalizedOutputParts()}
               timestamp={props.message.timestamp}
               isUser={false}
+              feedbackType={props.message.feedbackType}
+              feedbackComment={props.message.feedbackComment}
               menuProps={{
                 id: props.message.id,
                 onShowMemories: handleShowMemories(),
