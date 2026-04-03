@@ -133,14 +133,49 @@ const output = await generator("Hello, how are you?", {
 
 ### Option B: WebLLM (MLC AI)
 
-WebLLM supports Gemma models via WebGPU with MLC-compiled model artifacts. Currently supports Gemma 2B variants; Gemma 4 support depends on MLC compilation availability.
+WebLLM is the most mature WebGPU browser LLM engine. Retains up to **80% of native GPU performance** on the same device.
 
-**Pros**: Optimized WebGPU kernels, good streaming support
-**Cons**: Requires MLC-specific model compilation, less flexible than Transformers.js
+- **Gemma support**: Yes (Gemma 2B variants confirmed; Gemma 4 depends on MLC compilation)
+- **Performance**: 40-180 tok/s for Q4 models in 0.5B-3B range on modern hardware
+- **API**: Fully OpenAI-compatible (streaming, JSON mode, logit control)
+- **Pros**: Best raw performance, widest model support, mature streaming
+- **Cons**: Requires MLC-specific model compilation, WebGPU-only (no fallback)
 
-### WebGPU in Capacitor WebView: NOT SUPPORTED
+### Option C: Wllama (llama.cpp WASM) - Universal Fallback
 
-**Critical limitation**: Neither Android WebView nor iOS WKWebView supports WebGPU as of April 2026. There is an [open Capacitor feature request](https://github.com/ionic-team/capacitor/issues/8044) but no timeline. This means **browser-based WebGPU inference only works in the standalone web app, not in the Capacitor mobile app**.
+[Wllama](https://github.com/ngxson/wllama) compiles llama.cpp to WASM, running GGUF models on CPU with **no WebGPU required**. Works in any modern browser.
+
+- **Gemma support**: Any GGUF model works, including Gemma 4 E2B
+- **Performance**: ~5-15 tok/s (CPU-only, significantly slower than WebGPU)
+- **Constraints**: 2GB ArrayBuffer limit per chunk; split larger models into 512MB chunks
+- **Best for**: Fallback when WebGPU unavailable; lightweight models (270M-1B)
+
+### Option D: MediaPipe LLM Inference API (Web)
+
+Google's own on-device LLM API also works in the browser via WebGPU + Web Workers.
+
+- **Gemma support**: Gemma 3n E2B/E4B, Gemma 3 1B (Gemma 4 support TBD)
+- **Performance**: Gemma 3 1B at 2,585 tok/s prefill (heavily optimized)
+- **Model format**: LiteRT format (not GGUF/ONNX)
+- **Limitation**: WebGPU-only, no WASM fallback
+
+### WebGPU in Capacitor WebView
+
+**Nuanced situation** ([Capacitor issue #8044](https://github.com/ionic-team/capacitor/issues/8044)):
+
+- **Android WebView**: Since it shares the Chrome engine, **WebGPU may be available** on Android 12+ with Qualcomm/ARM GPUs. Needs testing per device.
+- **iOS WKWebView**: Inherits Safari's engine. With Safari 26 / iOS 26 supporting WebGPU, **WKWebView should gain support on iOS 26+**. Needs verification.
+- **Capacitor config**: May need configuration updates to expose WebGPU properly.
+- **Bottom line**: Test on target devices. If WebView WebGPU works, browser-based inference (Transformers.js/WebLLM) could work in Capacitor without a native plugin. If not, fall back to wllama (CPU) or a native plugin.
+
+### Web Library Comparison
+
+| Library | WebGPU Required | Performance | Gemma 4 Ready | Model Format | Best For |
+|---------|----------------|-------------|---------------|-------------|----------|
+| **Transformers.js** | Yes (for speed) | 10-30 tok/s | Yes (day-0) | ONNX | Simplest integration |
+| **WebLLM** | Yes (mandatory) | 40-180 tok/s | Needs MLC compile | MLC | Best performance |
+| **Wllama** | No (CPU WASM) | 5-15 tok/s | Yes (any GGUF) | GGUF | Universal fallback |
+| **MediaPipe LLM** | Yes (mandatory) | Very fast | TBD | LiteRT | Google-optimized |
 
 ### Web Implementation Plan for Ditto
 
@@ -151,7 +186,7 @@ WebLLM supports Gemma models via WebGPU with MLC-compiled model artifacts. Curre
 5. **Run inference in Web Worker** to keep UI responsive
 6. **Stream tokens** back to main thread via `postMessage`
 7. **Integrate with existing chat flow** as an alternative to the backend SSE path
-8. **Fallback to backend** for devices without WebGPU or insufficient memory
+8. **Fallback chain**: WebGPU (Transformers.js) -> WASM (wllama, smaller model) -> backend API
 
 ---
 
