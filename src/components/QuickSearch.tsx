@@ -1,13 +1,6 @@
 import { Hash, Loader2, MessageSquare, Network, Search, X } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createSignal,
-  For,
-  on,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { Component, createEffect, createSignal, For, on, Show } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
@@ -55,18 +48,14 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   )
 
   // Close on Escape
-  createEffect(() => {
-    if (!props.isOpen) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault()
-        props.onClose()
-      }
-    }
-    document.addEventListener("keydown", handleKeyDown)
-    onCleanup(() => document.removeEventListener("keydown", handleKeyDown))
-  })
+  createHotkey(
+    "Escape",
+    (e) => {
+      e.preventDefault()
+      props.onClose()
+    },
+    () => ({ enabled: props.isOpen })
+  )
 
   const handleInput = (value: string) => {
     setInputValue(value)

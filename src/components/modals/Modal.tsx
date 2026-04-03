@@ -1,6 +1,7 @@
 import { Crown, Maximize2, Minimize2, X } from "lucide-solid"
 import { createEffect, createSignal, For, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
@@ -270,17 +271,8 @@ export default function Modal({
     }
   })
 
-  // Close modal on Escape key press
-  createEffect(() => {
-    if (!modalState) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        closeModal()
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  })
+  // Close modal on Escape key press — scoped to when this modal is open
+  createHotkey("Escape", () => closeModal())
 
   // Focus the active tab content container to capture key events
   createEffect(() => {

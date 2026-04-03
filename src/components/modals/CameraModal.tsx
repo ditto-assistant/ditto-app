@@ -1,5 +1,6 @@
 import { AlertCircle, RefreshCw, X } from "lucide-solid"
 import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 
@@ -159,24 +160,21 @@ export default function CameraModal(props: CameraModalProps) {
     }
   })
 
+  // Close on Escape key for desktop
+  createHotkey(
+    "Escape",
+    (e) => {
+      e.preventDefault()
+      props.onClose()
+    },
+    () => ({ enabled: props.isOpen })
+  )
+
   // Handle camera lifecycle based on modal open state
   createEffect(() => {
     if (props.isOpen) {
       startCamera()
       document.body.style.overflow = "hidden"
-
-      // ESC key handler for desktop
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === "Escape") {
-          e.preventDefault()
-          props.onClose()
-        }
-      }
-      document.addEventListener("keydown", handleKeyDown)
-
-      return () => {
-        document.removeEventListener("keydown", handleKeyDown)
-      }
     } else {
       stopCameraFeed()
       document.body.style.overflow = ""
