@@ -1,5 +1,6 @@
 import {
   Brain,
+  CircleDollarSign,
   MessageSquare,
   Settings,
   Sparkles,
@@ -151,13 +152,33 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             </For>
           </div>
 
+          {/* Free trial credit callout */}
+          <div
+            class="rounded-lg border border-primary/30 bg-primary/5 p-3 flex flex-col gap-1.5"
+            role="note"
+            aria-label="Free trial information"
+          >
+            <div class="flex items-center gap-2">
+              <CircleDollarSign class="h-4 w-4 text-primary shrink-0" />
+              <p class="text-sm font-semibold text-foreground">
+                $5 free credits included — no card needed
+              </p>
+            </div>
+            <p class="text-xs text-muted-foreground pl-6">
+              Credits are dollars of AI usage — no confusing token counts. Your
+              $5 trial is yours to explore. When you subscribe, you get fresh
+              credits every month (starting at $5/mo). If you run through them
+              fast, Ditto will suggest the right plan for your usage.
+            </p>
+          </div>
+
           {/* CTA */}
           <Button
             class="w-full"
             onClick={handleGetStarted}
             aria-label="Get started with Ditto"
           >
-            Get Started
+            Get Started — Claim Your $5 Credits
           </Button>
         </div>
       </div>
