@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import { useOnboarding } from "@/hooks/useOnboarding"
+import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
 import { prefetchModals } from "@/lib/prefetchModals"
@@ -24,6 +25,7 @@ export default function HomeScreen() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const onboarding = useOnboarding()
+  const userQuery = useUser()
 
   // Show onboarding overlay only when:
   // 1. Not already dismissed
@@ -32,6 +34,14 @@ export default function HomeScreen() {
   const showOnboarding = createMemo(
     () => !onboarding.isDismissed() && !showTOS() && !!user()
   )
+
+  // Suggest a subscription plan when the user's credit balance runs low
+  createEffect(() => {
+    if (userQuery.isLoading) return
+    const data = userQuery.data
+    if (!data) return
+    onboarding.suggestPlanIfLowCredits(data.balance, data.planTier)
+  })
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)

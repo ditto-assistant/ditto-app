@@ -7,7 +7,11 @@ const STORAGE_KEYS = {
   step: "ditto-onboarding-step",
   tooltipsSeen: "ditto-onboarding-tooltips-seen",
   messageCount: "ditto-onboarding-message-count",
+  lowCreditsSuggested: "ditto-low-credits-suggested",
 } as const
+
+/** Credit threshold (USD) below which we suggest upgrading. */
+const LOW_CREDITS_THRESHOLD = 1.0
 
 export type OnboardingTooltipId =
   | "send-message"
@@ -132,6 +136,30 @@ export function useOnboarding() {
     }
   }
 
+  /**
+   * Shows a one-time toast suggesting the right subscription plan when the
+   * user's credit balance drops below the low-credits threshold.
+   *
+   * Only fires for free-tier users (planTier === 0) who haven't seen it yet.
+   * Call this whenever fresh balance data is available (e.g. after each message).
+   */
+  const suggestPlanIfLowCredits = (balance: number, planTier: number) => {
+    if (planTier > 0) return
+    if (balance > LOW_CREDITS_THRESHOLD) return
+    if (readBool(STORAGE_KEYS.lowCreditsSuggested)) return
+    try {
+      localStorage.setItem(STORAGE_KEYS.lowCreditsSuggested, "true")
+    } catch {
+      // ignore
+    }
+    track("onboarding_low_credits_suggestion_shown", { balance, planTier })
+    toast("You're running low on credits 💳", {
+      description:
+        "Based on your usage, a subscription might be a great fit. Open Settings → Subscription to see plans starting at $5/mo.",
+      duration: 10000,
+    })
+  }
+
   return {
     isDismissed,
     step,
@@ -142,5 +170,6 @@ export function useOnboarding() {
     markTooltipSeen,
     hasSeenTooltip,
     incrementMessageCount,
+    suggestPlanIfLowCredits,
   }
 }
