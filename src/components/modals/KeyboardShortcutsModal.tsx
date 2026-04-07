@@ -47,7 +47,7 @@ const KeyboardShortcutsModal: Component = () => {
     {
       title: "Navigation",
       shortcuts: [
-        { keys: ["?"], description: "Show keyboard shortcuts" },
+        { keys: ["Shift", "/"], description: "Show keyboard shortcuts" },
         { keys: [`${mod}`, "K"], description: "Quick search memories" },
         { keys: [`${mod}`, ","], description: "Open settings" },
         { keys: [altKey, "N"], description: "New thread" },
