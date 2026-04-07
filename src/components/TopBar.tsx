@@ -31,7 +31,7 @@ import { getPlatformInfo } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
-const { isMac, modKey } = getPlatformInfo()
+const { modKey } = getPlatformInfo()
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
@@ -106,7 +106,7 @@ const TopBar: Component = () => {
     hotkeyOpts
   )
   createHotkey(
-    "Alt+N",
+    "Mod+N",
     () => {
       track("threads", { action: "open_create", entry: "keyboard_shortcut" })
       setEditingSession(null)
@@ -152,7 +152,7 @@ const TopBar: Component = () => {
           <Show when={isWidescreen()}>
             <TopBarIconButton
               icon={Plus}
-              tooltip={`New thread (${isMac ? "⌥" : "Alt+"}N)`}
+              tooltip={`New thread (${modKey}N)`}
               onClick={handleNewThread}
               ariaLabel="Create new thread"
               iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
