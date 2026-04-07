@@ -1,5 +1,6 @@
 import { PlaneTakeoff, X } from "lucide-solid"
-import { createEffect, onCleanup, Show } from "solid-js"
+import { createEffect, Show } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -41,26 +42,20 @@ export default function ComposeModal() {
     closeComposeModal()
   }
 
-  // Handle keyboard shortcuts (Cmd/Ctrl+Enter)
-  createEffect(() => {
-    if (!isOpen()) return // Only listen when modal is open
-
-    const handleKeyDown = (e: KeyboardEvent) => {
+  // Handle keyboard shortcuts (Cmd/Ctrl+Enter) — only fires when modal textarea is focused
+  createHotkey(
+    "Mod+Enter",
+    (e) => {
       // Only trigger if focus is on this modal's textarea
       if (document.activeElement !== textAreaRef) return
-
-      if (!isMobile && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
-        e.preventDefault()
-        if (message().trim()) {
-          handleSubmit()
-          closeComposeModal()
-        }
+      e.preventDefault()
+      if (message().trim()) {
+        handleSubmit()
+        closeComposeModal()
       }
-    }
-
-    window.addEventListener("keydown", handleKeyDown)
-    onCleanup(() => window.removeEventListener("keydown", handleKeyDown))
-  })
+    },
+    () => ({ enabled: isOpen() && !isMobile, ignoreInputs: false })
+  )
 
   // Focus the textarea when the modal opens
   createEffect(() => {
