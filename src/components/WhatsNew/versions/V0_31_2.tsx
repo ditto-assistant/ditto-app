@@ -17,12 +17,6 @@ const sections: Section[] = [
         description:
           "Ditto is better at recognizing images, PDFs, and audio files even when your phone or browser sends a generic file type.",
       },
-      {
-        type: "fixed",
-        title: "More Consistent Memory Ordering",
-        description:
-          "Memory lists now follow the intended order more reliably, which makes browsing recent context less confusing.",
-      },
     ],
   },
   {
