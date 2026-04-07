@@ -1,0 +1,76 @@
+import { AlertCircle, RefreshCw } from "lucide-solid"
+import { type Component, ErrorBoundary, type JSX } from "solid-js"
+import { track } from "@/lib/analytics"
+import { Button } from "./ui/button"
+
+interface SidebarErrorBoundaryProps {
+  children: JSX.Element
+  /** Label for analytics tracking (e.g. "memories_dashboard", "personality") */
+  context?: string
+}
+
+const SidebarFallback: Component<{
+  error: Error
+  reset: () => void
+  context?: string
+}> = (props) => {
+  // Log sidebar error to analytics
+  track("error", {
+    component: "Sidebar",
+    context: props.context ?? "unknown",
+    error: props.error.message,
+    stack: props.error.stack ? props.error.stack.substring(0, 500) : "",
+  })
+
+  return (
+    <div class="flex flex-col items-center justify-center h-full p-6 text-center gap-3">
+      <AlertCircle class="h-10 w-10 text-muted-foreground/60" />
+      <p class="text-sm text-muted-foreground">
+        Something went wrong loading this panel.
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          track("error", {
+            action: "retry_sidebar",
+            context: props.context ?? "unknown",
+          })
+          props.reset()
+        }}
+        class="gap-1.5"
+      >
+        <RefreshCw class="h-3.5 w-3.5" />
+        Retry
+      </Button>
+      {import.meta.env.DEV && (
+        <details class="mt-2 text-left text-xs text-muted-foreground w-full">
+          <summary class="cursor-pointer">Error details (dev only)</summary>
+          <pre class="mt-1 p-2 bg-muted rounded text-xs overflow-auto">
+            {props.error.message}
+            {"\n\n"}
+            {props.error.stack}
+          </pre>
+        </details>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Lightweight error boundary for sidebar panels (memories, graph, personality).
+ * Catches render errors so the rest of the desktop layout stays functional.
+ */
+export const SidebarErrorBoundary: Component<SidebarErrorBoundaryProps> = (
+  props
+) => {
+  return (
+    <ErrorBoundary
+      fallback={(error, reset) => (
+        <SidebarFallback error={error} reset={reset} context={props.context} />
+      )}
+    >
+      {props.children}
+    </ErrorBoundary>
+  )
+}
