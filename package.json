@@ -89,7 +89,7 @@
     "tailwindcss": "4.2.2",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.9.3",
-    "vite": "8.0.3",
+    "vite": "8.0.5",
     "vite-env": "^1.0.0",
     "vite-plugin-solid": "2.11.11",
     "vitest": "4.1.2"
