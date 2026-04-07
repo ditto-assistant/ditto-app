@@ -78,7 +78,13 @@ import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo } from "@/lib/platform"
-import { cn, validateFileSizeCallback } from "@/lib/utils"
+import {
+  cn,
+  isAudioFile,
+  isImageFile,
+  isPDFFile,
+  validateFileSizeCallback,
+} from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
@@ -830,11 +836,11 @@ export default function SendMessage(props: SendMessageProps) {
         return // Skip files that are too large
       }
 
-      if (file.type.startsWith("image/")) {
+      if (isImageFile(file)) {
         imageFiles.push(file)
-      } else if (file.type === "application/pdf") {
+      } else if (isPDFFile(file)) {
         pdfFiles.push(file)
-      } else if (file.type.startsWith("audio/")) {
+      } else if (isAudioFile(file)) {
         audioFiles.push(file)
       } else {
         unsupportedFiles.push(file)
