@@ -5,9 +5,10 @@ import { ModalId } from "@/hooks/useModal"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { getPlatformInfo } from "@/lib/platform"
 
-const { modKey } = getPlatformInfo()
+const { modKey, isMac } = getPlatformInfo()
 // Strip trailing "+" from modKey for clean <kbd> display (modKey is "⌘" or "Ctrl+")
 const mod = modKey.replace(/\+$/, "")
+const altKey = isMac ? "⌥" : "Alt"
 interface Shortcut {
   keys: string[]
   description: string
@@ -49,7 +50,7 @@ const KeyboardShortcutsModal: Component = () => {
         { keys: ["?"], description: "Show keyboard shortcuts" },
         { keys: [`${mod}`, "K"], description: "Quick search memories" },
         { keys: [`${mod}`, ","], description: "Open settings" },
-        { keys: [`${mod}`, "N"], description: "New thread" },
+        { keys: [altKey, "N"], description: "New thread" },
       ],
     },
     {
