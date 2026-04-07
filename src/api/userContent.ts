@@ -4,6 +4,7 @@ import { compressImage } from "@/lib/imageCompression"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { auth } from "@/lib/firebase"
+import { getEffectiveFileType } from "@/lib/utils"
 
 // Response schemas
 const UploadFileResponseSchema = z.object({
@@ -150,12 +151,15 @@ export async function uploadImage(
     } else {
       // Already a File
       file = imageData
-      contentType = file.type || "image/jpeg"
+      contentType = getEffectiveFileType(file) || "image/jpeg"
+      if (contentType && contentType !== file.type) {
+        file = new File([file], file.name, { type: contentType })
+      }
     }
 
     // Compress image before upload to reduce size and token costs
     file = await compressImage(file)
-    contentType = file.type || "image/jpeg"
+    contentType = getEffectiveFileType(file) || "image/jpeg"
 
     // Get presigned upload URL
     const presignedResponse = await createPresignedUpload(
