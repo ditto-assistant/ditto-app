@@ -201,6 +201,15 @@ describe("file type helpers", () => {
     expect(isImageFile(file)).toBe(true)
   })
 
+  it("falls back to filename when file type is a wildcard MIME", () => {
+    const file = new File(["image"], "Screenshot_20260325-114422.png", {
+      type: "image/*",
+    })
+
+    expect(getEffectiveFileType(file)).toBe("image/png")
+    expect(isImageFile(file)).toBe(true)
+  })
+
   it("detects PDFs by filename when MIME type is missing", () => {
     const file = new File(["pdf"], "doc.pdf", { type: "" })
 

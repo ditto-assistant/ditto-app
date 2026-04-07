@@ -26,7 +26,18 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   webp: "image/webp",
 }
 
-const GENERIC_MIME_TYPES = new Set(["", "application/octet-stream"])
+function normalizeMimeType(type: string): string {
+  return type.trim().toLowerCase()
+}
+
+function isGenericMimeType(type: string): boolean {
+  const normalizedType = normalizeMimeType(type)
+  return (
+    normalizedType === "" ||
+    normalizedType === "application/octet-stream" ||
+    normalizedType.endsWith("/*")
+  )
+}
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -40,11 +51,12 @@ export function inferMimeTypeFromFilename(name: string): string | null {
 }
 
 export function getEffectiveFileType(file: File): string {
-  if (!GENERIC_MIME_TYPES.has(file.type)) {
-    return file.type
+  const normalizedType = normalizeMimeType(file.type)
+  if (!isGenericMimeType(normalizedType)) {
+    return normalizedType
   }
 
-  return inferMimeTypeFromFilename(file.name) ?? file.type
+  return inferMimeTypeFromFilename(file.name) ?? normalizedType
 }
 
 export function isImageFile(file: File): boolean {
