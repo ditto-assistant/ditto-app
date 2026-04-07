@@ -25,6 +25,7 @@ export default function ComposeModal() {
     isOpen,
     setIsOpen,
     closeComposeModal,
+    focusMainInput,
   } = useComposeContext()
   const { isMobile, isMac } = getPlatformInfo()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -67,9 +68,16 @@ export default function ComposeModal() {
     }
   })
 
+  const handleOpenChange = (open: boolean) => {
+    setIsOpen(open)
+    if (!open) {
+      requestAnimationFrame(() => focusMainInput())
+    }
+  }
+
   return (
     <Show when={isOpen()}>
-      <Dialog open={isOpen()} onOpenChange={setIsOpen}>
+      <Dialog open={isOpen()} onOpenChange={handleOpenChange}>
         <DialogContent
           hideCloseButton
           class={cn(

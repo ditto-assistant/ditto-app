@@ -152,6 +152,7 @@ export default function SendMessage(props: SendMessageProps) {
     message,
     setMessage,
     openComposeModal,
+    registerReturnFocusCallback,
     isWaitingForResponse,
     setIsWaitingForResponse,
     registerSubmitCallback,
@@ -976,6 +977,10 @@ export default function SendMessage(props: SendMessageProps) {
         scheduleFocus()
       }
     }
+
+    registerReturnFocusCallback(() => {
+      requestAnimationFrame(focusTextarea)
+    })
 
     scheduleFocus()
     document.addEventListener("visibilitychange", onVisible)

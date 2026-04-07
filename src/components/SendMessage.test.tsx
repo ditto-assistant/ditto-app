@@ -38,6 +38,7 @@ const mockAppendToMessage = vi.fn((text: string) =>
 const mockRegisterSubmitCallback = vi.fn()
 const mockOpenComposeModal = vi.fn()
 const mockCloseComposeModal = vi.fn()
+const mockRegisterReturnFocusCallback = vi.fn()
 const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
   mockIsWaitingForResponse[1](v)
 )
@@ -134,6 +135,8 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setIsOpen: mockIsOpen[1],
     openComposeModal: mockOpenComposeModal,
     closeComposeModal: mockCloseComposeModal,
+    registerReturnFocusCallback: mockRegisterReturnFocusCallback,
+    focusMainInput: vi.fn(),
   }),
 }))
 
