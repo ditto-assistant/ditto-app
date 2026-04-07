@@ -2,7 +2,6 @@ import {
   Brain,
   ChevronRight,
   GripVertical,
-  MessageSquare,
   Network,
   UserCheck,
 } from "lucide-solid"
@@ -511,7 +510,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         }
                       >
                         <Show
-                          when={!subjectGraphResult.isLoading}
+                          when={isReady()}
                           fallback={
                             <div class="widescreen-sidebar-loading">
                               <LoadingSpinner size={50} inline={true} />
@@ -521,80 +520,24 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                             </div>
                           }
                         >
-                          <Show
-                            when={defaultGraphMemories().length > 0}
-                            fallback={
-                              <div class="flex flex-col items-center justify-center h-full gap-3 p-8 text-center">
-                                <div class="flex items-center justify-center h-14 w-14 rounded-full bg-cyan-500/10">
-                                  <Network class="h-7 w-7 text-cyan-500 opacity-70" />
-                                </div>
-                                <div>
-                                  <p class="text-sm font-medium text-foreground">
-                                    Your memory graph is empty
-                                  </p>
-                                  <p class="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
-                                    Start a conversation and Ditto will begin
-                                    building your personal memory network.
-                                  </p>
-                                </div>
-                                <button
-                                  class="inline-flex items-center gap-2 mt-1 px-3 py-1.5 rounded-md border border-border bg-background text-sm hover:bg-muted transition-colors"
-                                  onClick={() => setSidebarOpen(false)}
-                                >
-                                  <MessageSquare class="h-3.5 w-3.5" />
-                                  Start a conversation
-                                </button>
-                              </div>
-                            }
-                          >
-                            <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-                              <div class="flex-1 relative overflow-hidden">
-                                <MemoriesNetworkGraph
-                                  memories={defaultGraphMemories()}
-                                  rootNodeConfig={defaultRootNodeConfig()}
-                                  pairDetails={defaultGraphPairDetails()}
-                                  context="widescreen"
-                                  defaultShowLegend={false}
-                                  defaultShowNeuralActivity={false}
-                                  onRootNodeClick={() => {
-                                    setSidebarView("dashboard")
-                                    setDashboardView({ type: "subjects" })
-                                  }}
-                                />
-                              </div>
+                          <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                            <div class="flex-1 relative overflow-hidden">
+                              <MemoriesNetworkGraph
+                                memories={memories() || []}
+                                rootNodeConfig={rootNodeConfig()!}
+                                pairDetails={pairDetails()}
+                                context="widescreen"
+                                defaultShowLegend={false}
+                                defaultShowNeuralActivity={false}
+                                onBack={() => {
+                                  setCurrentRootMemory(null)
+                                  setSidebarView("dashboard")
+                                  setDashboardView({ type: "home" })
+                                }}
+                              />
                             </div>
-                          </Show>
+                          </div>
                         </Show>
-                      }
-                    >
-                      <Show
-                        when={isReady()}
-                        fallback={
-                          <div class="widescreen-sidebar-loading">
-                            <LoadingSpinner size={50} inline={true} />
-                            <div class="text-muted-foreground mt-4">
-                              Loading memory network...
-                            </div>
-                          </div>
-                        }
-                      >
-                        <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-                          <div class="flex-1 relative overflow-hidden">
-                            <MemoriesNetworkGraph
-                              memories={memories() || []}
-                              rootNodeConfig={rootNodeConfig()!}
-                              pairDetails={pairDetails()}
-                              context="widescreen"
-                              defaultShowLegend={false}
-                              defaultShowNeuralActivity={false}
-                              onBack={() => {
-                                setCurrentRootMemory(null)
-                                setSidebarView("dashboard")
-                                setDashboardView({ type: "home" })
-                              }}
-                            />
-                          </div>
-                        </div>
                       </Show>
                     </Suspense>
                   </SidebarErrorBoundary>
