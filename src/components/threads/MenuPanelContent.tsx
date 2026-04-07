@@ -1,6 +1,7 @@
 import {
   Brain,
   Briefcase,
+  Keyboard,
   LayoutGrid,
   LogOut,
   Settings,
@@ -74,6 +75,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const handleSettings = () => {
     track("settings", { action: "view", entry: "drawer" })
     modal.createOpenHandler(ModalId.settings)()
+    props.onClose()
+  }
+
+  const handleKeyboardShortcuts = () => {
+    track("keyboard_shortcuts", { action: "view", entry: "drawer" })
+    modal.createOpenHandler(ModalId.keyboardShortcuts)()
     props.onClose()
   }
 
@@ -195,7 +202,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             </div>
           </div>
         </div>
-        <div class="flex gap-2">
+        <div class="grid grid-cols-[1fr_1fr_auto] gap-2">
           <Button
             variant="ghost"
             size="sm"
@@ -204,6 +211,15 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
           >
             <Settings class="h-4 w-4 mr-1.5 text-muted-foreground" />
             Settings
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleKeyboardShortcuts}
+            class="justify-start h-8"
+          >
+            <Keyboard class="h-4 w-4 mr-1.5 text-muted-foreground" />
+            Shortcuts
           </Button>
           <Button
             variant="ghost"

@@ -9,15 +9,7 @@ import {
   Plus,
   Search,
 } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  JSX,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import { useTheme } from "@/components/theme-provider"
@@ -33,9 +25,13 @@ import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
+import { getPlatformInfo } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
+
+const { isMac, modKey } = getPlatformInfo()
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
@@ -93,17 +89,33 @@ const TopBar: Component = () => {
     setSearchOpen(true)
   }
 
-  // Ctrl/Cmd+K keyboard shortcut for search
-  createEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault()
-        setSearchOpen((open) => !open)
-      }
-    }
-    document.addEventListener("keydown", handleKeyDown)
-    onCleanup(() => document.removeEventListener("keydown", handleKeyDown))
+  // Global keyboard shortcuts via TanStack Hotkeys.
+  // Search/help stay out of text inputs, while settings/new-thread remain available during typing.
+  createHotkey("Mod+K", () => setSearchOpen((open) => !open), {
+    ignoreInputs: true,
   })
+  createHotkey(
+    { key: "/", shift: true },
+    () => modal.createOpenHandler(ModalIdEnum.keyboardShortcuts)(),
+    { ignoreInputs: true }
+  )
+  createHotkey(
+    "Mod+,",
+    () => {
+      track("settings", { action: "view", entry: "keyboard_shortcut" })
+      modal.createOpenHandler(ModalIdEnum.settings)()
+    },
+    { ignoreInputs: false }
+  )
+  createHotkey(
+    "Alt+N",
+    () => {
+      track("threads", { action: "open_create", entry: "keyboard_shortcut" })
+      setEditingSession(null)
+      modal.createOpenHandler(ModalIdEnum.newThread)()
+    },
+    { ignoreInputs: false }
+  )
 
   // Menu button handler: always open the overlay drawer (same on all screen sizes)
   const handleSettingsClick = () => {
@@ -142,7 +154,7 @@ const TopBar: Component = () => {
           <Show when={isWidescreen()}>
             <TopBarIconButton
               icon={Plus}
-              tooltip="New thread"
+              tooltip={`New thread (${isMac ? "⌥" : "Alt+"}N)`}
               onClick={handleNewThread}
               ariaLabel="Create new thread"
               iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
@@ -240,7 +252,7 @@ const TopBar: Component = () => {
         <TopBarButtonGroup>
           <TopBarIconButton
             icon={Search}
-            tooltip={`Search (${navigator.platform?.includes("Mac") ? "⌘" : "Ctrl+"}K)`}
+            tooltip={`Search (${modKey}K)`}
             onClick={handleSearchClick}
             ariaLabel="Search memories"
             iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"

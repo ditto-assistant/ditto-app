@@ -21,6 +21,7 @@ import {
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import ComposeModal from "@/components/modals/ComposeModal"
+import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
 import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
@@ -241,6 +242,9 @@ const modalRegistry: ModalRegistry = {
   },
   [ModalId.newThread]: {
     component: () => <NewThreadModal />,
+  },
+  [ModalId.keyboardShortcuts]: {
+    component: () => <KeyboardShortcutsModal />,
   },
 }
 

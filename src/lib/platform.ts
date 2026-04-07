@@ -11,6 +11,8 @@ interface PlatformInfo {
   isMac: boolean
   isPWA: boolean
   safeAreaBottom: number
+  /** Modifier key label for display: "⌘" on Mac/iOS, "Ctrl+" elsewhere */
+  modKey: string
 }
 
 let cachedPlatformInfo: PlatformInfo | null = null
@@ -76,6 +78,7 @@ function calculatePlatformInfo(): PlatformInfo {
     isMac,
     isPWA,
     safeAreaBottom,
+    modKey: isMac ? "⌘" : "Ctrl+",
   }
 }
 

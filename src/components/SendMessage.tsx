@@ -152,6 +152,7 @@ export default function SendMessage(props: SendMessageProps) {
     message,
     setMessage,
     openComposeModal,
+    registerReturnFocusCallback,
     isWaitingForResponse,
     setIsWaitingForResponse,
     registerSubmitCallback,
@@ -750,6 +751,19 @@ export default function SendMessage(props: SendMessageProps) {
         appendToMessage("\n")
       }
     } else {
+      if (
+        e.key === "ArrowUp" &&
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault()
+        track("compose", { action: "view", entry: "keyboard_shortcut" })
+        openComposeModal()
+        return
+      }
+
       if (e.key === "Enter") {
         const wantsNewLine = enterKeyBehavior() === "newline"
 
@@ -963,6 +977,10 @@ export default function SendMessage(props: SendMessageProps) {
         scheduleFocus()
       }
     }
+
+    registerReturnFocusCallback(() => {
+      requestAnimationFrame(focusTextarea)
+    })
 
     scheduleFocus()
     document.addEventListener("visibilitychange", onVisible)
