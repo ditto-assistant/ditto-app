@@ -1181,6 +1181,17 @@ describe("SendMessage", () => {
       expect(mockAppendToMessage).not.toHaveBeenCalled()
     })
 
+    it("opens compose modal on Shift+ArrowUp", () => {
+      mockMessage[1]("Hello")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "ArrowUp", shiftKey: true })
+
+      expect(mockOpenComposeModal).toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("adds a newline on Enter when newline mode is enabled", () => {
       mockMessage[1]("Hello")
       mockUserData.preferences.enterKeyBehavior = "newline"

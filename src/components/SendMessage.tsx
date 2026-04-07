@@ -750,6 +750,19 @@ export default function SendMessage(props: SendMessageProps) {
         appendToMessage("\n")
       }
     } else {
+      if (
+        e.key === "ArrowUp" &&
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault()
+        track("compose", { action: "view", entry: "keyboard_shortcut" })
+        openComposeModal()
+        return
+      }
+
       if (e.key === "Enter") {
         const wantsNewLine = enterKeyBehavior() === "newline"
 
