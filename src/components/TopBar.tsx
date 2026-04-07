@@ -89,13 +89,15 @@ const TopBar: Component = () => {
     setSearchOpen(true)
   }
 
-  // Global keyboard shortcuts via TanStack Hotkeys (ignoreInputs prevents firing in textarea/input)
-  const hotkeyOpts = { ignoreInputs: true }
-  createHotkey("Mod+K", () => setSearchOpen((open) => !open), hotkeyOpts)
+  // Global keyboard shortcuts via TanStack Hotkeys.
+  // Search/help stay out of text inputs, while settings/new-thread remain available during typing.
+  createHotkey("Mod+K", () => setSearchOpen((open) => !open), {
+    ignoreInputs: true,
+  })
   createHotkey(
     { key: "/", shift: true },
     () => modal.createOpenHandler(ModalIdEnum.keyboardShortcuts)(),
-    hotkeyOpts
+    { ignoreInputs: true }
   )
   createHotkey(
     "Mod+,",
@@ -103,7 +105,7 @@ const TopBar: Component = () => {
       track("settings", { action: "view", entry: "keyboard_shortcut" })
       modal.createOpenHandler(ModalIdEnum.settings)()
     },
-    hotkeyOpts
+    { ignoreInputs: false }
   )
   createHotkey(
     "Alt+N",
@@ -112,7 +114,7 @@ const TopBar: Component = () => {
       setEditingSession(null)
       modal.createOpenHandler(ModalIdEnum.newThread)()
     },
-    hotkeyOpts
+    { ignoreInputs: false }
   )
 
   // Menu button handler: always open the overlay drawer (same on all screen sizes)
