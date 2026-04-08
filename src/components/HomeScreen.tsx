@@ -20,19 +20,20 @@ import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
   const modal = useModal()
-  const { showTOS, setShowTOS } = useTOSCheck()
+  const { showTOS, setShowTOS, loading: tosLoading } = useTOSCheck()
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const onboarding = useOnboarding()
+  const onboarding = useOnboarding(user()?.uid)
   const userQuery = useUser()
 
   // Show onboarding overlay only when:
   // 1. Not already dismissed
-  // 2. TOS is not currently showing (don't layer dialogs)
-  // 3. User is authenticated
+  // 2. TOS check has resolved (not still loading — avoids overlay flashing before gate)
+  // 3. TOS is not currently showing (don't layer dialogs)
+  // 4. User is authenticated
   const showOnboarding = createMemo(
-    () => !onboarding.isDismissed() && !showTOS() && !!user()
+    () => !onboarding.isDismissed() && !tosLoading && !showTOS() && !!user()
   )
 
   // Suggest a subscription plan when the user's credit balance runs low
