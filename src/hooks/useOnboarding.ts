@@ -1,6 +1,7 @@
-import { createSignal } from "solid-js"
+import { Accessor, createEffect, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { track } from "@/lib/analytics"
+import { updateUserPreferences } from "@/api/userPreferences"
 
 /** Credit threshold (USD) below which we suggest upgrading. */
 const LOW_CREDITS_THRESHOLD = 1.0
@@ -59,6 +60,10 @@ function makeKeys(userId: string | undefined) {
  * Pass the authenticated user's uid so state is scoped per-user and survives
  * logout/login without leaking between accounts on the same browser.
  *
+ * Pass serverDismissed to sync with the backend — when the server reports the
+ * overlay was already dismissed (e.g. on a different device), the local signal
+ * is updated immediately, making onboarding cross-device/cross-browser.
+ *
  * Tracks:
  * - Whether the onboarding overlay has been dismissed
  * - Which step of onboarding the user is on (0-4)
@@ -66,10 +71,26 @@ function makeKeys(userId: string | undefined) {
  * - Message count for progressive feature disclosure (stops at 5 messages)
  * - Milestone toasts fired via Sonner (phases 2 and 4)
  */
-export function useOnboarding(userId?: string) {
+export function useOnboarding(
+  userId?: string,
+  serverDismissed?: Accessor<boolean | undefined>
+) {
   const keys = makeKeys(userId)
 
   const [isDismissed, setIsDismissed] = createSignal(readBool(keys.dismissed))
+
+  // Sync with server state: if the backend reports dismissed (e.g. from another
+  // device), mirror that locally so the overlay doesn't re-appear.
+  createEffect(() => {
+    if (serverDismissed?.() === true && !isDismissed()) {
+      try {
+        localStorage.setItem(keys.dismissed, "true")
+      } catch {
+        // ignore
+      }
+      setIsDismissed(true)
+    }
+  })
   const [step, setStep] = createSignal(readNumber(keys.step, 0))
   const [tooltipsSeen, setTooltipsSeen] = createSignal<string[]>(
     readStringArray(keys.tooltipsSeen)
@@ -88,6 +109,11 @@ export function useOnboarding(userId?: string) {
     }
     track("onboarding_dismissed", { source, step: step() })
     setIsDismissed(true)
+    // Persist to backend so dismissal survives across devices/browsers.
+    // Fire-and-forget: localStorage is the local fallback if this fails.
+    updateUserPreferences({ onboardingDismissed: true }).catch(() => {
+      // Non-fatal — local state is already set above
+    })
   }
 
   const advanceStep = (nextStep: number) => {
