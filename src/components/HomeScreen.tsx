@@ -24,8 +24,16 @@ export default function HomeScreen() {
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const onboarding = useOnboarding(user()?.uid)
   const userQuery = useUser()
+
+  // Derive server-side dismissed state so useOnboarding can sync cross-device.
+  // Guard with isLoading to avoid Suspense and return undefined while fetching.
+  const serverDismissed = createMemo(() =>
+    userQuery.isLoading
+      ? undefined
+      : userQuery.data?.preferences?.onboardingDismissed
+  )
+  const onboarding = useOnboarding(user()?.uid, serverDismissed)
 
   // Show onboarding overlay only when:
   // 1. Not already dismissed
