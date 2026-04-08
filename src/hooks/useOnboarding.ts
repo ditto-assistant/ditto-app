@@ -2,14 +2,6 @@ import { createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { track } from "@/lib/analytics"
 
-const STORAGE_KEYS = {
-  dismissed: "ditto-onboarding-dismissed",
-  step: "ditto-onboarding-step",
-  tooltipsSeen: "ditto-onboarding-tooltips-seen",
-  messageCount: "ditto-onboarding-message-count",
-  lowCreditsSuggested: "ditto-low-credits-suggested",
-} as const
-
 /** Credit threshold (USD) below which we suggest upgrading. */
 const LOW_CREDITS_THRESHOLD = 1.0
 
@@ -49,8 +41,23 @@ function readStringArray(key: string): string[] {
   }
 }
 
+/** Returns per-user storage keys so onboarding state is user-scoped. */
+function makeKeys(userId: string | undefined) {
+  const prefix = userId ? `ditto-onboarding:${userId}` : "ditto-onboarding"
+  return {
+    dismissed: `${prefix}:dismissed`,
+    step: `${prefix}:step`,
+    tooltipsSeen: `${prefix}:tooltips-seen`,
+    messageCount: `${prefix}:message-count`,
+    lowCreditsSuggested: `${prefix}:low-credits-suggested`,
+  }
+}
+
 /**
  * Hook to manage first-time user onboarding state.
+ *
+ * Pass the authenticated user's uid so state is scoped per-user and survives
+ * logout/login without leaking between accounts on the same browser.
  *
  * Tracks:
  * - Whether the onboarding overlay has been dismissed
@@ -59,23 +66,23 @@ function readStringArray(key: string): string[] {
  * - Message count for progressive feature disclosure (stops at 5 messages)
  * - Milestone toasts fired via Sonner (phases 2 and 4)
  */
-export function useOnboarding() {
-  const [isDismissed, setIsDismissed] = createSignal(
-    readBool(STORAGE_KEYS.dismissed)
-  )
-  const [step, setStep] = createSignal(readNumber(STORAGE_KEYS.step, 0))
+export function useOnboarding(userId?: string) {
+  const keys = makeKeys(userId)
+
+  const [isDismissed, setIsDismissed] = createSignal(readBool(keys.dismissed))
+  const [step, setStep] = createSignal(readNumber(keys.step, 0))
   const [tooltipsSeen, setTooltipsSeen] = createSignal<string[]>(
-    readStringArray(STORAGE_KEYS.tooltipsSeen)
+    readStringArray(keys.tooltipsSeen)
   )
   const [messageCount, setMessageCount] = createSignal(
-    readNumber(STORAGE_KEYS.messageCount, 0)
+    readNumber(keys.messageCount, 0)
   )
 
   const dismiss = (
     source: "x-button" | "get-started" | "backdrop" = "x-button"
   ) => {
     try {
-      localStorage.setItem(STORAGE_KEYS.dismissed, "true")
+      localStorage.setItem(keys.dismissed, "true")
     } catch {
       // localStorage may be unavailable in some contexts
     }
@@ -85,7 +92,7 @@ export function useOnboarding() {
 
   const advanceStep = (nextStep: number) => {
     try {
-      localStorage.setItem(STORAGE_KEYS.step, String(nextStep))
+      localStorage.setItem(keys.step, String(nextStep))
     } catch {
       // ignore
     }
@@ -97,7 +104,7 @@ export function useOnboarding() {
     if (current.includes(id)) return
     const updated = [...current, id]
     try {
-      localStorage.setItem(STORAGE_KEYS.tooltipsSeen, JSON.stringify(updated))
+      localStorage.setItem(keys.tooltipsSeen, JSON.stringify(updated))
     } catch {
       // ignore
     }
@@ -110,7 +117,7 @@ export function useOnboarding() {
   const incrementMessageCount = () => {
     const next = messageCount() + 1
     try {
-      localStorage.setItem(STORAGE_KEYS.messageCount, String(next))
+      localStorage.setItem(keys.messageCount, String(next))
     } catch {
       // ignore
     }
@@ -146,9 +153,9 @@ export function useOnboarding() {
   const suggestPlanIfLowCredits = (balance: number, planTier: number) => {
     if (planTier > 0) return
     if (balance > LOW_CREDITS_THRESHOLD) return
-    if (readBool(STORAGE_KEYS.lowCreditsSuggested)) return
+    if (readBool(keys.lowCreditsSuggested)) return
     try {
-      localStorage.setItem(STORAGE_KEYS.lowCreditsSuggested, "true")
+      localStorage.setItem(keys.lowCreditsSuggested, "true")
     } catch {
       // ignore
     }

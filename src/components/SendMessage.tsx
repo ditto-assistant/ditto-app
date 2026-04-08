@@ -641,7 +641,6 @@ export default function SendMessage(props: SendMessageProps) {
       )
 
       addOptimisticMessage(optimisticInput)
-      props.onAfterSend?.()
 
       // Build input array per backend types.Content
       const input: PromptV2Content[] = []
@@ -716,6 +715,9 @@ export default function SendMessage(props: SendMessageProps) {
       setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
       setRollbackData(null)
+
+      // Fire confirmed-send callback only on successful completion
+      props.onAfterSend?.()
 
       // Refetch user to update balance display after token spend
       if (!user.isLoading) {
