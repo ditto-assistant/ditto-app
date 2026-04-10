@@ -33,7 +33,7 @@ export default function HomeScreen() {
       ? undefined
       : userQuery.data?.preferences?.onboardingDismissed
   )
-  const onboarding = useOnboarding(user()?.uid, serverDismissed)
+  const onboarding = useOnboarding(() => user()?.uid, serverDismissed)
 
   // Show onboarding overlay only when:
   // 1. Not already dismissed
