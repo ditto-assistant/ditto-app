@@ -1,4 +1,4 @@
-import { Accessor, createEffect, createSignal } from "solid-js"
+import { Accessor, createEffect, createMemo, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { track } from "@/lib/analytics"
 import { updateUserPreferences } from "@/api/userPreferences"
@@ -57,8 +57,10 @@ function makeKeys(userId: string | undefined) {
 /**
  * Hook to manage first-time user onboarding state.
  *
- * Pass the authenticated user's uid so state is scoped per-user and survives
- * logout/login without leaking between accounts on the same browser.
+ * Pass an accessor for the authenticated user's uid so state is scoped
+ * per-user and re-keyed reactively once auth resolves. This prevents the race
+ * where HomeScreen mounts before Firebase auth completes, which would otherwise
+ * cause localStorage reads to use unscoped keys (no uid yet).
  *
  * Pass serverDismissed to sync with the backend — when the server reports the
  * overlay was already dismissed (e.g. on a different device), the local signal
@@ -72,38 +74,53 @@ function makeKeys(userId: string | undefined) {
  * - Milestone toasts fired via Sonner (phases 2 and 4)
  */
 export function useOnboarding(
-  userId?: string,
+  userId?: Accessor<string | undefined>,
   serverDismissed?: Accessor<boolean | undefined>
 ) {
-  const keys = makeKeys(userId)
+  // Reactive keys: recomputed whenever the userId accessor resolves.
+  // This ensures localStorage reads always use the correct per-user prefix even
+  // if auth was still pending when HomeScreen first mounted.
+  const keys = createMemo(() => makeKeys(userId?.()))
 
-  const [isDismissed, setIsDismissed] = createSignal(readBool(keys.dismissed))
+  const [isDismissed, setIsDismissed] = createSignal(readBool(keys().dismissed))
+  const [step, setStep] = createSignal(readNumber(keys().step, 0))
+  const [tooltipsSeen, setTooltipsSeen] = createSignal<string[]>(
+    readStringArray(keys().tooltipsSeen)
+  )
+  const [messageCount, setMessageCount] = createSignal(
+    readNumber(keys().messageCount, 0)
+  )
+
+  // Re-sync all signals from localStorage when keys change (auth resolves).
+  // This handles the case where uid was undefined at mount and keys used the
+  // unscoped prefix — once uid is available the signals are updated to reflect
+  // per-user state.
+  createEffect(() => {
+    const k = keys()
+    setIsDismissed(readBool(k.dismissed))
+    setStep(readNumber(k.step, 0))
+    setTooltipsSeen(readStringArray(k.tooltipsSeen))
+    setMessageCount(readNumber(k.messageCount, 0))
+  })
 
   // Sync with server state: if the backend reports dismissed (e.g. from another
   // device), mirror that locally so the overlay doesn't re-appear.
   createEffect(() => {
     if (serverDismissed?.() === true && !isDismissed()) {
       try {
-        localStorage.setItem(keys.dismissed, "true")
+        localStorage.setItem(keys().dismissed, "true")
       } catch {
         // ignore
       }
       setIsDismissed(true)
     }
   })
-  const [step, setStep] = createSignal(readNumber(keys.step, 0))
-  const [tooltipsSeen, setTooltipsSeen] = createSignal<string[]>(
-    readStringArray(keys.tooltipsSeen)
-  )
-  const [messageCount, setMessageCount] = createSignal(
-    readNumber(keys.messageCount, 0)
-  )
 
   const dismiss = (
     source: "x-button" | "get-started" | "backdrop" = "x-button"
   ) => {
     try {
-      localStorage.setItem(keys.dismissed, "true")
+      localStorage.setItem(keys().dismissed, "true")
     } catch {
       // localStorage may be unavailable in some contexts
     }
@@ -118,7 +135,7 @@ export function useOnboarding(
 
   const advanceStep = (nextStep: number) => {
     try {
-      localStorage.setItem(keys.step, String(nextStep))
+      localStorage.setItem(keys().step, String(nextStep))
     } catch {
       // ignore
     }
@@ -130,7 +147,7 @@ export function useOnboarding(
     if (current.includes(id)) return
     const updated = [...current, id]
     try {
-      localStorage.setItem(keys.tooltipsSeen, JSON.stringify(updated))
+      localStorage.setItem(keys().tooltipsSeen, JSON.stringify(updated))
     } catch {
       // ignore
     }
@@ -143,7 +160,7 @@ export function useOnboarding(
   const incrementMessageCount = () => {
     const next = messageCount() + 1
     try {
-      localStorage.setItem(keys.messageCount, String(next))
+      localStorage.setItem(keys().messageCount, String(next))
     } catch {
       // ignore
     }
@@ -179,9 +196,9 @@ export function useOnboarding(
   const suggestPlanIfLowCredits = (balance: number, planTier: number) => {
     if (planTier > 0) return
     if (balance > LOW_CREDITS_THRESHOLD) return
-    if (readBool(keys.lowCreditsSuggested)) return
+    if (readBool(keys().lowCreditsSuggested)) return
     try {
-      localStorage.setItem(keys.lowCreditsSuggested, "true")
+      localStorage.setItem(keys().lowCreditsSuggested, "true")
     } catch {
       // ignore
     }
