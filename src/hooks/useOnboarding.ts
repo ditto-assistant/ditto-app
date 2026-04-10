@@ -205,7 +205,7 @@ export function useOnboarding(
     track("onboarding_low_credits_suggestion_shown", { balance, planTier })
     toast("You're running low on credits 💳", {
       description:
-        "Based on your usage, a subscription might be a great fit. Open Settings → Subscription to see plans starting at $5/mo.",
+        "Based on your usage, a subscription is a great fit. Open Settings → Subscription to choose: Flex ($5/mo), Plus ($10/mo), or Pro ($20/mo).",
       duration: 10000,
     })
   }

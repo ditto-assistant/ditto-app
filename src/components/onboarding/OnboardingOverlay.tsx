@@ -166,9 +166,9 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             </div>
             <p class="text-xs text-muted-foreground pl-6">
               Credits are dollars of AI usage — no confusing token counts. Your
-              $5 trial is yours to explore. When you subscribe, you get fresh
-              credits every month (starting at $5/mo). If you run through them
-              fast, Ditto will suggest the right plan for your usage.
+              $5 trial is yours to explore. Subscribe for fresh monthly credits:
+              Flex ($5/mo), Plus ($10/mo), or Pro ($20/mo). Ditto will suggest
+              the right plan as you go.
             </p>
           </div>
 
