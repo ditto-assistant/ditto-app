@@ -7,7 +7,6 @@ const config: CapacitorConfig = {
   server: {
     // For local development, uncomment the line below and run `bun start`
     // url: "http://localhost:3000",
-    androidScheme: "https",
   },
   ios: {
     contentInset: "automatic",
