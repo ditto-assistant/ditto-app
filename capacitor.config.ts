@@ -7,6 +7,7 @@ const config: CapacitorConfig = {
   server: {
     // For local development, uncomment the line below and run `bun start`
     // url: "http://localhost:3000",
+    androidScheme: "https",
   },
   ios: {
     contentInset: "automatic",
@@ -18,7 +19,7 @@ const config: CapacitorConfig = {
   },
   plugins: {
     CapacitorHttp: {
-      enabled: true,
+      enabled: false,
     },
     FirebaseAuthentication: {
       // skipNativeAuth: true means the plugin only acquires native credentials
