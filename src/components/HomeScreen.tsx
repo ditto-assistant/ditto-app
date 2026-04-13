@@ -20,7 +20,9 @@ import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
   const modal = useModal()
-  const { showTOS, setShowTOS, loading: tosLoading } = useTOSCheck()
+  // Keep as non-destructured object so createMemo can call the reactive `loading`
+  // getter directly, ensuring TOS loading state is tracked rather than snapshotted.
+  const tosCheck = useTOSCheck()
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -40,8 +42,14 @@ export default function HomeScreen() {
   // 2. TOS check has resolved (not still loading — avoids overlay flashing before gate)
   // 3. TOS is not currently showing (don't layer dialogs)
   // 4. User is authenticated
+  // `tosCheck.loading` is a reactive getter — accessed here inside createMemo so
+  // the memo re-evaluates when TOS queries finish loading.
   const showOnboarding = createMemo(
-    () => !onboarding.isDismissed() && !tosLoading && !showTOS() && !!user()
+    () =>
+      !onboarding.isDismissed() &&
+      !tosCheck.loading &&
+      !tosCheck.showTOS() &&
+      !!user()
   )
 
   // Suggest a subscription plan when the user's credit balance runs low
@@ -193,8 +201,8 @@ export default function HomeScreen() {
       />
 
       <TermsOfServiceDialog
-        open={showTOS}
-        onOpenChange={setShowTOS}
+        open={tosCheck.showTOS}
+        onOpenChange={tosCheck.setShowTOS}
         isNewAccount={true} // Always show Accept/Decline for users who haven't accepted TOS
       />
 
