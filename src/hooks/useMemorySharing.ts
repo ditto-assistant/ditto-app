@@ -6,6 +6,7 @@ import {
   CreateMemorySharingRequest,
   declineMemorySharing,
   MemorySharingListResponseSchema,
+  MemorySharingResponse,
   revokeMemorySharing,
   updateMemorySharingScope,
   UpdateMemorySharingScope,
@@ -18,7 +19,7 @@ export function useMemorySharingList() {
     queryKey: "memorySharing",
     url: (userId) => `/api/v4/users/${userId}/memory-sharing`,
     schema: MemorySharingListResponseSchema,
-    fallback: [],
+    fallback: [] as MemorySharingResponse[],
     staleTime: 60 * 1000,
   })
 }

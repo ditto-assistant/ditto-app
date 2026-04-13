@@ -3,6 +3,7 @@ import { toast } from "sonner-solid"
 import {
   deleteFriendship,
   FriendshipListResponseSchema,
+  FriendshipResponse,
   FriendshipResponseSchema,
   sendFriendRequest,
   SendFriendRequest,
@@ -16,7 +17,7 @@ export function useFriendsList() {
     queryKey: "friends",
     url: (userId) => `/api/v4/users/${userId}/friends`,
     schema: FriendshipListResponseSchema,
-    fallback: [],
+    fallback: [] as FriendshipResponse[],
     staleTime: 60 * 1000,
   })
 }
@@ -26,7 +27,7 @@ export function useFriendRequests() {
     queryKey: "friendRequests",
     url: (userId) => `/api/v4/users/${userId}/friends/requests`,
     schema: FriendshipListResponseSchema,
-    fallback: [],
+    fallback: [] as FriendshipResponse[],
     staleTime: 30 * 1000,
   })
 }
