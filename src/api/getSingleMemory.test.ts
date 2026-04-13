@@ -19,8 +19,8 @@ function makeSingleMemoryResponse(overrides: Record<string, unknown> = {}) {
   return {
     id: "memory-abc-123",
     timestamp: "2026-01-15T10:30:00Z",
-    input: [{ role: "user", content: "Hello" }],
-    output: [{ role: "assistant", content: "Hi there!" }],
+    input: [{ type: "text", content: "Hello" }],
+    output: [{ type: "text", content: "Hi there!" }],
     seedMemories: [
       {
         pairID: "pair-seed-1",
@@ -134,7 +134,7 @@ describe("SingleMemorySchema (via fetchSingleMemory)", () => {
     expect(result.data.output).toBeUndefined()
   })
 
-  it("schema accepts input as an array of any type", async () => {
+  it("schema accepts input as an array of ContentV2 items", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
     await fetchSingleMemory("pair-1")
 
@@ -142,14 +142,17 @@ describe("SingleMemorySchema (via fetchSingleMemory)", () => {
     const data = {
       id: "m1",
       timestamp: "2026-01-15T10:30:00Z",
-      input: [1, "text", { nested: true }, null],
+      input: [
+        { type: "text", content: "Hello" },
+        { type: "image", content: "data:image/png;base64,abc" },
+      ],
     }
     const result = schema.safeParse(data)
     expect(result.success).toBe(true)
-    expect(result.data.input).toEqual([1, "text", { nested: true }, null])
+    expect(result.data.input).toHaveLength(2)
   })
 
-  it("schema accepts output as an array of any type", async () => {
+  it("schema accepts output as an array of ContentV2 items", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
     await fetchSingleMemory("pair-1")
 
@@ -157,7 +160,10 @@ describe("SingleMemorySchema (via fetchSingleMemory)", () => {
     const data = {
       id: "m1",
       timestamp: "2026-01-15T10:30:00Z",
-      output: ["response text", { role: "assistant" }],
+      output: [
+        { type: "text", content: "response text" },
+        { type: "text", content: "follow up" },
+      ],
     }
     const result = schema.safeParse(data)
     expect(result.success).toBe(true)
