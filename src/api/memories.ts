@@ -2,7 +2,8 @@ import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
 // Import shared types
-import type { Memory } from "@/types/memory"
+import type { ContentV2, Memory } from "@/types/memory"
+import type { StoredContentType } from "@/types/content"
 
 // Re-export types for backwards compatibility
 export type { Memory } from "@/types/memory"
@@ -24,9 +25,10 @@ const ToolCallResponseSchema = z.object({
 })
 
 /** Validates ContentV2 objects from the backend. Uses z.string() for `type`
- *  to stay forward-compatible with new content types (audio MIME types, etc). */
-export const ContentV2Schema = z.object({
-  type: z.string(),
+ *  to stay forward-compatible with new content types (audio MIME types, etc).
+ *  Cast to ZodType<ContentV2> so downstream schemas infer the correct type. */
+export const ContentV2Schema: z.ZodType<ContentV2> = z.object({
+  type: z.string() as z.ZodType<StoredContentType>,
   content: z.string(),
   toolCall: ToolCallDataSchema.optional(),
   toolCallResponse: ToolCallResponseSchema.optional(),
