@@ -38,6 +38,8 @@ const UserPreferencesSchema = z.object({
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()
     .default(""),
+  onboardingDismissed: z.boolean().optional(),
+  preferredName: z.string().optional(),
 })
 
 // Define the user schema with the new preferences structure

@@ -83,7 +83,12 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
 
   const firstName = createMemo(() => {
     if (userQuery.isLoading) return ""
-    return userQuery.data?.firstName || user()?.displayName?.split(" ")[0] || ""
+    // Priority: 1) explicit preferred name set in Ditto settings
+    //           2) current Google / OAuth display name (always fresh)
+    //           3) backend first_name (may be stale from account creation)
+    const preferredName = userQuery.data?.preferences?.preferredName?.trim()
+    if (preferredName) return preferredName
+    return user()?.displayName?.split(" ")[0] || userQuery.data?.firstName || ""
   })
 
   const greeting = createMemo(() => {

@@ -15,6 +15,8 @@ export type UserPreferencesUpdate = {
   memory?: Partial<MemoryPreferences>
   enterKeyBehavior?: EnterKeyBehavior
   reasoningEffort?: ReasoningEffort
+  onboardingDismissed?: boolean
+  preferredName?: string
 }
 
 export type ReasoningEffort =

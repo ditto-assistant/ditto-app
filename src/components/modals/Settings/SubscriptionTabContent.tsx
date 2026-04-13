@@ -30,6 +30,7 @@ import { toast } from "sonner-solid"
 import { User } from "@/api/getUser"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
+import { updateUserPreferences } from "@/api/userPreferences"
 import { ModeToggle } from "@/components/mode-toggle"
 import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
 import SubscriptionCard from "@/components/subscription/SubscriptionCard"
@@ -322,6 +323,9 @@ const SubscriptionTabContent: Component = () => {
   const subscriptionQuery = useSubscriptionTiers()
   const [isYearly, setIsYearly] = createSignal(false)
   const [isEditingName, setIsEditingName] = createSignal(false)
+  const [isEditingPreferredName, setIsEditingPreferredName] =
+    createSignal(false)
+  const [preferredNamePending, setPreferredNamePending] = createSignal(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
   const token = useToken()
@@ -330,6 +334,26 @@ const SubscriptionTabContent: Component = () => {
   const closeSettingsModal = createCloseHandler(ModalId.settings)
   const { fontSize, setFontSize } = useFontSize()
   const { openWhatsNew } = useWhatsNew()
+  const queryClient = useQueryClient()
+
+  const handleSavePreferredName = async (e: Event) => {
+    e.preventDefault()
+    const form = e.target as HTMLFormElement
+    const value = (
+      form.elements.namedItem("preferredName") as HTMLInputElement
+    ).value.trim()
+    setPreferredNamePending(true)
+    try {
+      const updated = await updateUserPreferences({ preferredName: value })
+      queryClient.setQueryData(["user", auth.user()?.uid], updated)
+      toast.success("Preferred name updated!")
+      setIsEditingPreferredName(false)
+    } catch {
+      toast.error("Failed to update preferred name")
+    } finally {
+      setPreferredNamePending(false)
+    }
+  }
 
   const selectedPlan = createMemo(() => {
     if (subscriptionQuery.isLoading || !subscriptionQuery.data?.tiers) return ""
@@ -473,6 +497,89 @@ const SubscriptionTabContent: Component = () => {
                       <LogOut class="h-4 w-4 mr-2" />
                       Log Out
                     </Button>
+                  </div>
+                  {/* Preferred Display Name */}
+                  <div class="border-t pt-3">
+                    <Show
+                      when={isEditingPreferredName()}
+                      fallback={
+                        <div class="flex items-center justify-between gap-2">
+                          <div class="flex flex-col">
+                            <span class="text-sm font-medium">
+                              Preferred Name
+                            </span>
+                            <span class="text-xs text-muted-foreground">
+                              {userData()?.preferences?.preferredName?.trim() ||
+                                "Not set — greeting uses your Google name"}
+                            </span>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setIsEditingPreferredName(true)}
+                            class="h-6 w-6 p-0 shrink-0"
+                            title="Edit preferred name"
+                            aria-label="Edit preferred display name for greeting"
+                          >
+                            <Edit3 class="h-3 w-3" />
+                          </Button>
+                        </div>
+                      }
+                    >
+                      <form
+                        onSubmit={handleSavePreferredName}
+                        class="space-y-2"
+                      >
+                        <label
+                          for="preferred-name-input"
+                          class="text-sm font-medium"
+                        >
+                          Preferred Name
+                        </label>
+                        <p class="text-xs text-muted-foreground">
+                          Used in the welcome greeting. Leave blank to use your
+                          Google name.
+                        </p>
+                        <Input
+                          id="preferred-name-input"
+                          name="preferredName"
+                          placeholder="e.g. Alex"
+                          aria-label="Preferred display name"
+                          value={userData()?.preferences?.preferredName ?? ""}
+                          class="h-9"
+                          maxLength={100}
+                        />
+                        <div class="flex gap-2">
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={preferredNamePending()}
+                          >
+                            <Show
+                              when={preferredNamePending()}
+                              fallback={
+                                <>
+                                  <Check class="h-4 w-4 mr-1" />
+                                  Save
+                                </>
+                              }
+                            >
+                              <Skeleton class="h-3 w-3 rounded-full mr-1" />
+                              Saving...
+                            </Show>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setIsEditingPreferredName(false)}
+                          >
+                            <X class="h-4 w-4 mr-1" />
+                            Cancel
+                          </Button>
+                        </div>
+                      </form>
+                    </Show>
                   </div>
                 </CardContent>
               </Card>
