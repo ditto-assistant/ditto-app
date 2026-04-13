@@ -365,15 +365,32 @@ vi.mock("@/lib/platform", () => ({
 vi.mock("@/lib/utils", () => ({
   cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
   devLog: vi.fn(),
-  isAudioFile: vi.fn((file: File) => file.type.startsWith("audio/")),
-  isImageFile: vi.fn((file: File) => file.type.startsWith("image/")),
-  isMarkdownFile: vi.fn(
-    (file: File) =>
-      file.type === "text/markdown" ||
-      file.type === "text/x-markdown" ||
-      file.name.endsWith(".md")
-  ),
-  isPDFFile: vi.fn((file: File) => file.type === "application/pdf"),
+  ALLOWED_IMAGE_TYPES: [
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/webp",
+    "image/svg+xml",
+    "image/bmp",
+    "image/tiff",
+  ],
+  ALLOWED_AUDIO_TYPES: [
+    "audio/wav",
+    "audio/x-wav",
+    "audio/mp3",
+    "audio/mpeg",
+    "audio/mpga",
+    "audio/mp4",
+    "audio/x-m4a",
+    "audio/m4a",
+    "audio/ogg",
+    "audio/flac",
+    "audio/aac",
+    "audio/x-aac",
+    "audio/pcm",
+    "audio/webm",
+  ],
+  ALLOWED_DOCUMENT_TYPES: ["application/pdf"],
   validateFileSizeCallback: vi.fn((file: File) => {
     // Reject files > 25MB
     return file.size <= 25 * 1024 * 1024
