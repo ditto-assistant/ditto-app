@@ -129,6 +129,20 @@ vi.mock("@/contexts/ComposeContext", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useFriends", () => ({
+  useFriendsList: () => ({
+    isLoading: false,
+    data: [],
+  }),
+}))
+
+vi.mock("@/hooks/useMemorySharing", () => ({
+  useMemorySharingList: () => ({
+    isLoading: false,
+    data: [],
+  }),
+}))
+
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
 
 describe("NewThreadModal", () => {
