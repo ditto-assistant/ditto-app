@@ -19,7 +19,7 @@ const config: CapacitorConfig = {
   },
   plugins: {
     CapacitorHttp: {
-      enabled: false,
+      enabled: true,
     },
     FirebaseAuthentication: {
       // skipNativeAuth: true means the plugin only acquires native credentials
