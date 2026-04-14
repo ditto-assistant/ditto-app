@@ -98,15 +98,22 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const rawData: unknown = JSON.parse(text)
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
+      const pathStr =
+        typeof resolvedUrl === "function" ? "(url builder)" : resolvedUrl
       console.error(
-        `"[fetchDittoAPI] Zod validation failed: for path ${resolvedUrl}`,
-        z.treeifyError(parseResult.error)
+        `[fetchDittoAPI] Zod validation failed for path ${pathStr}: ${parseResult.error.message}`
       )
       return { err: `Invalid response: ${parseResult.error.message}` }
     }
     return { ok: parseResult.data }
   } catch (error) {
-    console.error("[fetchDittoAPI] Error:", error)
+    // Serialize error explicitly — Capacitor's iOS bridge JSON.stringifies
+    // console args, and Error objects have no enumerable props (logs as "{}")
+    const errMsg =
+      error instanceof Error
+        ? `${error.name}: ${error.message}`
+        : String(error)
+    console.error(`[fetchDittoAPI] Error: ${errMsg}`)
     return {
       err: error instanceof Error ? error.message : "Unknown error occurred",
     }
