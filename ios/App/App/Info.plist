@@ -47,6 +47,10 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ditto needs microphone access for voice messages and live mode.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Ditto needs camera access to capture photos.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
