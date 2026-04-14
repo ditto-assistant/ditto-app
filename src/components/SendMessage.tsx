@@ -362,20 +362,24 @@ export default function SendMessage(props: SendMessageProps) {
       const failures: string[] = []
       const extractFailures = (
         results: PromiseSettledResult<unknown>[],
-        label: string
+        label: string,
+        originalFiles: Array<string | File>
       ) => {
         results.forEach((r, i) => {
           if (r.status === "rejected") {
             const reason =
               r.reason instanceof Error ? r.reason.message : String(r.reason)
-            failures.push(`${label} ${i + 1}: ${reason}`)
+            const file = originalFiles[i]
+            const identifier =
+              file instanceof File ? file.name : `${label} ${i + 1}`
+            failures.push(`${identifier}: ${reason}`)
           }
         })
       }
 
-      extractFailures(imageResults, "Image")
-      extractFailures(docResults, "Document")
-      extractFailures(audioResults, "Audio")
+      extractFailures(imageResults, "Image", fileArrays.images)
+      extractFailures(docResults, "Document", fileArrays.documents)
+      extractFailures(audioResults, "Audio", fileArrays.audios)
 
       // Extract successful uploads
       const uploadedImageURIs = imageResults
