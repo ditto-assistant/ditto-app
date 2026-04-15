@@ -568,17 +568,7 @@ const SubscriptionTabContent: Component = () => {
 
                   {/* Pricing Grid if NOT subscribed (or canceled) */}
                   <Show when={!isSubscribed()}>
-                    <Show
-                      when={!isNativePlatform()}
-                      fallback={
-                        <div class="mt-6 border-t pt-6">
-                          <p class="text-sm text-muted-foreground text-center">
-                            Visit heyditto.ai in your browser to subscribe to a
-                            plan.
-                          </p>
-                        </div>
-                      }
-                    >
+                    <Show when={!isNativePlatform()}>
                       <div class="mt-6 border-t pt-6">
                         <SubscriptionToggle
                           isYearly={isYearly()}
@@ -640,13 +630,17 @@ const SubscriptionTabContent: Component = () => {
                       </Button>
                     </Show>
                   </div>
-                  <Show when={isNativePlatform()}>
-                    <p class="text-xs text-muted-foreground">
-                      Visit heyditto.ai in your browser to purchase tokens.
-                    </p>
-                  </Show>
                 </CardContent>
               </Card>
+
+              <Show when={isNativePlatform()}>
+                <div class="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40 px-4 py-3 text-center">
+                  <p class="text-sm font-medium text-blue-800 dark:text-blue-300">
+                    Visit <span class="font-semibold">heyditto.ai</span> in your
+                    browser to purchase tokens and manage your subscription.
+                  </p>
+                </div>
+              </Show>
 
               <div class="border-t my-2"></div>
 
