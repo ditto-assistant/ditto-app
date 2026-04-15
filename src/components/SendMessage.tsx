@@ -77,7 +77,7 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { getPlatformInfo } from "@/lib/platform"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
   isAudioFile,
@@ -551,7 +551,11 @@ export default function SendMessage(props: SendMessageProps) {
     } catch (error) {
       if (error === ErrorPaymentRequired) {
         track("payment_required", { context: "send_message" })
-        toast.error("Please upgrade to a paid plan to continue")
+        toast.error(
+          isNativePlatform()
+            ? "Out of tokens. Visit heyditto.ai in your browser to add more."
+            : "Please upgrade to a paid plan to continue"
+        )
         setPaymentError(true)
         restoreInputAfterError()
         setIsLocalStreamActive(false)
@@ -1042,42 +1046,63 @@ export default function SendMessage(props: SendMessageProps) {
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
                   <Show
-                    when={user?.data?.planTier ?? 0}
+                    when={!isNativePlatform()}
                     fallback={
                       <>
-                        Subscribe to keep using{" "}
+                        Visit{" "}
+                        <a
+                          href="https://heyditto.ai"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="text-primary underline"
+                        >
+                          heyditto.ai
+                        </a>{" "}
+                        in your browser to purchase tokens or manage your
+                        subscription.
+                      </>
+                    }
+                  >
+                    <Show
+                      when={user?.data?.planTier ?? 0}
+                      fallback={
+                        <>
+                          Subscribe to keep using{" "}
+                          <Badge variant="outline" class="font-medium ml-1">
+                            {preferences.preferences?.mainModel || ""}
+                          </Badge>
+                        </>
+                      }
+                    >
+                      <>
+                        You&apos;ve run out of tokens. Upgrade your plan to keep
+                        using{" "}
                         <Badge variant="outline" class="font-medium ml-1">
                           {preferences.preferences?.mainModel || ""}
                         </Badge>
                       </>
-                    }
-                  >
-                    <>
-                      You&apos;ve run out of tokens. Upgrade your plan to keep
-                      using{" "}
-                      <Badge variant="outline" class="font-medium ml-1">
-                        {preferences.preferences?.mainModel || ""}
-                      </Badge>
-                    </>
+                    </Show>
                   </Show>
                 </CardContent>
-                <CardFooter class="p-3 pt-0">
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="sm"
-                    class="w-full justify-start"
-                    onClick={openSubscriptionsTab}
-                  >
-                    <Crown class="mr-2 h-4 w-4" />
-                    <Show
-                      when={user?.data?.planTier ?? 0}
-                      fallback={<>Subscribe to a Plan</>}
+                <Show when={!isNativePlatform()}>
+                  <CardFooter class="p-3 pt-0">
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      class="w-full justify-start"
+                      onClick={openSubscriptionsTab}
                     >
-                      Manage Subscription
-                    </Show>
-                  </Button>
-                </CardFooter>
+                      <Crown class="mr-2 h-4 w-4" />
+                      <Show
+                        when={user?.data?.planTier ?? 0}
+                        fallback={<>Subscribe to a Plan</>}
+                      >
+                        Manage Subscription
+                      </Show>
+                    </Button>
+                  </CardFooter>
+                </Show>
               </Card>
             }
           >

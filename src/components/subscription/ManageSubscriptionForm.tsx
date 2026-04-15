@@ -3,6 +3,7 @@ import { routes } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useToken } from "@/hooks/useToken"
 import { useUser } from "@/hooks/useUser"
+import { isNativePlatform } from "@/lib/platform"
 
 /**
  * Form that submits to the Stripe billing portal for subscription management.
@@ -15,6 +16,9 @@ export default function ManageSubscriptionForm(props: {
   const { user } = useAuth()
   const token = useToken()
   const userQuery = useUser()
+
+  // Block Stripe portal access on native platforms
+  if (isNativePlatform()) return null as unknown as JSX.Element
 
   return (
     <form

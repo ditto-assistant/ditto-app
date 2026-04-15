@@ -53,6 +53,7 @@ import { track } from "@/lib/analytics"
 import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
+import { isNativePlatform } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
 // Name edit form component that uses form actions
@@ -567,30 +568,42 @@ const SubscriptionTabContent: Component = () => {
 
                   {/* Pricing Grid if NOT subscribed (or canceled) */}
                   <Show when={!isSubscribed()}>
-                    <div class="mt-6 border-t pt-6">
-                      <SubscriptionToggle
-                        isYearly={isYearly()}
-                        onChange={handleIntervalChange}
-                        class="mb-6"
-                      />
-                      <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                        <For each={subscriptionQuery.data?.tiers}>
-                          {(tier) => (
-                            <SubscriptionCard
-                              tier={tier}
-                              isYearly={isYearly()}
-                              isSelected={tier.prices.some(
-                                (p) => p.lookupKey === selectedPlan()
-                              )}
-                              authToken={token.data || ""}
-                              userID={uid}
-                              email={email}
-                              checkoutURL={routes.checkoutSession}
-                            />
-                          )}
-                        </For>
+                    <Show
+                      when={!isNativePlatform()}
+                      fallback={
+                        <div class="mt-6 border-t pt-6">
+                          <p class="text-sm text-muted-foreground text-center">
+                            Visit heyditto.ai in your browser to subscribe to a
+                            plan.
+                          </p>
+                        </div>
+                      }
+                    >
+                      <div class="mt-6 border-t pt-6">
+                        <SubscriptionToggle
+                          isYearly={isYearly()}
+                          onChange={handleIntervalChange}
+                          class="mb-6"
+                        />
+                        <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                          <For each={subscriptionQuery.data?.tiers}>
+                            {(tier) => (
+                              <SubscriptionCard
+                                tier={tier}
+                                isYearly={isYearly()}
+                                isSelected={tier.prices.some(
+                                  (p) => p.lookupKey === selectedPlan()
+                                )}
+                                authToken={token.data || ""}
+                                userID={uid}
+                                email={email}
+                                checkoutURL={routes.checkoutSession}
+                              />
+                            )}
+                          </For>
+                        </div>
                       </div>
-                    </div>
+                    </Show>
                   </Show>
                 </CardContent>
               </Card>
@@ -609,22 +622,29 @@ const SubscriptionTabContent: Component = () => {
                         {formatLargeNumber(userData()?.balance ?? 0)} tokens
                       </span>
                     </div>
-                    <Button
-                      variant="default"
-                      size="sm"
-                      onClick={() => {
-                        closeSettingsModal()
-                        track("subscription", {
-                          action: "view",
-                          context: "checkout",
-                          entry: "settings",
-                        })
-                        openTokenModal()
-                      }}
-                    >
-                      Buy Tokens
-                    </Button>
+                    <Show when={!isNativePlatform()}>
+                      <Button
+                        variant="default"
+                        size="sm"
+                        onClick={() => {
+                          closeSettingsModal()
+                          track("subscription", {
+                            action: "view",
+                            context: "checkout",
+                            entry: "settings",
+                          })
+                          openTokenModal()
+                        }}
+                      >
+                        Buy Tokens
+                      </Button>
+                    </Show>
                   </div>
+                  <Show when={isNativePlatform()}>
+                    <p class="text-xs text-muted-foreground">
+                      Visit heyditto.ai in your browser to purchase tokens.
+                    </p>
+                  </Show>
                 </CardContent>
               </Card>
 
