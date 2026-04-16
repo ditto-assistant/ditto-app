@@ -8,7 +8,7 @@ import {
   UserCheck,
   X,
 } from "lucide-solid"
-import { createSignal, Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -16,6 +16,7 @@ import { setRequestedDashboardView } from "@/hooks/useHomeScreen"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
+import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { ThreadSidebarContent } from "./ThreadSidebarContent"
@@ -33,10 +34,24 @@ interface MenuPanelContentProps {
 export function MenuPanelContent(props: MenuPanelContentProps) {
   const modal = useModal()
   const { user, signOut } = useAuth()
+  const userQuery = useUser()
   const { setLeftSidebarOpen } = useSettingsSidebar()
   const { sidebarOpen } = useMemoryNetwork()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const [searchTerm, setSearchTerm] = createSignal("")
+
+  // Prefer backend firstName/lastName (editable in Settings) over Firebase
+  // displayName, which doesn't update when the user edits their name or
+  // when their linked Google account profile name changes.
+  const displayName = createMemo(() => {
+    if (!userQuery.isLoading) {
+      const firstName = userQuery.data?.firstName
+      const lastName = userQuery.data?.lastName
+      if (firstName && lastName) return `${firstName} ${lastName}`
+      if (firstName) return firstName
+    }
+    return user()?.displayName || "User"
+  })
 
   const handleMemories = () => {
     // On widescreen, if the right sidebar is already open, do nothing
@@ -182,7 +197,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             fallback={
               <div class="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
                 <span class="text-xs font-medium text-muted-foreground">
-                  {(user()?.displayName || "U").charAt(0).toUpperCase()}
+                  {displayName().charAt(0).toUpperCase()}
                 </span>
               </div>
             }
@@ -194,9 +209,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             />
           </Show>
           <div class="flex-1 min-w-0">
-            <div class="text-sm font-medium truncate">
-              {user()?.displayName || "User"}
-            </div>
+            <div class="text-sm font-medium truncate">{displayName()}</div>
             <div class="text-xs text-muted-foreground truncate">
               {user()?.email}
             </div>
