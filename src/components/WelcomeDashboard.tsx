@@ -8,7 +8,7 @@ import {
   Sparkles,
   Tags,
 } from "lucide-solid"
-import { Component, createMemo, For, Show } from "solid-js"
+import { Component, createMemo, For } from "solid-js"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
