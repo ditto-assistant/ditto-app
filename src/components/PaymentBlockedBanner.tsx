@@ -1,12 +1,13 @@
 import { Globe } from "lucide-solid"
 import { Component } from "solid-js"
 import { Card, CardContent } from "@/components/ui/card"
-
-const DITTO_WEB_URL = "https://heyditto.ai"
+import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 
 /**
  * Banner shown on native iOS/Android to inform users that payments
- * must be made through the web app.
+ * must be made through the web app. The link opens the web app directly
+ * into the subscription management tab (via DITTO_SUBSCRIBE_URL) — the
+ * long redirect URL is hidden behind friendly anchor text.
  */
 const PaymentBlockedBanner: Component<{ class?: string }> = (props) => {
   return (
@@ -20,7 +21,7 @@ const PaymentBlockedBanner: Component<{ class?: string }> = (props) => {
           <p class="text-xs text-muted-foreground">
             Please visit{" "}
             <a
-              href={DITTO_WEB_URL}
+              href={DITTO_SUBSCRIBE_URL}
               target="_blank"
               rel="noopener noreferrer"
               class="text-primary underline"

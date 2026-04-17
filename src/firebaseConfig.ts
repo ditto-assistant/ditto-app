@@ -13,7 +13,6 @@ function getBaseURL(dittoEnv: string) {
     case "production":
       return "https://api.heyditto.ai"
     case "staging":
-    case "capacitor":
       return "https://staging-api.heyditto.ai"
     default:
       return "https://api.heyditto.ai"

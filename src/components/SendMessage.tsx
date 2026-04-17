@@ -78,6 +78,7 @@ import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 import {
   cn,
   isAudioFile,
@@ -551,11 +552,23 @@ export default function SendMessage(props: SendMessageProps) {
     } catch (error) {
       if (error === ErrorPaymentRequired) {
         track("payment_required", { context: "send_message" })
-        toast.error(
-          isNativePlatform()
-            ? "Out of tokens. Visit heyditto.ai in your browser to add more."
-            : "Please upgrade to a paid plan to continue"
-        )
+        if (isNativePlatform()) {
+          toast.error("Out of tokens. Tap to open the web app to add more.", {
+            action: {
+              label: "Open Web",
+              onClick: () => {
+                window.open(
+                  DITTO_SUBSCRIBE_URL,
+                  "_blank",
+                  "noopener,noreferrer"
+                )
+              },
+            },
+            duration: 10_000,
+          })
+        } else {
+          toast.error("Please upgrade to a paid plan to continue")
+        }
         setPaymentError(true)
         restoreInputAfterError()
         setIsLocalStreamActive(false)
@@ -1051,7 +1064,7 @@ export default function SendMessage(props: SendMessageProps) {
                       <>
                         Visit{" "}
                         <a
-                          href="https://heyditto.ai"
+                          href={DITTO_SUBSCRIBE_URL}
                           target="_blank"
                           rel="noopener noreferrer"
                           class="text-primary underline"

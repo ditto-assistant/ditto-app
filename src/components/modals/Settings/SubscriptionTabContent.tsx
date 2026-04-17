@@ -54,6 +54,7 @@ import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { isNativePlatform } from "@/lib/platform"
+import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
 
 // Name edit form component that uses form actions
@@ -636,8 +637,17 @@ const SubscriptionTabContent: Component = () => {
               <Show when={isNativePlatform()}>
                 <div class="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40 px-4 py-3 text-center">
                   <p class="text-sm font-medium text-blue-800 dark:text-blue-300">
-                    Visit <span class="font-semibold">heyditto.ai</span> in your
-                    browser to purchase tokens and manage your subscription.
+                    Visit{" "}
+                    <a
+                      href={DITTO_SUBSCRIBE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="font-semibold underline"
+                    >
+                      heyditto.ai
+                    </a>{" "}
+                    in your browser to purchase tokens and manage your
+                    subscription.
                   </p>
                 </div>
               </Show>
