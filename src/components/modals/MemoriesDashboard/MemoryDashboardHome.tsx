@@ -87,12 +87,7 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
                 Subjects
               </Button>
             </Show>
-            <Show
-              when={
-                props.onViewExternalMemories &&
-                props.externalMemories.length > 0
-              }
-            >
+            <Show when={props.onViewExternalMemories}>
               <Button
                 variant="ghost"
                 size="sm"
@@ -101,7 +96,7 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
                 aria-label="Browse external memories"
               >
                 <ExternalLink class="h-3 w-3" />
-                External ({props.externalMemories.length})
+                External
               </Button>
             </Show>
             <Show when={props.onViewGraph}>

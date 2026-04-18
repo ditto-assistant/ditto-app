@@ -166,7 +166,9 @@ export async function getExternalMemories(
 export async function deleteExternalMemory(id: string) {
   const url = (userId: string) =>
     `/api/v4/users/${userId}/memories/external/${id}`
-  return await fetchDittoAPIOrThrow(url, z.void(), { method: "DELETE" })
+  return await fetchDittoAPIOrThrow(url, z.object({ success: z.boolean() }), {
+    method: "DELETE",
+  })
 }
 
 // Full response schema with memories and details
