@@ -1189,6 +1189,35 @@ export default function SendMessage(props: SendMessageProps) {
                       </TooltipContent>
                     </Tooltip>
 
+                    {/* Dedicated camera button on mobile */}
+                    <Show when={isMobile && hasCamera()}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              if (isSimulator) return gate()
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            disabled={isUploading()}
+                            aria-label="Open camera"
+                            class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={vibrateLight}
+                          >
+                            <Camera class="h-5 w-5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {isUploading() ? "Uploading files..." : "Camera"}
+                        </TooltipContent>
+                      </Tooltip>
+                    </Show>
+
                     {/* Media dropdown menu */}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -1204,7 +1233,8 @@ export default function SendMessage(props: SendMessageProps) {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start">
-                        <Show when={hasCamera()}>
+                        {/* Camera stays in dropdown on desktop only */}
+                        <Show when={!isMobile && hasCamera()}>
                           <DropdownMenuItem
                             onClick={() => {
                               if (isSimulator) return gate()
