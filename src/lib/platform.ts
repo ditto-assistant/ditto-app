@@ -4,6 +4,16 @@
  * Uses a singleton cache for performance - platform info doesn't change during a session
  */
 
+import { Capacitor } from "@capacitor/core"
+
+/**
+ * Returns true when running as a native iOS or Android app (from App Store / Play Store).
+ * Returns false for web and PWA.
+ */
+export function isNativePlatform(): boolean {
+  return Capacitor.isNativePlatform()
+}
+
 interface PlatformInfo {
   isMobile: boolean
   isIOS: boolean

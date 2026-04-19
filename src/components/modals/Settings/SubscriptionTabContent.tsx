@@ -53,6 +53,8 @@ import { track } from "@/lib/analytics"
 import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
+import { isNativePlatform } from "@/lib/platform"
+import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
 
 // Name edit form component that uses form actions
@@ -567,30 +569,32 @@ const SubscriptionTabContent: Component = () => {
 
                   {/* Pricing Grid if NOT subscribed (or canceled) */}
                   <Show when={!isSubscribed()}>
-                    <div class="mt-6 border-t pt-6">
-                      <SubscriptionToggle
-                        isYearly={isYearly()}
-                        onChange={handleIntervalChange}
-                        class="mb-6"
-                      />
-                      <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                        <For each={subscriptionQuery.data?.tiers}>
-                          {(tier) => (
-                            <SubscriptionCard
-                              tier={tier}
-                              isYearly={isYearly()}
-                              isSelected={tier.prices.some(
-                                (p) => p.lookupKey === selectedPlan()
-                              )}
-                              authToken={token.data || ""}
-                              userID={uid}
-                              email={email}
-                              checkoutURL={routes.checkoutSession}
-                            />
-                          )}
-                        </For>
+                    <Show when={!isNativePlatform()}>
+                      <div class="mt-6 border-t pt-6">
+                        <SubscriptionToggle
+                          isYearly={isYearly()}
+                          onChange={handleIntervalChange}
+                          class="mb-6"
+                        />
+                        <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                          <For each={subscriptionQuery.data?.tiers}>
+                            {(tier) => (
+                              <SubscriptionCard
+                                tier={tier}
+                                isYearly={isYearly()}
+                                isSelected={tier.prices.some(
+                                  (p) => p.lookupKey === selectedPlan()
+                                )}
+                                authToken={token.data || ""}
+                                userID={uid}
+                                email={email}
+                                checkoutURL={routes.checkoutSession}
+                              />
+                            )}
+                          </For>
+                        </div>
                       </div>
-                    </div>
+                    </Show>
                   </Show>
                 </CardContent>
               </Card>
@@ -609,24 +613,44 @@ const SubscriptionTabContent: Component = () => {
                         {formatLargeNumber(userData()?.balance ?? 0)} tokens
                       </span>
                     </div>
-                    <Button
-                      variant="default"
-                      size="sm"
-                      onClick={() => {
-                        closeSettingsModal()
-                        track("subscription", {
-                          action: "view",
-                          context: "checkout",
-                          entry: "settings",
-                        })
-                        openTokenModal()
-                      }}
-                    >
-                      Buy Tokens
-                    </Button>
+                    <Show when={!isNativePlatform()}>
+                      <Button
+                        variant="default"
+                        size="sm"
+                        onClick={() => {
+                          closeSettingsModal()
+                          track("subscription", {
+                            action: "view",
+                            context: "checkout",
+                            entry: "settings",
+                          })
+                          openTokenModal()
+                        }}
+                      >
+                        Buy Tokens
+                      </Button>
+                    </Show>
                   </div>
                 </CardContent>
               </Card>
+
+              <Show when={isNativePlatform()}>
+                <div class="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40 px-4 py-3 text-center">
+                  <p class="text-sm font-medium text-blue-800 dark:text-blue-300">
+                    Visit{" "}
+                    <a
+                      href={DITTO_SUBSCRIBE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="font-semibold underline"
+                    >
+                      heyditto.ai
+                    </a>{" "}
+                    in your browser to purchase tokens and manage your
+                    subscription.
+                  </p>
+                </div>
+              </Show>
 
               <div class="border-t my-2"></div>
 

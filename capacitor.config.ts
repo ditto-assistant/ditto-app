@@ -1,5 +1,11 @@
 import type { CapacitorConfig } from "@capacitor/cli"
 
+// Detect platform from Capacitor CLI args (e.g., "cap sync ios").
+// iOS needs CapacitorHttp enabled to bypass CORS in WKWebView.
+// Android needs it disabled for proper fetch/streaming behavior.
+// IMPORTANT: Always sync platforms separately (cap sync ios && cap sync android).
+const isIOSSync = process.argv.some((a) => a.toLowerCase() === "ios")
+
 const config: CapacitorConfig = {
   appId: "ai.heyditto.assistant",
   appName: "Ditto",
@@ -19,7 +25,7 @@ const config: CapacitorConfig = {
   },
   plugins: {
     CapacitorHttp: {
-      enabled: true,
+      enabled: isIOSSync,
     },
     FirebaseAuthentication: {
       // skipNativeAuth: true means the plugin only acquires native credentials
