@@ -122,6 +122,58 @@ const ExternalMemorySchema = z.object({
 
 export type ExternalMemory = z.infer<typeof ExternalMemorySchema>
 
+// Schema for paginated external memories list
+const ExternalMemoryListResultSchema = z.object({
+  id: z.string(),
+  content: z.string(),
+  source: z.string(),
+  sourceContext: z.string().optional(),
+  description: z.string().optional(),
+  timestamp: z.string(),
+  subjectsGenerated: z.boolean().default(false),
+  kgLinked: z.boolean().default(false),
+})
+
+export type ExternalMemoryListResult = z.infer<
+  typeof ExternalMemoryListResultSchema
+>
+
+// Matches backend `pagination.Paginated[ExternalMemoryListResult]`:
+// items, page, nextPage (always page+1), prevPage (omitted when 0), pageSize.
+const PaginatedExternalMemoriesSchema = z.object({
+  items: z.array(ExternalMemoryListResultSchema),
+  page: z.number(),
+  nextPage: z.number(),
+  prevPage: z.number().optional(),
+  pageSize: z.number(),
+})
+
+export type PaginatedExternalMemories = z.infer<
+  typeof PaginatedExternalMemoriesSchema
+>
+
+export async function getExternalMemories(
+  options: { page?: number; pageSize?: number } = {}
+) {
+  const params = new URLSearchParams()
+  if (options.page && options.page !== 1)
+    params.set("page", String(options.page))
+  if (options.pageSize && options.pageSize !== 50)
+    params.set("pageSize", String(options.pageSize))
+  const queryString = params.toString()
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/memories/external${queryString ? `?${queryString}` : ""}`
+  return await fetchDittoAPIOrThrow(url, PaginatedExternalMemoriesSchema)
+}
+
+export async function deleteExternalMemory(id: string) {
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/memories/external/${id}`
+  return await fetchDittoAPIOrThrow(url, z.object({ success: z.boolean() }), {
+    method: "DELETE",
+  })
+}
+
 // Full response schema with memories and details
 const SearchWithDetailsResponseSchema = z.object({
   memories: z.array(MemorySchema),

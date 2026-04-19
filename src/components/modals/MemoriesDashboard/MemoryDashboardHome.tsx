@@ -5,6 +5,7 @@ import {
   List,
   MessageSquare,
   Network,
+  Plug2,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { ComprehensivePairDetails } from "@/api/kg"
@@ -30,6 +31,8 @@ interface MemoryDashboardHomeProps {
   onViewGraph?: () => void
   /** Opens the subjects browser/management view */
   onViewSubjects?: () => void
+  /** Opens the external memories browse view */
+  onViewExternalMemories?: () => void
 }
 
 /**
@@ -82,6 +85,18 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               >
                 <List class="h-3 w-3" />
                 Subjects
+              </Button>
+            </Show>
+            <Show when={props.onViewExternalMemories}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => props.onViewExternalMemories?.()}
+                class="h-6 px-2 text-[10px] gap-1 text-cyan-500 hover:text-cyan-400"
+                aria-label="Browse external memories"
+              >
+                <Plug2 class="h-3 w-3" />
+                External
               </Button>
             </Show>
             <Show when={props.onViewGraph}>

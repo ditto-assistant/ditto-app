@@ -50,6 +50,7 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
         )}
         style={{
           transform: props.open ? "translateX(0)" : "translateX(-100%)",
+          "padding-top": "env(safe-area-inset-top, 0px)",
         }}
         role="dialog"
         aria-modal="true"
