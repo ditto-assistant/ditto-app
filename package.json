@@ -42,7 +42,7 @@
     "cap:build": "vite build --mode capacitor && cap sync ios && cap sync android"
   },
   "dependencies": {
-    "@capacitor-firebase/authentication": "^8.1.0",
+    "@capacitor-firebase/authentication": "^8.2.0",
     "@capacitor/android": "^8.1.0",
     "@capacitor/core": "^8.1.0",
     "@capacitor/ios": "^8.1.0",
