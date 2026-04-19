@@ -14,6 +14,12 @@ const PREV_INERT_ATTR = "data-modal-prev-inert"
 
 let backgroundObserver: MutationObserver | null = null
 
+interface ActivateModalFocusTrapOptions {
+  initialFocusTarget?: HTMLElement | null
+  modalElement: HTMLElement
+  onClose: () => void
+}
+
 function getBackgroundElements() {
   const modalRoot = document.getElementById("modal-root")
 
@@ -79,6 +85,77 @@ export function isTopmostModalElement(element: HTMLElement) {
   })
 
   return topmostElement === element
+}
+
+export function activateModalFocusTrap({
+  initialFocusTarget,
+  modalElement,
+  onClose,
+}: ActivateModalFocusTrapOptions) {
+  const releaseBackgroundLock = lockAppRootForModal()
+  const previouslyFocusedElement =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+
+  queueMicrotask(() => {
+    const preferredFocusTarget =
+      initialFocusTarget && initialFocusTarget.isConnected
+        ? initialFocusTarget
+        : null
+    const fallbackFocusTarget =
+      preferredFocusTarget ||
+      getFocusableElements(modalElement)[0] ||
+      modalElement
+
+    fallbackFocusTarget.focus()
+  })
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (!isTopmostModalElement(modalElement)) return
+
+    if (event.key === "Escape") {
+      event.preventDefault()
+      onClose()
+      return
+    }
+
+    if (event.key !== "Tab") return
+
+    const focusableElements = getFocusableElements(modalElement)
+    if (focusableElements.length === 0) {
+      event.preventDefault()
+      modalElement.focus()
+      return
+    }
+
+    const firstElement = focusableElements[0]
+    const lastElement = focusableElements[focusableElements.length - 1]
+    const activeElement = document.activeElement
+
+    if (event.shiftKey) {
+      if (activeElement === firstElement || activeElement === modalElement) {
+        event.preventDefault()
+        lastElement.focus()
+      }
+      return
+    }
+
+    if (activeElement === lastElement) {
+      event.preventDefault()
+      firstElement.focus()
+    }
+  }
+
+  window.addEventListener("keydown", handleKeyDown)
+
+  return () => {
+    window.removeEventListener("keydown", handleKeyDown)
+    releaseBackgroundLock()
+    if (previouslyFocusedElement?.isConnected) {
+      queueMicrotask(() => previouslyFocusedElement.focus())
+    }
+  }
 }
 
 export function lockAppRootForModal() {

@@ -6,11 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import {
-  getFocusableElements,
-  isTopmostModalElement,
-  lockAppRootForModal,
-} from "@/lib/modal-accessibility"
+import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 
 export interface ModalTab {
@@ -96,7 +92,6 @@ export default function Modal({
   let modalRef: HTMLDivElement | undefined
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let tabsContainerRef: HTMLDivElement | undefined
-  let releaseAppRootLock: (() => void) | null = null
   const [isDragging, setIsDragging] = createSignal(false)
   const [dragOffset, setDragOffset] = createSignal({ x: 0, y: 0 })
   const [position, setPosition] = createSignal({ x: 100, y: 100 })
@@ -282,72 +277,17 @@ export default function Modal({
 
     const activeModalRef = modalRef
     const activeTabsContainerRef = tabsContainerRef
-
-    if (!releaseAppRootLock) {
-      releaseAppRootLock = lockAppRootForModal()
-    }
-
-    const previouslyFocusedElement =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null
-
-    queueMicrotask(() => {
-      const focusableElements = getFocusableElements(activeModalRef)
-      const fallbackFocusTarget =
+    const releaseFocusTrap = activateModalFocusTrap({
+      initialFocusTarget:
         activeTabsContainerRef?.querySelector<HTMLElement>(
           "[data-state=active]"
-        ) ||
-        focusableElements[0] ||
-        activeModalRef
-      fallbackFocusTarget.focus()
+        ) ?? null,
+      modalElement: activeModalRef,
+      onClose: closeModal,
     })
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isTopmostModalElement(activeModalRef)) return
-
-      if (event.key === "Escape") {
-        event.preventDefault()
-        closeModal()
-        return
-      }
-
-      if (event.key !== "Tab") return
-
-      const focusableElements = getFocusableElements(activeModalRef)
-      if (focusableElements.length === 0) {
-        event.preventDefault()
-        activeModalRef.focus()
-        return
-      }
-
-      const firstElement = focusableElements[0]
-      const lastElement = focusableElements[focusableElements.length - 1]
-      const activeElement = document.activeElement
-
-      if (event.shiftKey) {
-        if (activeElement === firstElement || activeElement === modalRef) {
-          event.preventDefault()
-          lastElement.focus()
-        }
-        return
-      }
-
-      if (activeElement === lastElement) {
-        event.preventDefault()
-        firstElement.focus()
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown)
-
     onCleanup(() => {
-      window.removeEventListener("keydown", handleKeyDown)
-      releaseAppRootLock?.()
-      releaseAppRootLock = null
-      if (previouslyFocusedElement?.isConnected) {
-        queueMicrotask(() => previouslyFocusedElement.focus())
-      }
+      releaseFocusTrap()
     })
   })
 
