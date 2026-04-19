@@ -38,6 +38,7 @@ const mockAppendToMessage = vi.fn((text: string) =>
 const mockRegisterSubmitCallback = vi.fn()
 const mockOpenComposeModal = vi.fn()
 const mockCloseComposeModal = vi.fn()
+const mockRegisterReturnFocusCallback = vi.fn()
 const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
   mockIsWaitingForResponse[1](v)
 )
@@ -134,6 +135,8 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setIsOpen: mockIsOpen[1],
     openComposeModal: mockOpenComposeModal,
     closeComposeModal: mockCloseComposeModal,
+    registerReturnFocusCallback: mockRegisterReturnFocusCallback,
+    focusMainInput: vi.fn(),
   }),
 }))
 
@@ -279,6 +282,7 @@ vi.mock("@/lib/platform", () => ({
     isPWA: false,
     safeAreaBottom: 0,
   }),
+  isNativePlatform: () => false,
 }))
 
 vi.mock("@/lib/utils", () => ({
@@ -1179,6 +1183,17 @@ describe("SendMessage", () => {
       // Should not submit or append — browser handles Shift+Enter natively
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("opens compose modal on Shift+ArrowUp", () => {
+      mockMessage[1]("Hello")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "ArrowUp", shiftKey: true })
+
+      expect(mockOpenComposeModal).toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
     })
 
     it("adds a newline on Enter when newline mode is enabled", () => {

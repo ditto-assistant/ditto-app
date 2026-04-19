@@ -6,6 +6,7 @@ import {
   JSX,
   useContext,
 } from "solid-js"
+import { z } from "zod"
 import {
   CreateSessionParams,
   Session,
@@ -16,6 +17,8 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { BASE_URL } from "@/firebaseConfig"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useAuth } from "@/hooks/useAuth"
+
+type SessionList = z.infer<typeof SessionListSchema>
 
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
@@ -35,6 +38,8 @@ interface ThreadContextType {
     params: UpdateSessionParams
   ) => Promise<void>
   deleteThread: (sessionId: string) => Promise<void>
+  /** Optimistically bump a session's updatedAt to now (e.g. on message send) */
+  touchSession: (sessionId: string) => void
 }
 
 const ThreadContext = createContext<ThreadContextType>()
@@ -51,6 +56,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     queryKey: "sessions",
     url: (userId) => `/api/v3/users/${userId}/sessions?status=active&limit=50`,
     schema: SessionListSchema,
+    staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
+    gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
   })
 
   const setActiveThreadId = (id: string | null) => {
@@ -101,6 +108,20 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
   }
 
+  const touchSession = (sessionId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    queryClient.setQueryData<SessionList>(["sessions", uid], (old) => {
+      if (!old) return old
+      return {
+        ...old,
+        items: old.items.map((s) =>
+          s.id === sessionId ? { ...s, updatedAt: new Date().toISOString() } : s
+        ),
+      }
+    })
+  }
+
   const deleteThread = async (sessionId: string): Promise<void> => {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
@@ -124,14 +145,22 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         setActiveThreadId,
         editingSession,
         setEditingSession,
-        sessions: () =>
-          sessionsQuery.isPending ? [] : (sessionsQuery.data?.items ?? []),
+        sessions: () => {
+          if (sessionsQuery.isPending) return []
+          const items = sessionsQuery.data?.items ?? []
+          // Sort by updatedAt descending so most-active threads bubble to top
+          return [...items].sort(
+            (a, b) =>
+              new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+          )
+        },
         isPending: () => sessionsQuery.isPending,
         isLoading: () => sessionsQuery.isLoading,
         isFetching: () => sessionsQuery.isFetching,
         createThread,
         updateThread,
         deleteThread,
+        touchSession,
       }}
     >
       {props.children}

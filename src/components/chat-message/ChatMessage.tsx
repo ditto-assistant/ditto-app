@@ -1,11 +1,4 @@
-import {
-  createMemo,
-  createSignal,
-  mergeProps,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { Accessor, createMemo, mergeProps, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -42,6 +35,11 @@ interface ChatMessageProps {
   // v2 content arrays (already presigned by backend)
   inputParts?: ContentV2[]
   outputParts?: ContentV2[]
+  /** Live streaming tool call args signal (only present during streaming) */
+  streamingArgs?: Accessor<Map<string, string>>
+  /** Feedback data from conversations endpoint */
+  feedbackType?: "like" | "dislike"
+  feedbackComment?: string
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -69,27 +67,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     confirmMemoryDeletion(props.menuProps.id)
   }
 
-  // IntersectionObserver: track when assistant messages scroll into view
-  // so we can lazy-load existing feedback from the server
-  const [isVisible, setIsVisible] = createSignal(false)
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let messageRef: HTMLDivElement | undefined
-
-  onMount(() => {
-    if (props.isUser || props.isOptimistic || !messageRef) return
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsVisible(true)
-          observer.disconnect()
-        }
-      },
-      { threshold: 0.1 }
-    )
-    observer.observe(messageRef)
-    onCleanup(() => observer.disconnect())
-  })
-
   // Memoize hasContent: avoids re-evaluating array length checks on every
   // reactive read. For finalized messages this never changes; for the streaming
   // message it only flips from false→true once (when the first chunk arrives).
@@ -103,7 +80,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
-      ref={messageRef}
       class={cn(
         "flex flex-col w-full", // stack each message
         props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
@@ -150,6 +126,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <MessagePartsRenderer
                     parts={props.outputParts!}
                     keyPrefix="out"
+                    streamingArgs={props.streamingArgs}
                   />
                 </Show>
 
@@ -223,7 +200,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 pairID={props.menuProps.id}
                 hideActions={props.hideActions}
                 isOptimistic={props.isOptimistic}
-                isVisible={isVisible}
+                initialFeedbackType={props.feedbackType}
+                initialFeedbackComment={props.feedbackComment}
                 onCopy={async () => {
                   triggerHaptic(HapticPattern.Light)
 

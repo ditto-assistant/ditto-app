@@ -35,7 +35,11 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
 
   const handleViewSubject = () => {
     if (!props.result.id || !props.result.name) return
-    viewSubject({ id: props.result.id, name: props.result.name })
+    viewSubject({
+      id: props.result.id,
+      name: props.result.name,
+      description: props.result.description,
+    })
   }
 
   // Create a helper to check loading state for this card's memory

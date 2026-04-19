@@ -1,5 +1,6 @@
 import { createEffect, onCleanup } from "solid-js"
 import { Portal } from "solid-js/web"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { cn } from "@/lib/utils"
 import { MenuPanelContent } from "./MenuPanelContent"
 
@@ -12,14 +13,11 @@ interface ThreadDrawerProps {
 
 export function ThreadDrawer(props: ThreadDrawerProps) {
   // Close on Escape key
-  createEffect(() => {
-    if (!props.open) return
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") props.onClose()
-    }
-    document.addEventListener("keydown", handler)
-    onCleanup(() => document.removeEventListener("keydown", handler))
-  })
+  createHotkey(
+    "Escape",
+    () => props.onClose(),
+    () => ({ enabled: props.open })
+  )
 
   // Prevent body scroll when open
   createEffect(() => {
@@ -52,6 +50,7 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
         )}
         style={{
           transform: props.open ? "translateX(0)" : "translateX(-100%)",
+          "padding-top": "env(safe-area-inset-top, 0px)",
         }}
         role="dialog"
         aria-modal="true"

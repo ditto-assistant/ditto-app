@@ -1,7 +1,11 @@
 import { z, ZodType } from "zod"
 import { BASE_URL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
-import { ErrorPaymentRequired } from "@/types/errors"
+import {
+  ErrorPaymentRequired,
+  isProblemDetail,
+  ProblemDetailError,
+} from "@/types/errors"
 import { fetchWithDittoHeaders } from "./fetch"
 
 export interface FetchDittoAPIOptions {
@@ -67,6 +71,19 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       return { err: ErrorPaymentRequired.message }
     }
     if (!response.ok) {
+      // RFC 9457: Parse problem+json responses into structured errors
+      const contentType = response.headers.get("content-type") ?? ""
+      if (contentType.includes("application/problem+json")) {
+        try {
+          const problem: unknown = await response.json()
+          if (isProblemDetail(problem)) {
+            throw new ProblemDetailError(problem)
+          }
+        } catch (e) {
+          if (e instanceof ProblemDetailError) throw e
+          // Fall through to generic error if parsing fails
+        }
+      }
       const errorText = await response.text().catch(() => "Unknown error")
       return { err: `HTTP ${response.status}: ${errorText}` }
     }

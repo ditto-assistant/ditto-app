@@ -9,6 +9,8 @@ import {
   SubjectSearchResultSchema,
 } from "@/types/common"
 
+const COMPREHENSIVE_PAIR_DETAILS_MAX_IDS_PER_REQUEST = 50
+
 /**
  * Sanitizes subject text input to prevent injection attacks
  * @param text - The subject text to sanitize
@@ -46,13 +48,14 @@ const RenameSubjectResponseSchema = z.object({
   subject: SubjectSchema,
   message: z.string(),
 })
-export type RenameSubjectResponse = z.infer<typeof RenameSubjectResponseSchema>
+type RenameSubjectResponse = z.infer<typeof RenameSubjectResponseSchema>
 
 const GetTopSubjectsResponseSchema = z.object({
   results: z.array(SubjectSchema),
   metadata: z.object({
     limit: z.number(),
     offset: z.number(),
+    totalCount: z.number().optional(),
   }),
 })
 
@@ -177,6 +180,8 @@ const ComprehensivePairDetailsItemSchema = z
   .object({
     id: z.string(),
     firestorePairId: z.string().optional(),
+    input: z.array(z.any()).optional(),
+    output: z.array(z.any()).optional(),
     title: z.string().nullable().optional(),
     description: z.string().nullable().optional(),
     timestamp: z.string().nullable(),
@@ -205,10 +210,35 @@ const ComprehensivePairDetailsResponseSchema = z
     }
     return map
   })
-export type ComprehensivePairDetailsResponse = Record<
-  string,
-  ComprehensivePairDetails
->
+type ComprehensivePairDetailsResponse = Record<string, ComprehensivePairDetails>
+
+function chunkPairIDs(pairIDs: string[], chunkSize: number): string[][] {
+  const chunks: string[][] = []
+  for (let i = 0; i < pairIDs.length; i += chunkSize) {
+    chunks.push(pairIDs.slice(i, i + chunkSize))
+  }
+  return chunks
+}
+
+const SubjectPairsResponseSchema = z.object({
+  pairIds: z.array(z.string()),
+  subjectCount: z.number().optional(),
+  totalPairs: z.number().optional(),
+})
+
+/**
+ * Get all Firestore pair IDs linked to a subject.
+ * Returns all memories (as pair IDs) associated with the given subject ID.
+ */
+export function getPairIdsBySubjectId(
+  subjectId: string
+): Promise<Result<z.infer<typeof SubjectPairsResponseSchema>>> {
+  return fetchDittoAPI(
+    (userId) =>
+      `/api/v4/users/${userId}/kg/subjects/pairs?subjectIds=${subjectId}`,
+    SubjectPairsResponseSchema
+  )
+}
 
 /**
  * Get comprehensive pair details using GET request for HTTP caching.
@@ -217,7 +247,7 @@ export type ComprehensivePairDetailsResponse = Record<
  * @param pairIDs - Array of pair IDs to fetch details for
  * @returns Result containing pair details keyed by pair ID
  */
-export function getComprehensivePairDetails({
+export async function getComprehensivePairDetails({
   pairIDs,
 }: {
   pairIDs: string[]
@@ -226,12 +256,35 @@ export function getComprehensivePairDetails({
     return Promise.resolve({ ok: {} })
   }
 
-  // Sort pair IDs alphabetically for consistent cache keys
-  const sortedPairIDs = [...pairIDs].sort()
-  const pairIdsParam = sortedPairIDs.join(",")
-
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/pairs/details?pairIds=${pairIdsParam}`,
-    ComprehensivePairDetailsResponseSchema
+  const sortedUniquePairIDs = [...new Set(pairIDs)].sort()
+  const pairIDChunks = chunkPairIDs(
+    sortedUniquePairIDs,
+    COMPREHENSIVE_PAIR_DETAILS_MAX_IDS_PER_REQUEST
   )
+
+  const results = await Promise.all(
+    pairIDChunks.map((pairIDChunk) => {
+      const pairIdsParam = pairIDChunk.join(",")
+      return fetchDittoAPI(
+        (userId) =>
+          `/api/v4/users/${userId}/pairs/details?pairIds=${pairIdsParam}`,
+        ComprehensivePairDetailsResponseSchema
+      )
+    })
+  )
+
+  const firstError = results.find((result) => result.err)
+  if (firstError?.err) {
+    return { err: firstError.err }
+  }
+
+  return {
+    ok: results.reduce<Record<string, ComprehensivePairDetails>>(
+      (merged, result) => ({
+        ...merged,
+        ...(result.ok ?? {}),
+      }),
+      {}
+    ),
+  }
 }

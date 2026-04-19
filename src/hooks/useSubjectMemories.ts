@@ -1,10 +1,15 @@
 import { createStore } from "solid-js/store"
-import { ComprehensivePairDetails } from "@/api/kg"
+import {
+  ComprehensivePairDetails,
+  getComprehensivePairDetails,
+  getPairIdsBySubjectId,
+} from "@/api/kg"
 import {
   ExternalMemory,
   Memory,
   searchMemoriesWithDetails,
 } from "@/api/memories"
+import { memoryFromPairDetails } from "@/lib/memory-utils"
 import { useAuth } from "./useAuth"
 
 interface SubjectMemoriesState {
@@ -21,12 +26,17 @@ export interface SubjectMemoriesResult {
   pairDetails: Record<string, ComprehensivePairDetails>
   isLoading: boolean
   error: string | null
-  fetch: (subjectText: string) => Promise<void>
+  fetch: (subjectText: string, subjectId?: string) => Promise<void>
 }
 
 /**
  * Hook to fetch memories linked to a specific subject.
- * Used by SubjectProfileView to show memories under a subject.
+ * When subjectId is available, uses pair-based approach for complete results:
+ * 1. Get all pair IDs for the subject
+ * 2. Get comprehensive pair details (includes real input/output, timestamp, subjects)
+ * 3. Build Memory objects from the real stored conversation content
+ *
+ * Falls back to semantic search when no subjectId.
  */
 export function useSubjectMemories(): SubjectMemoriesResult {
   const { user } = useAuth()
@@ -39,15 +49,42 @@ export function useSubjectMemories(): SubjectMemoriesResult {
     error: null,
   })
 
-  const fetch = async (subjectText: string) => {
+  const fetch = async (subjectText: string, subjectId?: string) => {
     if (!user()?.uid || !subjectText.trim()) return
 
-    setState({
-      isLoading: true,
-      error: null,
-    })
+    setState({ isLoading: true, error: null })
 
     try {
+      // If we have a subject ID, use pair-based approach for complete results
+      if (subjectId) {
+        const pairResult = await getPairIdsBySubjectId(subjectId)
+        if (pairResult.ok && pairResult.ok.pairIds.length > 0) {
+          const pairIds = pairResult.ok.pairIds
+          const detailsResult = await getComprehensivePairDetails({
+            pairIDs: pairIds,
+          })
+          const details: Record<string, ComprehensivePairDetails> =
+            detailsResult.ok || {}
+          const memories = pairIds
+            .map((pairId): Memory | null => {
+              const detail = details[pairId]
+              if (!detail) return null
+              return memoryFromPairDetails(pairId, detail)
+            })
+            .filter((memory): memory is Memory => memory !== null)
+
+          setState({
+            isLoading: false,
+            memories,
+            externalMemories: [],
+            pairDetails: details,
+            error: null,
+          })
+          return
+        }
+      }
+
+      // Fallback: semantic search by subject text
       const result = await searchMemoriesWithDetails([subjectText.trim()])
       setState({
         isLoading: false,

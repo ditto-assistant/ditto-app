@@ -23,6 +23,7 @@ export const ModalId = {
   personalityAssessments: 8,
   artifacts: 9, // Artifacts hub (Library tab)
   newThread: 10,
+  keyboardShortcuts: 11,
 } as const
 
 export type ModalId = (typeof ModalId)[keyof typeof ModalId]
@@ -36,7 +37,7 @@ type ModalRegistration = {
 // Registry uses string keys for lazy-loaded component mapping
 export type ModalRegistry = Partial<Record<ModalId, ModalRegistration>>
 
-export interface SingleModalState {
+interface SingleModalState {
   zIndex: number
   component: () => JSX.Element
   initialTabId?: string

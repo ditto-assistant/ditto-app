@@ -42,7 +42,7 @@ const conversationKeys = {
 } as const
 
 // Data needed to restore user input when stopping a stream
-export interface RollbackData {
+interface RollbackData {
   messageText: string
   images: Array<string | File>
   documents: File[]
@@ -65,6 +65,8 @@ export interface StreamingAssistant {
   pendingMessageId: string // temp ID of message in cache
   output: ContentV2[]
   generatedImagePartial?: string
+  /** Live streaming args by tool call ID — signal-backed for guaranteed reactivity */
+  streamingArgs: Accessor<Map<string, string>>
 }
 
 interface ConversationContextType {
@@ -119,7 +121,7 @@ const ConversationContext = createContext<ConversationContextType | null>(null)
 export function ConversationProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const { activeThreadId } = useThreads()
+  const { activeThreadId, touchSession } = useThreads()
 
   // Streaming assistant store - tracks only the streaming output,
   // the user message is already in the query cache
@@ -130,6 +132,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     rollbackData: RollbackData | null
   }>({ pendingMessageId: null, output: [], rollbackData: null })
 
+  // Signal-backed map for live streaming tool call args
+  // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
+  // property mutations, so we use a plain signal that's guaranteed to trigger re-renders.
+  const [streamingArgs, setStreamingArgs] = createSignal<Map<string, string>>(
+    new Map()
+  )
+
   // Create accessor for consumers
   const streamingAssistant = (): StreamingAssistant | null => {
     if (!streamingStore.pendingMessageId) return null
@@ -137,6 +146,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingMessageId: streamingStore.pendingMessageId,
       output: streamingStore.output,
       generatedImagePartial: streamingStore.generatedImagePartial,
+      streamingArgs,
     }
   }
   let refetchTimer: ReturnType<typeof setTimeout> | undefined
@@ -285,6 +295,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       depth: 0,
     }
 
+    // Optimistically bump thread's updatedAt so it sorts to top immediately
+    const threadId = activeThreadId()
+    if (threadId) {
+      touchSession(threadId)
+    }
+
     // Add to query cache immediately - user message is now stable DOM
     queryClient.setQueryData(
       conversationKeys.list(user()?.uid ?? "", activeThreadId() ?? "main"),
@@ -320,6 +336,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     // Initialize streaming state for the assistant response
     // Note: rollbackData is preserved - it was already set via setRollbackData()
+    setStreamingArgs(new Map())
     setStreamingStore(
       produce((state) => {
         state.pendingMessageId = tempPairId
@@ -618,51 +635,76 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
     if (!toolCallData) return
+    if (!streamingStore.pendingMessageId) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    const output = streamingStore.output
 
-        const output = state.output
+    // Find existing block by ID, or fall back to the most recent tool_call block
+    let existingIndex = -1
+    let existingId = ""
+    if (toolCallData.id) {
+      existingIndex = output.findIndex(
+        (c) => c.type === "tool_call" && c.toolCall?.id === toolCallData.id
+      )
+      if (existingIndex >= 0) existingId = toolCallData.id
+    }
+    if (existingIndex < 0 && !toolCallData.id) {
+      // No ID — append to the most recent tool_call block
+      for (let i = output.length - 1; i >= 0; i--) {
+        if (output[i]?.type === "tool_call") {
+          existingIndex = i
+          existingId = output[i].toolCall?.id || ""
+          break
+        }
+      }
+    }
 
-        // Strategy: First event has ID+name → create block
-        // Subsequent events have no ID → append to most recent block
-        if (toolCallData.id) {
-          // First event with ID - check if already exists to prevent duplicates in Strict Mode
-          const exists = output.some(
-            (c) => c.type === "tool_call" && c.toolCall?.id === toolCallData.id
-          )
-          if (exists) return
+    if (existingIndex >= 0) {
+      // Append arguments delta to the signal-backed streaming args map
+      const prev = streamingArgs()
+      const currentArgs = prev.get(existingId) || ""
+      const newArgs = toolCallData.arguments || ""
 
-          // Create new tool call block
-          const toolCallContentEntry: ContentV2 = {
-            type: "tool_call",
+      // Skip if this delta was already appended (duplicate event protection)
+      if (newArgs && currentArgs.endsWith(newArgs)) return
+
+      const updated = currentArgs + newArgs
+      const next = new Map(prev)
+      next.set(existingId, updated)
+      setStreamingArgs(next)
+
+      // Also update store for persistence (used after streaming completes)
+      setStreamingStore(
+        "output",
+        existingIndex,
+        "toolCall",
+        "rawArguments",
+        updated
+      )
+    } else if (toolCallData.id) {
+      // First event for this tool call — create new block
+      // Seed the streaming args signal
+      const initialArgs = toolCallData.arguments || ""
+      if (initialArgs) {
+        const next = new Map(streamingArgs())
+        next.set(toolCallData.id!, initialArgs)
+        setStreamingArgs(next)
+      }
+      setStreamingStore(
+        produce((state) => {
+          state.output.push({
+            type: "tool_call" as const,
             content: "",
             toolCall: {
-              id: toolCallData.id,
+              id: toolCallData.id!,
               name: toolCallData.name || "",
               args: {},
-              rawArguments: toolCallData.arguments || "",
+              rawArguments: initialArgs,
             },
-          }
-          output.push(toolCallContentEntry)
-        } else {
-          // No ID - append arguments to the most recent tool call
-          const lastIndex = output.length - 1
-          if (lastIndex >= 0 && output[lastIndex]?.type === "tool_call") {
-            const currentArgs = output[lastIndex].toolCall?.rawArguments || ""
-            const newArgs = toolCallData.arguments || ""
-
-            // Check if this delta was already appended (Strict Mode protection)
-            if (currentArgs.endsWith(newArgs)) return
-
-            if (output[lastIndex].toolCall) {
-              output[lastIndex].toolCall!.rawArguments = currentArgs + newArgs
-            }
-          }
-        }
-      })
-    )
+          })
+        })
+      )
+    }
   }
 
   const addToolCallCompleted = (id: string, name: string) => {

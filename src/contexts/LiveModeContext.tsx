@@ -7,25 +7,27 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { track } from "@/lib/analytics"
 import { BASE_URL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
 import { useUser } from "@/hooks/useUser"
 
-export type LiveModeState =
+type LiveModeState =
   | "idle"
   | "connecting"
   | "listening"
   | "speaking"
   | "tool_calling"
+  | "muted"
 
-export interface Transcript {
+interface Transcript {
   role: "user" | "assistant"
   text: string
   timestamp: number
 }
 
-export interface ToolCallInfo {
+interface ToolCallInfo {
   id: string
   name: string
   args: Record<string, unknown>
@@ -73,6 +75,35 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   )
 
   let ws: WebSocket | null = null
+  let wakeLock: WakeLockSentinel | null = null
+
+  // Track last audio received time to detect silence after tool responses
+  let lastAudioTime = 0
+  let silenceCheckTimer: ReturnType<typeof setTimeout> | null = null
+  // Timer to transition from "speaking" back to "listening" when audio stops
+  let speakingEndTimer: ReturnType<typeof setTimeout> | null = null
+
+  const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
+  const SPEAKING_GAP_MS = 300 // 300ms gap in audio chunks = done speaking
+
+  function resetSilenceTimer() {
+    if (silenceCheckTimer) clearTimeout(silenceCheckTimer)
+    silenceCheckTimer = null
+  }
+
+  function startSilenceTimer() {
+    resetSilenceTimer()
+    silenceCheckTimer = setTimeout(() => {
+      const currentState = state()
+      // If we're still "listening" after a tool result and no audio came, model is likely stuck
+      if (currentState === "listening" && isActive()) {
+        const elapsed = Date.now() - lastAudioTime
+        if (elapsed >= SILENCE_TIMEOUT_MS) {
+          toast.info("Ditto seems unresponsive — try speaking again")
+        }
+      }
+    }, SILENCE_TIMEOUT_MS)
+  }
 
   function handleMessage(event: MessageEvent) {
     let data: Record<string, unknown>
@@ -91,11 +122,23 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "session_ended":
+        toast.info("Ditto ended the call")
+        resetSilenceTimer()
         cleanupSession()
         break
 
       case "audio":
-        setState("speaking")
+        if (state() !== "speaking") setState("speaking")
+        lastAudioTime = Date.now()
+        resetSilenceTimer()
+        // Reset the speaking-end timer — when audio stops arriving for
+        // SPEAKING_GAP_MS, transition back to "listening".
+        if (speakingEndTimer) clearTimeout(speakingEndTimer)
+        speakingEndTimer = setTimeout(() => {
+          if (state() === "speaking") {
+            setState(audio.isMuted() ? "muted" : "listening")
+          }
+        }, SPEAKING_GAP_MS)
         if (typeof data.data === "string") {
           audio.playPCM(data.data)
         }
@@ -109,9 +152,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             ...prev,
             { role, text, timestamp: Date.now() },
           ])
-          // If assistant transcript arrives, we may be back to listening
-          if (role === "assistant") {
-            setState("listening")
+          // turnComplete on assistant transcript means model is done speaking
+          if (role === "assistant" && state() === "speaking") {
+            setState(audio.isMuted() ? "muted" : "listening")
           }
         }
         break
@@ -128,11 +171,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "tool_result":
         setActiveToolCall(null)
-        setState("listening")
+        // Don't set "listening" yet — Gemini may still produce audio after the
+        // tool response. Stay in "tool_calling" briefly; the next audio or
+        // transcript message will transition the state.
+        startSilenceTimer()
         break
 
       case "interrupt":
         audio.flushPlayback()
+        resetSilenceTimer()
         setState("listening")
         break
 
@@ -176,6 +223,18 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setTranscripts([])
     setActiveToolCall(null)
 
+    // Keep screen awake during live mode
+    try {
+      if ("wakeLock" in navigator) {
+        wakeLock = await navigator.wakeLock.request("screen")
+        wakeLock.addEventListener("release", () => {
+          wakeLock = null
+        })
+      }
+    } catch {
+      // Wake lock not supported or denied — non-fatal
+    }
+
     try {
       // Start audio capture first to request mic permissions
       await audio.startCapture((base64) => {
@@ -191,7 +250,21 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       ws = new WebSocket(wsUrl)
 
       ws.onopen = () => {
+        // Send VAD config matching ditto-desktop's tuned parameters
+        // so the backend can configure Gemini's built-in VAD
+        ws!.send(
+          JSON.stringify({
+            type: "vad_config",
+            startSensitivity: "high",
+            endSensitivity: "low",
+            silenceDurationMs: 500,
+            prefixPaddingMs: 20,
+          })
+        )
         setState("listening")
+        track("Live Mode Started", {
+          wakeLock: wakeLock != null,
+        })
       }
 
       ws.onmessage = handleMessage
@@ -210,6 +283,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           cleanupSession()
         }
       }
+
+      // Re-acquire wake lock when screen turns back on (browser releases it on screen lock)
+      document.addEventListener("visibilitychange", handleVisibilityChange)
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to start live mode"
@@ -225,9 +301,35 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     cleanupSession()
   }
 
+  async function handleVisibilityChange() {
+    if (document.visibilityState === "visible" && isActive()) {
+      // Screen came back on — re-acquire wake lock
+      try {
+        if ("wakeLock" in navigator && !wakeLock) {
+          wakeLock = await navigator.wakeLock.request("screen")
+          wakeLock.addEventListener("release", () => {
+            wakeLock = null
+          })
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+  }
+
   function cleanupSession() {
+    resetSilenceTimer()
+    if (speakingEndTimer) clearTimeout(speakingEndTimer)
+    speakingEndTimer = null
     audio.stopCapture()
     audio.flushPlayback()
+    document.removeEventListener("visibilitychange", handleVisibilityChange)
+
+    // Release wake lock
+    if (wakeLock) {
+      wakeLock.release().catch(() => {})
+      wakeLock = null
+    }
 
     if (ws) {
       ws.onopen = null
@@ -268,7 +370,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     stopLiveMode,
     sendText,
     isMuted: audio.isMuted,
-    toggleMute: audio.toggleMute,
+    toggleMute: () => {
+      audio.toggleMute()
+      if (isActive()) {
+        setState(audio.isMuted() ? "muted" : "listening")
+      }
+    },
   }
 
   return (

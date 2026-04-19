@@ -17,7 +17,8 @@ export function useUser() {
     queryKey: "user",
     url: (userId) => `/api/v2/users/${userId}`,
     schema: UserSchema,
-    staleTime: 10 * 60 * 1000, // 10 minutes - user profile data doesn't change frequently
+    staleTime: 30 * 1000, // 30 seconds - balance changes with every message
+    refetchOnWindowFocus: true,
   })
 }
 

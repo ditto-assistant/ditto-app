@@ -21,7 +21,7 @@ interface QueryOptionsPassthrough {
 /**
  * Options for useDittoQuery - extends solid-query options with Ditto-specific features
  */
-export interface DittoQueryOptions<
+interface DittoQueryOptions<
   TSchema extends ZodType<unknown>,
   TData = z.infer<TSchema>,
 > extends QueryOptionsPassthrough {

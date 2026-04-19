@@ -1,13 +1,9 @@
-import { Slider as SliderPrimitive } from "@kobalte/core/slider"
 import {
   ArrowLeft,
   BarChart3,
   Brain,
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
   Focus,
-  Grid3X3,
   Info,
   Loader2,
   RotateCcw,
@@ -84,11 +80,10 @@ interface MemoriesNetworkGraphProps {
   rootNodeConfig: RootNodeConfig
   pairDetails?: Record<string, ComprehensivePairDetails>
   onRootNodeClick?: () => void
-  viewMode?: "cards" | "graph"
-  onViewModeChange?: (mode: "cards" | "graph") => void
-  showCardViewControls?: boolean
   // New props for reorganization
   context?: "dashboard" | "chatfeed" | "widescreen" | "minimap"
+  /** Scale factor for memory nodes (default 1.0). Use 0.6 for dense graphs. */
+  nodeScale?: number
   onSearch?: (searchTerm: string) => Promise<void>
   onReset?: () => void
   searchLoading?: boolean
@@ -97,12 +92,14 @@ interface MemoriesNetworkGraphProps {
   defaultShowNeuralActivity?: boolean
   // Expose fit function for external control
   onFitReady?: (fitFn: () => void) => void
+  /** Optional back button handler — renders a back button in the header */
+  onBack?: () => void
 }
 
 const SUBJECT_NODE_COLOR = "#2ECC71"
 const KEY_SUBJECT_COLOR = "#FFD700"
 const EXTERNAL_MEMORY_COLOR = "#00BCD4" // Cyan for external memories
-const SUBJECT_NODE_SIZE = 14
+const SUBJECT_NODE_SIZE = 18
 const MAX_SUBJECTS_PER_PAIR = 5
 
 // Memory type detection
@@ -138,7 +135,6 @@ const getMemoryDepth = (memory: Memory): number => {
 
 const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
   // Destructure with defaults
-  const showCardViewControls = () => props.showCardViewControls ?? true
   const context = () => props.context ?? "dashboard"
   const searchLoading = () => props.searchLoading ?? false
   let containerRef: HTMLDivElement | null = null
@@ -194,21 +190,6 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       }
 
   const [modalState, setModalState] = createStore<ModalState>({ type: "none" })
-  const [internalViewMode, setInternalViewMode] = createSignal<
-    "graph" | "cards"
-  >("graph")
-
-  // Use external viewMode if provided, otherwise use internal state
-  // Use createMemo to ensure proper reactivity when props.viewMode changes
-  const viewMode = createMemo(() => props.viewMode ?? internalViewMode())
-  const setViewMode = (mode: "cards" | "graph") => {
-    if (props.onViewModeChange) {
-      props.onViewModeChange(mode)
-    } else {
-      setInternalViewMode(mode)
-    }
-  }
-  const [currentCardIndex, setCurrentCardIndex] = createSignal(0)
   const { isMobile } = getPlatformInfo()
   const { effectiveTheme } = useTheme()
 
@@ -254,15 +235,45 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
   // Get query indicator text based on context
   const getQueryIndicatorText = () => {
+    const label = props.rootNodeConfig.label
+    // Always use the root node label when it's meaningful
+    if (label && label !== "Loading...") {
+      return label.length > 40 ? label.substring(0, 40) + "..." : label
+    }
     if (context() === "chatfeed") {
       return "User's Message"
     }
-    const label = props.rootNodeConfig.label || "Loading..."
-    // Truncate to 40 characters for better display in sidebar
-    if (label.length > 40) {
-      return label.substring(0, 40) + "..."
+    return label || "Loading..."
+  }
+
+  // Badge color based on root node type
+  const badgeColorClass = () => {
+    const color = props.rootNodeConfig.color
+    if (props.rootNodeConfig.isQueryNode) {
+      // Subject graph: gold
+      return {
+        ring: "ring-amber-500/70",
+        shadow: "shadow-amber-500/50",
+        icon: "text-amber-500",
+        text: "text-amber-500",
+      }
     }
-    return label
+    if (color === "#8B5CF6") {
+      // Top subjects: purple
+      return {
+        ring: "ring-violet-500/70",
+        shadow: "shadow-violet-500/50",
+        icon: "text-violet-500",
+        text: "text-violet-500",
+      }
+    }
+    // Default: primary
+    return {
+      ring: "ring-primary/70",
+      shadow: "shadow-primary/50",
+      icon: "text-primary",
+      text: "text-primary",
+    }
   }
 
   // Track data changes to determine when network needs rebuilding
@@ -330,50 +341,6 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
     effectiveTheme: effectiveTheme(),
   })
 
-  // Memoize ranked memories for card view
-  const rankedMemories = createMemo(() => {
-    const allMemories: Array<{
-      memory: Memory
-      depth: number
-      rank: number
-      parentRank?: number
-      childRank?: number
-    }> = []
-
-    // Add L1 memories (depth 1)
-    props.memories.forEach((memory, index) => {
-      allMemories.push({
-        memory,
-        depth: 1,
-        rank: index + 1,
-        parentRank: undefined,
-        childRank: undefined,
-      })
-
-      // Add L2 memories (depth 2) with parent-child ranking
-      if (memory.children && memory.children.length > 0) {
-        memory.children.forEach((child, childIndex) => {
-          allMemories.push({
-            memory: child,
-            depth: 2,
-            rank: index + 1,
-            parentRank: index + 1,
-            childRank: childIndex + 1,
-          })
-        })
-      }
-    })
-
-    // Sort by relevance (L1 first, then L2, maintaining parent-child relationships)
-    return allMemories.sort((a, b) => {
-      if (a.depth !== b.depth) return a.depth - b.depth
-      if (a.depth === 2 && a.parentRank !== b.parentRank) {
-        return (a.parentRank || 0) - (b.parentRank || 0)
-      }
-      return (a.childRank || 0) - (b.childRank || 0)
-    })
-  })
-
   // Minimize overlays on mobile (reactive - responds to window resize)
   const isSmallScreen = useMediaQuery("(max-width: 768px)")
 
@@ -426,14 +393,6 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
     window.addEventListener("resize", handleResize)
     return () => window.removeEventListener("resize", handleResize)
-  })
-
-  // Cleanup all modals when view mode changes
-  createEffect(() => {
-    if (viewMode() === "cards") {
-      // Clear all modals when switching to card view to prevent z-index conflicts
-      setModalState({ type: "none" })
-    }
   })
 
   // Cleanup all modals when memories change to prevent stale modal states
@@ -605,7 +564,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       initializationRef = true
 
       // Enhanced root node with neural styling
-      const rootSize = 35 + Math.min(networkStats.totalSubjects * 2, 15)
+      const rootSize = 40 + Math.min(networkStats.totalSubjects * 2, 20)
 
       // Clean root node label by replacing markdown image syntax with emoji
       let cleanRootLabel = rootNodeConfig.label
@@ -674,7 +633,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
         // Enhanced node with depth-based sizing - fully opaque for better glow
         // L1 memory nodes (depth = 1) are 30% larger for better visibility
-        let nodeSize = Math.max(28 - depth * 4, 12)
+        const scale = props.nodeScale ?? 1.0
+        let nodeSize = Math.max(Math.floor((28 - depth * 4) * scale), 8)
         if (depth === 1) {
           nodeSize = Math.floor(nodeSize * 1.3) // 30% larger for L1 memories
         }
@@ -754,9 +714,22 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       >()
 
       // Collect all subjects and their connections
+      // Extract the root subject ID from rootNodeConfig (e.g., "subject-abc123" → "abc123")
+      const rootSubjectId = rootNodeConfig.id.startsWith("subject-")
+        ? rootNodeConfig.id.slice("subject-".length)
+        : null
+      const rootLabel = rootNodeConfig.label.toLowerCase().trim()
+
       Object.entries(pairDetails).forEach(([pairId, details]) => {
         if (details && details.subjects && details.subjects.length > 0) {
           details.subjects.forEach((subj: PairSubject) => {
+            // Skip subjects that duplicate the center/root node
+            if (
+              (rootSubjectId && subj.id === rootSubjectId) ||
+              subj.subjectText.toLowerCase().trim() === rootLabel
+            ) {
+              return
+            }
             const subjectKey = subj.subjectText // Use subject_text as unique key
 
             if (consolidatedSubjects.has(subjectKey)) {
@@ -808,8 +781,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
         // Calculate size based on total connections across the network
         const subjectSize = Math.min(
-          SUBJECT_NODE_SIZE + Math.log(connections + 1) * 4, // Larger scaling for shared nodes
-          35 // Increased max size for important subjects
+          SUBJECT_NODE_SIZE + Math.log(connections + 1) * 5, // Larger scaling for shared nodes
+          45 // Increased max size for important subjects
         )
 
         const subjectColor = subj.isKeySubject
@@ -1348,45 +1321,29 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           <div class="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border bg-background/95">
             {/* Top Row - Compact Controls */}
             <div class="flex items-center justify-between p-3">
-              {/* Left Side - View Toggle */}
+              {/* Left Side - Back + View Toggle */}
               <div class="flex items-center gap-2 flex-1">
-                <div class="flex bg-background/80 rounded-full ring-1 ring-primary/70 shadow-sm shadow-primary/50 p-1 h-10">
+                <Show when={props.onBack}>
                   <button
-                    onClick={() => {
-                      triggerHaptic(HapticPattern.Light)
-                      setViewMode("cards")
-                    }}
-                    class={cn(
-                      "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                      viewMode() === "cards"
-                        ? "bg-primary text-primary-foreground shadow-md"
-                        : "text-foreground hover:bg-muted"
-                    )}
+                    onClick={() => props.onBack?.()}
+                    class="flex items-center gap-1 px-2 h-8 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors text-xs"
+                    aria-label="Back to dashboard"
                   >
-                    Cards
+                    <ArrowLeft class="h-3.5 w-3.5" />
+                    <span>Back</span>
                   </button>
-                  <button
-                    onClick={() => {
-                      triggerHaptic(HapticPattern.Light)
-                      setViewMode("graph")
-                    }}
-                    class={cn(
-                      "px-3 py-1 rounded-full text-xs font-medium transition-all",
-                      viewMode() === "graph"
-                        ? "bg-primary text-primary-foreground shadow-md"
-                        : "text-foreground hover:bg-muted"
-                    )}
-                  >
-                    Graph
-                  </button>
-                </div>
+                </Show>
               </div>
 
               {/* Center - Query Title */}
               <div class="flex-1 flex justify-center">
-                <div class="h-10 px-4 md:px-5 rounded-full ring-1 ring-primary/70 shadow-sm shadow-primary/50 bg-background/80 flex items-center gap-2 max-w-[85vw] md:max-w-xl">
-                  <Target class="h-4 w-4 text-primary" />
-                  <span class="query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium text-primary">
+                <div
+                  class={`h-10 px-4 md:px-5 rounded-full ring-1 ${badgeColorClass().ring} shadow-sm ${badgeColorClass().shadow} bg-background/80 flex items-center gap-2 max-w-[85vw] md:max-w-xl`}
+                >
+                  <Target class={`h-4 w-4 ${badgeColorClass().icon}`} />
+                  <span
+                    class={`query-label truncate max-w-[60vw] md:max-w-none text-sm font-medium ${badgeColorClass().text}`}
+                  >
                     {getQueryIndicatorText()}
                   </span>
                 </div>
@@ -1470,7 +1427,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         {/* Main Content Area */}
         <div class="flex-1 relative overflow-hidden">
           {/* Network Controls - hidden for minimap */}
-          <Show when={viewMode() === "graph" && context() !== "minimap"}>
+          <Show when={context() !== "minimap"}>
             <div class="memory-network-controls">
               <button
                 class="memory-network-control-button"
@@ -1483,34 +1440,14 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               >
                 <Focus size={18} />
               </button>
-              {/* Only show card view button when not in ChatFeed or Widescreen context and showCardViewControls is true */}
-              <Show
-                when={
-                  showCardViewControls() &&
-                  context() !== "chatfeed" &&
-                  context() !== "widescreen"
-                }
-              >
-                <button
-                  class="memory-network-control-button"
-                  onClick={() => {
-                    triggerHaptic(HapticPattern.Light)
-                    setViewMode("cards")
-                  }}
-                  title="Switch to Card View"
-                  aria-label="Switch to card view"
-                >
-                  <Grid3X3 size={18} />
-                </button>
-              </Show>
             </div>
           </Show>
 
           {/* Legend */}
           <Show
-            when={viewMode() === "graph" && showLegend()}
+            when={showLegend()}
             fallback={
-              <Show when={viewMode() === "graph" && context() !== "minimap"}>
+              <Show when={context() !== "minimap"}>
                 <button
                   class="memory-network-legend-toggle"
                   onClick={() => {
@@ -1576,13 +1513,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           </Show>
 
           {/* Network Statistics */}
-          <Show
-            when={
-              viewMode() === "graph" &&
-              showNeuralActivity() &&
-              context() !== "minimap"
-            }
-          >
+          <Show when={showNeuralActivity() && context() !== "minimap"}>
             <div class="memory-network-stats">
               <div class="memory-network-stats-title">
                 <div class="flex items-center justify-between">
@@ -1634,13 +1565,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           </Show>
 
           {/* Neural Activity Toggle Button (when hidden) */}
-          <Show
-            when={
-              viewMode() === "graph" &&
-              !showNeuralActivity() &&
-              context() !== "minimap"
-            }
-          >
+          <Show when={!showNeuralActivity() && context() !== "minimap"}>
             <button
               onClick={() => {
                 triggerHaptic(HapticPattern.Light)
@@ -2162,117 +2087,6 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               }}
             />
           </div>
-
-          {/* Card View */}
-          <Show when={viewMode() === "cards"}>
-            <div class="absolute inset-0 w-full h-full bg-background flex flex-col overflow-hidden">
-              {/* Card Content */}
-              <div class="flex-1 p-4 overflow-hidden">
-                <Show
-                  when={rankedMemories().length > 0}
-                  fallback={
-                    <div class="text-center text-muted-foreground">
-                      <Brain size={48} class="mx-auto mb-4 opacity-50" />
-                      <p>No memories found</p>
-                    </div>
-                  }
-                >
-                  <div class="w-full h-full">
-                    <Show when={rankedMemories()[currentCardIndex()]}>
-                      <MemoryCard
-                        memory={rankedMemories()[currentCardIndex()].memory}
-                        details={
-                          pairDetails()[
-                            rankedMemories()[currentCardIndex()].memory.id
-                          ]
-                        }
-                        memoryType={getMemoryType(
-                          rankedMemories()[currentCardIndex()].memory
-                        )}
-                        rankDisplay={
-                          rankedMemories()[currentCardIndex()].depth === 1
-                            ? `#${rankedMemories()[currentCardIndex()].rank}`
-                            : `#${rankedMemories()[currentCardIndex()].parentRank}.${rankedMemories()[currentCardIndex()].childRank}`
-                        }
-                        showRank={true}
-                        onShowChatMessage={(memory) => {
-                          // Set the chat message modal (discriminated union ensures no conflicts)
-                          setModalState({
-                            type: "chat",
-                            memory,
-                            position: { x: 0, y: 0 },
-                            isAnimatingBack: false,
-                          })
-                        }}
-                        variant="card"
-                        class="w-full h-full"
-                      />
-                    </Show>
-                  </div>
-                </Show>
-              </div>
-
-              {/* Navigation Controls */}
-              <div class="p-3 border-t border-border flex-shrink-0">
-                {/* Slider */}
-                <div class="px-2 mb-2">
-                  <SliderPrimitive
-                    value={[currentCardIndex()]}
-                    minValue={0}
-                    maxValue={Math.max(0, rankedMemories().length - 1)}
-                    step={1}
-                    onChange={(value) => setCurrentCardIndex(value[0])}
-                    class="relative flex w-full touch-none items-center select-none"
-                    aria-label="Navigate memory cards"
-                  >
-                    <SliderPrimitive.Track class="bg-muted relative grow overflow-hidden rounded-full h-3 w-full">
-                      <SliderPrimitive.Fill class="bg-primary absolute h-full" />
-                    </SliderPrimitive.Track>
-                    <SliderPrimitive.Thumb class="border-primary bg-background ring-ring/50 block size-7 shrink-0 rounded-full border-2 shadow-md transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden" />
-                  </SliderPrimitive>
-                </div>
-
-                {/* Card Counter */}
-                <div class="text-center mb-2">
-                  <div class="text-sm text-muted-foreground">
-                    {currentCardIndex() + 1} of {rankedMemories().length}
-                  </div>
-                </div>
-
-                {/* Navigation Buttons */}
-                <div class="flex items-center justify-between">
-                  <button
-                    onClick={() =>
-                      setCurrentCardIndex(Math.max(0, currentCardIndex() - 1))
-                    }
-                    disabled={currentCardIndex() === 0}
-                    class="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <ChevronLeft size={16} />
-                    Previous
-                  </button>
-
-                  <button
-                    onClick={() =>
-                      setCurrentCardIndex(
-                        Math.min(
-                          rankedMemories().length - 1,
-                          currentCardIndex() + 1
-                        )
-                      )
-                    }
-                    disabled={
-                      currentCardIndex() === rankedMemories().length - 1
-                    }
-                    class="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                  >
-                    Next
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </Show>
 
           <Show
             when={

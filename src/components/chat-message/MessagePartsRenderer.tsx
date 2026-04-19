@@ -17,6 +17,7 @@ import {
   Volume2,
 } from "lucide-solid"
 import {
+  Accessor,
   Component,
   createEffect,
   createMemo,
@@ -117,6 +118,8 @@ function getToolMeta(name: string): {
 interface MessagePartsRendererProps {
   parts: ContentV2[]
   keyPrefix: string
+  /** Live streaming tool call args signal (only present during streaming) */
+  streamingArgs?: Accessor<Map<string, string>>
 }
 
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
@@ -322,10 +325,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <CollapsibleContent class="px-3 pb-3">
                 <div class="text-xs text-muted-foreground">
                   <pre class="whitespace-pre-wrap wrap-break-word font-mono">
-                    {part.toolCall.rawArguments ||
-                      (typeof args === "string"
+                    {(() => {
+                      // Use signal-backed streaming args for live updates during streaming
+                      const liveArgs = props
+                        .streamingArgs?.()
+                        ?.get(part.toolCall!.id)
+                      if (liveArgs) return liveArgs
+                      // Fall back to store-backed rawArguments or parsed args
+                      const raw = part.toolCall!.rawArguments
+                      if (raw) return raw
+                      return typeof args === "string"
                         ? args
-                        : JSON.stringify(args, null, 2))}
+                        : JSON.stringify(args, null, 2)
+                    })()}
                   </pre>
                 </div>
               </CollapsibleContent>

@@ -21,13 +21,21 @@ import MemoriesDashboardContent, {
 } from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
+import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import { ThreadDrawer } from "@/components/threads/ThreadDrawer"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+import Spinner from "@/components/ui/Spinner"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useSubjectGraph } from "@/hooks/useSubjectGraph"
+import {
+  requestedDashboardView,
+  requestedSidebarTab,
+  setRequestedDashboardView,
+  setRequestedSidebarTab,
+} from "@/hooks/useHomeScreen"
 import { clearActiveSubject, getActiveSubject } from "@/hooks/useSubjectViewer"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -106,17 +114,27 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         const activeSubject = getActiveSubject()
         if (activeSubject) {
           clearActiveSubject()
-          // Open sidebar in dashboard view and navigate to subject profile
+          const reqTab = requestedSidebarTab()
+          if (reqTab) {
+            setRequestedSidebarTab(null)
+          }
           withScrollPreservation(() => {
-            setSidebarView("dashboard")
-            setDashboardView({
-              type: "subject-profile",
-              subject: {
-                id: activeSubject.id ?? "",
-                subjectText: activeSubject.name,
-                pairCount: 0,
-              },
-            })
+            if (reqTab === "graph") {
+              // Open the graph tab for this subject
+              setSidebarView("graph")
+            } else {
+              // Open sidebar in dashboard view and navigate to subject profile
+              setSidebarView("dashboard")
+              setDashboardView({
+                type: "subject-profile",
+                subject: {
+                  id: activeSubject.id ?? "",
+                  subjectText: activeSubject.name,
+                  description: activeSubject.description ?? "",
+                  pairCount: 0,
+                },
+              })
+            }
             setSidebarOpen(true)
           })
           return
@@ -125,6 +143,22 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         // If we have a root memory (from "Show memory graph" on a message),
         // the memory network effect will handle switching to graph view
         if (currentRootMemory()) {
+          return
+        }
+
+        // Check for a requested dashboard view (from WelcomeDashboard stat cards / QuickSearch)
+        const reqView = requestedDashboardView()
+        if (reqView) {
+          setRequestedDashboardView(null)
+          withScrollPreservation(() => {
+            setSidebarView("dashboard")
+            if (typeof reqView === "string") {
+              setDashboardView({ type: reqView } as DashboardView)
+            } else {
+              setDashboardView(reqView as DashboardView)
+            }
+            setSidebarOpen(true)
+          })
           return
         }
 
@@ -173,8 +207,6 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     if (subjectGraphResult.isLoading) return {}
     return subjectGraphResult.data?.details ?? {}
   }
-  const defaultGraphReady = () =>
-    !subjectGraphResult.isLoading && defaultGraphMemories().length > 0
   const defaultRootNodeConfig = () => ({
     id: "top-memories-root",
     label: "Top Subjects",
@@ -353,11 +385,15 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       class={cn(
                         "widescreen-sidebar-toggle-button",
                         sidebarView() === "dashboard" &&
+                          !["graph", "top-graph", "subject-graph"].includes(
+                            dashboardView().type
+                          ) &&
                           "widescreen-sidebar-toggle-button-active"
                       )}
                       onClick={() => {
                         triggerHaptic(HapticPattern.Light)
                         setSidebarView("dashboard")
+                        setDashboardView({ type: "home" })
                         setCurrentRootMemory(null)
                       }}
                       aria-label="Show memories dashboard"
@@ -368,7 +404,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                     <button
                       class={cn(
                         "widescreen-sidebar-toggle-button",
-                        sidebarView() === "graph" &&
+                        (sidebarView() === "graph" ||
+                          (sidebarView() === "dashboard" &&
+                            ["graph", "top-graph", "subject-graph"].includes(
+                              dashboardView().type
+                            ))) &&
                           "widescreen-sidebar-toggle-button-active"
                       )}
                       onClick={() => {
@@ -407,37 +447,70 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               <Show when={sidebarOpen()}>
                 {/* Dashboard View */}
                 <Show when={sidebarView() === "dashboard"}>
-                  <Suspense
-                    fallback={
-                      <div class="widescreen-sidebar-loading">
-                        <LoadingSpinner size={50} inline={true} />
+                  <SidebarErrorBoundary context="memories_dashboard">
+                    <Suspense
+                      fallback={
+                        <div class="widescreen-sidebar-loading">
+                          <LoadingSpinner size={50} inline={true} />
+                        </div>
+                      }
+                    >
+                      <div class="flex-1 overflow-hidden h-full">
+                        <MemoriesDashboardContent
+                          currentView={dashboardView()}
+                          setCurrentView={setDashboardView}
+                          context="sidebar"
+                        />
                       </div>
-                    }
-                  >
-                    <div class="flex-1 overflow-hidden h-full">
-                      <MemoriesDashboardContent
-                        currentView={dashboardView()}
-                        setCurrentView={setDashboardView}
-                        context="sidebar"
-                      />
-                    </div>
-                  </Suspense>
+                    </Suspense>
+                  </SidebarErrorBoundary>
                 </Show>
 
                 {/* Graph View - shows memory network for a specific message */}
                 <Show when={sidebarView() === "graph"}>
-                  <Suspense
-                    fallback={
-                      <div class="widescreen-sidebar-loading">
-                        <LoadingSpinner size={50} inline={true} />
-                      </div>
-                    }
-                  >
-                    <Show
-                      when={currentRootMemory() && rootNodeConfig()}
+                  <SidebarErrorBoundary context="memory_graph">
+                    <Suspense
                       fallback={
+                        <div class="widescreen-sidebar-loading">
+                          <LoadingSpinner size={50} inline={true} />
+                        </div>
+                      }
+                    >
+                      <Show
+                        when={currentRootMemory() && rootNodeConfig()}
+                        fallback={
+                          <Show
+                            when={!subjectGraphResult.isLoading}
+                            fallback={
+                              <div class="widescreen-sidebar-loading">
+                                <LoadingSpinner size={50} inline={true} />
+                                <div class="text-muted-foreground mt-4">
+                                  Loading memory network...
+                                </div>
+                              </div>
+                            }
+                          >
+                            <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
+                              <div class="flex-1 relative overflow-hidden">
+                                <MemoriesNetworkGraph
+                                  memories={defaultGraphMemories()}
+                                  rootNodeConfig={defaultRootNodeConfig()}
+                                  pairDetails={defaultGraphPairDetails()}
+                                  context="widescreen"
+                                  defaultShowLegend={false}
+                                  defaultShowNeuralActivity={false}
+                                  onRootNodeClick={() => {
+                                    setSidebarView("dashboard")
+                                    setDashboardView({ type: "subjects" })
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </Show>
+                        }
+                      >
                         <Show
-                          when={defaultGraphReady()}
+                          when={isReady()}
                           fallback={
                             <div class="widescreen-sidebar-loading">
                               <LoadingSpinner size={50} inline={true} />
@@ -450,61 +523,39 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                           <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
                             <div class="flex-1 relative overflow-hidden">
                               <MemoriesNetworkGraph
-                                memories={defaultGraphMemories()}
-                                rootNodeConfig={defaultRootNodeConfig()}
-                                pairDetails={defaultGraphPairDetails()}
+                                memories={memories() || []}
+                                rootNodeConfig={rootNodeConfig()!}
+                                pairDetails={pairDetails()}
                                 context="widescreen"
                                 defaultShowLegend={false}
                                 defaultShowNeuralActivity={false}
-                                onRootNodeClick={() => {
+                                onBack={() => {
+                                  setCurrentRootMemory(null)
                                   setSidebarView("dashboard")
-                                  setDashboardView({ type: "subjects" })
+                                  setDashboardView({ type: "home" })
                                 }}
                               />
                             </div>
                           </div>
                         </Show>
-                      }
-                    >
-                      <Show
-                        when={isReady()}
-                        fallback={
-                          <div class="widescreen-sidebar-loading">
-                            <LoadingSpinner size={50} inline={true} />
-                            <div class="text-muted-foreground mt-4">
-                              Loading memory network...
-                            </div>
-                          </div>
-                        }
-                      >
-                        <div class="neural-dashboard-container flex flex-col h-full text-foreground relative overflow-hidden bg-background">
-                          <div class="flex-1 relative overflow-hidden">
-                            <MemoriesNetworkGraph
-                              memories={memories() || []}
-                              rootNodeConfig={rootNodeConfig()!}
-                              pairDetails={pairDetails()}
-                              context="widescreen"
-                              defaultShowLegend={false}
-                              defaultShowNeuralActivity={false}
-                            />
-                          </div>
-                        </div>
                       </Show>
-                    </Show>
-                  </Suspense>
+                    </Suspense>
+                  </SidebarErrorBoundary>
                 </Show>
 
                 {/* Personality View */}
                 <Show when={sidebarView() === "personality"}>
-                  <Suspense
-                    fallback={
-                      <div class="widescreen-sidebar-loading">
-                        <LoadingSpinner size={50} inline={true} />
-                      </div>
-                    }
-                  >
-                    <PersonalitySidebarContent />
-                  </Suspense>
+                  <SidebarErrorBoundary context="personality">
+                    <Suspense
+                      fallback={
+                        <div class="widescreen-sidebar-loading">
+                          <Spinner size="lg" />
+                        </div>
+                      }
+                    >
+                      <PersonalitySidebarContent />
+                    </Suspense>
+                  </SidebarErrorBoundary>
                 </Show>
               </Show>
             </div>

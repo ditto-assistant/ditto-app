@@ -21,6 +21,8 @@ interface ComposeContextType {
   setIsOpen: (isOpen: boolean) => void
   openComposeModal: () => void
   closeComposeModal: () => void
+  registerReturnFocusCallback: (callback: () => void) => void
+  focusMainInput: () => void
 }
 
 const ComposeContext = createContext<ComposeContextType | undefined>(undefined)
@@ -79,8 +81,14 @@ export function ComposeProvider(props: { children: JSX.Element }) {
 
   // Store submit callback
   let submitCallback: (() => void) | null = null
+  let returnFocusCallback: (() => void) | null = null
+
   const registerSubmitCallback = (callback: () => void) => {
     submitCallback = callback
+  }
+
+  const registerReturnFocusCallback = (callback: () => void) => {
+    returnFocusCallback = callback
   }
 
   const handleSubmit = () => {
@@ -91,6 +99,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
 
   const openComposeModal = () => setIsOpen(true)
   const closeComposeModal = () => setIsOpen(false)
+  const focusMainInput = () => {
+    returnFocusCallback?.()
+  }
 
   return (
     <ComposeContext.Provider
@@ -106,6 +117,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setIsOpen,
         openComposeModal,
         closeComposeModal,
+        registerReturnFocusCallback,
+        focusMainInput,
       }}
     >
       {props.children}

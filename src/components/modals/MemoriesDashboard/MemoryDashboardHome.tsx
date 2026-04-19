@@ -1,9 +1,18 @@
-import { Brain, Hash, List, Network } from "lucide-solid"
-import { Component, createMemo, For, Show } from "solid-js"
+import {
+  Brain,
+  ChevronDown,
+  Hash,
+  List,
+  MessageSquare,
+  Network,
+  Plug2,
+} from "lucide-solid"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { ComprehensivePairDetails } from "@/api/kg"
 import { ExternalMemory, Memory } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { Subject } from "@/types/common"
 import ExternalMemoryListItem from "./ExternalMemoryListItem"
 import MemoryListItem from "./MemoryListItem"
@@ -16,19 +25,28 @@ interface MemoryDashboardHomeProps {
   pairDetails: Record<string, ComprehensivePairDetails>
   onSubjectClick: (subject: Subject) => void
   onMemoryClick: (memory: Memory) => void
+  onGraphClick?: (memory: Memory) => void
   onSubjectTextClick?: (subjectText: string) => void
   /** Opens the top subjects graph (only shown on narrow screens) */
   onViewGraph?: () => void
   /** Opens the subjects browser/management view */
   onViewSubjects?: () => void
+  /** Opens the external memories browse view */
+  onViewExternalMemories?: () => void
 }
 
 /**
  * The default at-a-glance dashboard view.
  * Shows stats, top subjects as chips, and recent memories as a vertical scroll list.
  */
+const INITIAL_DISPLAY_COUNT = 10
+const LOAD_MORE_COUNT = 10
+
 const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
   const { count: totalMemoryCount } = useMemoryCount()
+  const { createCloseHandler } = useModal()
+  const closeMemoriesModal = createCloseHandler(ModalId.memories)
+  const [displayCount, setDisplayCount] = createSignal(INITIAL_DISPLAY_COUNT)
 
   const formatCount = (count: number): string => {
     if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`
@@ -67,6 +85,18 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               >
                 <List class="h-3 w-3" />
                 Subjects
+              </Button>
+            </Show>
+            <Show when={props.onViewExternalMemories}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => props.onViewExternalMemories?.()}
+                class="h-6 px-2 text-[10px] gap-1 text-cyan-500 hover:text-cyan-400"
+                aria-label="Browse external memories"
+              >
+                <Plug2 class="h-3 w-3" />
+                External
               </Button>
             </Show>
             <Show when={props.onViewGraph}>
@@ -117,22 +147,39 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               sortedMemories().length > 0 || props.externalMemories.length > 0
             }
             fallback={
-              <div class="flex flex-col items-center justify-center py-8 text-center">
-                <Brain class="h-10 w-10 text-muted-foreground mb-3 opacity-40" />
-                <p class="text-sm text-muted-foreground">
-                  No memories yet. Start a conversation to build your memory
-                  network.
-                </p>
+              <div class="flex flex-col items-center justify-center py-10 text-center gap-3">
+                <div class="flex items-center justify-center h-14 w-14 rounded-full bg-cyan-500/10">
+                  <Brain class="h-7 w-7 text-cyan-500 opacity-70" />
+                </div>
+                <div>
+                  <p class="text-sm font-medium text-foreground">
+                    You haven't created any memories yet
+                  </p>
+                  <p class="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
+                    Memories help Ditto remember important things about you and
+                    get smarter over time.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="mt-1 gap-2"
+                  onClick={closeMemoriesModal}
+                >
+                  <MessageSquare class="h-3.5 w-3.5" />
+                  Start a conversation
+                </Button>
               </div>
             }
           >
             <div class="space-y-2">
-              <For each={sortedMemories()}>
+              <For each={sortedMemories().slice(0, displayCount())}>
                 {(memory) => (
                   <MemoryListItem
                     memory={memory}
                     details={props.pairDetails[memory.id]}
                     onClick={props.onMemoryClick}
+                    onGraphClick={props.onGraphClick}
                     onSubjectClick={props.onSubjectTextClick}
                   />
                 )}
@@ -140,6 +187,18 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               <For each={props.externalMemories}>
                 {(em) => <ExternalMemoryListItem externalMemory={em} />}
               </For>
+              <Show when={sortedMemories().length > displayCount()}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="w-full"
+                  onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
+                >
+                  <ChevronDown class="h-3.5 w-3.5 mr-1.5" />
+                  Show more ({sortedMemories().length - displayCount()}{" "}
+                  remaining)
+                </Button>
+              </Show>
             </div>
           </Show>
         </div>

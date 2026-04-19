@@ -1,7 +1,16 @@
 export type ModelPreferences = {
   mainModel: Model
   memory: MemoryPreferences
+  reasoningEffort: ReasoningEffort
 }
+
+export type ReasoningEffort =
+  | ""
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
 
 export type Model = string
 
@@ -14,6 +23,12 @@ export type Vendor =
   | "cerebras"
   | "xai"
   | "moonshotai"
+  | "qwen"
+  | "deepseek"
+  | "nvidia"
+  | "bytedance"
+  | "inception"
+  | "zhipu"
 
 export type MemoryPreferences = {
   shortTermMemoryCount: number

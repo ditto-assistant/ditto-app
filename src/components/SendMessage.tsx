@@ -77,11 +77,26 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { getPlatformInfo } from "@/lib/platform"
-import { cn, validateFileSizeCallback } from "@/lib/utils"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
+import {
+  cn,
+  isAudioFile,
+  isImageFile,
+  isPDFFile,
+  validateFileSizeCallback,
+} from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
+import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import { ErrorPaymentRequired } from "@/types/errors"
+
+/** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 
 interface SendMessageProps {
   onCameraOpen: () => void
@@ -95,7 +110,12 @@ export default function SendMessage(props: SendMessageProps) {
   const [isUploading, setIsUploading] = createSignal(false)
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
-    value: { current: number; total: number; currentFile: string } | null
+    value: {
+      current: number
+      total: number
+      currentFile: string
+      totalBytes: number
+    } | null
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
@@ -133,6 +153,7 @@ export default function SendMessage(props: SendMessageProps) {
     message,
     setMessage,
     openComposeModal,
+    registerReturnFocusCallback,
     isWaitingForResponse,
     setIsWaitingForResponse,
     registerSubmitCallback,
@@ -146,6 +167,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
+  const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
@@ -266,11 +288,21 @@ export default function SendMessage(props: SendMessageProps) {
       seen.add(audio.name)
     }
 
+    // Compute total bytes for all File entries (images stored as data-URL strings have no .size)
+    const totalBytes =
+      fileArrays.images.reduce(
+        (sum, img) => sum + (img instanceof File ? img.size : 0),
+        0
+      ) +
+      fileArrays.documents.reduce((sum, doc) => sum + doc.size, 0) +
+      fileArrays.audios.reduce((sum, audio) => sum + audio.size, 0)
+
     let completedCount = 0
     setUploadProgressStore("value", {
       current: 0,
       total: totalFiles,
       currentFile: "",
+      totalBytes,
     })
 
     setIsUploading(true)
@@ -284,6 +316,7 @@ export default function SendMessage(props: SendMessageProps) {
           current: completedCount,
           total: totalFiles,
           currentFile: "",
+          totalBytes,
         })
         return res
       })
@@ -296,6 +329,7 @@ export default function SendMessage(props: SendMessageProps) {
           current: completedCount,
           total: totalFiles,
           currentFile: "",
+          totalBytes,
         })
         return { url: res.downloadURL, originalFilename: res.filename }
       })
@@ -308,6 +342,7 @@ export default function SendMessage(props: SendMessageProps) {
           current: completedCount,
           total: totalFiles,
           currentFile: "",
+          totalBytes,
         })
         return {
           url: res.downloadURL,
@@ -508,12 +543,32 @@ export default function SendMessage(props: SendMessageProps) {
       setIsWaitingForResponse(false)
       setRollbackData(null)
 
+      // Refetch user to update balance display after token spend
+      if (!user.isLoading) {
+        user.refetch()
+      }
       // Invalidate conversation count so frontend stays in sync
       dispatchMemoryUpdated({ action: "created" })
     } catch (error) {
       if (error === ErrorPaymentRequired) {
         track("payment_required", { context: "send_message" })
-        toast.error("Please upgrade to a paid plan to continue")
+        if (isNativePlatform()) {
+          toast.error("Out of tokens. Tap to open the web app to add more.", {
+            action: {
+              label: "Open Web",
+              onClick: () => {
+                window.open(
+                  DITTO_SUBSCRIBE_URL,
+                  "_blank",
+                  "noopener,noreferrer"
+                )
+              },
+            },
+            duration: 10_000,
+          })
+        } else {
+          toast.error("Please upgrade to a paid plan to continue")
+        }
         setPaymentError(true)
         restoreInputAfterError()
         setIsLocalStreamActive(false)
@@ -713,6 +768,19 @@ export default function SendMessage(props: SendMessageProps) {
         appendToMessage("\n")
       }
     } else {
+      if (
+        e.key === "ArrowUp" &&
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault()
+        track("compose", { action: "view", entry: "keyboard_shortcut" })
+        openComposeModal()
+        return
+      }
+
       if (e.key === "Enter") {
         const wantsNewLine = enterKeyBehavior() === "newline"
 
@@ -799,11 +867,11 @@ export default function SendMessage(props: SendMessageProps) {
         return // Skip files that are too large
       }
 
-      if (file.type.startsWith("image/")) {
+      if (isImageFile(file)) {
         imageFiles.push(file)
-      } else if (file.type === "application/pdf") {
+      } else if (isPDFFile(file)) {
         pdfFiles.push(file)
-      } else if (file.type.startsWith("audio/")) {
+      } else if (isAudioFile(file)) {
         audioFiles.push(file)
       } else {
         unsupportedFiles.push(file)
@@ -833,14 +901,17 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleGalleryClick = () => {
+    if (isSimulator) return gate()
     document.getElementById("image-upload")?.click()
   }
 
   const handlePDFClick = () => {
+    if (isSimulator) return gate()
     document.getElementById("pdf-upload")?.click()
   }
 
   const handleAudioClick = () => {
+    if (isSimulator) return gate()
     document.getElementById("audio-upload")?.click()
   }
 
@@ -924,6 +995,10 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
+    registerReturnFocusCallback(() => {
+      requestAnimationFrame(focusTextarea)
+    })
+
     scheduleFocus()
     document.addEventListener("visibilitychange", onVisible)
     window.addEventListener("focus", scheduleFocus)
@@ -984,42 +1059,63 @@ export default function SendMessage(props: SendMessageProps) {
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
                   <Show
-                    when={user?.data?.planTier ?? 0}
+                    when={!isNativePlatform()}
                     fallback={
                       <>
-                        Subscribe to keep using{" "}
+                        Visit{" "}
+                        <a
+                          href={DITTO_SUBSCRIBE_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="text-primary underline"
+                        >
+                          heyditto.ai
+                        </a>{" "}
+                        in your browser to purchase tokens or manage your
+                        subscription.
+                      </>
+                    }
+                  >
+                    <Show
+                      when={user?.data?.planTier ?? 0}
+                      fallback={
+                        <>
+                          Subscribe to keep using{" "}
+                          <Badge variant="outline" class="font-medium ml-1">
+                            {preferences.preferences?.mainModel || ""}
+                          </Badge>
+                        </>
+                      }
+                    >
+                      <>
+                        You&apos;ve run out of tokens. Upgrade your plan to keep
+                        using{" "}
                         <Badge variant="outline" class="font-medium ml-1">
                           {preferences.preferences?.mainModel || ""}
                         </Badge>
                       </>
-                    }
-                  >
-                    <>
-                      You&apos;ve run out of tokens. Upgrade your plan to keep
-                      using{" "}
-                      <Badge variant="outline" class="font-medium ml-1">
-                        {preferences.preferences?.mainModel || ""}
-                      </Badge>
-                    </>
+                    </Show>
                   </Show>
                 </CardContent>
-                <CardFooter class="p-3 pt-0">
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="sm"
-                    class="w-full justify-start"
-                    onClick={openSubscriptionsTab}
-                  >
-                    <Crown class="mr-2 h-4 w-4" />
-                    <Show
-                      when={user?.data?.planTier ?? 0}
-                      fallback={<>Subscribe to a Plan</>}
+                <Show when={!isNativePlatform()}>
+                  <CardFooter class="p-3 pt-0">
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      class="w-full justify-start"
+                      onClick={openSubscriptionsTab}
                     >
-                      Manage Subscription
-                    </Show>
-                  </Button>
-                </CardFooter>
+                      <Crown class="mr-2 h-4 w-4" />
+                      <Show
+                        when={user?.data?.planTier ?? 0}
+                        fallback={<>Subscribe to a Plan</>}
+                      >
+                        Manage Subscription
+                      </Show>
+                    </Button>
+                  </CardFooter>
+                </Show>
               </Card>
             }
           >
@@ -1028,18 +1124,25 @@ export default function SendMessage(props: SendMessageProps) {
               <Show when={uploadProgress()}>
                 {(progress) => (
                   <div class="mb-2 px-1" role="status" aria-live="polite">
-                    <div class="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-                      <Loader2
-                        class="h-3 w-3 animate-spin"
-                        aria-hidden="true"
-                      />
-                      <span>
-                        Uploading {progress().current} of {progress().total}{" "}
-                        file
-                        {progress().total > 1 ? "s" : ""}
-                        {progress().currentFile &&
-                          ` - ${progress().currentFile}`}
-                      </span>
+                    <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground mb-1">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <Loader2
+                          class="h-3 w-3 animate-spin shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span class="truncate">
+                          Uploading {progress().current} of {progress().total}{" "}
+                          file
+                          {progress().total > 1 ? "s" : ""}
+                          {progress().currentFile &&
+                            ` — ${progress().currentFile}`}
+                        </span>
+                      </div>
+                      <Show when={progress().totalBytes > 0}>
+                        <span class="shrink-0 tabular-nums">
+                          {formatBytes(progress().totalBytes)}
+                        </span>
+                      </Show>
                     </div>
                     <div class="h-1 w-full bg-muted rounded-full overflow-hidden">
                       <div
@@ -1124,6 +1227,35 @@ export default function SendMessage(props: SendMessageProps) {
                       </TooltipContent>
                     </Tooltip>
 
+                    {/* Dedicated camera button on mobile */}
+                    <Show when={isMobile && hasCamera()}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              if (isSimulator) return gate()
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            disabled={isUploading()}
+                            aria-label="Open camera"
+                            class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={vibrateLight}
+                          >
+                            <Camera class="h-5 w-5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {isUploading() ? "Uploading files..." : "Camera"}
+                        </TooltipContent>
+                      </Tooltip>
+                    </Show>
+
                     {/* Media dropdown menu */}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -1139,9 +1271,11 @@ export default function SendMessage(props: SendMessageProps) {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start">
-                        <Show when={hasCamera()}>
+                        {/* Camera stays in dropdown on desktop only */}
+                        <Show when={!isMobile && hasCamera()}>
                           <DropdownMenuItem
                             onClick={() => {
+                              if (isSimulator) return gate()
                               track("media", {
                                 action: "view",
                                 context: "camera",
@@ -1221,7 +1355,10 @@ export default function SendMessage(props: SendMessageProps) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => liveMode.startLiveMode()}
+                          onClick={() => {
+                            if (isSimulator) return gate()
+                            liveMode.startLiveMode()
+                          }}
                           disabled={isUploading() || isWaitingForResponse()}
                           aria-label="Live mode"
                           class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
@@ -1246,6 +1383,7 @@ export default function SendMessage(props: SendMessageProps) {
                           variant="ghost"
                           size="icon"
                           onClick={() => {
+                            if (isSimulator) return gate()
                             track("media", {
                               action: "view",
                               context: "voice",

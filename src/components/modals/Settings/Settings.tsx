@@ -31,6 +31,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { clearStorage } from "@/lib/deviceId"
+import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 
 export default function Settings() {
   const { signOut, user } = useAuth()
@@ -38,6 +39,7 @@ export default function Settings() {
   const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const { gate, isSimulator } = useSimulatorGate()
   const closeModal = createCloseHandler(ModalId.settings)
 
   const handleLogout = () => {
@@ -123,6 +125,7 @@ export default function Settings() {
   }
 
   const openDeleteDialog = () => {
+    if (isSimulator) return gate()
     showConfirmationDialog({
       title: "Confirm Account Deletion",
       content:
@@ -170,6 +173,12 @@ export default function Settings() {
       icon: <Crown size={16} />,
     },
     {
+      id: "apps",
+      label: "Apps",
+      content: <AppsTabContent />,
+      icon: <LayoutGrid size={16} />,
+    },
+    {
       id: "models",
       label: "Models",
       content: <ModelPreferencesModal />,
@@ -198,12 +207,6 @@ export default function Settings() {
       label: "MCP Servers",
       content: <MCPServersTabContent />,
       icon: <Server size={16} />,
-    },
-    {
-      id: "apps",
-      label: "Apps",
-      content: <AppsTabContent />,
-      icon: <LayoutGrid size={16} />,
     },
     {
       id: "danger",

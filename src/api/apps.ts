@@ -2,9 +2,12 @@ import { z } from "zod"
 import { BASE_URL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
-export const GoogleAccountSchema = z.object({
+const GoogleAccountSchema = z.object({
   id: z.string(),
   email: z.string(),
+  givenName: z.string().optional().default(""),
+  familyName: z.string().optional().default(""),
+  nickname: z.string().optional().default(""),
   isPrimary: z.boolean(),
   connectedAt: z.coerce.date(),
 })
@@ -15,24 +18,24 @@ export const GoogleStatusSchema = z.object({
   calendarEnabled: z.boolean(),
   docsEnabled: z.boolean(),
   sheetsEnabled: z.boolean(),
-  driveEnabled: z.boolean(),
-  homeEnabled: z.boolean(),
   gcpProjectId: z.string().nullable().optional(),
   accounts: z.array(GoogleAccountSchema),
 })
 
 export type GoogleAccount = z.infer<typeof GoogleAccountSchema>
-export type GoogleStatus = z.infer<typeof GoogleStatusSchema>
+type GoogleStatus = z.infer<typeof GoogleStatusSchema>
 
 export interface GoogleSettingsUpdate {
   gmailEnabled?: boolean
   calendarEnabled?: boolean
   docsEnabled?: boolean
   sheetsEnabled?: boolean
-  driveEnabled?: boolean
-  homeEnabled?: boolean
   gcpProjectId?: string | null
   googleTokenId?: string | null
+}
+
+export interface GoogleAccountUpdate {
+  nickname: string | null
 }
 
 export async function updateGoogleSettings(
@@ -101,4 +104,25 @@ export async function disconnectGoogleAccount(
     const text = await res.text()
     throw new Error(text || `Failed to disconnect account: ${res.status}`)
   }
+}
+
+export async function updateGoogleAccount(
+  userId: string,
+  accountId: string,
+  update: GoogleAccountUpdate
+): Promise<GoogleAccount> {
+  const res = await fetchWithDittoHeaders(
+    `${BASE_URL}/api/v4/users/${userId}/google/accounts/${accountId}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(update),
+    }
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to update Google account: ${res.status}`)
+  }
+  const data = await res.json()
+  return GoogleAccountSchema.parse(data)
 }

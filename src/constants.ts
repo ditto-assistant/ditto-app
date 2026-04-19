@@ -9,6 +9,7 @@ export const DEFAULT_PREFERENCES: ModelPreferences = {
   memory: {
     shortTermMemoryCount: 15,
   },
+  reasoningEffort: "",
 } as const
 
 export const MEMORY_CONFIG = {

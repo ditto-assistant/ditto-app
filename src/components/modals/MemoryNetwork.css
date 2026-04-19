@@ -13,7 +13,7 @@
 }
 
 /* Light mode version */
-:not(.dark) .memoryNetwork .flex.flex-col.h-full.w-full.p-0.m-0,
+html.light .memoryNetwork .flex.flex-col.h-full.w-full.p-0.m-0,
 [data-theme="light"] .memoryNetwork .neural-dashboard-container {
   background: #ffffff !important;
 }
@@ -37,9 +37,9 @@
 
 /* Make vis-network canvas transparent in light mode */
 .light .vis-network canvas,
-:root:not(.dark) .vis-network canvas,
+html.light .vis-network canvas,
 .light canvas,
-:root:not(.dark) canvas {
+html.light canvas {
   background: transparent !important;
   background-color: transparent !important;
 }
@@ -48,23 +48,23 @@
 
 /* Target the vis-network container div as well */
 .light #memory-network-container,
-:root:not(.dark) #memory-network-container,
+html.light #memory-network-container,
 .light .memory-network-container,
-:root:not(.dark) .memory-network-container {
+html.light .memory-network-container {
   background: transparent !important;
   background-color: transparent !important;
 }
 
 /* Target any divs that might have backgrounds in the graph area */
 .light .flex-1.relative.overflow-hidden,
-:root:not(.dark) .flex-1.relative.overflow-hidden {
+html.light .flex-1.relative.overflow-hidden {
   background: transparent !important;
 }
 
 /* Target the Modal wrapper itself for memories dashboard */
 .light .memories.bg-background,
 .light div.memories.bg-background,
-:root:not(.dark) .memories.bg-background {
+html.light .memories.bg-background {
   background:
     linear-gradient(
       135deg,
@@ -78,7 +78,7 @@
 /* Target the Modal wrapper for memory network */
 .light .memoryNetwork.bg-background,
 .light div.memoryNetwork.bg-background,
-:root:not(.dark) .memoryNetwork.bg-background {
+html.light .memoryNetwork.bg-background {
   background:
     linear-gradient(
       135deg,
@@ -166,7 +166,7 @@
 
 /* Light mode loading screen */
 .light .neural-dashboard-loading,
-:root:not(.dark) .neural-dashboard-loading {
+html.light .neural-dashboard-loading {
   background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(10px);
 }
@@ -1808,7 +1808,7 @@
 
 /* Light mode toggle container */
 .light .view-toggle-container,
-:root:not(.dark) .view-toggle-container {
+html.light .view-toggle-container {
   background: rgba(0, 0, 0, 0.08);
   border: 1px solid rgba(0, 0, 0, 0.15);
 }
@@ -1830,7 +1830,7 @@
 
 /* Light mode toggle option */
 .light .view-toggle-option,
-:root:not(.dark) .view-toggle-option {
+html.light .view-toggle-option {
   color: rgba(0, 0, 0, 0.7);
 }
 
@@ -1840,7 +1840,7 @@
 
 /* Light mode toggle option hover */
 .light .view-toggle-option:hover,
-:root:not(.dark) .view-toggle-option:hover {
+html.light .view-toggle-option:hover {
   color: rgba(0, 0, 0, 0.95);
 }
 
@@ -1853,7 +1853,7 @@
 
 /* Light mode active toggle */
 .light .view-toggle-option.active,
-:root:not(.dark) .view-toggle-option.active {
+html.light .view-toggle-option.active {
   background: rgba(37, 99, 235, 0.9);
   color: white;
   box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);

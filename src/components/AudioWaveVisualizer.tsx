@@ -3,7 +3,13 @@ import { cn } from "@/lib/utils"
 
 interface AudioWaveVisualizerProps {
   amplitude: number
-  state: "idle" | "connecting" | "listening" | "speaking" | "tool_calling"
+  state:
+    | "idle"
+    | "connecting"
+    | "listening"
+    | "speaking"
+    | "tool_calling"
+    | "muted"
 }
 
 export default function AudioWaveVisualizer(props: AudioWaveVisualizerProps) {
@@ -36,6 +42,13 @@ export default function AudioWaveVisualizer(props: AudioWaveVisualizerProps) {
           mid: "bg-orange-500/40",
           outer: "bg-orange-500/20",
           glow: "shadow-orange-500/50",
+        }
+      case "muted":
+        return {
+          inner: "bg-zinc-500/60",
+          mid: "bg-zinc-500/30",
+          outer: "bg-zinc-500/15",
+          glow: "shadow-zinc-500/30",
         }
       default:
         return {

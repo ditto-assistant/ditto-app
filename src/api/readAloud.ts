@@ -2,14 +2,15 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 export type ReadTarget = "prompt" | "response"
 
-export interface ReadAloudResult {
+interface ReadAloudResult {
   audioUrl: string
   transcript: string | null
 }
 
 /**
- * Non-streaming read-aloud request. Returns a blob URL or presigned URL.
- * Used as fallback when MediaSource is not supported.
+ * Non-streaming read-aloud request. Sends stream=false so the backend
+ * generates TTS, uploads to storage, and returns a JSON presigned URL.
+ * Used when MediaSource is not supported (e.g. iOS Safari).
  */
 export async function requestReadAloud(
   pairID: string,
@@ -17,15 +18,7 @@ export async function requestReadAloud(
   signal?: AbortSignal,
   voice?: string
 ): Promise<ReadAloudResult> {
-  const res = await fetchReadAloud(pairID, target, signal, voice)
-
-  const contentType = res.headers.get("content-type") || ""
-  if (contentType.includes("audio/")) {
-    const blob = await res.blob()
-    const raw = res.headers.get("x-transcript")
-    const transcript = raw ? decodeURIComponent(raw) : null
-    return { audioUrl: URL.createObjectURL(blob), transcript }
-  }
+  const res = await fetchReadAloud(pairID, target, signal, voice, false)
   const data = (await res.json()) as { url?: string; transcript?: string }
   return {
     audioUrl: data.url || "",
@@ -148,12 +141,16 @@ async function fetchReadAloud(
   pairID: string,
   target: ReadTarget,
   signal?: AbortSignal,
-  voice?: string
+  voice?: string,
+  stream = true
 ): Promise<Response> {
-  const voiceParam = voice ? `?voice=${encodeURIComponent(voice)}` : ""
+  const params = new URLSearchParams()
+  if (voice) params.set("voice", voice)
+  if (!stream) params.set("stream", "false")
+  const qs = params.size > 0 ? `?${params.toString()}` : ""
   const res = await fetchWithDittoHeaders(
     (userID) =>
-      `/api/v3/users/${encodeURIComponent(userID)}/conversations/${encodeURIComponent(pairID)}/${target}/readaloud${voiceParam}`,
+      `/api/v3/users/${encodeURIComponent(userID)}/conversations/${encodeURIComponent(pairID)}/${target}/readaloud${qs}`,
     {
       method: "GET",
       headers: { Accept: "*/*" },

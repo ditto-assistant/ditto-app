@@ -1,6 +1,6 @@
 import { createEffect, on } from "solid-js"
 
-export interface ScrollPreservationOptions {
+interface ScrollPreservationOptions {
   /**
    * CSS selector for the scroll container element
    */
@@ -12,7 +12,7 @@ export interface ScrollPreservationOptions {
   isFetching: () => boolean
 }
 
-export interface ScrollPreservationReturn {
+interface ScrollPreservationReturn {
   /**
    * Call this function when initiating content fetch to capture current scroll state
    */

@@ -4,13 +4,25 @@
  * Uses a singleton cache for performance - platform info doesn't change during a session
  */
 
-export interface PlatformInfo {
+import { Capacitor } from "@capacitor/core"
+
+/**
+ * Returns true when running as a native iOS or Android app (from App Store / Play Store).
+ * Returns false for web and PWA.
+ */
+export function isNativePlatform(): boolean {
+  return Capacitor.isNativePlatform()
+}
+
+interface PlatformInfo {
   isMobile: boolean
   isIOS: boolean
   isAndroid: boolean
   isMac: boolean
   isPWA: boolean
   safeAreaBottom: number
+  /** Modifier key label for display: "⌘" on Mac/iOS, "Ctrl+" elsewhere */
+  modKey: string
 }
 
 let cachedPlatformInfo: PlatformInfo | null = null
@@ -76,6 +88,7 @@ function calculatePlatformInfo(): PlatformInfo {
     isMac,
     isPWA,
     safeAreaBottom,
+    modKey: isMac ? "⌘" : "Ctrl+",
   }
 }
 

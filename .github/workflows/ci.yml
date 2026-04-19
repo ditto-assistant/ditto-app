@@ -8,29 +8,15 @@ on:
   workflow_dispatch:
 
 jobs:
-  preflight:
-    runs-on: ubuntu-latest
-    outputs:
-      runner: ${{ steps.runner.outputs.use-runner }}
-    steps:
-      - name: Select runner
-        id: runner
-        uses: mikehardy/runner-fallback-action@v1
-        with:
-          primary-runner: mac-runner
-          fallback-runner: blacksmith-4vcpu-ubuntu-2404
-          fallback-on-error: true
-          github-token: ${{ secrets.RUNNER_TOKEN }}
-
   lint:
-    needs: preflight
-    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
+    runs-on: [self-hosted, linux]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
+          clean: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -44,14 +30,14 @@ jobs:
         run: ./scripts/run-tool.ts oxfmt --check
 
   knip:
-    needs: preflight
-    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
+    runs-on: [self-hosted, linux]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
+          clean: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -62,17 +48,17 @@ jobs:
         run: bun install
 
       - name: Run knip (unused deps & dead code)
-        run: bun run knip
+        run: ./scripts/run-tool.ts knip
 
   typecheck:
-    needs: preflight
-    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
+    runs-on: [self-hosted, linux]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
+          clean: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -86,14 +72,14 @@ jobs:
         run: bun typecheck
 
   test:
-    needs: preflight
-    runs-on: ${{ fromJson(needs.preflight.outputs.runner) }}
+    runs-on: [self-hosted, linux]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
+          clean: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2

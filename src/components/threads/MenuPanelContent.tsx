@@ -1,16 +1,24 @@
 import {
+  Brain,
   Briefcase,
-  ChevronDown,
-  ChevronUp,
+  Keyboard,
   LayoutGrid,
+  LogOut,
+  Settings,
   UserCheck,
   X,
 } from "lucide-solid"
-import { createSignal, Show } from "solid-js"
-import SettingsSidebarContent from "@/components/SettingsSidebarContent"
+import { createMemo, createSignal, Show } from "solid-js"
+import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { setRequestedDashboardView } from "@/hooks/useHomeScreen"
+import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
+import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { cn } from "@/lib/utils"
 import { ThreadSidebarContent } from "./ThreadSidebarContent"
 
 interface MenuPanelContentProps {
@@ -25,10 +33,37 @@ interface MenuPanelContentProps {
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
   const modal = useModal()
-  const { user } = useAuth()
-  const [settingsExpanded, setSettingsExpanded] = createSignal(false)
+  const { user, signOut } = useAuth()
+  const userQuery = useUser()
+  const { setLeftSidebarOpen } = useSettingsSidebar()
+  const { sidebarOpen } = useMemoryNetwork()
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const [searchTerm, setSearchTerm] = createSignal("")
 
-  const toggleSettings = () => setSettingsExpanded((prev) => !prev)
+  // Prefer backend firstName/lastName (editable in Settings) over Firebase
+  // displayName, which doesn't update when the user edits their name or
+  // when their linked Google account profile name changes.
+  const displayName = createMemo(() => {
+    if (!userQuery.isLoading) {
+      const firstName = userQuery.data?.firstName
+      const lastName = userQuery.data?.lastName
+      if (firstName && lastName) return `${firstName} ${lastName}`
+      if (firstName) return firstName
+    }
+    return user()?.displayName || "User"
+  })
+
+  const handleMemories = () => {
+    // On widescreen, if the right sidebar is already open, do nothing
+    if (isWidescreen() && sidebarOpen()) {
+      props.onClose()
+      return
+    }
+    track("memory_graph", { action: "view", entry: "drawer" })
+    setRequestedDashboardView("home")
+    modal.createOpenHandler(ModalId.memories)()
+    props.onClose()
+  }
 
   const handleApps = () => {
     track("apps", { action: "view", entry: "drawer" })
@@ -52,101 +87,192 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     }
   }
 
+  const handleSettings = () => {
+    track("settings", { action: "view", entry: "drawer" })
+    modal.createOpenHandler(ModalId.settings)()
+    props.onClose()
+  }
+
+  const handleKeyboardShortcuts = () => {
+    track("keyboard_shortcuts", { action: "view", entry: "drawer" })
+    modal.createOpenHandler(ModalId.keyboardShortcuts)()
+    props.onClose()
+  }
+
+  const handleLogout = () => {
+    const hasSeenTOS = localStorage.getItem("hasSeenTOS")
+    localStorage.clear()
+    if (hasSeenTOS) {
+      localStorage.setItem("hasSeenTOS", hasSeenTOS)
+    }
+    signOut()
+    setLeftSidebarOpen(false)
+  }
+
   return (
     <div class="flex flex-col h-full" data-menu-panel>
-      {/* Header: Menu label + Artifacts + Personality + Close */}
+      {/* Header */}
       <div class="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
-        <span class="font-semibold text-sm">Menu</span>
         <div class="flex items-center gap-2">
-          <button
-            onClick={handleApps}
-            class="p-1.5 hover:bg-muted rounded-md transition-colors"
-            aria-label="Open Apps"
-            title="Apps"
-          >
-            <LayoutGrid class="h-4 w-4 text-green-400" />
-          </button>
-          <button
-            onClick={handleArtifacts}
-            class="p-1.5 hover:bg-muted rounded-md transition-colors"
-            aria-label="Open Artifacts"
-            title="Artifacts"
-          >
-            <Briefcase class="h-4 w-4 text-blue-400" />
-          </button>
-          <button
-            onClick={handlePersonality}
-            class="p-1.5 hover:bg-muted rounded-md transition-colors"
-            aria-label="Open Personality"
-            title="My Personality"
-          >
-            <UserCheck class="h-4 w-4 text-purple-400" />
-          </button>
-          <button
-            onClick={props.onClose}
-            class="p-1 hover:bg-muted rounded-md transition-colors"
-            aria-label="Close menu"
-          >
-            <X class="h-5 w-5" />
-          </button>
+          <img
+            src="/icons/clear/ditto-icon-192x192.png"
+            alt=""
+            class="h-5 w-5"
+          />
+          <span class="font-semibold text-sm">Ditto</span>
         </div>
+        <button
+          onClick={props.onClose}
+          class="p-1 hover:bg-muted rounded-md transition-colors"
+          aria-label="Close menu"
+        >
+          <X class="h-5 w-5" />
+        </button>
+      </div>
+
+      {/* Search */}
+      <div class="px-3 py-2 border-b border-border shrink-0">
+        <input
+          type="text"
+          placeholder="Search threads..."
+          value={searchTerm()}
+          onInput={(e) => setSearchTerm(e.currentTarget.value)}
+          class={cn(
+            "w-full px-3 py-1.5 rounded-lg text-sm",
+            "bg-muted/50 border border-border/50",
+            "placeholder:text-muted-foreground/60",
+            "focus:outline-none focus:ring-1 focus:ring-primary/50 focus:border-primary/50",
+            "transition-colors"
+          )}
+          aria-label="Search threads"
+        />
       </div>
 
       {/* Threads section — takes all remaining space */}
-      <div class="flex-1 min-h-0 overflow-hidden border-b border-border">
-        <ThreadSidebarContent onClose={props.onClose} />
+      <div class="flex-1 min-h-0 overflow-hidden">
+        <ThreadSidebarContent
+          onClose={props.onClose}
+          searchFilter={searchTerm()}
+        />
       </div>
 
-      {/* Profile tab — always visible, toggles settings */}
-      <button
-        onClick={toggleSettings}
-        class="flex items-center gap-3 px-4 py-3 border-t border-border shrink-0 hover:bg-muted/50 transition-colors w-full text-left"
-        aria-expanded={settingsExpanded()}
-        aria-label={settingsExpanded() ? "Hide settings" : "Show settings"}
-      >
-        <Show
-          when={user()?.photoURL}
-          fallback={
-            <div class="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
-              <span class="text-xs font-medium text-muted-foreground">
-                {(user()?.displayName || "U").charAt(0).toUpperCase()}
-              </span>
-            </div>
-          }
-        >
-          <img
-            src={user()!.photoURL!}
-            alt=""
-            class="h-8 w-8 rounded-full shrink-0"
+      {/* Quick Access */}
+      <div class="border-t border-border px-3 py-2.5 shrink-0">
+        <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2 px-1">
+          Quick Access
+        </div>
+        <div class="grid grid-cols-4 gap-1">
+          <QuickAccessButton
+            icon={Brain}
+            label="Memories"
+            onClick={handleMemories}
+            color="text-cyan-400"
           />
-        </Show>
-        <div class="flex-1 min-w-0">
-          <div class="text-sm font-medium truncate">
-            {user()?.displayName || "User"}
-          </div>
-          <div class="text-xs text-muted-foreground truncate">
-            {user()?.email}
+          <QuickAccessButton
+            icon={Briefcase}
+            label="Artifacts"
+            onClick={handleArtifacts}
+            color="text-blue-400"
+          />
+          <QuickAccessButton
+            icon={LayoutGrid}
+            label="Apps"
+            onClick={handleApps}
+            color="text-green-400"
+          />
+          <QuickAccessButton
+            icon={UserCheck}
+            label="Personality"
+            onClick={handlePersonality}
+            color="text-purple-400"
+          />
+        </div>
+      </div>
+
+      {/* Footer: Profile + Settings + Logout */}
+      <div class="border-t border-border px-3 py-2.5 shrink-0">
+        <div class="flex items-center gap-2.5 mb-2.5">
+          <Show
+            when={user()?.photoURL}
+            fallback={
+              <div class="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+                <span class="text-xs font-medium text-muted-foreground">
+                  {displayName().charAt(0).toUpperCase()}
+                </span>
+              </div>
+            }
+          >
+            <img
+              src={user()!.photoURL!}
+              alt=""
+              class="h-8 w-8 rounded-full shrink-0"
+            />
+          </Show>
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-medium truncate">{displayName()}</div>
+            <div class="text-xs text-muted-foreground truncate">
+              {user()?.email}
+            </div>
           </div>
         </div>
-        <Show
-          when={settingsExpanded()}
-          fallback={
-            <ChevronUp class="h-4 w-4 text-muted-foreground shrink-0" />
-          }
-        >
-          <ChevronDown class="h-4 w-4 text-muted-foreground shrink-0" />
-        </Show>
-      </button>
-
-      {/* Settings panel — animated slide up/down */}
-      <div
-        style={{
-          "max-height": settingsExpanded() ? "60vh" : "0px",
-        }}
-        class="overflow-y-auto overflow-x-hidden transition-all duration-300 ease-in-out shrink-0"
-      >
-        <SettingsSidebarContent onModalOpen={props.onClose} hideProfile />
+        <div class="grid grid-cols-[1fr_1fr_auto] gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleSettings}
+            class="flex-1 justify-start h-8"
+          >
+            <Settings class="h-4 w-4 mr-1.5 text-muted-foreground" />
+            Settings
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleKeyboardShortcuts}
+            class="justify-start h-8"
+          >
+            <Keyboard class="h-4 w-4 mr-1.5 text-muted-foreground" />
+            Shortcuts
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleLogout}
+            class="h-8 px-2.5 text-muted-foreground hover:text-destructive"
+            aria-label="Log out"
+          >
+            <LogOut class="h-4 w-4" />
+          </Button>
+        </div>
       </div>
     </div>
+  )
+}
+
+// --- Subcomponents ---
+
+interface QuickAccessButtonProps {
+  icon: typeof Brain
+  label: string
+  onClick: () => void
+  color: string
+}
+
+function QuickAccessButton(props: QuickAccessButtonProps) {
+  const Icon = props.icon
+  return (
+    <button
+      onClick={props.onClick}
+      class={cn(
+        "flex flex-col items-center gap-1 p-2 rounded-lg",
+        "hover:bg-muted/60 transition-colors cursor-pointer"
+      )}
+      aria-label={props.label}
+    >
+      <Icon class={cn("h-4 w-4", props.color)} />
+      <span class="text-[10px] text-muted-foreground leading-none">
+        {props.label}
+      </span>
+    </button>
   )
 }

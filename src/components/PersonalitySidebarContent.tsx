@@ -42,7 +42,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
-import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import Spinner from "@/components/ui/Spinner"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
@@ -142,6 +141,9 @@ export default function PersonalitySidebarContent() {
   const [selectedAssessment, setSelectedAssessment] =
     createSignal<PersonalityAssessment | null>(null)
   const [showInfoModal, setShowInfoModal] = createSignal(false)
+  const [lastHandledJobState, setLastHandledJobState] = createSignal<
+    string | null
+  >(null)
 
   // Derive sync state from API data
   const isSyncing = createMemo(() => {
@@ -188,12 +190,27 @@ export default function PersonalitySidebarContent() {
   createEffect(() => {
     if (jobStatusQuery.isLoading) return
     const jobData = jobStatusQuery.data?.status
-    if (jobData?.status === "completed") {
+    if (!jobData) return
+
+    const jobStateKey = [
+      jobData.status,
+      jobData.startedAt ?? "",
+      jobData.completedAt ?? "",
+      jobData.errorMessage ?? "",
+    ].join("|")
+
+    if (jobStateKey === lastHandledJobState()) return
+
+    if (jobData.status === "completed") {
+      setLastHandledJobState(jobStateKey)
       personalityQuery.refetch()
-    } else if (jobData?.status === "error") {
+    } else if (jobData.status === "error") {
+      setLastHandledJobState(jobStateKey)
       toast.error(
         jobData.errorMessage || "Ditto couldn't update their understanding"
       )
+    } else {
+      setLastHandledJobState(null)
     }
   })
 
@@ -480,7 +497,7 @@ export default function PersonalitySidebarContent() {
               {/* Loading state */}
               <Match when={isLoading()}>
                 <div class="widescreen-sidebar-loading">
-                  <LoadingSpinner size={50} inline={true} />
+                  <Spinner size="lg" />
                   <div class="text-muted-foreground mt-4">
                     Loading personality...
                   </div>

@@ -19,9 +19,15 @@ import { ModalId, useModal } from "@/hooks/useModal"
  * 5. On desktop: DesktopLayout intercepts the modal open, reads activeSubject,
  *    opens the sidebar in graph view, and triggers handleGraphSearch(subject.name)
  */
+interface SubjectViewerSubject {
+  id: string
+  name: string
+  description?: string | null
+}
+
 interface SubjectViewerStore {
-  pendingSubject: { id: string; name: string } | null
-  activeSubject: { id: string; name: string } | null
+  pendingSubject: SubjectViewerSubject | null
+  activeSubject: SubjectViewerSubject | null
 }
 
 const [subjectViewerStore, setSubjectViewerStore] =
@@ -40,7 +46,7 @@ export const clearActiveSubject = () =>
  * Set a pending subject to be viewed. This triggers the SubjectLinkHandler
  * to open the memories dashboard modal.
  */
-const setPendingSubject = (subject: { id: string; name: string }) =>
+const setPendingSubject = (subject: SubjectViewerSubject) =>
   setSubjectViewerStore("pendingSubject", subject)
 
 /**
@@ -94,7 +100,7 @@ export function useSubjectViewer() {
    * Open the memory dashboard for a subject when data is already available.
    * Used by tool result subject cards.
    */
-  const viewSubject = (subject: { id: string; name: string }) => {
+  const viewSubject = (subject: SubjectViewerSubject) => {
     setPendingSubject(subject)
   }
 
@@ -111,7 +117,11 @@ export function useSubjectViewer() {
         return
       }
       const subject = result.ok
-      setPendingSubject({ id: subject.id, name: subject.subjectText })
+      setPendingSubject({
+        id: subject.id,
+        name: subject.subjectText,
+        description: subject.description,
+      })
     } catch (error) {
       const errorMessage = `Failed to load subject: ${error}`
       console.error(errorMessage)

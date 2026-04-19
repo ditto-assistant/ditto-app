@@ -5,7 +5,7 @@ import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useAuth } from "./useAuth"
 
-export interface MemoryCountData {
+interface MemoryCountData {
   count: number
   loading: boolean
   error: string | null

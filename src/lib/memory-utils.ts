@@ -1,3 +1,4 @@
+import type { ComprehensivePairDetails } from "@/api/kg"
 import type { ContentV2, Memory } from "@/api/getMemories"
 
 /**
@@ -29,4 +30,27 @@ export function getMemoryText(memory: Memory): {
   }
 
   return { prompt, response }
+}
+
+function fallbackTextContent(text?: string | null): ContentV2[] | undefined {
+  if (!text) return undefined
+  return [{ type: "text", content: text }]
+}
+
+export function memoryFromPairDetails(
+  pairId: string,
+  detail: ComprehensivePairDetails
+): Memory {
+  return {
+    id: pairId,
+    timestamp: detail.timestamp ? new Date(detail.timestamp) : new Date(),
+    input:
+      (detail.input as ContentV2[] | undefined) ??
+      fallbackTextContent(
+        detail.title && detail.title !== "Memory Pair" ? detail.title : ""
+      ),
+    output:
+      (detail.output as ContentV2[] | undefined) ??
+      fallbackTextContent(detail.description),
+  }
 }

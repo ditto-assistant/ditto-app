@@ -6,11 +6,9 @@ export const OAuthAuthorizeResponseSchema = z.object({
   redirect_url: z.string(),
 })
 
-export type OAuthAuthorizeResponse = z.infer<
-  typeof OAuthAuthorizeResponseSchema
->
+type OAuthAuthorizeResponse = z.infer<typeof OAuthAuthorizeResponseSchema>
 
-export type OAuthAuthorizeRequest = {
+type OAuthAuthorizeRequest = {
   client_id: string
   redirect_uri: string
   code_challenge: string
