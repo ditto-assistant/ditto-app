@@ -1,12 +1,14 @@
 import { CheckCircle, Coins } from "lucide-solid"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { CheckoutForm } from "@/components/CheckoutForm"
+import PaymentBlockedBanner from "@/components/PaymentBlockedBanner"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { isNativePlatform } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
 const PricingTiers = [
@@ -108,57 +110,66 @@ export default function TokenModal() {
             </Show>
           </div>
 
-          <div class="p-6 pt-6 text-foreground w-full">
-            <div class="flex flex-col gap-2 max-w-[400px] mx-auto p-0 px-2.5 w-full">
-              <For each={PricingTiers}>
-                {({ price, tokens, bonus }, index) => (
-                  <div
-                    onClick={() => handleAmountChange(price)}
-                    class={cn(
-                      "grid grid-cols-[80px_1fr_80px] items-center p-4 rounded-lg cursor-pointer bg-background-darker transition-all duration-200 box-border w-full border border-transparent shadow-sm hover:-translate-y-0.5 hover:shadow-md hover:border-primary animate-in slide-in-from-left duration-300",
-                      price === amount() &&
-                        "bg-linear-to-r from-primary/20 to-blue-400/20 scale-[1.02] shadow-md",
-                      { "delay-100": index() === 0 },
-                      { "delay-200": index() === 1 },
-                      { "delay-300": index() === 2 },
-                      { "delay-400": index() === 3 },
-                      { "delay-500": index() === 4 }
-                    )}
-                  >
-                    <div class="text-left text-xl font-bold text-foreground">
-                      ${price}
-                    </div>
+          <Show
+            when={!isNativePlatform()}
+            fallback={
+              <div class="p-6 w-full">
+                <PaymentBlockedBanner />
+              </div>
+            }
+          >
+            <div class="p-6 pt-6 text-foreground w-full">
+              <div class="flex flex-col gap-2 max-w-[400px] mx-auto p-0 px-2.5 w-full">
+                <For each={PricingTiers}>
+                  {({ price, tokens, bonus }, index) => (
                     <div
+                      onClick={() => handleAmountChange(price)}
                       class={cn(
-                        "text-center text-primary text-lg font-medium",
-                        price === amount() && "text-foreground"
+                        "grid grid-cols-[80px_1fr_80px] items-center p-4 rounded-lg cursor-pointer bg-background-darker transition-all duration-200 box-border w-full border border-transparent shadow-sm hover:-translate-y-0.5 hover:shadow-md hover:border-primary animate-in slide-in-from-left duration-300",
+                        price === amount() &&
+                          "bg-linear-to-r from-primary/20 to-blue-400/20 scale-[1.02] shadow-md",
+                        { "delay-100": index() === 0 },
+                        { "delay-200": index() === 1 },
+                        { "delay-300": index() === 2 },
+                        { "delay-400": index() === 3 },
+                        { "delay-500": index() === 4 }
                       )}
                     >
-                      {tokens}
+                      <div class="text-left text-xl font-bold text-foreground">
+                        ${price}
+                      </div>
+                      <div
+                        class={cn(
+                          "text-center text-primary text-lg font-medium",
+                          price === amount() && "text-foreground"
+                        )}
+                      >
+                        {tokens}
+                      </div>
+                      <div
+                        class={cn(
+                          "text-right text-sm font-medium text-green-500 bg-green-500/10 py-1 px-2 rounded-full",
+                          price === amount() && "text-white bg-green-500/30"
+                        )}
+                      >
+                        +{bonus}
+                      </div>
                     </div>
-                    <div
-                      class={cn(
-                        "text-right text-sm font-medium text-green-500 bg-green-500/10 py-1 px-2 rounded-full",
-                        price === amount() && "text-white bg-green-500/30"
-                      )}
-                    >
-                      +{bonus}
-                    </div>
-                  </div>
-                )}
-              </For>
+                  )}
+                </For>
+              </div>
             </div>
-          </div>
 
-          <div class="flex flex-col items-center p-6 gap-5 w-full">
-            <div class="mt-2 mb-4 w-full max-w-[400px] flex justify-center animate-in slide-in-from-bottom-10 duration-300 delay-600">
-              <CheckoutForm
-                usd={amount()}
-                successURL={`${window.location.origin}/?tokenSuccess=true`}
-                cancelURL={window.location.origin}
-              />
+            <div class="flex flex-col items-center p-6 gap-5 w-full">
+              <div class="mt-2 mb-4 w-full max-w-[400px] flex justify-center animate-in slide-in-from-bottom-10 duration-300 delay-600">
+                <CheckoutForm
+                  usd={amount()}
+                  successURL={`${window.location.origin}/?tokenSuccess=true`}
+                  cancelURL={window.location.origin}
+                />
+              </div>
             </div>
-          </div>
+          </Show>
         </div>
       </Modal>
     </Show>

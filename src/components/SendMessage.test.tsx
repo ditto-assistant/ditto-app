@@ -282,6 +282,7 @@ vi.mock("@/lib/platform", () => ({
     isPWA: false,
     safeAreaBottom: 0,
   }),
+  isNativePlatform: () => false,
 }))
 
 vi.mock("@/lib/utils", () => ({

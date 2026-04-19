@@ -32,14 +32,14 @@
     "typecheck:watch": "tsgo -p . --watch",
     "typecheck:diagnostics": "tsgo -p . --extendedDiagnostics",
     "prepare": "husky",
-    "cap:sync": "cap sync",
+    "cap:sync": "cap sync ios && cap sync android",
     "cap:open:ios": "cap open ios",
     "cap:open:android": "cap open android",
     "cap:run:ios": "cap run ios",
     "cap:run:android": "cap run android",
-    "cap:run:ios:fresh": "vite build --mode capacitor && cap sync && cap run ios",
-    "cap:run:android:fresh": "vite build --mode capacitor && cap sync && cap run android",
-    "cap:build": "vite build --mode capacitor && cap sync"
+    "cap:run:ios:fresh": "vite build --mode capacitor && cap sync ios && cap run ios",
+    "cap:run:android:fresh": "vite build --mode capacitor && cap sync android && cap run android",
+    "cap:build": "vite build --mode capacitor && cap sync ios && cap sync android"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.1.0",

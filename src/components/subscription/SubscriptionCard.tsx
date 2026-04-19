@@ -1,6 +1,7 @@
 import { Check } from "lucide-solid"
 import { Component, For, Show } from "solid-js"
 import { SubscriptionTier } from "@/api/subscriptions"
+import PaymentBlockedBanner from "@/components/PaymentBlockedBanner"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -10,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { isNativePlatform } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
 interface SubscriptionCardProps {
@@ -74,38 +76,45 @@ const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
           </CardContent>
 
           <CardFooter class="pt-4 mt-auto">
-            <form action={props.checkoutURL} method="post" class="w-full">
-              <input type="hidden" name="user_id" value={props.userID} />
-              <input type="hidden" name="email" value={props.email || ""} />
-              <input
-                type="hidden"
-                name="base_url"
-                value={window.location.origin}
-              />
-              <input
-                type="hidden"
-                name="lookup_key"
-                value={priceValue().lookupKey}
-              />
-              <input
-                type="hidden"
-                name="product_type"
-                value="ditto_subscription"
-              />
-              <input
-                type="hidden"
-                name="plan_tier"
-                value={props.tier.planTier}
-              />
-              <input
-                type="hidden"
-                name="authorization"
-                value={`Bearer ${props.authToken}`}
-              />
-              <Button type="submit" class="w-full" size="lg">
-                SUBSCRIBE NOW
-              </Button>
-            </form>
+            <Show
+              when={!isNativePlatform()}
+              fallback={
+                <PaymentBlockedBanner class="w-full border-none shadow-none" />
+              }
+            >
+              <form action={props.checkoutURL} method="post" class="w-full">
+                <input type="hidden" name="user_id" value={props.userID} />
+                <input type="hidden" name="email" value={props.email || ""} />
+                <input
+                  type="hidden"
+                  name="base_url"
+                  value={window.location.origin}
+                />
+                <input
+                  type="hidden"
+                  name="lookup_key"
+                  value={priceValue().lookupKey}
+                />
+                <input
+                  type="hidden"
+                  name="product_type"
+                  value="ditto_subscription"
+                />
+                <input
+                  type="hidden"
+                  name="plan_tier"
+                  value={props.tier.planTier}
+                />
+                <input
+                  type="hidden"
+                  name="authorization"
+                  value={`Bearer ${props.authToken}`}
+                />
+                <Button type="submit" class="w-full" size="lg">
+                  SUBSCRIBE NOW
+                </Button>
+              </form>
+            </Show>
           </CardFooter>
         </Card>
       )}
