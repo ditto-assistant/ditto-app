@@ -1,11 +1,11 @@
 import {
   Brain,
   ChevronDown,
-  ExternalLink,
   Hash,
   List,
   MessageSquare,
   Network,
+  Plug2,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { ComprehensivePairDetails } from "@/api/kg"
@@ -95,7 +95,7 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
                 class="h-6 px-2 text-[10px] gap-1 text-cyan-500 hover:text-cyan-400"
                 aria-label="Browse external memories"
               >
-                <ExternalLink class="h-3 w-3" />
+                <Plug2 class="h-3 w-3" />
                 External
               </Button>
             </Show>
