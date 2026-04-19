@@ -32,12 +32,12 @@ const ExternalMemoriesView: Component<ExternalMemoriesViewProps> = (props) => {
   const [isLoading, setIsLoading] = createSignal(true)
   const [isLoadingMore, setIsLoadingMore] = createSignal(false)
   const [hasMore, setHasMore] = createSignal(false)
-  const [offset, setOffset] = createSignal(0)
+  const [page, setPage] = createSignal(1)
   const [error, setError] = createSignal<string | null>(null)
   const [deletingId, setDeletingId] = createSignal<string | null>(null)
 
   const loadMemories = async (reset = false) => {
-    const newOffset = reset ? 0 : offset()
+    const nextPage = reset ? 1 : page() + 1
     if (reset) {
       setIsLoading(true)
       setError(null)
@@ -47,17 +47,18 @@ const ExternalMemoriesView: Component<ExternalMemoriesViewProps> = (props) => {
 
     try {
       const result = await getExternalMemories({
-        limit: PAGE_SIZE,
-        offset: newOffset,
+        page: nextPage,
+        pageSize: PAGE_SIZE,
       })
-      const items = result.externalMemories
+      const items = result.items
       if (reset) {
         setMemories(items)
       } else {
         setMemories((prev) => [...prev, ...items])
       }
-      setHasMore(result.hasMore)
-      setOffset(newOffset + items.length)
+      // No hasMore field on Paginated<T> — infer from page fill.
+      setHasMore(items.length === PAGE_SIZE)
+      setPage(nextPage)
     } catch {
       setError("Failed to load external memories")
     } finally {

@@ -138,29 +138,32 @@ export type ExternalMemoryListResult = z.infer<
   typeof ExternalMemoryListResultSchema
 >
 
-const ExternalMemoriesListResponseSchema = z.object({
-  externalMemories: z.array(ExternalMemoryListResultSchema),
-  limit: z.number(),
-  offset: z.number(),
-  hasMore: z.boolean(),
+// Matches backend `pagination.Paginated[ExternalMemoryListResult]`:
+// items, page, nextPage (always page+1), prevPage (omitted when 0), pageSize.
+const PaginatedExternalMemoriesSchema = z.object({
+  items: z.array(ExternalMemoryListResultSchema),
+  page: z.number(),
+  nextPage: z.number(),
+  prevPage: z.number().optional(),
+  pageSize: z.number(),
 })
 
-export type ExternalMemoriesListResponse = z.infer<
-  typeof ExternalMemoriesListResponseSchema
+export type PaginatedExternalMemories = z.infer<
+  typeof PaginatedExternalMemoriesSchema
 >
 
 export async function getExternalMemories(
-  options: { limit?: number; offset?: number } = {}
+  options: { page?: number; pageSize?: number } = {}
 ) {
   const params = new URLSearchParams()
-  if (options.limit && options.limit !== 20)
-    params.set("limit", String(options.limit))
-  if (options.offset && options.offset > 0)
-    params.set("offset", String(options.offset))
+  if (options.page && options.page !== 1)
+    params.set("page", String(options.page))
+  if (options.pageSize && options.pageSize !== 50)
+    params.set("pageSize", String(options.pageSize))
   const queryString = params.toString()
   const url = (userId: string) =>
     `/api/v4/users/${userId}/memories/external${queryString ? `?${queryString}` : ""}`
-  return await fetchDittoAPIOrThrow(url, ExternalMemoriesListResponseSchema)
+  return await fetchDittoAPIOrThrow(url, PaginatedExternalMemoriesSchema)
 }
 
 export async function deleteExternalMemory(id: string) {
