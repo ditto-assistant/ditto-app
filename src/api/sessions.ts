@@ -4,8 +4,17 @@ const SessionMetadataSchema = z.object({
   thought_train_id: z.number().optional(),
 })
 
+// Backend normalizes to "chat" | "external" (sessioncache/thread_types.go).
+// Default to "chat" for defensiveness against older cached payloads.
+export const SessionTypeSchema = z
+  .enum(["chat", "external"])
+  .optional()
+  .default("chat")
+export type SessionType = z.infer<typeof SessionTypeSchema>
+
 const SessionSchema = z.object({
   id: z.string(),
+  type: SessionTypeSchema,
   title: z.string(),
   status: z.string(),
   metadata: SessionMetadataSchema.optional().nullable(),

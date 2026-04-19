@@ -37,6 +37,15 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     return sessions().filter((s) => s.title.toLowerCase().includes(filter))
   })
 
+  // Split the (already filtered + sorted) list into chat vs external so we can
+  // render external threads in their own section at the bottom of the sidebar.
+  const chatSessions = createMemo(() =>
+    filteredSessions().filter((s) => s.type !== "external")
+  )
+  const externalSessions = createMemo(() =>
+    filteredSessions().filter((s) => s.type === "external")
+  )
+
   const handleNewThread = () => {
     track("threads", { action: "open_create", entry: "sidebar" })
     setEditingSession(null)
@@ -134,8 +143,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             </div>
           </div>
 
-          {/* Separator */}
-          <Show when={!isPending() && sessions().length > 0}>
+          {/* Separator — only when there are chat threads to separate from
+              Main Thread. External threads get their own separator below. */}
+          <Show when={!isPending() && chatSessions().length > 0}>
             <div class="mx-3 my-1 border-t border-border/50" />
           </Show>
         </Show>
@@ -195,9 +205,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           </div>
         </Show>
 
-        {/* Named Threads */}
+        {/* Named Threads (type=chat) */}
         <div class="space-y-0.5 px-1">
-          <For each={filteredSessions()}>
+          <For each={chatSessions()}>
             {(session) => (
               <ThreadItem
                 session={session}
@@ -209,6 +219,33 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             )}
           </For>
         </div>
+
+        {/* External Threads (type=external) — MCP-saved conversation sources.
+            The backend derives titles from the external source (e.g. "claude.ai",
+            "cursor"), so these get their own section so users can distinguish
+            them from real Ditto chats. */}
+        <Show when={externalSessions().length > 0}>
+          <div class="mx-3 mt-3 mb-1 flex items-center gap-2">
+            <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+              External
+            </span>
+            <div class="flex-1 border-t border-border/50" />
+          </div>
+          <div class="space-y-0.5 px-1">
+            <For each={externalSessions()}>
+              {(session) => (
+                <ThreadItem
+                  session={session}
+                  isActive={activeThreadId() === session.id}
+                  variant="external"
+                  onSwitch={() => handleSwitch(session.id)}
+                  onEdit={() => handleEdit(session)}
+                  onDelete={() => handleDelete(session)}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
       </div>
     </div>
   )
