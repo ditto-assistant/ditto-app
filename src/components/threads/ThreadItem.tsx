@@ -1,4 +1,5 @@
-import { MessageSquare, Pencil, Trash2 } from "lucide-solid"
+import { MessageSquare, Pencil, Plug2, Trash2 } from "lucide-solid"
+import { Show } from "solid-js"
 import { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -6,6 +7,8 @@ import { cn } from "@/lib/utils"
 interface ThreadItemProps {
   session: Session
   isActive: boolean
+  /** Visual variant; "external" swaps the default MessageSquare icon for a Plug2 glyph. Defaults to "chat". */
+  variant?: "chat" | "external"
   onSwitch: () => void
   onEdit: () => void
   onDelete: () => void
@@ -40,12 +43,24 @@ export function ThreadItem(props: ThreadItemProps) {
       onKeyDown={(e) => e.key === "Enter" && props.onSwitch()}
       aria-current={props.isActive ? "true" : undefined}
     >
-      <MessageSquare
-        class={cn(
-          "h-3.5 w-3.5 flex-shrink-0 text-muted-foreground",
-          props.isActive && "text-primary"
-        )}
-      />
+      <Show
+        when={props.variant === "external"}
+        fallback={
+          <MessageSquare
+            class={cn(
+              "h-3.5 w-3.5 flex-shrink-0 text-muted-foreground",
+              props.isActive && "text-primary"
+            )}
+          />
+        }
+      >
+        <Plug2
+          class={cn(
+            "h-3.5 w-3.5 flex-shrink-0 text-cyan-500/80",
+            props.isActive && "text-primary"
+          )}
+        />
+      </Show>
       <div class="flex-1 min-w-0">
         <div
           class={cn(
