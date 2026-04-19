@@ -10,7 +10,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-solid"
-import { Component, createSignal, For, onMount, Show } from "solid-js"
+import { Component, createSignal, For, type JSX, onMount, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   deleteExternalMemory,
@@ -19,6 +19,7 @@ import {
 } from "@/api/memories"
 import { Button } from "@/components/ui/button"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { formatTimestamp } from "@/lib/time"
 
 interface ExternalMemoriesViewProps {
@@ -28,6 +29,7 @@ interface ExternalMemoriesViewProps {
 const PAGE_SIZE = 20
 
 const ExternalMemoriesView: Component<ExternalMemoriesViewProps> = (props) => {
+  const { showConfirmationDialog } = useConfirmationDialog()
   const [memories, setMemories] = createSignal<ExternalMemoryListResult[]>([])
   const [isLoading, setIsLoading] = createSignal(true)
   const [isLoadingMore, setIsLoadingMore] = createSignal(false)
@@ -69,7 +71,7 @@ const ExternalMemoriesView: Component<ExternalMemoriesViewProps> = (props) => {
 
   onMount(() => loadMemories(true))
 
-  const handleDelete = async (id: string) => {
+  const performDelete = async (id: string) => {
     setDeletingId(id)
     try {
       await deleteExternalMemory(id)
@@ -80,6 +82,35 @@ const ExternalMemoriesView: Component<ExternalMemoriesViewProps> = (props) => {
     } finally {
       setDeletingId(null)
     }
+  }
+
+  const handleDelete = (id: string) => {
+    const mem = memories().find((m) => m.id === id)
+    if (!mem) return
+    const preview =
+      mem.content.length > 200 ? mem.content.slice(0, 200) + "..." : mem.content
+
+    showConfirmationDialog({
+      title: "Delete external memory?",
+      content: (
+        <div class="space-y-3">
+          <p>
+            This will permanently delete this external memory and its knowledge
+            graph subject links. This action cannot be undone.
+          </p>
+          <div class="rounded-md bg-muted/50 p-2 text-xs">
+            <div class="mb-1 text-[10px] font-medium tracking-wider text-cyan-600 uppercase dark:text-cyan-400">
+              {mem.source}
+            </div>
+            <div class="text-muted-foreground">{preview}</div>
+          </div>
+        </div>
+      ) as JSX.Element,
+      confirmLabel: "Delete",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => performDelete(id),
+    })
   }
 
   return (
