@@ -75,18 +75,20 @@ export function ThreadItem(props: ThreadItemProps) {
         </div>
       </div>
       <div class="flex gap-0.5 shrink-0">
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-6 w-6"
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onEdit()
-          }}
-          aria-label="Edit thread"
-        >
-          <Pencil class="h-3 w-3" />
-        </Button>
+        <Show when={props.variant !== "external"}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-6 w-6"
+            onClick={(e) => {
+              e.stopPropagation()
+              props.onEdit()
+            }}
+            aria-label="Edit thread"
+          >
+            <Pencil class="h-3 w-3" />
+          </Button>
+        </Show>
         <Button
           variant="ghost"
           size="icon"
