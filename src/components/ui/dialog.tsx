@@ -4,6 +4,11 @@ import { ComponentProps, JSX, splitProps } from "solid-js"
 
 import { cn } from "@/lib/utils"
 
+const DEFAULT_DIALOG_PORTAL_MOUNT = () =>
+  document.getElementById("modal-root") ?? document.body
+
+const DIALOG_MODAL_Z_INDEX = 50
+
 function Dialog(props: ComponentProps<typeof DialogPrimitive>) {
   // Pass all props directly to DialogPrimitive - it handles children internally
   return <DialogPrimitive data-slot="dialog" {...props} />
@@ -18,7 +23,13 @@ function DialogTrigger({
 function DialogPortal({
   ...props
 }: ComponentProps<typeof DialogPrimitive.Portal>) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
+  return (
+    <DialogPrimitive.Portal
+      data-slot="dialog-portal"
+      mount={DEFAULT_DIALOG_PORTAL_MOUNT()}
+      {...props}
+    />
+  )
 }
 
 function DialogClose({
@@ -57,13 +68,18 @@ function DialogContent(
   ])
 
   return (
-    <DialogPrimitive.Portal data-slot="dialog-portal">
+    <DialogPrimitive.Portal
+      data-slot="dialog-portal"
+      mount={DEFAULT_DIALOG_PORTAL_MOUNT()}
+    >
       <DialogPrimitive.Overlay
         data-slot="dialog-overlay"
         class="data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-black/50"
       />
       <DialogPrimitive.Content
         data-slot="dialog-content"
+        data-modal-root="true"
+        data-modal-z-index={String(DIALOG_MODAL_Z_INDEX)}
         class={cn(
           "bg-background data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
           local.class

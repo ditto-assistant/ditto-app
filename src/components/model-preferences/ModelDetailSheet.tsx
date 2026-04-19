@@ -7,6 +7,8 @@ import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
 
+const MODEL_DETAIL_SHEET_Z_INDEX = 50
+
 interface ModelDetailSheetProps {
   model: LLMModel | ImageModel | null
   isOpen: boolean
@@ -28,9 +30,13 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
       open={props.isOpen}
       onOpenChange={(open) => !open && props.onClose()}
     >
-      <DialogPrimitive.Portal>
+      <DialogPrimitive.Portal
+        mount={document.getElementById("modal-root") ?? document.body}
+      >
         <DialogPrimitive.Overlay class="fixed inset-0 z-50 bg-black/50 data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0" />
         <DialogPrimitive.Content
+          data-modal-root="true"
+          data-modal-z-index={String(MODEL_DETAIL_SHEET_Z_INDEX)}
           class={cn(
             "fixed bottom-0 left-0 right-0 z-50",
             "bg-background border-t rounded-t-2xl shadow-xl",
