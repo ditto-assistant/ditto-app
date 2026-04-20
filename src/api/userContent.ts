@@ -239,20 +239,46 @@ export async function deleteConversation(
 }
 
 /**
- * Delete user account and all associated data
+ * Schema for the async privacy-request response returned from
+ * `DELETE /api/v2/users/{userId}/account`. Backend returns HTTP 202 with this
+ * body while the account-deletion pipeline runs async (auth → backblaze → pg).
+ *
+ * Only `id` is strictly validated (we log it for debugging). Other fields
+ * (type/status/progress/created) are intentionally loose via `.passthrough()`
+ * so backend type drifts can't regress the whole delete flow — every field
+ * here is informational, not functional, for the client.
  */
-export async function deleteUserAccount(): Promise<void | Error> {
-  // Use z.undefined() to allow 204 No Content responses
+export const DeleteAccountResponseSchema = z
+  .object({
+    id: z.string(),
+  })
+  .passthrough()
+export type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>
+
+/**
+ * Delete user account and all associated data.
+ *
+ * Backend handles Firebase auth deletion via the Admin SDK (no client-side
+ * `deleteUser()` needed, and no recent-login requirement). Deletion is
+ * scheduled asynchronously; the response body carries the privacy-request id
+ * so callers can optionally poll for progress.
+ */
+export async function deleteUserAccount(): Promise<
+  DeleteAccountResponse | Error
+> {
   const result = await fetchDittoAPI(
     (userId) => `/api/v2/users/${userId}/account`,
-    z.undefined(),
+    DeleteAccountResponseSchema,
     { method: "DELETE" }
   )
 
   if (result.err) {
     return asError(result.err, "Failed to delete user account")
   }
-  return
+  if (!result.ok) {
+    return new Error("Failed to delete user account")
+  }
+  return result.ok
 }
 
 /**

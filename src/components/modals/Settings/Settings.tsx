@@ -1,5 +1,4 @@
 // External dependencies
-import { deleteUser, getAuth } from "firebase/auth"
 import {
   Crown,
   KeyRound,
@@ -30,12 +29,10 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
-import { clearStorage } from "@/lib/deviceId"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 
 export default function Settings() {
   const { signOut, user } = useAuth()
-  const auth = getAuth()
   const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
@@ -68,59 +65,21 @@ export default function Settings() {
       return
     }
 
-    const openReauthenticationDialog = () =>
-      showConfirmationDialog({
-        title: "Re-authentication Required",
-        content:
-          "For security reasons, you need to sign in again before deleting your account. Would you like to sign out now?",
-        confirmLabel: "Sign Out",
-        cancelLabel: "Cancel",
-        onConfirm: handleLogout,
-        variant: "default",
-      })
-
-    try {
-      const currentUser = auth.currentUser
-      if (!currentUser) {
-        throw new Error("Firebase auth user not found")
-      }
-
-      const metadata = currentUser.metadata
-      // Handle case where lastSignInTime might be undefined
-      const lastSignInTime = metadata.lastSignInTime
-        ? new Date(metadata.lastSignInTime).getTime()
-        : 0
-      const now = new Date().getTime()
-      const fiveMinutes = 5 * 60 * 1000
-
-      if (now - lastSignInTime > fiveMinutes) {
-        openReauthenticationDialog()
-        return
-      }
-
-      // Delete user data from backend first (while still authenticated)
-      const result = await deleteUserAccount()
-      if (result instanceof Error) {
-        console.error("Error deleting user data:", result)
-        toast.error("Failed to delete user data")
-        return
-      }
-
-      // Then delete the Firebase user account
-      await deleteUser(currentUser)
-      clearStorage()
-      closeModal()
-    } catch (error: unknown) {
-      console.error("Error deleting account: ", error)
-      // Firebase errors carry the code on `.code`, not `.message`
-      // (`.message` is the full "Firebase: Error (auth/...)" string).
-      const code = (error as { code?: string })?.code
-      if (code === "auth/requires-recent-login") {
-        openReauthenticationDialog()
-      } else if (error instanceof Error) {
-        toast.error(`Error deleting account: ${error.message}`)
-      }
+    // The backend privacy pipeline handles Firebase auth deletion via the
+    // Admin SDK (no recent-login requirement, no client-side `deleteUser()`
+    // needed). We kick off the async deletion, then sign out locally. The
+    // Admin SDK revokes refresh tokens but the current ID token remains
+    // valid up to ~1 hour, so the explicit signOut() is required.
+    const result = await deleteUserAccount()
+    if (result instanceof Error) {
+      console.error("Error deleting account: ", result)
+      toast.error(`Error deleting account: ${result.message}`)
+      return
     }
+
+    console.log("Account deletion scheduled:", result.id)
+    toast.success("Account deletion scheduled. Signing you out…")
+    handleLogout()
   }
 
   const openDeleteDialog = () => {
