@@ -240,7 +240,7 @@ const AppsTabContent: Component = () => {
     return s[app.settingsKey] as boolean
   }
 
-  const openSubscription = () => {
+  const openBilling = () => {
     modal.createOpenHandler(ModalId.settings, "general")()
   }
 
@@ -260,11 +260,12 @@ const AppsTabContent: Component = () => {
                 </h3>
                 <p class="text-xs text-muted-foreground mt-1">
                   Connect your Google account to let Ditto send emails, manage
-                  your calendar, and edit documents. Available on paid plans.
+                  your calendar, and edit documents. Billing unlocks these tools
+                  once your account qualifies.
                 </p>
-                <Button size="sm" class="mt-3" onClick={openSubscription}>
+                <Button size="sm" class="mt-3" onClick={openBilling}>
                   <Crown class="h-3.5 w-3.5 mr-1.5" />
-                  Upgrade to Pro
+                  Open Billing
                 </Button>
               </div>
             </div>

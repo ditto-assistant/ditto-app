@@ -9,7 +9,6 @@ import {
 import {
   AlertCircle,
   Check,
-  CreditCard,
   Edit3,
   Link,
   LogOut,
@@ -19,7 +18,7 @@ import {
 } from "lucide-solid"
 import {
   Component,
-  createMemo,
+  createEffect,
   createSignal,
   For,
   Match,
@@ -27,32 +26,27 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { User } from "@/api/getUser"
+import { updateUserBilling } from "@/api/updateUserBilling"
+import type { User } from "@/api/userSchema"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
 import { ModeToggle } from "@/components/mode-toggle"
 import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
-import SubscriptionCard from "@/components/subscription/SubscriptionCard"
-import SubscriptionToggle from "@/components/subscription/SubscriptionToggle"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { routes } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useFontSize } from "@/hooks/useFontSize"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
-import { useToken } from "@/hooks/useToken"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
 import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
-import { formatLargeNumber } from "@/lib/formatNumber"
 import { isNativePlatform } from "@/lib/platform"
 import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
@@ -321,30 +315,22 @@ const AUTH_PROVIDERS = [
 const SubscriptionTabContent: Component = () => {
   // Don't destructure solid-query results - access properties directly to maintain reactivity
   const userQuery = useUser()
-  const subscriptionQuery = useSubscriptionTiers()
-  const [isYearly, setIsYearly] = createSignal(false)
   const [isEditingName, setIsEditingName] = createSignal(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
-  const token = useToken()
+  const queryClient = useQueryClient()
   const { createOpenHandler, createCloseHandler } = useModal()
   const openTokenModal = createOpenHandler(ModalId.tokenCheckout)
   const closeSettingsModal = createCloseHandler(ModalId.settings)
   const { fontSize, setFontSize } = useFontSize()
   const { openWhatsNew } = useWhatsNew()
-
-  const selectedPlan = createMemo(() => {
-    if (subscriptionQuery.isLoading || !subscriptionQuery.data?.tiers) return ""
-    const defaultTier = subscriptionQuery.data.tiers[0]
-    const defaultPrice = defaultTier?.prices.find(
-      (p) => p.interval === (isYearly() ? "year" : "month")
-    )
-    return defaultPrice?.lookupKey ?? ""
-  })
-
-  const handleIntervalChange = (yearly: boolean) => {
-    setIsYearly(yearly)
-  }
+  const [savingBilling, setSavingBilling] = createSignal(false)
+  const [autoTopupEnabled, setAutoTopupEnabled] = createSignal(false)
+  const [autoTopupAmountCents, setAutoTopupAmountCents] = createSignal(500)
+  const [autoTopupThresholdCents, setAutoTopupThresholdCents] =
+    createSignal(200)
+  const [autoTopupMonthlyBudgetCents, setAutoTopupMonthlyBudgetCents] =
+    createSignal(2000)
 
   const handleLogout = () => {
     auth.signOut()
@@ -353,50 +339,76 @@ const SubscriptionTabContent: Component = () => {
 
   // Compute derived values as functions for reactivity
   const userData = () => userQuery.data
-  const isSubscribed = () => {
-    const u = userQuery.data
-    return (
-      u &&
-      u.subscriptionStatus !== "free" &&
-      u.subscriptionStatus !== "canceled"
-    )
-  }
+  const billingData = () => userQuery.data?.billing
+  const isLegacySubscriber = () => billingData()?.mode === "legacy_subscription"
+  const formatUsd = (amount: number) =>
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount)
+  const formatCents = (amountCents: number) => formatUsd(amountCents / 100)
+
+  createEffect(() => {
+    const billing = billingData()
+    if (!billing) return
+    setAutoTopupEnabled(billing.autoTopupEnabled)
+    setAutoTopupAmountCents(billing.autoTopupAmountCents)
+    setAutoTopupThresholdCents(billing.autoTopupThresholdCents)
+    setAutoTopupMonthlyBudgetCents(billing.autoTopupMonthlyBudgetCents)
+  })
 
   const handleRetry = () => {
-    subscriptionQuery.refetch?.()
     userQuery.refetch?.()
-    token.refetch?.()
   }
 
   const errorMessage = () => {
-    const error = subscriptionQuery.error || userQuery.error || token.error
+    const error = userQuery.error
     if (error instanceof Error) {
       return error.message
     }
-    return "An error occurred while loading your subscription information. Please try again."
+    return "An error occurred while loading your billing information. Please try again."
+  }
+
+  const saveBillingPreferences = async () => {
+    const authUser = auth.user()
+    if (!authUser) return
+    setSavingBilling(true)
+    try {
+      const updated = await updateUserBilling({
+        autoTopupEnabled: autoTopupEnabled(),
+        autoTopupAmountCents: autoTopupAmountCents(),
+        autoTopupThresholdCents: autoTopupThresholdCents(),
+        autoTopupMonthlyBudgetCents: autoTopupMonthlyBudgetCents(),
+      })
+      queryClient.setQueryData(["user", authUser.uid], updated)
+      toast.success("Billing preferences saved")
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Failed to save billing settings"
+      )
+    } finally {
+      setSavingBilling(false)
+    }
   }
 
   return (
     <Switch>
-      <Match when={subscriptionQuery.error || userQuery.error || token.error}>
+      <Match when={userQuery.error}>
         <div class="p-4">
           <ErrorState
             icon={<AlertCircle class="h-8 w-8 text-destructive" />}
-            title="Unable to Load Subscription Details"
+            title="Unable to Load Billing Details"
             message={errorMessage()}
             onRetry={handleRetry}
             retryLabel="Retry"
           />
         </div>
       </Match>
-      <Match
-        when={
-          auth.isLoading() ||
-          token.isLoading ||
-          subscriptionQuery.isLoading ||
-          userQuery.isLoading
-        }
-      >
+      <Match when={auth.isLoading() || userQuery.isLoading}>
         <div class="p-4 space-y-6">
           <Card>
             <CardHeader>
@@ -411,7 +423,7 @@ const SubscriptionTabContent: Component = () => {
       </Match>
       <Match when={!auth.user()}>
         <div data-subscription-section class="p-4">
-          Please log in to manage your subscription.
+          Please log in to manage your billing.
         </div>
       </Match>
       <Match when={auth.user()}>
@@ -518,118 +530,242 @@ const SubscriptionTabContent: Component = () => {
                 </CardContent>
               </Card>
 
-              {/* Subscription Section */}
               <Card>
                 <CardHeader>
-                  <CardTitle>Subscription</CardTitle>
+                  <CardTitle>Billing</CardTitle>
                 </CardHeader>
-                <CardContent class="space-y-4">
-                  <div class="flex items-center justify-between">
-                    <div>
-                      <div class="flex items-center gap-2 mb-1">
-                        <span class="font-medium">Plan:</span>
-                        <Badge
-                          class={cn(
-                            "rounded px-2",
-                            userData() &&
-                              userData()!.subscriptionStatus !== "free"
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-secondary text-secondary-foreground"
-                          )}
-                        >
-                          {subscriptionQuery.data?.tiers.find(
-                            (tier) =>
-                              tier.planTier === (userData()?.planTier || 0)
-                          )?.name || "Free"}
-                        </Badge>
+                <CardContent class="space-y-5">
+                  <div class="grid gap-3 md:grid-cols-3">
+                    <div class="rounded-md border p-3">
+                      <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                        Free Messages Left
                       </div>
-                      <Show
-                        when={
-                          userData()?.cancelAtPeriodEnd &&
-                          userData()?.currentPeriodEnd &&
-                          new Date(userData()!.currentPeriodEnd!) > new Date()
-                        }
-                      >
-                        <div class="text-xs text-amber-500">
-                          Ends on{" "}
-                          {new Date(
-                            userData()!.currentPeriodEnd!
-                          ).toLocaleDateString()}
-                        </div>
-                      </Show>
+                      <div class="mt-1 text-2xl font-semibold">
+                        {billingData()?.freeMessagesRemaining ?? 0}
+                      </div>
+                      <div class="mt-1 text-xs text-muted-foreground">
+                        Ditto uses these first, even if you add billing early.
+                      </div>
                     </div>
-                    <Show when={isSubscribed()}>
-                      <ManageSubscriptionForm>
-                        <Button type="submit" variant="outline" size="sm">
-                          Manage Subscription
-                        </Button>
-                      </ManageSubscriptionForm>
-                    </Show>
+                    <div class="rounded-md border p-3">
+                      <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                        Credit Balance
+                      </div>
+                      <div class="mt-1 text-2xl font-semibold">
+                        {formatUsd(billingData()?.creditBalanceUsd ?? 0)}
+                      </div>
+                      <div class="mt-1 text-xs text-muted-foreground">
+                        After your free messages run out, Ditto deducts from
+                        this balance as you use it.
+                      </div>
+                    </div>
+                    <div class="rounded-md border p-3">
+                      <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                        Model Access
+                      </div>
+                      <div class="mt-1 text-2xl font-semibold">
+                        Tier {billingData()?.modelAccessTier ?? 0}
+                      </div>
+                      <div class="mt-1 text-xs text-muted-foreground">
+                        Higher balances unlock more expensive models.
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Pricing Grid if NOT subscribed (or canceled) */}
-                  <Show when={!isSubscribed()}>
-                    <Show when={!isNativePlatform()}>
-                      <div class="mt-6 border-t pt-6">
-                        <SubscriptionToggle
-                          isYearly={isYearly()}
-                          onChange={handleIntervalChange}
-                          class="mb-6"
-                        />
-                        <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                          <For each={subscriptionQuery.data?.tiers}>
-                            {(tier) => (
-                              <SubscriptionCard
-                                tier={tier}
-                                isYearly={isYearly()}
-                                isSelected={tier.prices.some(
-                                  (p) => p.lookupKey === selectedPlan()
-                                )}
-                                authToken={token.data || ""}
-                                userID={uid}
-                                email={email}
-                                checkoutURL={routes.checkoutSession}
-                              />
-                            )}
-                          </For>
-                        </div>
+                  <div class="rounded-md border p-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                      <div class="space-y-1">
+                        <div class="font-medium">How billing works</div>
+                        <p class="text-sm text-muted-foreground">
+                          Start with 30 free messages. After that, Ditto uses
+                          prepaid credits. There is no subscription for new
+                          accounts.
+                        </p>
+                        <p class="text-sm text-muted-foreground">
+                          If you add billing early, you keep every remaining
+                          free message. Credits start only after your free
+                          messages reach zero.
+                        </p>
                       </div>
-                    </Show>
-                  </Show>
-                </CardContent>
-              </Card>
-
-              {/* Billing & Payments Section */}
-              <Card>
-                <CardHeader>
-                  <CardTitle>Billing & Payments</CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-4">
-                  <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-2">
-                      <CreditCard class="h-5 w-5 text-muted-foreground" />
-                      <span class="font-medium">Balance:</span>
-                      <span>
-                        {formatLargeNumber(userData()?.balance ?? 0)} tokens
-                      </span>
+                      <Show when={!isNativePlatform()}>
+                        <Button
+                          variant="default"
+                          size="sm"
+                          onClick={() => {
+                            closeSettingsModal()
+                            track("subscription", {
+                              action: "view",
+                              context: "checkout",
+                              entry: "settings",
+                            })
+                            openTokenModal()
+                          }}
+                        >
+                          Add Credits
+                        </Button>
+                      </Show>
                     </div>
-                    <Show when={!isNativePlatform()}>
+                  </div>
+
+                  <Show when={isLegacySubscriber()}>
+                    <div class="rounded-md border border-amber-500/40 bg-amber-500/8 p-4">
+                      <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div class="mb-1 flex items-center gap-2">
+                            <span class="font-medium">Legacy Subscription</span>
+                            <Badge class="rounded px-2 bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                              Tier {userData()?.planTier ?? 0}
+                            </Badge>
+                          </div>
+                          <p class="text-sm text-muted-foreground">
+                            Your account is still on the older subscription
+                            system. We are leaving that intact while prepaid
+                            billing rolls out.
+                          </p>
+                          <Show
+                            when={
+                              userData()?.cancelAtPeriodEnd &&
+                              userData()?.currentPeriodEnd &&
+                              new Date(userData()!.currentPeriodEnd!) >
+                                new Date()
+                            }
+                          >
+                            <div class="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                              Ends on{" "}
+                              {new Date(
+                                userData()!.currentPeriodEnd!
+                              ).toLocaleDateString()}
+                            </div>
+                          </Show>
+                        </div>
+                        <ManageSubscriptionForm>
+                          <Button type="submit" variant="outline" size="sm">
+                            Manage Subscription
+                          </Button>
+                        </ManageSubscriptionForm>
+                      </div>
+                    </div>
+                  </Show>
+
+                  <div class="rounded-md border p-4">
+                    <div class="font-medium">Budget Guardrails</div>
+                    <p class="mt-1 text-sm text-muted-foreground">
+                      These saved values are used for the automatic top-up
+                      rollout. The default recommendation is a $5 top-up with a
+                      $2 threshold and a $20 monthly budget.
+                    </p>
+                    <div class="mt-4 grid gap-4 md:grid-cols-2">
+                      <label class="space-y-2 text-sm">
+                        <span class="font-medium">Auto top-up enabled</span>
+                        <button
+                          type="button"
+                          onClick={() => setAutoTopupEnabled((value) => !value)}
+                          class={cn(
+                            "flex h-10 w-full items-center justify-between rounded-md border px-3 text-left",
+                            autoTopupEnabled()
+                              ? "border-primary bg-primary/5"
+                              : "border-border"
+                          )}
+                        >
+                          <span>
+                            {autoTopupEnabled() ? "Enabled" : "Disabled"}
+                          </span>
+                          <Badge
+                            variant={
+                              autoTopupEnabled() ? "default" : "secondary"
+                            }
+                          >
+                            {autoTopupEnabled() ? "On" : "Off"}
+                          </Badge>
+                        </button>
+                      </label>
+
+                      <label class="space-y-2 text-sm">
+                        <span class="font-medium">Top-up amount</span>
+                        <Input
+                          type="number"
+                          min="500"
+                          step="100"
+                          value={String(autoTopupAmountCents())}
+                          onInput={(e) =>
+                            setAutoTopupAmountCents(
+                              Number(e.currentTarget.value)
+                            )
+                          }
+                        />
+                        <div class="text-xs text-muted-foreground">
+                          {formatCents(autoTopupAmountCents())}
+                        </div>
+                      </label>
+
+                      <label class="space-y-2 text-sm">
+                        <span class="font-medium">Trigger threshold</span>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="100"
+                          value={String(autoTopupThresholdCents())}
+                          onInput={(e) =>
+                            setAutoTopupThresholdCents(
+                              Number(e.currentTarget.value)
+                            )
+                          }
+                        />
+                        <div class="text-xs text-muted-foreground">
+                          {formatCents(autoTopupThresholdCents())}
+                        </div>
+                      </label>
+
+                      <label class="space-y-2 text-sm">
+                        <span class="font-medium">Monthly budget</span>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="100"
+                          value={String(autoTopupMonthlyBudgetCents())}
+                          onInput={(e) =>
+                            setAutoTopupMonthlyBudgetCents(
+                              Number(e.currentTarget.value)
+                            )
+                          }
+                        />
+                        <div class="text-xs text-muted-foreground">
+                          Saved budget:{" "}
+                          {formatCents(autoTopupMonthlyBudgetCents())}
+                        </div>
+                      </label>
+                    </div>
+                    <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+                      <p class="text-xs text-muted-foreground">
+                        Used this month:{" "}
+                        {formatCents(
+                          billingData()?.autoTopupMonthlySpentCents ?? 0
+                        )}
+                      </p>
                       <Button
-                        variant="default"
+                        type="button"
                         size="sm"
-                        onClick={() => {
-                          closeSettingsModal()
-                          track("subscription", {
-                            action: "view",
-                            context: "checkout",
-                            entry: "settings",
-                          })
-                          openTokenModal()
-                        }}
+                        onClick={saveBillingPreferences}
+                        disabled={savingBilling()}
                       >
-                        Buy Tokens
+                        {savingBilling() ? "Saving..." : "Save Guardrails"}
                       </Button>
-                    </Show>
+                    </div>
+                  </div>
+
+                  <div class="rounded-md border p-4">
+                    <div class="font-medium">Need Help?</div>
+                    <p class="mt-1 text-sm text-muted-foreground">
+                      Questions about charges, credits, or account access should
+                      go to{" "}
+                      <a
+                        href="mailto:support@heyditto.ai"
+                        class="underline underline-offset-4"
+                      >
+                        support@heyditto.ai
+                      </a>
+                      .
+                    </p>
                   </div>
                 </CardContent>
               </Card>
@@ -646,8 +782,7 @@ const SubscriptionTabContent: Component = () => {
                     >
                       heyditto.ai
                     </a>{" "}
-                    in your browser to purchase tokens and manage your
-                    subscription.
+                    in your browser to add credits and manage billing.
                   </p>
                 </div>
               </Show>

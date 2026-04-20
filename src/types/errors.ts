@@ -1,9 +1,9 @@
 export const ErrorPaymentRequired = new Error(
-  "Payment Required. Please check your token balance.",
+  "Payment Required. Please check your credit balance.",
   {
     cause: {
       status: 402,
-      message: "Payment Required. Please check your token balance.",
+      message: "Payment Required. Please check your credit balance.",
     },
   }
 )

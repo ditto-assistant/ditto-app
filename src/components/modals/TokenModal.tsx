@@ -12,11 +12,11 @@ import { isNativePlatform } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
 const PricingTiers = [
-  { price: 5, tokens: "5B", bonus: "0%" },
-  { price: 10, tokens: "11B", bonus: "10%" },
-  { price: 25, tokens: "30B", bonus: "20%" },
-  { price: 75, tokens: "100B", bonus: "33%" },
-  { price: 100, tokens: "150B", bonus: "50%" },
+  { price: 5, creditValue: "$5", bonus: "" },
+  { price: 10, creditValue: "$11", bonus: "+10%" },
+  { price: 25, creditValue: "$30", bonus: "+20%" },
+  { price: 75, creditValue: "$100", bonus: "+33%" },
+  { price: 100, creditValue: "$150", bonus: "+50%" },
 ]
 
 export default function TokenModal() {
@@ -45,23 +45,32 @@ export default function TokenModal() {
     setAmount(newAmount)
   }
 
+  const formattedCreditBalance = () =>
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(user.data?.billing.creditBalanceUsd ?? 0)
+
   return (
     <Show
       when={!showSuccess()}
       fallback={
         // Token purchase success view
-        <Modal id={ModalId.tokenCheckout} title="Purchase Successful">
+        <Modal id={ModalId.tokenCheckout} title="Credits Added">
           <div class="flex flex-col items-center text-center p-10 w-full bg-[radial-gradient(circle_at_center,rgba(114,137,218,0.1),transparent_70%)]">
             <div class="mb-5 bg-white/10 rounded-full p-4 shadow-lg animate-in zoom-in-50 duration-300">
               <CheckCircle class="text-[64px] text-green-500" />
             </div>
 
             <h2 class="text-primary text-2xl font-semibold m-0 mb-4 animate-in slide-in-from-bottom-5 duration-300 delay-100">
-              Purchase Successful!
+              Credits Added
             </h2>
 
             <p class="text-muted-foreground text-lg m-0 mb-8 animate-in slide-in-from-bottom-5 duration-300 delay-200">
-              Your tokens have been added to your account
+              Your credit balance is ready to use after your free messages run
+              out
             </p>
 
             <div class="flex flex-col gap-4 animate-in slide-in-from-bottom-5 duration-300 delay-300">
@@ -79,7 +88,7 @@ export default function TokenModal() {
       {/* Regular token purchase view */}
       <Modal
         id={ModalId.tokenCheckout}
-        title="Buy Ditto Tokens"
+        title="Add Credits"
         fullScreen={true}
         icon={
           <div
@@ -101,11 +110,10 @@ export default function TokenModal() {
               }
             >
               <p class="m-0 text-lg text-foreground">
-                Current Balance:{" "}
+                Balance:{" "}
                 <span class="text-primary font-semibold px-0.5">
-                  {user.data?.balance}
-                </span>{" "}
-                tokens
+                  {formattedCreditBalance()}
+                </span>
               </p>
             </Show>
           </div>
@@ -121,7 +129,7 @@ export default function TokenModal() {
             <div class="p-6 pt-6 text-foreground w-full">
               <div class="flex flex-col gap-2 max-w-[400px] mx-auto p-0 px-2.5 w-full">
                 <For each={PricingTiers}>
-                  {({ price, tokens, bonus }, index) => (
+                  {({ price, creditValue, bonus }, index) => (
                     <div
                       onClick={() => handleAmountChange(price)}
                       class={cn(
@@ -144,7 +152,7 @@ export default function TokenModal() {
                           price === amount() && "text-foreground"
                         )}
                       >
-                        {tokens}
+                        {creditValue} credit
                       </div>
                       <div
                         class={cn(
@@ -152,7 +160,7 @@ export default function TokenModal() {
                           price === amount() && "text-white bg-green-500/30"
                         )}
                       >
-                        +{bonus}
+                        {bonus || "Base"}
                       </div>
                     </div>
                   )}

@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { updateUserName } from "./updateUserName"
-import { UserSchema } from "./getUser"
 
 // ============================================================================
 // Mock Setup
@@ -10,6 +8,13 @@ const mockFetchDittoAPI = vi.fn()
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPI: (...args: unknown[]) => mockFetchDittoAPI(...args),
 }))
+
+// ============================================================================
+// Imports (after mocks)
+// ============================================================================
+
+import { updateUserName } from "./updateUserName"
+import { UserSchema } from "./userSchema"
 
 // ============================================================================
 // Test Fixtures
@@ -24,6 +29,19 @@ function makeUserResponse() {
     subscriptionStatus: "active" as const,
     cancelAtPeriodEnd: false,
     planTier: 1,
+    billing: {
+      mode: "prepaid_manual" as const,
+      freeMessagesRemaining: 18,
+      creditBalanceUsd: 5,
+      hasPaymentMethod: true,
+      bonusGranted: false,
+      autoTopupEnabled: false,
+      autoTopupAmountCents: 500,
+      autoTopupThresholdCents: 200,
+      autoTopupMonthlyBudgetCents: 2000,
+      autoTopupMonthlySpentCents: 0,
+      modelAccessTier: 1,
+    },
     preferences: {
       preferredModels: {
         mainModel: "gpt-4o",

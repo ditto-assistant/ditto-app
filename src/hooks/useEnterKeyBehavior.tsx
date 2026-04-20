@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal } from "solid-js"
-import { EnterKeyBehavior } from "@/api/getUser"
+import type { EnterKeyBehavior } from "@/api/userSchema"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 
 const defaultEnterKeyBehavior: EnterKeyBehavior = "send"

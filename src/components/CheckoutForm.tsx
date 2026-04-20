@@ -73,7 +73,7 @@ export function CheckoutForm(props: CheckoutFormProps): JSX.Element {
               value={`Bearer ${token.data ?? ""}`}
             />
             <Button type="submit" variant="default" class="purchase-button">
-              Purchase Tokens
+              Add Credits
             </Button>
           </form>
         </Match>

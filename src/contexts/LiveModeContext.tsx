@@ -208,12 +208,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       return
     }
 
-    // Show tasteful notice for free tier users
+    // Show tasteful notice for users without paid model access
     const user = userQuery.data
-    if (user && user.subscriptionStatus === "free") {
-      toast.info("Live mode will use your token balance", {
+    if (user && user.billing.modelAccessTier === 0) {
+      toast.info("Live mode will use your credit balance", {
         description:
-          "You're on the free plan. This session will draw from your available tokens.",
+          "If your free messages are gone, this session will draw from your available credits.",
         duration: 5000,
       })
     }

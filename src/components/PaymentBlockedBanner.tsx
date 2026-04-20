@@ -6,7 +6,7 @@ import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 /**
  * Banner shown on native iOS/Android to inform users that payments
  * must be made through the web app. The link opens the web app directly
- * into the subscription management tab (via DITTO_SUBSCRIBE_URL) — the
+ * into the billing tab (via DITTO_SUBSCRIBE_URL) — the
  * long redirect URL is hidden behind friendly anchor text.
  */
 const PaymentBlockedBanner: Component<{ class?: string }> = (props) => {
@@ -28,7 +28,7 @@ const PaymentBlockedBanner: Component<{ class?: string }> = (props) => {
             >
               heyditto.ai
             </a>{" "}
-            in your browser to manage your subscription and purchase tokens.
+            in your browser to add credits and manage billing.
           </p>
         </div>
       </CardContent>
