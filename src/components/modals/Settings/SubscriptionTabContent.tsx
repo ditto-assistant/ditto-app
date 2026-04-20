@@ -39,6 +39,7 @@ import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
+import { getErrorMessage } from "@/types/errors"
 import { useFontSize } from "@/hooks/useFontSize"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
@@ -82,7 +83,7 @@ const NameEditForm: Component<{
     try {
       const result = await updateUserName({ firstName, lastName })
       if (result.err) {
-        toast.error(`Failed to update name: ${result.err}`)
+        toast.error(`Failed to update name: ${getErrorMessage(result.err)}`)
         return
       }
       queryClient.setQueryData(["user", user.uid], result.ok)

@@ -27,7 +27,7 @@ export function useCreateMCPKey() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await createMCPKey(name)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to create API key")
+        throw result.err ?? new Error("Failed to create API key")
       }
       return result.ok
     },
@@ -49,7 +49,7 @@ export function useRevokeMCPKey() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await revokeMCPKey(keyId)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to revoke API key")
+        throw result.err ?? new Error("Failed to revoke API key")
       }
       return result.ok
     },
@@ -68,7 +68,7 @@ export function useVerifyDeviceCode() {
     mutationFn: async (userCode: string) => {
       const result = await verifyDeviceCode(userCode)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to verify device code")
+        throw result.err ?? new Error("Failed to verify device code")
       }
       return result.ok
     },

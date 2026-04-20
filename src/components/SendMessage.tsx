@@ -89,13 +89,139 @@ import {
 import { getModelIcon } from "@/lib/vendor-utils"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
-import { ErrorPaymentRequired } from "@/types/errors"
+import {
+  getErrorStatus,
+  hasErrorStatus,
+  isPaymentRequiredError,
+} from "@/types/errors"
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+type UploadedDocument = {
+  url: string
+  originalFilename: string
+}
+
+type UploadedAudio = {
+  url: string
+  originalFilename: string
+  contentType: string
+}
+
+type UploadProgressState = {
+  current: number
+  total: number
+  currentFile: string
+  totalBytes: number
+}
+
+type UploadFailure = {
+  label: string
+  message: string
+}
+
+class UploadFailureError extends Error {
+  constructor(public readonly failures: UploadFailure[]) {
+    super(buildUploadFailureToast(failures))
+    this.name = "UploadFailureError"
+  }
+}
+
+function getUploadLabel(item: string | File, fallbackLabel: string): string {
+  return item instanceof File && item.name ? item.name : fallbackLabel
+}
+
+function normalizeUploadFailureReason(reason: unknown): string {
+  const rawMessage = reason instanceof Error ? reason.message : String(reason)
+  const message = rawMessage.replace(/^Failed to upload file:\s*/i, "").trim()
+  const lowerMessage = message.toLowerCase()
+  const status = getErrorStatus(reason)
+
+  if (
+    lowerMessage.includes("file size exceeds") ||
+    status === 413 ||
+    (status === 400 && lowerMessage.includes("file size exceeds"))
+  ) {
+    return "file is too large to upload"
+  }
+  if (status === 402 || lowerMessage.includes("http 402")) {
+    return "payment required"
+  }
+  if (
+    status === 401 ||
+    lowerMessage.includes("http 401") ||
+    lowerMessage.includes("user not logged in")
+  ) {
+    return "please sign in again"
+  }
+  if (
+    status === 403 ||
+    lowerMessage.includes("http 403") ||
+    lowerMessage.includes("permission denied")
+  ) {
+    return "permission denied"
+  }
+  if (status === 429 || lowerMessage.includes("http 429")) {
+    return "too many requests"
+  }
+  if (lowerMessage.includes("failed to fetch")) {
+    return "network connection lost"
+  }
+  if (lowerMessage.includes("timed out") || lowerMessage.includes("timeout")) {
+    return "upload timed out"
+  }
+  if (lowerMessage.includes("quota")) {
+    return "storage quota exceeded"
+  }
+  return message
+}
+
+function summarizeSettledUploads<T>(
+  results: PromiseSettledResult<T>[],
+  items: Array<string | File>,
+  label: string
+): {
+  successes: T[]
+  failures: UploadFailure[]
+} {
+  const successes: T[] = []
+  const failures: UploadFailure[] = []
+
+  results.forEach((result, index) => {
+    if (result.status === "fulfilled") {
+      successes.push(result.value)
+      return
+    }
+
+    failures.push({
+      label: getUploadLabel(items[index]!, `${label} ${index + 1}`),
+      message: normalizeUploadFailureReason(result.reason),
+    })
+  })
+
+  return { successes, failures }
+}
+
+function buildUploadFailureToast(failures: UploadFailure[]): string {
+  if (failures.length === 0) return ""
+  if (failures.length === 1) {
+    return `1 file failed to upload: ${failures[0]!.label} (${failures[0]!.message})`
+  }
+
+  const preview = failures
+    .slice(0, 2)
+    .map(({ label, message }) => `${label} (${message})`)
+    .join(", ")
+  const remainingCount = failures.length - 2
+
+  return remainingCount > 0
+    ? `${failures.length} files failed to upload: ${preview}, +${remainingCount} more`
+    : `${failures.length} files failed to upload: ${preview}`
 }
 
 interface SendMessageProps {
@@ -110,12 +236,7 @@ export default function SendMessage(props: SendMessageProps) {
   const [isUploading, setIsUploading] = createSignal(false)
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
-    value: {
-      current: number
-      total: number
-      currentFile: string
-      totalBytes: number
-    } | null
+    value: UploadProgressState | null
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
@@ -297,7 +418,7 @@ export default function SendMessage(props: SendMessageProps) {
       fileArrays.documents.reduce((sum, doc) => sum + doc.size, 0) +
       fileArrays.audios.reduce((sum, audio) => sum + audio.size, 0)
 
-    let completedCount = 0
+    let settledCount = 0
     setUploadProgressStore("value", {
       current: 0,
       total: totalFiles,
@@ -307,57 +428,105 @@ export default function SendMessage(props: SendMessageProps) {
 
     setIsUploading(true)
     try {
-      // Create all upload promises for concurrent execution
-      const imagePromises = fileArrays.images.map(async (img) => {
-        const res = await uploadImage(img)
-        if (res instanceof Error) throw res
-        completedCount++
+      const updateUploadProgress = (currentFile: string) => {
         setUploadProgressStore("value", {
-          current: completedCount,
+          current: settledCount,
           total: totalFiles,
-          currentFile: "",
+          currentFile,
           totalBytes,
         })
-        return res
-      })
+      }
 
-      const docPromises = fileArrays.documents.map(async (doc) => {
-        const res = await uploadFile(doc, "gallery")
-        if (res instanceof Error) throw res
-        completedCount++
-        setUploadProgressStore("value", {
-          current: completedCount,
-          total: totalFiles,
-          currentFile: "",
-          totalBytes,
-        })
-        return { url: res.downloadURL, originalFilename: res.filename }
-      })
-
-      const audioPromises = fileArrays.audios.map(async (audio) => {
-        const res = await uploadFile(audio, "audio")
-        if (res instanceof Error) throw res
-        completedCount++
-        setUploadProgressStore("value", {
-          current: completedCount,
-          total: totalFiles,
-          currentFile: "",
-          totalBytes,
-        })
-        return {
-          url: res.downloadURL,
-          originalFilename: res.filename,
-          contentType: res.contentType,
+      const runTrackedUpload = async <T,>(
+        item: string | File,
+        label: string,
+        upload: () => Promise<T | Error>
+      ): Promise<T> => {
+        const currentFile = getUploadLabel(item, label)
+        updateUploadProgress(currentFile)
+        try {
+          const result = await upload()
+          if (result instanceof Error) throw result
+          return result
+        } finally {
+          settledCount += 1
+          updateUploadProgress(currentFile)
         }
-      })
+      }
 
-      // Execute all uploads concurrently
-      const [uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs] =
-        await Promise.all([
-          Promise.all(imagePromises),
-          Promise.all(docPromises),
-          Promise.all(audioPromises),
-        ])
+      // Create all upload promises for concurrent execution
+      const imagePromises = fileArrays.images.map((img, index) =>
+        runTrackedUpload(img, `Image ${index + 1}`, () => uploadImage(img))
+      )
+
+      const docPromises = fileArrays.documents.map((doc, index) =>
+        runTrackedUpload(doc, `Document ${index + 1}`, async () => {
+          const res = await uploadFile(doc, "gallery")
+          if (res instanceof Error) return res
+          return { url: res.downloadURL, originalFilename: res.filename }
+        })
+      )
+
+      const audioPromises = fileArrays.audios.map((audio, index) =>
+        runTrackedUpload(audio, `Audio ${index + 1}`, async () => {
+          const res = await uploadFile(audio, "audio")
+          if (res instanceof Error) return res
+          return {
+            url: res.downloadURL,
+            originalFilename: res.filename,
+            contentType: res.contentType,
+          }
+        })
+      )
+
+      // Use Promise.allSettled so partial failures don't discard
+      // successfully uploaded files (#869)
+      const [imageResults, docResults, audioResults] = await Promise.all([
+        Promise.allSettled(imagePromises),
+        Promise.allSettled(docPromises),
+        Promise.allSettled(audioPromises),
+      ])
+
+      const imageSummary = summarizeSettledUploads(
+        imageResults,
+        fileArrays.images,
+        "Image"
+      )
+      const docSummary = summarizeSettledUploads<UploadedDocument>(
+        docResults,
+        fileArrays.documents,
+        "Document"
+      )
+      const audioSummary = summarizeSettledUploads<UploadedAudio>(
+        audioResults,
+        fileArrays.audios,
+        "Audio"
+      )
+
+      const failures = [
+        ...imageSummary.failures,
+        ...docSummary.failures,
+        ...audioSummary.failures,
+      ]
+
+      const uploadedImageURIs = imageSummary.successes
+      const uploadedDocURIs = docSummary.successes
+      const uploadedAudioURIs = audioSummary.successes
+
+      // If ALL uploads failed, throw so handleSubmit can rollback
+      const totalSucceeded =
+        uploadedImageURIs.length +
+        uploadedDocURIs.length +
+        uploadedAudioURIs.length
+      if (totalSucceeded === 0 && failures.length > 0) {
+        throw new UploadFailureError(failures)
+      }
+
+      // If some uploads failed, warn the user but continue with successes
+      if (failures.length > 0) {
+        toast.warning(buildUploadFailureToast(failures))
+        console.warn("[SendMessage] Partial upload failures:", failures)
+      }
 
       return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
     } finally {
@@ -550,7 +719,7 @@ export default function SendMessage(props: SendMessageProps) {
       // Invalidate conversation count so frontend stays in sync
       dispatchMemoryUpdated({ action: "created" })
     } catch (error) {
-      if (error === ErrorPaymentRequired) {
+      if (isPaymentRequiredError(error)) {
         track("payment_required", { context: "send_message" })
         if (isNativePlatform()) {
           toast.error("Out of tokens. Tap to open the web app to add more.", {
@@ -589,20 +758,28 @@ export default function SendMessage(props: SendMessageProps) {
         let errorMessage = "An error occurred while sending your message."
 
         if (error instanceof Error) {
+          const status = getErrorStatus(error)
+
           // Check if it's a file upload error (thrown from uploadFiles)
-          if (error.message.includes("already been uploaded")) {
+          if (error instanceof UploadFailureError) {
+            errorMessage = error.message
+          } else if (error.message.includes("already been uploaded")) {
             errorMessage = error.message
           } else if (error.message.includes("File size exceeds")) {
             errorMessage = error.message
-          } else if (error.message.includes("HTTP 413")) {
+          } else if (
+            status === 413 ||
+            (status === 400 &&
+              error.message.toLowerCase().includes("file size exceeds"))
+          ) {
             errorMessage = "Files are too large to upload."
-          } else if (error.message.includes("HTTP 402")) {
+          } else if (status === 402) {
             errorMessage = "Payment required. Please upgrade your plan."
-          } else if (error.message.includes("HTTP 429")) {
+          } else if (status === 429) {
             errorMessage = "Too many requests. Please try again later."
-          } else if (error.message.includes("HTTP 208")) {
+          } else if (status === 208) {
             errorMessage = "Ditto is already processing a request."
-          } else if (error.message.includes("HTTP")) {
+          } else if (status !== undefined || hasErrorStatus(error, 451)) {
             // For generic HTTP errors, try to give some context
             errorMessage = `Network error: ${error.message}`
           } else if (error.message.includes("Failed to fetch")) {

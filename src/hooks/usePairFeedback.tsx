@@ -78,7 +78,7 @@ export function usePairFeedback(
         comment,
       })
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to submit feedback")
+        throw result.err ?? new Error("Failed to submit feedback")
       }
       return result.ok
     },
@@ -89,7 +89,7 @@ export function usePairFeedback(
     mutationFn: async () => {
       const result = await deletePairFeedback({ pairId: options.pairId })
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to remove feedback")
+        throw result.err ?? new Error("Failed to remove feedback")
       }
       return result.ok
     },
