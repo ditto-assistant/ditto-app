@@ -1,12 +1,12 @@
 import { Crown, Maximize2, Minimize2, X } from "lucide-solid"
-import { createEffect, createSignal, For, JSX, Show } from "solid-js"
+import { createEffect, createSignal, For, JSX, onCleanup, Show } from "solid-js"
 import { Portal } from "solid-js/web"
-import { createHotkey } from "@tanstack/solid-hotkeys"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 
 export interface ModalTab {
@@ -117,6 +117,7 @@ export default function Modal({
   const bringToFront = createBringToFrontHandler(id)
   const modalState = getModalState(id)
   const zIndex = modalState?.zIndex ?? DEFAULT_MODAL_STATE.zIndex
+  const titleId = `modal-title-${id}`
 
   // Update activeTabId when modal opens with an initialTabId
   if (
@@ -262,17 +263,33 @@ export default function Modal({
       window.addEventListener("touchmove", handleMove)
       window.addEventListener("touchend", handleEnd)
 
-      return () => {
+      onCleanup(() => {
         window.removeEventListener("mousemove", handleMove)
         window.removeEventListener("mouseup", handleEnd)
         window.removeEventListener("touchmove", handleMove)
         window.removeEventListener("touchend", handleEnd)
-      }
+      })
     }
   })
 
-  // Close modal on Escape key press — scoped to when this modal is open
-  createHotkey("Escape", () => closeModal())
+  createEffect(() => {
+    if (!modalState || !modalRef) return
+
+    const activeModalRef = modalRef
+    const activeTabsContainerRef = tabsContainerRef
+    const releaseFocusTrap = activateModalFocusTrap({
+      initialFocusTarget:
+        activeTabsContainerRef?.querySelector<HTMLElement>(
+          "[data-state=active]"
+        ) ?? null,
+      modalElement: activeModalRef,
+      onClose: closeModal,
+    })
+
+    onCleanup(() => {
+      releaseFocusTrap()
+    })
+  })
 
   // Focus the active tab content container to capture key events
   createEffect(() => {
@@ -355,7 +372,7 @@ export default function Modal({
   }
 
   return (
-    <Portal mount={document.getElementById("modal-root")!}>
+    <Portal mount={document.getElementById("modal-root") ?? document.body}>
       {/* Backdrop overlay for fixedCentered modals */}
       <Show when={fixedCentered}>
         <div
@@ -365,13 +382,21 @@ export default function Modal({
         />
       </Show>
       <div
-        ref={modalRef}
+        ref={(el) => {
+          modalRef = el
+        }}
+        data-modal-root="true"
+        data-modal-z-index={String(zIndex)}
         class={cn(
           "bg-background border shadow-lg flex flex-col rounded-lg overflow-hidden",
           isFullscreen() ? "fullscreen" : "",
           fixedCentered && "shadow-2xl"
         )}
         style={modalStyle()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {
             closeModal()
@@ -406,6 +431,7 @@ export default function Modal({
               <span class="shrink-0">{icon}</span>
             </Show>
             <h2
+              id={titleId}
               class={cn(
                 "text-lg font-medium truncate",
                 useGradientTitle && "gradient-title font-semibold"
@@ -461,7 +487,9 @@ export default function Modal({
             >
               <TabsList
                 class="h-12 w-max min-w-full bg-transparent justify-start px-2 rounded-none border-b border-border flex-nowrap"
-                ref={tabsContainerRef}
+                ref={(el) => {
+                  tabsContainerRef = el
+                }}
               >
                 <For each={tabs}>
                   {(tab) => {

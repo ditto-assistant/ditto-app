@@ -240,6 +240,8 @@ export default function SendMessage(props: SendMessageProps) {
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
+    createSignal<HTMLElement | null>(null)
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -298,6 +300,7 @@ export default function SendMessage(props: SendMessageProps) {
       paymentError() ||
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
   )
+  const pendingFocusTimeouts = new Set<number>()
 
   // Track if THIS device has an active SSE stream
   // Different from isWaitingForResponse which is UI state (loading indicator)
@@ -1143,53 +1146,61 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
+  const focusTextarea = () => {
+    if (isMobile || !textAreaRef || isUploading() || showSalesPitch()) return
+    if (document.visibilityState === "hidden") return
+    textAreaRef.focus({ preventScroll: true })
+  }
+
+  const clearPendingFocusTimeouts = () => {
+    for (const timeoutId of pendingFocusTimeouts) {
+      window.clearTimeout(timeoutId)
+    }
+    pendingFocusTimeouts.clear()
+  }
+
+  const scheduleTextareaFocus = () => {
+    if (isMobile || !textAreaRef) return
+
+    requestAnimationFrame(focusTextarea)
+    for (const delay of [0, 120, 320]) {
+      const timeoutId = window.setTimeout(() => {
+        pendingFocusTimeouts.delete(timeoutId)
+        focusTextarea()
+      }, delay)
+      pendingFocusTimeouts.add(timeoutId)
+    }
+  }
+
   // Auto-focus textarea on desktop for mount, reload, BFCache restore, and tab/app foregrounding.
   onMount(() => {
     if (isMobile || !textAreaRef) return
 
-    const pendingTimeouts = new Set<number>()
-
-    const focusTextarea = () => {
-      if (!textAreaRef || isUploading() || showSalesPitch()) return
-      if (document.visibilityState === "hidden") return
-      textAreaRef.focus({ preventScroll: true })
-    }
-
-    const scheduleFocus = () => {
-      requestAnimationFrame(focusTextarea)
-      for (const delay of [0, 120, 320]) {
-        const timeoutId = window.setTimeout(() => {
-          pendingTimeouts.delete(timeoutId)
-          focusTextarea()
-        }, delay)
-        pendingTimeouts.add(timeoutId)
-      }
-    }
-
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        scheduleFocus()
+        scheduleTextareaFocus()
       }
     }
 
     registerReturnFocusCallback(() => {
-      requestAnimationFrame(focusTextarea)
+      scheduleTextareaFocus()
     })
 
-    scheduleFocus()
+    scheduleTextareaFocus()
     document.addEventListener("visibilitychange", onVisible)
-    window.addEventListener("focus", scheduleFocus)
-    window.addEventListener("pageshow", scheduleFocus)
+    window.addEventListener("focus", scheduleTextareaFocus)
+    window.addEventListener("pageshow", scheduleTextareaFocus)
 
     onCleanup(() => {
       document.removeEventListener("visibilitychange", onVisible)
-      window.removeEventListener("focus", scheduleFocus)
-      window.removeEventListener("pageshow", scheduleFocus)
-      for (const timeoutId of pendingTimeouts) {
-        window.clearTimeout(timeoutId)
-      }
-      pendingTimeouts.clear()
+      window.removeEventListener("focus", scheduleTextareaFocus)
+      window.removeEventListener("pageshow", scheduleTextareaFocus)
+      clearPendingFocusTimeouts()
     })
+  })
+
+  onCleanup(() => {
+    clearPendingFocusTimeouts()
   })
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
@@ -1499,12 +1510,13 @@ export default function SendMessage(props: SendMessageProps) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => {
+                          onClick={(event) => {
                             track("settings", {
                               action: "view",
                               context: "model",
                               entry: "inline",
                             })
+                            setModelSwitchReturnFocusTo(event.currentTarget)
                             setIsModelSwitchOpen(true)
                           }}
                           disabled={isUploading()}
@@ -1767,6 +1779,7 @@ export default function SendMessage(props: SendMessageProps) {
         <ModelSwitchModal
           isOpen={isModelSwitchOpen()}
           onClose={() => setIsModelSwitchOpen(false)}
+          returnFocusTo={modelSwitchReturnFocusTo()}
         />
       </Suspense>
     </div>

@@ -46,9 +46,16 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     filteredSessions().filter((s) => s.type === "external")
   )
 
+  const focusMenuTrigger = () => {
+    document
+      .querySelector<HTMLElement>("[data-modal-return-focus-default='true']")
+      ?.focus()
+  }
+
   const handleNewThread = () => {
     track("threads", { action: "open_create", entry: "sidebar" })
     setEditingSession(null)
+    focusMenuTrigger()
     modal.createOpenHandler(ModalId.newThread)()
     props.onClose?.()
   }
@@ -66,6 +73,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const handleEdit = (session: Session) => {
     track("threads", { action: "open_edit", entry: "sidebar" })
     setEditingSession(session)
+    focusMenuTrigger()
     modal.createOpenHandler(ModalId.newThread)()
   }
 

@@ -1,6 +1,13 @@
 import { Hash, Loader2, MessageSquare, Network, Search, X } from "lucide-solid"
-import { Component, createEffect, createSignal, For, on, Show } from "solid-js"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import {
+  Component,
+  createEffect,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
@@ -10,6 +17,7 @@ import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
+import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 import type { Memory } from "@/api/memories"
 import { getMemoryText } from "@/lib/memory-utils"
@@ -30,6 +38,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const [inputValue, setInputValue] = createSignal("")
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | null>(null)
+  let panelRef: HTMLDivElement | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
   // Focus input when opened
@@ -47,15 +56,29 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     )
   )
 
-  // Close on Escape
-  createHotkey(
-    "Escape",
-    (e) => {
-      e.preventDefault()
-      props.onClose()
-    },
-    () => ({ enabled: props.isOpen })
-  )
+  createEffect(() => {
+    if (!props.isOpen || !panelRef) return
+
+    const activeElement = document.activeElement
+    const returnFocusTo =
+      props.anchorRef ||
+      (activeElement instanceof HTMLElement &&
+      activeElement !== document.body &&
+      activeElement !== document.documentElement
+        ? activeElement
+        : null)
+
+    const releaseFocusTrap = activateModalFocusTrap({
+      initialFocusTarget: inputRef(),
+      modalElement: panelRef,
+      onClose: props.onClose,
+      returnFocusTo,
+    })
+
+    onCleanup(() => {
+      releaseFocusTrap()
+    })
+  })
 
   const handleInput = (value: string) => {
     setInputValue(value)
@@ -113,6 +136,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
       {/* Search panel — always centered */}
       <div
+        ref={(drawer) => {
+          panelRef = drawer
+        }}
+        data-modal-root="true"
+        data-modal-z-index="50"
         class="fixed z-50 top-16 left-1/2 -translate-x-1/2 w-[min(480px,calc(100%-1.5rem))]"
         role="dialog"
         aria-label="Quick search"
