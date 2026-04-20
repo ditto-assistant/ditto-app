@@ -8,7 +8,7 @@ import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
 import { PromptContentType } from "@/types/content"
-import { ErrorPaymentRequired } from "@/types/errors"
+import { ErrorPaymentRequired, isPaymentRequiredError } from "@/types/errors"
 
 type TextCallback = (text: string) => void
 
@@ -259,11 +259,7 @@ export async function prompt(opts: {
         }
       },
       onerror: (error) => {
-        if (
-          (error instanceof Error && error.message?.includes("402")) ||
-          (error instanceof Error &&
-            error.message?.includes("Payment Required"))
-        ) {
+        if (isPaymentRequiredError(error)) {
           throw ErrorPaymentRequired
         }
         throw error
@@ -273,10 +269,7 @@ export async function prompt(opts: {
     // If we get here, the streaming completed successfully
     return responseChunks.join("")
   } catch (error) {
-    if (
-      (error instanceof Error && error.message?.includes("402")) ||
-      (error instanceof Error && error.message?.includes("Payment Required"))
-    ) {
+    if (isPaymentRequiredError(error)) {
       throw ErrorPaymentRequired
     }
     throw error

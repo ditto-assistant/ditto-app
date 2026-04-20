@@ -22,6 +22,7 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { getSubjectById, patchSubject, searchSubjects } from "@/api/kg"
+import { getErrorMessage } from "@/types/errors"
 import { Button } from "@/components/ui/button"
 
 type SortMode = "recency" | "relevance"
@@ -140,7 +141,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
         updates: { subjectText: text },
       })
       if (result.err) {
-        toast.error(`Failed to rename subject: ${result.err}`)
+        toast.error(`Failed to rename subject: ${getErrorMessage(result.err)}`)
         return
       }
       if (result.ok) {
@@ -176,7 +177,9 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
         updates: { description: text || " " },
       })
       if (result.err) {
-        toast.error(`Failed to update description: ${result.err}`)
+        toast.error(
+          `Failed to update description: ${getErrorMessage(result.err)}`
+        )
         return
       }
       if (result.ok) {

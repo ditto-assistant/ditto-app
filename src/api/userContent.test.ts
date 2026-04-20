@@ -1013,16 +1013,17 @@ describe("deleteUserAccount", () => {
     vi.restoreAllMocks()
   })
 
-  it("should delete user account successfully (returns undefined)", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+  it("should delete user account successfully (returns privacy-request response)", async () => {
+    const privacyRequest = { id: "pr-abc-123" }
+    mockFetchDittoAPI.mockResolvedValue({ ok: privacyRequest })
 
     const result = await deleteUserAccount()
 
-    expect(result).toBeUndefined()
+    expect(result).toEqual(privacyRequest)
   })
 
   it("should build the correct URL", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    mockFetchDittoAPI.mockResolvedValue({ ok: { id: "pr-abc-123" } })
 
     await deleteUserAccount()
 
@@ -1031,7 +1032,7 @@ describe("deleteUserAccount", () => {
   })
 
   it("should use DELETE method", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    mockFetchDittoAPI.mockResolvedValue({ ok: { id: "pr-abc-123" } })
 
     await deleteUserAccount()
 
@@ -1039,17 +1040,23 @@ describe("deleteUserAccount", () => {
     expect(options.method).toBe("DELETE")
   })
 
-  it("should pass z.undefined() as schema", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+  it("should pass a schema that accepts the privacy-request body", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { id: "pr-abc-123" } })
 
     await deleteUserAccount()
 
     const [, schema] = mockFetchDittoAPI.mock.calls[0]
-    // z.undefined() accepts undefined
-    const validResult = schema.safeParse(undefined)
+    // Schema accepts a privacy-request body with id + passthrough fields
+    const validResult = schema.safeParse({
+      id: "pr-abc-123",
+      type: "account_deletion",
+      status: "pending",
+      progress: 0,
+      created: "2026-04-20T00:00:00Z",
+    })
     expect(validResult.success).toBe(true)
-    // z.undefined() rejects non-undefined
-    const invalidResult = schema.safeParse("something")
+    // Schema rejects bodies missing the required id field
+    const invalidResult = schema.safeParse({ status: "pending" })
     expect(invalidResult.success).toBe(false)
   })
 
@@ -1060,6 +1067,15 @@ describe("deleteUserAccount", () => {
 
     expect(result).toBeInstanceOf(Error)
     expect((result as Error).message).toBe("Auth failed")
+  })
+
+  it("should return Error when API returns no ok", async () => {
+    mockFetchDittoAPI.mockResolvedValue({})
+
+    const result = await deleteUserAccount()
+
+    expect(result).toBeInstanceOf(Error)
+    expect((result as Error).message).toBe("Failed to delete user account")
   })
 })
 

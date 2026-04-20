@@ -5,11 +5,6 @@
  */
 
 /**
- * Public marketing / landing page URL.
- */
-export const DITTO_WEB_URL = "https://heyditto.ai"
-
-/**
  * Deep link into the hosted web app that logs the user in, then opens the
  * Settings modal on the Account tab (where subscription management and token
  * purchases live). The redirect query param is URL-encoded so it survives the

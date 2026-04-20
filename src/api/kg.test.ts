@@ -425,9 +425,10 @@ describe("patchSubject", () => {
         subjectId: "s1",
         updates: {},
       })
-      expect(result).toEqual({
-        err: "At least one field (subjectText or description) is required",
-      })
+      expect(result.err).toBeInstanceOf(Error)
+      expect(result.err?.message).toBe(
+        "At least one field (subjectText or description) is required"
+      )
       expect(mockFetchDittoAPI).not.toHaveBeenCalled()
     })
 
@@ -436,9 +437,10 @@ describe("patchSubject", () => {
         subjectId: "s1",
         updates: { subjectText: undefined, description: undefined },
       })
-      expect(result).toEqual({
-        err: "At least one field (subjectText or description) is required",
-      })
+      expect(result.err).toBeInstanceOf(Error)
+      expect(result.err?.message).toBe(
+        "At least one field (subjectText or description) is required"
+      )
       expect(mockFetchDittoAPI).not.toHaveBeenCalled()
     })
 
@@ -447,9 +449,10 @@ describe("patchSubject", () => {
         subjectId: "s1",
         updates: { subjectText: "   " },
       })
-      expect(result).toEqual({
-        err: "Invalid subject text: must be between 1 and 200 characters after sanitization",
-      })
+      expect(result.err).toBeInstanceOf(Error)
+      expect(result.err?.message).toBe(
+        "Invalid subject text: must be between 1 and 200 characters after sanitization"
+      )
       expect(mockFetchDittoAPI).not.toHaveBeenCalled()
     })
 
@@ -458,9 +461,10 @@ describe("patchSubject", () => {
         subjectId: "s1",
         updates: { subjectText: "<>" },
       })
-      expect(result).toEqual({
-        err: "Invalid subject text: must be between 1 and 200 characters after sanitization",
-      })
+      expect(result.err).toBeInstanceOf(Error)
+      expect(result.err?.message).toBe(
+        "Invalid subject text: must be between 1 and 200 characters after sanitization"
+      )
       expect(mockFetchDittoAPI).not.toHaveBeenCalled()
     })
 
@@ -469,9 +473,10 @@ describe("patchSubject", () => {
         subjectId: "s1",
         updates: { subjectText: "\x00\x01\x02" },
       })
-      expect(result).toEqual({
-        err: "Invalid subject text: must be between 1 and 200 characters after sanitization",
-      })
+      expect(result.err).toBeInstanceOf(Error)
+      expect(result.err?.message).toBe(
+        "Invalid subject text: must be between 1 and 200 characters after sanitization"
+      )
       expect(mockFetchDittoAPI).not.toHaveBeenCalled()
     })
 
@@ -480,7 +485,8 @@ describe("patchSubject", () => {
         subjectId: "s1",
         updates: { description: "" },
       })
-      expect(result).toEqual({ err: "Description cannot be empty" })
+      expect(result.err).toBeInstanceOf(Error)
+      expect(result.err?.message).toBe("Description cannot be empty")
       expect(mockFetchDittoAPI).not.toHaveBeenCalled()
     })
 
@@ -489,7 +495,8 @@ describe("patchSubject", () => {
         subjectId: "s1",
         updates: { description: "   " },
       })
-      expect(result).toEqual({ err: "Description cannot be empty" })
+      expect(result.err).toBeInstanceOf(Error)
+      expect(result.err?.message).toBe("Description cannot be empty")
       expect(mockFetchDittoAPI).not.toHaveBeenCalled()
     })
   })

@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 // Discriminated union for proper TypeScript narrowing
-export type Result<T> = { ok: T; err?: never } | { ok?: never; err: string }
+export type Result<T> = { ok: T; err?: never } | { ok?: never; err: Error }
 
 // Add UpdateServiceState to common types
 export interface UpdateServiceState {

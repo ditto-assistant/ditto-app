@@ -19,6 +19,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { getPlatformInfo } from "@/lib/platform"
 import { Subject } from "@/types/common"
+import { getErrorMessage } from "@/types/errors"
 import "@/components/modals/MemoryNetwork.css"
 
 interface SubjectsManagementViewProps {
@@ -110,7 +111,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
       })
 
       if (result.err) {
-        toast.error(`Search failed: ${result.err}`)
+        toast.error(`Search failed: ${getErrorMessage(result.err)}`)
         return
       }
 
@@ -174,7 +175,7 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
       })
 
       if (result.err) {
-        toast.error(`Failed to rename subject: ${result.err}`)
+        toast.error(`Failed to rename subject: ${getErrorMessage(result.err)}`)
         return
       }
 
@@ -229,7 +230,9 @@ const SubjectsManagementView: Component<SubjectsManagementViewProps> = (
       })
 
       if (result.err) {
-        toast.error(`Failed to update description: ${result.err}`)
+        toast.error(
+          `Failed to update description: ${getErrorMessage(result.err)}`
+        )
         return
       }
 
