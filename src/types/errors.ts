@@ -154,5 +154,9 @@ export function hasErrorStatus(error: unknown, status: number): boolean {
 export function isPaymentRequiredError(
   error: unknown
 ): error is DittoHTTPError {
-  return hasErrorStatus(error, 402)
+  if (hasErrorStatus(error, 402)) return true
+  return (
+    error instanceof Error &&
+    error.message.toLowerCase().includes("payment required")
+  )
 }

@@ -59,6 +59,12 @@ type CreatePresignedUploadRequest = z.infer<
   typeof CreatePresignedUploadRequestSchema
 >
 
+function asError(error: unknown, fallbackMessage: string): Error {
+  return error instanceof Error
+    ? error
+    : new Error(String(error || fallbackMessage))
+}
+
 /**
  * Create a presigned upload URL for file upload
  */
@@ -77,7 +83,7 @@ async function createPresignedUpload(
   )
 
   if (result.err) {
-    return result.err
+    return asError(result.err, "Failed to create presigned upload URL")
   }
   if (!result.ok) {
     return new Error("Failed to create presigned upload URL")
@@ -224,7 +230,7 @@ export async function deleteConversation(
   )
 
   if (result.err) {
-    return result.err
+    return asError(result.err, "Failed to delete conversation")
   }
   if (!result.ok) {
     return new Error("Failed to delete conversation")
@@ -244,7 +250,7 @@ export async function deleteUserAccount(): Promise<void | Error> {
   )
 
   if (result.err) {
-    return result.err
+    return asError(result.err, "Failed to delete user account")
   }
   return
 }
