@@ -62,12 +62,19 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
     }, 300)
   }
 
+  // If the handler synchronously opens another confirmation dialog
+  // (e.g. delete → re-auth prompt), config() will have been swapped for the
+  // new one. Skip the hide in that case so the chained dialog stays open.
+  // NOTE: this only covers synchronous chaining — async handlers that open
+  // a dialog after an `await` will still race with hideConfirmationDialog.
   const handleCancel = () => {
     const currentConfig = config()
     if (currentConfig?.onCancel) {
       currentConfig.onCancel()
     }
-    hideConfirmationDialog()
+    if (config() === currentConfig) {
+      hideConfirmationDialog()
+    }
   }
 
   const handleConfirm = () => {
@@ -75,7 +82,9 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
     if (currentConfig?.onConfirm) {
       currentConfig.onConfirm()
     }
-    hideConfirmationDialog()
+    if (config() === currentConfig) {
+      hideConfirmationDialog()
+    }
   }
 
   return (

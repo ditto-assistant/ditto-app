@@ -4,6 +4,7 @@
 // automatically adapting to light/dark mode without CSS filter hacks.
 
 import anthropicSvg from "@lobehub/icons-static-svg/icons/anthropic.svg?raw"
+import appleSvg from "@lobehub/icons-static-svg/icons/apple.svg?raw"
 import bytedanceSvg from "@lobehub/icons-static-svg/icons/bytedance.svg?raw"
 import deepseekSvg from "@lobehub/icons-static-svg/icons/deepseek.svg?raw"
 import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
@@ -65,6 +66,7 @@ function createLobeIcon(svgContent: string, name: string) {
 }
 
 // Auth provider icons
+export const SiApple = createLobeIcon(appleSvg, "Apple")
 export const SiGithub = createLobeIcon(githubSvg, "GitHub")
 
 // AI provider icons (companies)
