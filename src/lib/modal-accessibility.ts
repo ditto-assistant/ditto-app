@@ -18,13 +18,20 @@ interface ActivateModalFocusTrapOptions {
   initialFocusTarget?: HTMLElement | null
   modalElement: HTMLElement
   onClose: () => void
+  returnFocusTo?: HTMLElement | null
+}
+
+function isModalPortalContainer(element: Element) {
+  return (
+    element.id === "modal-root" ||
+    element.matches("[data-modal-root='true']") ||
+    element.querySelector("[data-modal-root='true']") !== null
+  )
 }
 
 function getBackgroundElements() {
-  const modalRoot = document.getElementById("modal-root")
-
   return Array.from(document.body.children).filter((element) => {
-    return element !== modalRoot && element.tagName !== "SCRIPT"
+    return !isModalPortalContainer(element) && element.tagName !== "SCRIPT"
   })
 }
 
@@ -60,6 +67,32 @@ function isFocusable(element: HTMLElement) {
   )
 }
 
+function isElementVisibleForFocus(element: HTMLElement) {
+  if (!element.isConnected) return false
+  if (element.closest("[aria-hidden='true'], [inert]")) return false
+
+  const style = window.getComputedStyle(element)
+  if (style.display === "none" || style.visibility === "hidden") return false
+
+  const rect = element.getBoundingClientRect()
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    rect.bottom > 0 &&
+    rect.right > 0 &&
+    rect.top < window.innerHeight &&
+    rect.left < window.innerWidth
+  )
+}
+
+function getDefaultReturnFocusTarget() {
+  const fallback = document.querySelector<HTMLElement>(
+    "[data-modal-return-focus-default='true']"
+  )
+
+  return fallback && isElementVisibleForFocus(fallback) ? fallback : null
+}
+
 export function getFocusableElements(container: HTMLElement) {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
@@ -91,6 +124,7 @@ export function activateModalFocusTrap({
   initialFocusTarget,
   modalElement,
   onClose,
+  returnFocusTo,
 }: ActivateModalFocusTrapOptions) {
   const releaseBackgroundLock = lockAppRootForModal()
   const previouslyFocusedElement =
@@ -100,7 +134,7 @@ export function activateModalFocusTrap({
 
   queueMicrotask(() => {
     const preferredFocusTarget =
-      initialFocusTarget && initialFocusTarget.isConnected
+      initialFocusTarget && isElementVisibleForFocus(initialFocusTarget)
         ? initialFocusTarget
         : null
     const fallbackFocusTarget =
@@ -152,8 +186,22 @@ export function activateModalFocusTrap({
   return () => {
     window.removeEventListener("keydown", handleKeyDown)
     releaseBackgroundLock()
-    if (previouslyFocusedElement?.isConnected) {
-      queueMicrotask(() => previouslyFocusedElement.focus())
+    const preferredReturnFocusTarget =
+      returnFocusTo && isElementVisibleForFocus(returnFocusTo)
+        ? returnFocusTo
+        : null
+    const previousReturnFocusTarget =
+      previouslyFocusedElement &&
+      isElementVisibleForFocus(previouslyFocusedElement)
+        ? previouslyFocusedElement
+        : null
+    const returnFocusTarget =
+      preferredReturnFocusTarget ||
+      previousReturnFocusTarget ||
+      getDefaultReturnFocusTarget()
+
+    if (returnFocusTarget) {
+      queueMicrotask(() => returnFocusTarget.focus())
     }
   }
 }
@@ -170,7 +218,7 @@ export function lockAppRootForModal() {
       for (const mutation of mutations) {
         for (const node of mutation.addedNodes) {
           if (!(node instanceof HTMLElement)) continue
-          if (node === document.getElementById("modal-root")) continue
+          if (isModalPortalContainer(node)) continue
           if (node.tagName === "SCRIPT") continue
           const inertNode = node as HTMLElement & { inert?: boolean }
           if (!node.hasAttribute(PREV_ARIA_HIDDEN_ATTR)) {

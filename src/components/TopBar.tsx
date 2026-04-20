@@ -149,6 +149,7 @@ const TopBar: Component = () => {
             tooltip="Open menu"
             onClick={handleSettingsClick}
             ariaLabel="Open menu"
+            data-modal-return-focus-default="true"
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
           />
           <Show when={isWidescreen()}>
@@ -293,6 +294,7 @@ interface TopBarIconButtonProps {
   tooltip: string
   ariaLabel: string
   iconClass?: string
+  "data-modal-return-focus-default"?: "true"
   modalId?: ModalIdEnum // Optional if onClick is provided
   initialTabId?: string
   onClick?: () => void // Optional custom click handler (overrides modal behavior)
@@ -323,6 +325,9 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
           size="icon"
           onClick={handleClick}
           aria-label={props.ariaLabel}
+          data-modal-return-focus-default={
+            props["data-modal-return-focus-default"]
+          }
           class={cn(
             "h-10 p-0 border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
             "hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80",

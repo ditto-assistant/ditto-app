@@ -46,15 +46,18 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
         class={cn(
           "fixed left-0 top-0 bottom-0 z-[101] w-[85vw] max-w-[360px]",
           "bg-background border-r border-border flex flex-col",
-          "transition-transform duration-300 ease-in-out"
+          "transition-transform duration-300 ease-in-out",
+          !props.open && "pointer-events-none"
         )}
         style={{
           transform: props.open ? "translateX(0)" : "translateX(-100%)",
           "padding-top": "env(safe-area-inset-top, 0px)",
         }}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Threads and settings"
+        role={props.open ? "dialog" : undefined}
+        aria-modal={props.open ? "true" : undefined}
+        aria-label={props.open ? "Threads and settings" : undefined}
+        aria-hidden={!props.open}
+        inert={!props.open}
       >
         <MenuPanelContent
           onClose={props.onClose}

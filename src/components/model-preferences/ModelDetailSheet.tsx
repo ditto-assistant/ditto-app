@@ -37,6 +37,7 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
         <DialogPrimitive.Content
           data-modal-root="true"
           data-modal-z-index={String(MODEL_DETAIL_SHEET_Z_INDEX)}
+          aria-modal="true"
           class={cn(
             "fixed bottom-0 left-0 right-0 z-50",
             "bg-background border-t rounded-t-2xl shadow-xl",
