@@ -6,6 +6,7 @@ import { ThoughtTrainSeedItem } from "@/api/sessions"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useComposeContext } from "@/contexts/ComposeContext"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
@@ -33,6 +34,7 @@ type ThoughtTrainFromAPI = {
 
 export function NewThreadModal() {
   const modal = useModal()
+  const { focusMainInput } = useComposeContext()
   const {
     createThread,
     updateThread,
@@ -150,9 +152,10 @@ export function NewThreadModal() {
   }
 
   const handleSave = async () => {
+    const editing = isEditing()
     setIsSaving(true)
     try {
-      if (isEditing()) {
+      if (editing) {
         const session = editingSession()!
         // Update title
         await updateThread(session.id, { title: title() || undefined })
@@ -275,9 +278,12 @@ export function NewThreadModal() {
       setMemories([])
       setNotes([])
       setSearchTerm("")
+      if (!editing) {
+        focusMainInput()
+      }
     } catch {
       toast.error(
-        isEditing() ? "Failed to update thread" : "Failed to create thread"
+        editing ? "Failed to update thread" : "Failed to create thread"
       )
     } finally {
       setIsSaving(false)

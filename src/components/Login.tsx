@@ -19,7 +19,8 @@ import {
   type User,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
-import { createEffect, createSignal, Match, Show, Switch } from "solid-js"
+import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
@@ -30,6 +31,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
+import { getPlatformInfo } from "@/lib/platform"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: "Please verify your email before signing in.",
@@ -320,6 +322,44 @@ const Login = () => {
       await handleSocialSignIn(provider, "apple")
     }
   }
+
+  // Sign-in provider order by platform:
+  // - Mac OS / iOS: Apple first (native platform ecosystem)
+  // - Android / default: Google first
+  // - X and GitHub always come after the primary pair, with X above GitHub
+  // Platform info is cached for the session, so compute once at render time.
+  const { isIOS, isMac } = getPlatformInfo()
+  // The "or continue with" divider above already provides that context,
+  // so the visible label is just the provider name. `ariaLabel` keeps the
+  // full intent available to screen readers that jump straight to the button.
+  const appleOption = {
+    icon: SiApple,
+    label: "Apple",
+    ariaLabel: "Continue with Apple",
+    onClick: handleAppleSignIn,
+  }
+  const googleOption = {
+    icon: SiGoogle,
+    label: "Google",
+    ariaLabel: "Continue with Google",
+    onClick: handleGoogleSignIn,
+  }
+  const twitterOption = {
+    icon: SiTwitter,
+    label: "X",
+    ariaLabel: "Continue with X",
+    onClick: handleTwitterSignIn,
+  }
+  const githubOption = {
+    icon: SiGithub,
+    label: "GitHub",
+    ariaLabel: "Continue with GitHub",
+    onClick: handleGithubSignIn,
+  }
+  const signInOptions =
+    isIOS || isMac
+      ? [appleOption, googleOption, twitterOption, githubOption]
+      : [googleOption, appleOption, twitterOption, githubOption]
 
   const handleResendVerification = async () => {
     if (!auth.currentUser) {
@@ -668,34 +708,19 @@ const Login = () => {
 
           <Show when={!isCreatingAccount() && !isPasswordReset()}>
             <div class="flex flex-col gap-3">
-              <Button
-                variant="outline"
-                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
-                onClick={handleAppleSignIn}
-              >
-                <SiApple class="mr-3 h-5 w-5" /> Continue with Apple
-              </Button>
-              <Button
-                variant="outline"
-                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
-                onClick={handleGoogleSignIn}
-              >
-                <SiGoogle class="mr-3 h-5 w-5" /> Continue with Google
-              </Button>
-              <Button
-                variant="outline"
-                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
-                onClick={handleGithubSignIn}
-              >
-                <SiGithub class="mr-3 h-5 w-5" /> Continue with GitHub
-              </Button>
-              <Button
-                variant="outline"
-                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
-                onClick={handleTwitterSignIn}
-              >
-                <SiTwitter class="mr-3 h-5 w-5" /> Continue with X
-              </Button>
+              <For each={signInOptions}>
+                {(option) => (
+                  <Button
+                    variant="outline"
+                    class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
+                    onClick={option.onClick}
+                    aria-label={option.ariaLabel}
+                  >
+                    <Dynamic component={option.icon} class="mr-3 h-5 w-5" />{" "}
+                    {option.label}
+                  </Button>
+                )}
+              </For>
             </div>
           </Show>
 

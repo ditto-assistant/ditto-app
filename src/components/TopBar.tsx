@@ -43,6 +43,7 @@ const TopBar: Component = () => {
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
   const [searchOpen, setSearchOpen] = createSignal(false)
+  let searchButtonRef: HTMLButtonElement | undefined
 
   const activeSession = createMemo(() => {
     const id = activeThreadId()
@@ -149,6 +150,7 @@ const TopBar: Component = () => {
             tooltip="Open menu"
             onClick={handleSettingsClick}
             ariaLabel="Open menu"
+            data-modal-return-focus-default="true"
             iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
           />
           <Show when={isWidescreen()}>
@@ -255,6 +257,9 @@ const TopBar: Component = () => {
             tooltip={`Search (${modKey}K)`}
             onClick={handleSearchClick}
             ariaLabel="Search memories"
+            buttonRef={(el) => {
+              searchButtonRef = el
+            }}
             iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
           />
           {/* Brain button - widescreen only, with chevron indicator to show it controls sidebar */}
@@ -280,6 +285,7 @@ const TopBar: Component = () => {
         <QuickSearch
           isOpen={searchOpen()}
           onClose={() => setSearchOpen(false)}
+          anchorRef={searchButtonRef}
         />
       </Portal>
     </header>
@@ -293,6 +299,8 @@ interface TopBarIconButtonProps {
   tooltip: string
   ariaLabel: string
   iconClass?: string
+  "data-modal-return-focus-default"?: "true"
+  buttonRef?: (el: HTMLButtonElement) => void
   modalId?: ModalIdEnum // Optional if onClick is provided
   initialTabId?: string
   onClick?: () => void // Optional custom click handler (overrides modal behavior)
@@ -319,10 +327,14 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
+          ref={props.buttonRef}
           variant="ghost"
           size="icon"
           onClick={handleClick}
           aria-label={props.ariaLabel}
+          data-modal-return-focus-default={
+            props["data-modal-return-focus-default"]
+          }
           class={cn(
             "h-10 p-0 border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
             "hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80",
