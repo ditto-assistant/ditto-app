@@ -41,7 +41,7 @@ export function useSendFriendRequest() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await sendFriendRequest(user()!.uid, request)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to send friend request")
+        throw new Error(result.err?.message ?? "Failed to send friend request")
       }
       return result.ok
     },
@@ -67,7 +67,9 @@ export function useAcceptFriendRequest() {
         status: "accepted",
       })
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to accept friend request")
+        throw new Error(
+          result.err?.message ?? "Failed to accept friend request"
+        )
       }
       return result.ok
     },
@@ -91,7 +93,7 @@ export function useRemoveFriend() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await deleteFriendship(user()!.uid, friendshipId)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to remove friend")
+        throw new Error(result.err?.message ?? "Failed to remove friend")
       }
       return result.ok
     },

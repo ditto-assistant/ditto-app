@@ -33,7 +33,9 @@ export function useRequestMemoryShare() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await createMemorySharing(user()!.uid, request)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to request memory sharing")
+        throw new Error(
+          result.err?.message ?? "Failed to request memory sharing"
+        )
       }
       return result.ok
     },
@@ -56,7 +58,9 @@ export function useApproveMemoryShare() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await approveMemorySharing(user()!.uid, id)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to approve memory sharing")
+        throw new Error(
+          result.err?.message ?? "Failed to approve memory sharing"
+        )
       }
       return result.ok
     },
@@ -79,7 +83,9 @@ export function useDeclineMemoryShare() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await declineMemorySharing(user()!.uid, id)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to decline memory sharing")
+        throw new Error(
+          result.err?.message ?? "Failed to decline memory sharing"
+        )
       }
       return result.ok
     },
@@ -102,7 +108,9 @@ export function useRevokeMemoryShare() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await revokeMemorySharing(user()!.uid, id)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to revoke memory sharing")
+        throw new Error(
+          result.err?.message ?? "Failed to revoke memory sharing"
+        )
       }
       return result.ok
     },
@@ -131,7 +139,9 @@ export function useUpdateMemoryShareScope() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await updateMemorySharingScope(user()!.uid, id, request)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to update memory sharing scope")
+        throw new Error(
+          result.err?.message ?? "Failed to update memory sharing scope"
+        )
       }
       return result.ok
     },
