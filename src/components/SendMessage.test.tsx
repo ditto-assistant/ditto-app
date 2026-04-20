@@ -399,6 +399,7 @@ vi.mock("@/lib/utils", () => ({
     // Reject files > 25MB (mirrors validateFileSize logic)
     return file.size <= 25 * 1024 * 1024
   }),
+  validateTotalUploadSize: vi.fn(() => true),
 }))
 
 vi.mock("@/lib/vendor-utils", () => ({
