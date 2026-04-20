@@ -189,12 +189,48 @@ const LinkedAccountsCard: Component = () => {
       setProviderVersion((v) => v + 1)
       toast.success("Account linked successfully!")
     } catch (error) {
-      if (
-        error instanceof FirebaseError &&
-        error.code === "auth/provider-already-linked"
-      ) {
-        toast.info("This provider is already linked to your account.")
-        return
+      if (error instanceof FirebaseError) {
+        // User dismissed the provider popup — not a real error, stay quiet.
+        if (
+          error.code === "auth/popup-closed-by-user" ||
+          error.code === "auth/cancelled-popup-request"
+        ) {
+          return
+        }
+
+        if (error.code === "auth/provider-already-linked") {
+          toast.info("This provider is already linked to your account.")
+          return
+        }
+
+        // The provider credential (e.g. Apple ID, Google account) is already
+        // linked to a *different* Ditto user — commonly happens when Apple
+        // Private Relay created a phantom account on a prior sign-in.
+        if (error.code === "auth/credential-already-in-use") {
+          const providerName =
+            AUTH_PROVIDERS.find((p) => p.id === providerId)?.name ??
+            "this account"
+          const conflictEmail = error.customData?.email as string | undefined
+          const message = conflictEmail
+            ? `${providerName} (${conflictEmail}) is already linked to another Ditto account. Sign out and sign in with it instead.`
+            : `This ${providerName} account is already linked to another Ditto account. Sign out and sign in with it instead.`
+          // The Apple + Private Relay case has a dedicated troubleshooting
+          // guide; link to it so users know how to merge accounts.
+          const action =
+            providerId === "apple.com"
+              ? {
+                  label: "Learn more",
+                  onClick: () =>
+                    window.open(
+                      "https://heyditto.ai/docs/apple-private-relay",
+                      "_blank",
+                      "noopener"
+                    ),
+                }
+              : undefined
+          toast.error(message, { duration: 12000, action })
+          return
+        }
       }
       console.error("Error linking provider:", error)
       toast.error("Failed to link account. Please try again.")
