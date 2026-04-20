@@ -6,7 +6,7 @@ import {
   UserPreferencesUpdate,
 } from "@/api/userPreferences"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { ErrorPaymentRequired } from "@/types/errors"
+import { isPaymentRequiredError } from "@/types/errors"
 import { useAuth } from "./useAuth"
 
 /**
@@ -38,7 +38,7 @@ export function useUserPreferences() {
       queryClient.setQueryData(["user", user()?.uid], updatedUser)
     },
     onError: (error) => {
-      if (error.message === ErrorPaymentRequired.message) {
+      if (isPaymentRequiredError(error)) {
         toast.error("Please add more tokens to your account")
         return
       }

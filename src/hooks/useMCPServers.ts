@@ -39,7 +39,7 @@ export function useCreateMCPServer() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await createMCPServer(request)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to create MCP server")
+        throw result.err ?? new Error("Failed to create MCP server")
       }
       return result.ok
     },
@@ -68,7 +68,7 @@ export function useUpdateMCPServer() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await updateMCPServer(id, request)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to update MCP server")
+        throw result.err ?? new Error("Failed to update MCP server")
       }
       return result.ok
     },
@@ -92,7 +92,7 @@ export function useDeleteMCPServer() {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await deleteMCPServer(id)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to delete MCP server")
+        throw result.err ?? new Error("Failed to delete MCP server")
       }
       return result.ok
     },
