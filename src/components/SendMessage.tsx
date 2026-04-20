@@ -119,6 +119,8 @@ export default function SendMessage(props: SendMessageProps) {
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
+    createSignal<HTMLElement | null>(null)
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -1322,12 +1324,13 @@ export default function SendMessage(props: SendMessageProps) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => {
+                          onClick={(event) => {
                             track("settings", {
                               action: "view",
                               context: "model",
                               entry: "inline",
                             })
+                            setModelSwitchReturnFocusTo(event.currentTarget)
                             setIsModelSwitchOpen(true)
                           }}
                           disabled={isUploading()}
@@ -1590,6 +1593,7 @@ export default function SendMessage(props: SendMessageProps) {
         <ModelSwitchModal
           isOpen={isModelSwitchOpen()}
           onClose={() => setIsModelSwitchOpen(false)}
+          returnFocusTo={modelSwitchReturnFocusTo()}
         />
       </Suspense>
     </div>

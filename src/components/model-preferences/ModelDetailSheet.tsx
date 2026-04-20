@@ -14,6 +14,7 @@ interface ModelDetailSheetProps {
   isOpen: boolean
   onClose: () => void
   onViewDetails: () => void
+  returnFocusTo?: HTMLElement | null
 }
 
 export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
@@ -24,6 +25,19 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
   const isLLMModel = () => props.model && "attachableImageCount" in props.model
   const imageCount = () =>
     isLLMModel() ? (props.model as LLMModel).attachableImageCount : 0
+
+  const focusReturnTarget = (target: HTMLElement | null | undefined) => {
+    if (
+      !target ||
+      target === document.body ||
+      target === document.documentElement ||
+      !target.isConnected
+    ) {
+      return
+    }
+
+    target.focus()
+  }
 
   return (
     <DialogPrimitive
@@ -38,6 +52,10 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
           data-modal-root="true"
           data-modal-z-index={String(MODEL_DETAIL_SHEET_Z_INDEX)}
           aria-modal="true"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            focusReturnTarget(props.returnFocusTo)
+          }}
           class={cn(
             "fixed bottom-0 left-0 right-0 z-50",
             "bg-background border-t rounded-t-2xl shadow-xl",

@@ -16,6 +16,7 @@ interface ModelDetailsProps {
   model: LLMModel | ImageModel | null
   isOpen: boolean
   onClose: () => void
+  returnFocusTo?: HTMLElement | null
 }
 
 // Format description with proper capitalization
@@ -102,6 +103,19 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
     wasOpen = isOpen
   })
 
+  const focusReturnTarget = (target: HTMLElement | null | undefined) => {
+    if (
+      !target ||
+      target === document.body ||
+      target === document.documentElement ||
+      !target.isConnected
+    ) {
+      return
+    }
+
+    target.focus()
+  }
+
   return (
     <Show when={props.model}>
       {(model) => (
@@ -114,7 +128,13 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
             }
           }}
         >
-          <DialogContent class="sm:max-w-[600px] max-h-[85vh] overflow-y-auto">
+          <DialogContent
+            class="sm:max-w-[600px] max-h-[85vh] overflow-y-auto"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              focusReturnTarget(props.returnFocusTo)
+            }}
+          >
             <DialogHeader>
               <DialogTitle class="flex items-center justify-between">
                 <span class="text-xl">{model().displayName}</span>

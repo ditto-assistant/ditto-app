@@ -12,6 +12,30 @@ interface ThreadDrawerProps {
 }
 
 export function ThreadDrawer(props: ThreadDrawerProps) {
+  let wasOpen = false
+  let returnFocusTo: HTMLElement | null = null
+  let restoreTimeoutId: number | null = null
+
+  const getDefaultReturnFocusTarget = () =>
+    document.querySelector<HTMLElement>(
+      "[data-modal-return-focus-default='true']"
+    )
+
+  const isRestorableFocusTarget = (element: HTMLElement | null) => {
+    if (!element) return false
+    if (
+      element === document.body ||
+      element === document.documentElement ||
+      !element.isConnected
+    ) {
+      return false
+    }
+    if (element.closest("[aria-hidden='true'], [inert]")) return false
+
+    const style = window.getComputedStyle(element)
+    return style.display !== "none" && style.visibility !== "hidden"
+  }
+
   // Close on Escape key
   createHotkey(
     "Escape",
@@ -25,6 +49,47 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
     onCleanup(() => {
       document.body.style.overflow = ""
     })
+  })
+
+  createEffect(() => {
+    if (restoreTimeoutId) {
+      window.clearTimeout(restoreTimeoutId)
+      restoreTimeoutId = null
+    }
+
+    if (props.open && !wasOpen) {
+      const activeElement = document.activeElement
+      returnFocusTo =
+        activeElement instanceof HTMLElement &&
+        activeElement !== document.body &&
+        activeElement !== document.documentElement
+          ? activeElement
+          : getDefaultReturnFocusTarget()
+    }
+
+    if (!props.open && wasOpen) {
+      restoreTimeoutId = window.setTimeout(() => {
+        restoreTimeoutId = null
+
+        if (document.querySelector("[data-modal-root='true']")) return
+
+        const target = isRestorableFocusTarget(returnFocusTo)
+          ? returnFocusTo
+          : getDefaultReturnFocusTarget()
+
+        if (target && isRestorableFocusTarget(target)) {
+          target.focus()
+        }
+      }, 0)
+    }
+
+    wasOpen = props.open
+  })
+
+  onCleanup(() => {
+    if (restoreTimeoutId) {
+      window.clearTimeout(restoreTimeoutId)
+    }
   })
 
   return (

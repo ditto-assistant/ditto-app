@@ -21,6 +21,20 @@ interface ActivateModalFocusTrapOptions {
   returnFocusTo?: HTMLElement | null
 }
 
+function getActiveElementForFocusRestore() {
+  const activeElement = document.activeElement
+
+  if (!(activeElement instanceof HTMLElement)) return null
+  if (
+    activeElement === document.body ||
+    activeElement === document.documentElement
+  ) {
+    return null
+  }
+
+  return activeElement
+}
+
 function isModalPortalContainer(element: Element) {
   return (
     element.id === "modal-root" ||
@@ -68,6 +82,9 @@ function isFocusable(element: HTMLElement) {
 }
 
 function isElementVisibleForFocus(element: HTMLElement) {
+  if (element === document.body || element === document.documentElement) {
+    return false
+  }
   if (!element.isConnected) return false
   if (element.closest("[aria-hidden='true'], [inert]")) return false
 
@@ -133,11 +150,8 @@ export function activateModalFocusTrap({
   onClose,
   returnFocusTo,
 }: ActivateModalFocusTrapOptions) {
+  const previouslyFocusedElement = getActiveElementForFocusRestore()
   const releaseBackgroundLock = lockAppRootForModal()
-  const previouslyFocusedElement =
-    document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null
 
   queueMicrotask(() => {
     const preferredFocusTarget =
