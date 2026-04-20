@@ -111,15 +111,14 @@ export default function Settings() {
       clearStorage()
       closeModal()
     } catch (error: unknown) {
-      if (error instanceof Error) {
-        console.error("Error deleting account: ", error)
-        if (error.message === "auth/requires-recent-login") {
-          openReauthenticationDialog()
-        } else {
-          toast.error(`Error deleting account: ${error.message}`)
-        }
-      } else {
-        console.error("Error deleting account: ", error)
+      console.error("Error deleting account: ", error)
+      // Firebase errors carry the code on `.code`, not `.message`
+      // (`.message` is the full "Firebase: Error (auth/...)" string).
+      const code = (error as { code?: string })?.code
+      if (code === "auth/requires-recent-login") {
+        openReauthenticationDialog()
+      } else if (error instanceof Error) {
+        toast.error(`Error deleting account: ${error.message}`)
       }
     }
   }

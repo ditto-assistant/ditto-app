@@ -228,7 +228,7 @@ const LinkedAccountsCard: Component = () => {
                     ),
                 }
               : undefined
-          toast.error(message, { duration: 12000, action })
+          toast.error(message, { duration: 20000, action })
           return
         }
       }
