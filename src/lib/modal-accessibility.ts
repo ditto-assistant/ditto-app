@@ -93,6 +93,13 @@ function getDefaultReturnFocusTarget() {
   return fallback && isElementVisibleForFocus(fallback) ? fallback : null
 }
 
+function restoreFocusAfterTeardown(target: HTMLElement) {
+  window.setTimeout(() => {
+    if (!isElementVisibleForFocus(target)) return
+    target.focus()
+  }, 0)
+}
+
 export function getFocusableElements(container: HTMLElement) {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
@@ -201,7 +208,7 @@ export function activateModalFocusTrap({
       getDefaultReturnFocusTarget()
 
     if (returnFocusTarget) {
-      queueMicrotask(() => returnFocusTarget.focus())
+      restoreFocusAfterTeardown(returnFocusTarget)
     }
   }
 }
