@@ -1,9 +1,11 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { FirebaseError } from "firebase/app"
 import {
+  type AuthProvider,
   GithubAuthProvider,
   GoogleAuthProvider,
   linkWithPopup,
+  OAuthProvider,
   unlink,
 } from "firebase/auth"
 import {
@@ -51,7 +53,7 @@ import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
-import { SiGithub, SiGoogle } from "@/lib/brand-icons"
+import { SiApple, SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
 import { isNativePlatform } from "@/lib/platform"
@@ -176,7 +178,7 @@ const LinkedAccountsCard: Component = () => {
 
   const handleLink = async (
     providerId: string,
-    providerFactory: () => GoogleAuthProvider | GithubAuthProvider
+    providerFactory: () => AuthProvider
   ) => {
     const currentUser = user()
     if (!currentUser) return
@@ -305,6 +307,17 @@ const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
 
 // Supported auth providers for account linking
 const AUTH_PROVIDERS = [
+  {
+    id: "apple.com",
+    name: "Apple",
+    icon: SiApple,
+    provider: () => {
+      const p = new OAuthProvider("apple.com")
+      p.addScope("email")
+      p.addScope("name")
+      return p
+    },
+  },
   {
     id: "google.com",
     name: "Google",
