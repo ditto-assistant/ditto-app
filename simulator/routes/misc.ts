@@ -1,5 +1,7 @@
 import { route } from "../lib/router"
 
+const featureOnboardingStateByUser = new Map<string, Record<string, unknown>>()
+
 export function registerMiscRoutes() {
   // Health check
   route("GET", "/api/v4/health", () => {
@@ -54,6 +56,28 @@ export function registerMiscRoutes() {
   route("POST", "/api/v3/users/:user_id/app-preferences/whats-new", () => {
     return new Response(null, { status: 204 })
   })
+
+  route(
+    "GET",
+    "/api/v3/users/:user_id/app-preferences/feature-onboarding",
+    (_req, _url, params) => {
+      return Response.json({
+        features: featureOnboardingStateByUser.get(params.user_id) ?? {},
+      })
+    }
+  )
+
+  route(
+    "POST",
+    "/api/v3/users/:user_id/app-preferences/feature-onboarding",
+    async (req, _url, params) => {
+      const body = (await req.json().catch(() => ({}))) as {
+        features?: Record<string, unknown>
+      }
+      featureOnboardingStateByUser.set(params.user_id, body.features ?? {})
+      return new Response(null, { status: 204 })
+    }
+  )
 
   // Bookmarks
   route("GET", "/api/v4/users/:user_id/bookmarks", () => {
