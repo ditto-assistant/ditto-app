@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { activateModalFocusTrap } from "./modal-accessibility"
+import {
+  activateModalFocusTrap,
+  restoreFocusAfterModalClose,
+} from "./modal-accessibility"
 
 function setVisibleRect(element: HTMLElement) {
   Object.defineProperty(element, "getBoundingClientRect", {
@@ -98,5 +101,23 @@ describe("modal-accessibility", () => {
     vi.runAllTimers()
 
     expect(document.activeElement).toBe(menuButton)
+  })
+
+  it("defers focus restoration until the next task", () => {
+    const trigger = document.createElement("button")
+    document.body.appendChild(trigger)
+
+    setVisibleRect(trigger)
+
+    document.body.tabIndex = -1
+    document.body.focus()
+
+    restoreFocusAfterModalClose(trigger)
+
+    expect(document.activeElement).toBe(document.body)
+
+    vi.runAllTimers()
+
+    expect(document.activeElement).toBe(trigger)
   })
 })

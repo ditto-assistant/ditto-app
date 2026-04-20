@@ -1,9 +1,11 @@
-import { Dialog as DialogPrimitive } from "@kobalte/core/dialog"
+import {
+  Dialog as DialogPrimitive,
+  useDialogContext,
+} from "@kobalte/core/dialog"
 import { XIcon } from "lucide-solid"
 import {
   ComponentProps,
   createEffect,
-  createSignal,
   JSX,
   onCleanup,
   splitProps,
@@ -68,6 +70,7 @@ function DialogContent(
     hideCloseButton?: boolean
   }
 ) {
+  const context = useDialogContext()
   const [local, rest] = splitProps(props, [
     "children",
     "class",
@@ -75,10 +78,9 @@ function DialogContent(
     "hideCloseButton",
     "ref",
   ])
-  const [contentRef, setContentRef] = createSignal<HTMLElement | null>(null)
 
   createEffect(() => {
-    if (!contentRef()) return
+    if (!context.isOpen()) return
 
     const releaseBackgroundLock = lockAppRootForModal()
     onCleanup(() => {
@@ -97,7 +99,6 @@ function DialogContent(
       />
       <DialogPrimitive.Content
         ref={(element) => {
-          setContentRef(element)
           if (typeof local.ref === "function") {
             local.ref(element)
           }

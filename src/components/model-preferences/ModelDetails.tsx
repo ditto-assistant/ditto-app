@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
 
@@ -103,19 +104,6 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
     wasOpen = isOpen
   })
 
-  const focusReturnTarget = (target: HTMLElement | null | undefined) => {
-    if (
-      !target ||
-      target === document.body ||
-      target === document.documentElement ||
-      !target.isConnected
-    ) {
-      return
-    }
-
-    target.focus()
-  }
-
   return (
     <Show when={props.model}>
       {(model) => (
@@ -132,7 +120,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
             class="sm:max-w-[600px] max-h-[85vh] overflow-y-auto"
             onCloseAutoFocus={(event) => {
               event.preventDefault()
-              focusReturnTarget(props.returnFocusTo)
+              restoreFocusAfterModalClose(props.returnFocusTo)
             }}
           >
             <DialogHeader>

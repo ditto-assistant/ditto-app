@@ -3,6 +3,7 @@ import { ChevronRight, ImageIcon, Sparkles, XIcon } from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Badge } from "@/components/ui/badge"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
@@ -26,19 +27,6 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
   const imageCount = () =>
     isLLMModel() ? (props.model as LLMModel).attachableImageCount : 0
 
-  const focusReturnTarget = (target: HTMLElement | null | undefined) => {
-    if (
-      !target ||
-      target === document.body ||
-      target === document.documentElement ||
-      !target.isConnected
-    ) {
-      return
-    }
-
-    target.focus()
-  }
-
   return (
     <DialogPrimitive
       open={props.isOpen}
@@ -54,7 +42,7 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
           aria-modal="true"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            focusReturnTarget(props.returnFocusTo)
+            restoreFocusAfterModalClose(props.returnFocusTo)
           }}
           class={cn(
             "fixed bottom-0 left-0 right-0 z-50",

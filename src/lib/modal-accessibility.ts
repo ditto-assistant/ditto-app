@@ -110,7 +110,11 @@ function getDefaultReturnFocusTarget() {
   return fallback && isElementVisibleForFocus(fallback) ? fallback : null
 }
 
-function restoreFocusAfterTeardown(target: HTMLElement) {
+export function restoreFocusAfterModalClose(
+  target: HTMLElement | null | undefined
+) {
+  if (!target) return
+
   window.setTimeout(() => {
     if (!isElementVisibleForFocus(target)) return
     target.focus()
@@ -222,7 +226,7 @@ export function activateModalFocusTrap({
       getDefaultReturnFocusTarget()
 
     if (returnFocusTarget) {
-      restoreFocusAfterTeardown(returnFocusTarget)
+      restoreFocusAfterModalClose(returnFocusTarget)
     }
   }
 }

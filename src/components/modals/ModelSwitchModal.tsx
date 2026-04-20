@@ -16,6 +16,7 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { usePromptStats } from "@/hooks/usePromptStats"
 import {
   estimateCostPerPrompt,
@@ -79,19 +80,6 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     createSignal<HTMLElement | null>(null)
   // Brief highlight on newly selected model for feedback animation
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
-
-  const focusReturnTarget = (target: HTMLElement | null | undefined) => {
-    if (
-      !target ||
-      target === document.body ||
-      target === document.documentElement ||
-      !target.isConnected
-    ) {
-      return
-    }
-
-    target.focus()
-  }
 
   const userTier = () => userQuery.data?.planTier ?? 0
   const currentModelName = () => modelPrefs.preferences?.mainModel
@@ -191,7 +179,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           hideCloseButton={isMobile}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            focusReturnTarget(props.returnFocusTo)
+            restoreFocusAfterModalClose(props.returnFocusTo)
           }}
           class={cn(
             "flex flex-col gap-0 p-0 overflow-hidden",

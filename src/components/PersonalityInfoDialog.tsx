@@ -16,24 +16,12 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 
 interface PersonalityInfoDialogProps {
   isOpen: boolean
   onClose: () => void
   returnFocusTo?: HTMLElement | null
-}
-
-function focusReturnTarget(target: HTMLElement | null | undefined) {
-  if (
-    !target ||
-    target === document.body ||
-    target === document.documentElement ||
-    !target.isConnected
-  ) {
-    return
-  }
-
-  target.focus()
 }
 
 export default function PersonalityInfoDialog(
@@ -48,7 +36,7 @@ export default function PersonalityInfoDialog(
         class="max-w-md max-h-[90vh] overflow-y-auto p-0"
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          focusReturnTarget(props.returnFocusTo)
+          restoreFocusAfterModalClose(props.returnFocusTo)
         }}
       >
         <div class="flex items-center justify-between p-4 border-b border-border sticky top-0 bg-background z-10">
