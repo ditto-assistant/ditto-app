@@ -207,7 +207,10 @@ export default function HomeScreen() {
       />
 
       <Show when={showOnboarding()}>
-        <OnboardingOverlay onDismiss={onboarding.dismiss} />
+        <OnboardingOverlay
+          onDismiss={onboarding.dismiss}
+          planTier={userQuery.isLoading ? undefined : userQuery.data?.planTier}
+        />
       </Show>
     </>
   )

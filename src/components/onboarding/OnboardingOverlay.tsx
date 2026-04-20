@@ -5,13 +5,11 @@ import {
   Settings,
   Sparkles,
   WandSparkles,
-  X,
 } from "lucide-solid"
-import { Component, For, JSX } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Component, For, JSX, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { track } from "@/lib/analytics"
-import { cn } from "@/lib/utils"
 
 interface FeatureCardProps {
   icon: JSX.Element
@@ -58,16 +56,19 @@ const FEATURES: FeatureCardProps[] = [
 
 interface OnboardingOverlayProps {
   onDismiss: (source: "x-button" | "get-started" | "backdrop") => void
+  /** User's current plan tier — used to conditionally show the free-credit callout. */
+  planTier?: number
 }
 
 /**
- * OnboardingOverlay — shown on first login to orient new users.
+ * OnboardingOverlay — shown on first login (or on rollout via the
+ * onboarding_dismissed backend flag) to orient users.
  *
  * Covers Phase 1 of the onboarding flow (issue #716):
  * highlights SendMessage, memory, model switcher, and settings.
  *
- * - Always dismissible via X button, "Get Started" CTA, ESC key, or backdrop click
- * - Respects prefers-reduced-motion for animations
+ * - Uses the app's Dialog primitive for proper focus trap and ESC handling
+ * - Credit callout only shown for free-tier users (planTier === 0)
  * - Mobile-friendly (full-screen on small screens, centered card on desktop)
  */
 const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
@@ -76,83 +77,51 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
     props.onDismiss("get-started")
   }
 
-  const handleBackdrop = (e: MouseEvent) => {
-    if (e.target === e.currentTarget) {
-      props.onDismiss("backdrop")
-    }
-  }
-
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      props.onDismiss("x-button")
-    }
-  }
+  const isFreeTier = () => props.planTier === undefined || props.planTier === 0
 
   return (
-    <Portal>
-      {/* Backdrop */}
-      <div
-        class={cn(
-          "fixed inset-0 z-50 flex items-center justify-center p-4",
-          "bg-background/80 backdrop-blur-sm",
-          "motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
-        )}
-        onClick={handleBackdrop}
-        onKeyDown={handleKeyDown}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Welcome to Ditto"
-        tabIndex={-1}
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onDismiss("backdrop")
+      }}
+      modal
+    >
+      <DialogContent
+        class="w-full max-w-md rounded-2xl p-6 flex flex-col gap-5 overflow-y-auto max-h-[90dvh]"
+        hideCloseButton
       >
-        {/* Card */}
-        <div
-          class={cn(
-            "relative w-full max-w-md rounded-2xl border border-border bg-card shadow-xl",
-            "p-6 flex flex-col gap-5",
-            "motion-safe:animate-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-300"
-          )}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Close button */}
-          <button
-            type="button"
-            class="absolute top-4 right-4 text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
-            onClick={() => props.onDismiss("x-button")}
-            aria-label="Close welcome guide"
-          >
-            <X class="h-4 w-4" />
-          </button>
-
-          {/* Header */}
-          <div class="flex flex-col items-center text-center gap-3 pt-1">
-            <div class="flex items-center justify-center h-14 w-14 rounded-full bg-primary/10">
-              <Sparkles class="h-7 w-7 text-primary" />
-            </div>
-            <div>
-              <h2 class="text-xl font-bold text-foreground">
-                Welcome to Ditto!
-              </h2>
-              <p class="text-sm text-muted-foreground mt-1">
-                Your personal AI — I remember what matters to you and get
-                smarter over time.
-              </p>
-            </div>
+        {/* Header */}
+        <div class="flex flex-col items-center text-center gap-3 pt-1">
+          <div class="flex items-center justify-center h-14 w-14 rounded-full bg-primary/10">
+            <Sparkles class="h-7 w-7 text-primary" />
           </div>
-
-          {/* Feature highlights */}
-          <div class="flex flex-col gap-2">
-            <For each={FEATURES}>
-              {(feature) => (
-                <FeatureCard
-                  icon={feature.icon}
-                  title={feature.title}
-                  description={feature.description}
-                />
-              )}
-            </For>
+          <div>
+            <DialogTitle class="text-xl font-bold text-foreground">
+              Here's what Ditto can do
+            </DialogTitle>
+            <p class="text-sm text-muted-foreground mt-1">
+              Your personal AI — I remember what matters to you and get smarter
+              over time.
+            </p>
           </div>
+        </div>
 
-          {/* Free trial credit callout */}
+        {/* Feature highlights */}
+        <div class="flex flex-col gap-2">
+          <For each={FEATURES}>
+            {(feature) => (
+              <FeatureCard
+                icon={feature.icon}
+                title={feature.title}
+                description={feature.description}
+              />
+            )}
+          </For>
+        </div>
+
+        {/* Free trial credit callout — only for free-tier users */}
+        <Show when={isFreeTier()}>
           <div
             class="rounded-lg border border-primary/30 bg-primary/5 p-3 flex flex-col gap-1.5"
             role="note"
@@ -171,18 +140,18 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
               the right plan as you go.
             </p>
           </div>
+        </Show>
 
-          {/* CTA */}
-          <Button
-            class="w-full"
-            onClick={handleGetStarted}
-            aria-label="Get started with Ditto"
-          >
-            Get Started — Claim Your $5 Credits
-          </Button>
-        </div>
-      </div>
-    </Portal>
+        {/* CTA */}
+        <Button
+          class="w-full"
+          onClick={handleGetStarted}
+          aria-label="Get started with Ditto"
+        >
+          {isFreeTier() ? "Get Started — Claim Your $5 Credits" : "Got it"}
+        </Button>
+      </DialogContent>
+    </Dialog>
   )
 }
 
