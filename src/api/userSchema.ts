@@ -21,7 +21,7 @@ const MemoryPreferencesSchema = z.object({
 
 const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
 
-export const BillingSchema = z.object({
+const BillingSchema = z.object({
   mode: z.enum([
     "free",
     "prepaid_manual",
@@ -80,5 +80,4 @@ export type PreferredModels = z.infer<typeof PreferredModelsSchema>
 export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
-export type Billing = z.infer<typeof BillingSchema>
 export type User = z.infer<typeof UserSchema>

@@ -1,7 +1,7 @@
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { UserSchema } from "./userSchema"
 
-export interface UpdateUserBillingRequest {
+interface UpdateUserBillingRequest {
   autoTopupEnabled?: boolean
   autoTopupAmountCents?: number
   autoTopupThresholdCents?: number

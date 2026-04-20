@@ -21,8 +21,6 @@ export const SubscriptionResponseSchema = z.object({
   tiers: z.array(SubscriptionTierSchema),
 })
 
-export type SubscriptionTier = z.infer<typeof SubscriptionTierSchema>
-
 export function getSubscriptionTiers() {
   return fetchDittoAPIOrThrow(
     "/api/v2/subscriptions",

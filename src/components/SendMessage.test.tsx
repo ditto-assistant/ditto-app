@@ -21,7 +21,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { EnterKeyBehavior } from "@/api/getUser"
+import type { EnterKeyBehavior } from "@/api/userSchema"
 
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values

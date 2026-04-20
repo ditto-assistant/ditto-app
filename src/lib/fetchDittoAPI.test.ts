@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
+import { ErrorPaymentRequired } from "@/types/errors"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 
 // ============================================================================
@@ -423,7 +424,7 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/premium", SimpleSchema)
 
       expect(result).toEqual({
-        err: "Payment Required. Please check your token balance.",
+        err: ErrorPaymentRequired.message,
       })
     })
 
@@ -872,7 +873,7 @@ describe("fetchDittoAPIOrThrow", () => {
 
       await expect(
         fetchDittoAPIOrThrow("/api/premium", SimpleSchema)
-      ).rejects.toThrow("Payment Required. Please check your token balance.")
+      ).rejects.toThrow(ErrorPaymentRequired.message)
     })
 
     it("should throw on 500 Server Error", async () => {
