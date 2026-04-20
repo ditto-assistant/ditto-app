@@ -27,7 +27,7 @@ import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
-import { SiGithub, SiGoogle } from "@/lib/brand-icons"
+import { SiApple, SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
 
 const VERIFICATION_MESSAGES = {
@@ -261,6 +261,37 @@ const Login = () => {
       }
     } else {
       await handleSocialSignIn(new GithubAuthProvider(), "github")
+    }
+  }
+
+  const handleAppleSignIn = async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        // Native iOS uses AuthenticationServices; the plugin returns an ID
+        // token + nonce that Firebase consumes via signInWithCredential.
+        const result = await FirebaseAuthentication.signInWithApple({
+          scopes: ["email", "name"],
+        })
+        const idToken = result.credential?.idToken
+        if (!idToken) {
+          throw new Error("Apple sign-in failed: no ID token received")
+        }
+        const provider = new OAuthProvider("apple.com")
+        const credential = provider.credential({
+          idToken,
+          rawNonce: result.credential?.nonce,
+        })
+        const { user } = await signInWithCredential(auth, credential)
+        await handlePostSocialSignIn(user, "apple")
+      } catch (error) {
+        handleSocialSignInError(error, "apple")
+      }
+    } else {
+      // Web: Firebase handles the popup + nonce for us.
+      const provider = new OAuthProvider("apple.com")
+      provider.addScope("email")
+      provider.addScope("name")
+      await handleSocialSignIn(provider, "apple")
     }
   }
 
@@ -611,6 +642,13 @@ const Login = () => {
 
           <Show when={!isCreatingAccount() && !isPasswordReset()}>
             <div class="flex flex-col gap-3">
+              <Button
+                variant="outline"
+                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
+                onClick={handleAppleSignIn}
+              >
+                <SiApple class="mr-3 h-5 w-5" /> Continue with Apple
+              </Button>
               <Button
                 variant="outline"
                 class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
