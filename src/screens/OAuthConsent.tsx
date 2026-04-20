@@ -5,6 +5,7 @@ import { createOAuthAuthorize } from "@/api/oauth"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
+import { getErrorMessage } from "@/types/errors"
 
 type ConsentState = "idle" | "authorizing" | "error"
 
@@ -81,7 +82,7 @@ export default function OAuthConsent() {
 
     if (result.err) {
       setConsentState("error")
-      setErrorMessage(result.err)
+      setErrorMessage(getErrorMessage(result.err))
       return
     }
     if (result.ok?.redirect_url) {

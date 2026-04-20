@@ -197,7 +197,7 @@ export default function PersonalityAssessmentOverlay() {
       const result = await triggerPersonalityAssessment()
 
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to trigger assessment")
+        throw result.err ?? new Error("Failed to trigger assessment")
       }
 
       if (!result.ok.success) {
