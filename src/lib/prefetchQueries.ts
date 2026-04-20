@@ -37,7 +37,7 @@ export function prefetchQueries(uid: string) {
       queryKey: ["user", uid],
       queryFn: async () => {
         const result = await getUser()
-        if (result.err) throw new Error(result.err)
+        if (result.err) throw result.err
         return result.ok
       },
       staleTime: TEN_MINUTES_MS,

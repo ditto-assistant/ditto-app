@@ -1,6 +1,7 @@
 import { Accessor, createSignal, onCleanup } from "solid-js"
 import { transcribeAudio } from "@/api/transcription"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { getErrorMessage } from "@/types/errors"
 
 export type VoicePhase =
   | { state: "idle" }
@@ -192,7 +193,9 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
     const result = await transcribeAudio(audioFile)
 
     if (result.err) {
-      setError(`Transcription failed. Your audio has been saved. ${result.err}`)
+      setError(
+        `Transcription failed. Your audio has been saved. ${getErrorMessage(result.err)}`
+      )
       setPhase({ state: "post-recording", audioFile })
       return null
     }

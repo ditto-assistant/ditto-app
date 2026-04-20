@@ -91,7 +91,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     mutationFn: async ({ uid, tosId }: { uid: string; tosId: number }) => {
       const result = await acceptTermsOfService(uid, tosId)
       if (result.err || !result.ok) {
-        throw new Error(result.err ?? "Failed to accept Terms of Service")
+        throw result.err ?? new Error("Failed to accept Terms of Service")
       }
       return result.ok.success
     },

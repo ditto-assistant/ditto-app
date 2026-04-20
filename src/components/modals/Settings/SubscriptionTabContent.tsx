@@ -42,6 +42,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { routes } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
+import { getErrorMessage } from "@/types/errors"
 import { useFontSize } from "@/hooks/useFontSize"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
@@ -88,7 +89,7 @@ const NameEditForm: Component<{
     try {
       const result = await updateUserName({ firstName, lastName })
       if (result.err) {
-        toast.error(`Failed to update name: ${result.err}`)
+        toast.error(`Failed to update name: ${getErrorMessage(result.err)}`)
         return
       }
       queryClient.setQueryData(["user", user.uid], result.ok)

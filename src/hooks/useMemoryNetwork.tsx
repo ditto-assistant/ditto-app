@@ -117,7 +117,7 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
       const detailsResp = await getComprehensivePairDetails({
         pairIDs: pairIds,
       })
-      if (detailsResp.err) throw new Error(detailsResp.err)
+      if (detailsResp.err) throw detailsResp.err
       return detailsResp.ok || {}
     },
     enabled: !!memoriesQuery.data?.pairIds?.length && !!user()?.uid,
