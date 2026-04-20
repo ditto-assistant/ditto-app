@@ -98,11 +98,22 @@ const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
 const mockUploadImage = vi.fn(
   async () => "https://example.com/uploaded-image.png"
 )
-const mockUploadFile = vi.fn(async (file: File) => ({
-  downloadURL: `https://example.com/${file.name}`,
-  filename: file.name,
-  contentType: file.type,
-}))
+const mockUploadFile = vi.fn(
+  async (
+    file: File
+  ): Promise<
+    | {
+        downloadURL: string
+        filename: string
+        contentType: string
+      }
+    | Error
+  > => ({
+    downloadURL: `https://example.com/${file.name}`,
+    filename: file.name,
+    contentType: file.type,
+  })
+)
 
 // ============================================================================
 // Module Mocks
@@ -298,9 +309,10 @@ vi.mock("@/lib/vendor-utils", () => ({
   getModelIcon: vi.fn(() => null),
 }))
 
-vi.mock("@/types/errors", () => ({
-  ErrorPaymentRequired: new Error("Payment Required"),
-}))
+vi.mock(import("@/types/errors"), async (importOriginal) => {
+  const actual = await importOriginal()
+  return actual
+})
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => null }),
@@ -499,6 +511,32 @@ function createTestFile(name: string, type: string, sizeBytes = 1024): File {
   })
   Object.defineProperty(file, "size", { value: sizeBytes, writable: false })
   return file
+}
+
+function createMockFileList(files: File[]) {
+  return {
+    ...files.reduce<Record<number, File>>((acc, file, index) => {
+      acc[index] = file
+      return acc
+    }, {}),
+    length: files.length,
+    item: (index: number) => files[index] ?? null,
+    [Symbol.iterator]: function* () {
+      yield* files
+    },
+  }
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+
+  return { promise, resolve, reject }
 }
 
 function renderSendMessage() {
@@ -918,7 +956,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Payment required. Please upgrade your plan."
+          "Please upgrade to a paid plan to continue"
         )
       })
     })
@@ -1319,17 +1357,8 @@ describe("SendMessage", () => {
       expect(imageInput).toBeInTheDocument()
 
       const file = createTestFile("photo.jpg", "image/jpeg")
-      const fileList = {
-        0: file,
-        length: 1,
-        item: (i: number) => (i === 0 ? file : null),
-        [Symbol.iterator]: function* () {
-          yield file
-        },
-      }
-
       Object.defineProperty(imageInput, "files", {
-        value: fileList,
+        value: createMockFileList([file]),
         writable: true,
       })
 
@@ -1350,17 +1379,8 @@ describe("SendMessage", () => {
       expect(pdfInput).toBeInTheDocument()
 
       const file = createTestFile("doc.pdf", "application/pdf")
-      const fileList = {
-        0: file,
-        length: 1,
-        item: (i: number) => (i === 0 ? file : null),
-        [Symbol.iterator]: function* () {
-          yield file
-        },
-      }
-
       Object.defineProperty(pdfInput, "files", {
-        value: fileList,
+        value: createMockFileList([file]),
         writable: true,
       })
 
@@ -1381,17 +1401,8 @@ describe("SendMessage", () => {
       expect(audioInput).toBeInTheDocument()
 
       const file = createTestFile("song.mp3", "audio/mpeg")
-      const fileList = {
-        0: file,
-        length: 1,
-        item: (i: number) => (i === 0 ? file : null),
-        [Symbol.iterator]: function* () {
-          yield file
-        },
-      }
-
       Object.defineProperty(audioInput, "files", {
-        value: fileList,
+        value: createMockFileList([file]),
         writable: true,
       })
 
@@ -1416,17 +1427,8 @@ describe("SendMessage", () => {
         "image/jpeg",
         26 * 1024 * 1024
       )
-      const fileList = {
-        0: largeFile,
-        length: 1,
-        item: (i: number) => (i === 0 ? largeFile : null),
-        [Symbol.iterator]: function* () {
-          yield largeFile
-        },
-      }
-
       Object.defineProperty(imageInput, "files", {
-        value: fileList,
+        value: createMockFileList([largeFile]),
         writable: true,
       })
 
@@ -1460,6 +1462,133 @@ describe("SendMessage", () => {
       // No files means no upload calls
       expect(mockUploadImage).not.toHaveBeenCalled()
       expect(mockUploadFile).not.toHaveBeenCalled()
+    })
+
+    it("continues with successful uploads and warns for failed files", async () => {
+      const { container } = renderSendMessage()
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload PDF"]'
+      ) as HTMLInputElement
+      const goodFile = createTestFile("good.pdf", "application/pdf")
+      const badFile = createTestFile("bad.pdf", "application/pdf")
+
+      mockUploadFile.mockImplementation(async (file: File) => {
+        if (file.name === "bad.pdf") {
+          return new Error("Failed to fetch")
+        }
+
+        return {
+          downloadURL: `https://example.com/${file.name}`,
+          filename: file.name,
+          contentType: file.type,
+        }
+      })
+
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([goodFile, badFile]),
+        writable: true,
+      })
+      fireEvent.input(pdfInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      expect(toast.warning).toHaveBeenCalledWith(
+        "1 file failed to upload: bad.pdf (network connection lost)"
+      )
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{
+          type: string
+          content: string
+          originalFilename?: string
+        }>
+      }
+      expect(promptCall.input).toEqual([
+        {
+          type: "text",
+          content: "Please see the attached files in this message",
+        },
+        {
+          type: "application/pdf",
+          content: "https://example.com/good.pdf",
+          originalFilename: "good.pdf",
+        },
+      ])
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+    })
+
+    it("shows the active file name while uploads are in flight", async () => {
+      const { container } = renderSendMessage()
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload PDF"]'
+      ) as HTMLInputElement
+      const pendingFile = createTestFile("progress.pdf", "application/pdf")
+      const deferred = createDeferred<
+        | {
+            downloadURL: string
+            filename: string
+            contentType: string
+          }
+        | Error
+      >()
+
+      mockUploadFile.mockImplementation(() => deferred.promise)
+
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([pendingFile]),
+        writable: true,
+      })
+      fireEvent.input(pdfInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent("progress.pdf")
+      })
+
+      deferred.resolve({
+        downloadURL: "https://example.com/progress.pdf",
+        filename: "progress.pdf",
+        contentType: "application/pdf",
+      })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+    })
+
+    it("rolls back when every upload fails", async () => {
+      const { container } = renderSendMessage()
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload PDF"]'
+      ) as HTMLInputElement
+      const failedFile = createTestFile("report.pdf", "application/pdf")
+
+      mockUploadFile.mockResolvedValue(new Error("HTTP 413"))
+
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([failedFile]),
+        writable: true,
+      })
+      fireEvent.input(pdfInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          "1 file failed to upload: report.pdf (file is too large to upload)"
+        )
+      })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
     })
   })
 

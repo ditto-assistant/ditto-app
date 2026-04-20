@@ -148,10 +148,6 @@ const PaginatedExternalMemoriesSchema = z.object({
   pageSize: z.number(),
 })
 
-export type PaginatedExternalMemories = z.infer<
-  typeof PaginatedExternalMemoriesSchema
->
-
 export async function getExternalMemories(
   options: { page?: number; pageSize?: number } = {}
 ) {

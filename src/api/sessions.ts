@@ -6,11 +6,10 @@ const SessionMetadataSchema = z.object({
 
 // Backend normalizes to "chat" | "external" (sessioncache/thread_types.go).
 // Default to "chat" for defensiveness against older cached payloads.
-export const SessionTypeSchema = z
+const SessionTypeSchema = z
   .enum(["chat", "external"])
   .optional()
   .default("chat")
-export type SessionType = z.infer<typeof SessionTypeSchema>
 
 const SessionSchema = z.object({
   id: z.string(),

@@ -3,6 +3,7 @@ import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { getSubjectById } from "@/api/kg"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { getErrorMessage } from "@/types/errors"
 
 /**
  * Module-level store for subject viewer state.
@@ -113,7 +114,7 @@ export function useSubjectViewer() {
     try {
       const result = await getSubjectById({ subjectId })
       if ("err" in result) {
-        toast.error(`Failed to load subject: ${result.err}`)
+        toast.error(`Failed to load subject: ${getErrorMessage(result.err)}`)
         return
       }
       const subject = result.ok

@@ -130,7 +130,9 @@ export function patchSubject({
   // Validate that at least one field is provided
   if (updates.subjectText === undefined && updates.description === undefined) {
     return Promise.resolve({
-      err: "At least one field (subjectText or description) is required",
+      err: new Error(
+        "At least one field (subjectText or description) is required"
+      ),
     })
   }
 
@@ -142,7 +144,9 @@ export function patchSubject({
     const sanitizedText = sanitizeSubjectText(updates.subjectText)
     if (!isValidSubjectText(sanitizedText)) {
       return Promise.resolve({
-        err: "Invalid subject text: must be between 1 and 200 characters after sanitization",
+        err: new Error(
+          "Invalid subject text: must be between 1 and 200 characters after sanitization"
+        ),
       })
     }
     body.subjectText = sanitizedText
@@ -155,7 +159,7 @@ export function patchSubject({
     )
 
     if (sanitizedDescription === "") {
-      return Promise.resolve({ err: "Description cannot be empty" })
+      return Promise.resolve({ err: new Error("Description cannot be empty") })
     }
     body.description = sanitizedDescription
   }

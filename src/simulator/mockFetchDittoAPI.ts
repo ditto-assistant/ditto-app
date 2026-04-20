@@ -6,9 +6,14 @@
 import { z, ZodType } from "zod"
 import { Result } from "@/types/common"
 import {
+  AuthRequiredError,
+  DittoBackendError,
+  DittoHTTPError,
   ErrorPaymentRequired,
+  isBackendErrorPayload,
   isProblemDetail,
   ProblemDetailError,
+  ResponseValidationError,
 } from "@/types/errors"
 import { fetchWithDittoHeaders } from "./mockFetch"
 
@@ -33,32 +38,30 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       body: options.body ? JSON.stringify(options.body) : undefined,
     })
     if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-    if (response.status === 402) {
-      return { err: ErrorPaymentRequired.message }
-    }
-    if (!response.ok) {
-      const contentType = response.headers.get("content-type") ?? ""
-      if (contentType.includes("application/problem+json")) {
-        try {
-          const problem: unknown = await response.json()
-          if (isProblemDetail(problem)) {
-            throw new ProblemDetailError(problem)
-          }
-        } catch (e) {
-          if (e instanceof ProblemDetailError) throw e
-        }
-      }
-      const errorText = await response.text().catch(() => "Unknown error")
-      return { err: `HTTP ${response.status}: ${errorText}` }
+      return { err: new AuthRequiredError() }
     }
     const contentLength = response.headers.get("content-length")
-    if (response.status === 204 || contentLength === "0") {
-      return { ok: undefined as z.infer<TSchema> }
+    let text = ""
+    try {
+      text = await response.text()
+    } catch (error) {
+      if (!response.ok) {
+        return {
+          err: new DittoHTTPError(
+            response.status,
+            `HTTP ${response.status}: Unknown error`,
+            { cause: error, bodyText: "Unknown error" }
+          ),
+        }
+      }
+      throw error
     }
-    const text = await response.text()
-    if (!text) {
+
+    if (!response.ok) {
+      return { err: parseDittoErrorResponse(response, text) }
+    }
+
+    if (response.status === 204 || contentLength === "0" || !text) {
       return { ok: undefined as z.infer<TSchema> }
     }
     const rawData: unknown = JSON.parse(text)
@@ -68,13 +71,18 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         `"[fetchDittoAPI] Zod validation failed: for path ${url}`,
         z.treeifyError(parseResult.error)
       )
-      return { err: `Invalid response: ${parseResult.error.message}` }
+      return {
+        err: new ResponseValidationError(
+          `Invalid response: ${parseResult.error.message}`,
+          { cause: parseResult.error }
+        ),
+      }
     }
     return { ok: parseResult.data }
   } catch (error) {
     console.error("[fetchDittoAPI] Error:", error)
     return {
-      err: error instanceof Error ? error.message : "Unknown error occurred",
+      err: error instanceof Error ? error : new Error("Unknown error occurred"),
     }
   }
 }
@@ -86,7 +94,7 @@ export async function fetchDittoAPIOrThrow<TSchema extends ZodType<unknown>>(
 ): Promise<z.infer<TSchema>> {
   const result = await fetchDittoAPI(url, schema, options)
   if (result.err) {
-    throw new Error(result.err)
+    throw result.err
   }
   if (!("ok" in result)) {
     throw new Error("No data returned")
@@ -95,4 +103,67 @@ export async function fetchDittoAPIOrThrow<TSchema extends ZodType<unknown>>(
     return undefined as z.infer<TSchema>
   }
   return result.ok
+}
+
+function parseDittoErrorResponse(response: Response, text: string): Error {
+  const contentType = response.headers.get("content-type") ?? ""
+  const trimmedText = text.trim()
+
+  if (contentType.includes("application/problem+json")) {
+    const parsed = tryParseJSON(trimmedText)
+    if (isProblemDetail(parsed)) {
+      return new ProblemDetailError(parsed)
+    }
+  }
+
+  const parsed = tryParseJSON(trimmedText)
+  if (isBackendErrorPayload(parsed)) {
+    if (parsed.status === 402) return ErrorPaymentRequired
+    return new DittoBackendError(parsed, { bodyText: trimmedText })
+  }
+
+  if (response.status === 402) {
+    return ErrorPaymentRequired
+  }
+
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    "message" in parsed &&
+    typeof (parsed as { message?: unknown }).message === "string"
+  ) {
+    return new DittoHTTPError(
+      response.status,
+      `HTTP ${response.status}: ${(parsed as { message: string }).message}`,
+      { payload: parsed, bodyText: trimmedText }
+    )
+  }
+
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    "error" in parsed &&
+    typeof (parsed as { error?: unknown }).error === "string"
+  ) {
+    return new DittoHTTPError(
+      response.status,
+      `HTTP ${response.status}: ${(parsed as { error: string }).error}`,
+      { payload: parsed, bodyText: trimmedText }
+    )
+  }
+
+  return new DittoHTTPError(
+    response.status,
+    `HTTP ${response.status}: ${trimmedText || "Unknown error"}`,
+    { bodyText: trimmedText || "Unknown error" }
+  )
+}
+
+function tryParseJSON(text: string): unknown {
+  if (!text) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
 }
