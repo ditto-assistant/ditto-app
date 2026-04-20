@@ -43,6 +43,7 @@ const TopBar: Component = () => {
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
   const [searchOpen, setSearchOpen] = createSignal(false)
+  let searchButtonRef: HTMLButtonElement | undefined
 
   const activeSession = createMemo(() => {
     const id = activeThreadId()
@@ -256,6 +257,9 @@ const TopBar: Component = () => {
             tooltip={`Search (${modKey}K)`}
             onClick={handleSearchClick}
             ariaLabel="Search memories"
+            buttonRef={(el) => {
+              searchButtonRef = el
+            }}
             iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
           />
           {/* Brain button - widescreen only, with chevron indicator to show it controls sidebar */}
@@ -281,6 +285,7 @@ const TopBar: Component = () => {
         <QuickSearch
           isOpen={searchOpen()}
           onClose={() => setSearchOpen(false)}
+          anchorRef={searchButtonRef}
         />
       </Portal>
     </header>
@@ -295,6 +300,7 @@ interface TopBarIconButtonProps {
   ariaLabel: string
   iconClass?: string
   "data-modal-return-focus-default"?: "true"
+  buttonRef?: (el: HTMLButtonElement) => void
   modalId?: ModalIdEnum // Optional if onClick is provided
   initialTabId?: string
   onClick?: () => void // Optional custom click handler (overrides modal behavior)
@@ -321,6 +327,7 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
+          ref={props.buttonRef}
           variant="ghost"
           size="icon"
           onClick={handleClick}

@@ -1,6 +1,6 @@
 import { createEffect, onCleanup } from "solid-js"
 import { Portal } from "solid-js/web"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 import { MenuPanelContent } from "./MenuPanelContent"
 
@@ -12,36 +12,12 @@ interface ThreadDrawerProps {
 }
 
 export function ThreadDrawer(props: ThreadDrawerProps) {
-  let wasOpen = false
-  let returnFocusTo: HTMLElement | null = null
-  let restoreTimeoutId: number | null = null
+  let drawerRef: HTMLDivElement | undefined
 
   const getDefaultReturnFocusTarget = () =>
     document.querySelector<HTMLElement>(
       "[data-modal-return-focus-default='true']"
     )
-
-  const isRestorableFocusTarget = (element: HTMLElement | null) => {
-    if (!element) return false
-    if (
-      element === document.body ||
-      element === document.documentElement ||
-      !element.isConnected
-    ) {
-      return false
-    }
-    if (element.closest("[aria-hidden='true'], [inert]")) return false
-
-    const style = window.getComputedStyle(element)
-    return style.display !== "none" && style.visibility !== "hidden"
-  }
-
-  // Close on Escape key
-  createHotkey(
-    "Escape",
-    () => props.onClose(),
-    () => ({ enabled: props.open })
-  )
 
   // Prevent body scroll when open
   createEffect(() => {
@@ -52,44 +28,25 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
   })
 
   createEffect(() => {
-    if (restoreTimeoutId) {
-      window.clearTimeout(restoreTimeoutId)
-      restoreTimeoutId = null
-    }
+    if (!props.open || !drawerRef) return
 
-    if (props.open && !wasOpen) {
-      const activeElement = document.activeElement
-      returnFocusTo =
-        activeElement instanceof HTMLElement &&
-        activeElement !== document.body &&
-        activeElement !== document.documentElement
-          ? activeElement
-          : getDefaultReturnFocusTarget()
-    }
+    const activeElement = document.activeElement
+    const returnFocusTo =
+      activeElement instanceof HTMLElement &&
+      activeElement !== document.body &&
+      activeElement !== document.documentElement
+        ? activeElement
+        : getDefaultReturnFocusTarget()
 
-    if (!props.open && wasOpen) {
-      restoreTimeoutId = window.setTimeout(() => {
-        restoreTimeoutId = null
+    const releaseFocusTrap = activateModalFocusTrap({
+      modalElement: drawerRef,
+      onClose: props.onClose,
+      returnFocusTo,
+    })
 
-        if (document.querySelector("[data-modal-root='true']")) return
-
-        const target = isRestorableFocusTarget(returnFocusTo)
-          ? returnFocusTo
-          : getDefaultReturnFocusTarget()
-
-        if (target && isRestorableFocusTarget(target)) {
-          target.focus()
-        }
-      }, 0)
-    }
-
-    wasOpen = props.open
-  })
-
-  onCleanup(() => {
-    if (restoreTimeoutId) {
-      window.clearTimeout(restoreTimeoutId)
-    }
+    onCleanup(() => {
+      releaseFocusTrap()
+    })
   })
 
   return (
@@ -108,6 +65,11 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
 
       {/* Drawer panel */}
       <div
+        ref={(drawer) => {
+          drawerRef = drawer
+        }}
+        data-modal-root={props.open ? "true" : undefined}
+        data-modal-z-index={props.open ? "101" : undefined}
         class={cn(
           "fixed left-0 top-0 bottom-0 z-[101] w-[85vw] max-w-[360px]",
           "bg-background border-r border-border flex flex-col",

@@ -1,7 +1,15 @@
 import { Dialog as DialogPrimitive } from "@kobalte/core/dialog"
 import { XIcon } from "lucide-solid"
-import { ComponentProps, JSX, splitProps } from "solid-js"
+import {
+  ComponentProps,
+  createEffect,
+  createSignal,
+  JSX,
+  onCleanup,
+  splitProps,
+} from "solid-js"
 
+import { lockAppRootForModal } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 
 const DEFAULT_DIALOG_PORTAL_MOUNT = () =>
@@ -65,7 +73,18 @@ function DialogContent(
     "class",
     "forceMount",
     "hideCloseButton",
+    "ref",
   ])
+  const [contentRef, setContentRef] = createSignal<HTMLElement | null>(null)
+
+  createEffect(() => {
+    if (!contentRef()) return
+
+    const releaseBackgroundLock = lockAppRootForModal()
+    onCleanup(() => {
+      releaseBackgroundLock()
+    })
+  })
 
   return (
     <DialogPrimitive.Portal
@@ -77,6 +96,12 @@ function DialogContent(
         class="data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-black/50"
       />
       <DialogPrimitive.Content
+        ref={(element) => {
+          setContentRef(element)
+          if (typeof local.ref === "function") {
+            local.ref(element)
+          }
+        }}
         data-slot="dialog-content"
         data-modal-root="true"
         data-modal-z-index={String(DIALOG_MODAL_Z_INDEX)}
