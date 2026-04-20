@@ -13,6 +13,8 @@ const PREV_ARIA_HIDDEN_ATTR = "data-modal-prev-aria-hidden"
 const PREV_INERT_ATTR = "data-modal-prev-inert"
 
 let backgroundObserver: MutationObserver | null = null
+let pendingFocusRestoreTimer: number | null = null
+let pendingFocusRestoreToken = 0
 
 interface ActivateModalFocusTrapOptions {
   initialFocusTarget?: HTMLElement | null
@@ -110,15 +112,59 @@ function getDefaultReturnFocusTarget() {
   return fallback && isElementVisibleForFocus(fallback) ? fallback : null
 }
 
+function getActiveModalRoots() {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>("[data-modal-root='true']")
+  ).filter(
+    (element) =>
+      element.isConnected && element.getAttribute("aria-hidden") !== "true"
+  )
+}
+
+function canRestoreFocusToTarget(target: HTMLElement) {
+  const activeModalRoots = getActiveModalRoots()
+
+  if (activeModalRoots.length === 0) return true
+
+  return activeModalRoots.some((modalRoot) => modalRoot.contains(target))
+}
+
 export function restoreFocusAfterModalClose(
   target: HTMLElement | null | undefined
 ) {
   if (!target) return
 
-  window.setTimeout(() => {
-    if (!isElementVisibleForFocus(target)) return
-    target.focus()
-  }, 0)
+  pendingFocusRestoreToken += 1
+  const currentToken = pendingFocusRestoreToken
+  let attempts = 0
+
+  if (pendingFocusRestoreTimer !== null) {
+    window.clearTimeout(pendingFocusRestoreTimer)
+    pendingFocusRestoreTimer = null
+  }
+
+  const tryRestoreFocus = () => {
+    if (currentToken !== pendingFocusRestoreToken) return
+    if (!target.isConnected) return
+
+    if (isElementVisibleForFocus(target) && canRestoreFocusToTarget(target)) {
+      pendingFocusRestoreTimer = null
+      if (document.activeElement !== target) {
+        target.focus()
+      }
+      return
+    }
+
+    if (attempts >= 12) {
+      pendingFocusRestoreTimer = null
+      return
+    }
+
+    attempts += 1
+    pendingFocusRestoreTimer = window.setTimeout(tryRestoreFocus, 16)
+  }
+
+  pendingFocusRestoreTimer = window.setTimeout(tryRestoreFocus, 0)
 }
 
 export function getFocusableElements(container: HTMLElement) {

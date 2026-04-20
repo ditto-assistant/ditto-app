@@ -62,6 +62,7 @@ describe("modal-accessibility", () => {
 
     await Promise.resolve()
     releaseFocusTrap()
+    modalRoot.remove()
     vi.runAllTimers()
 
     expect(document.activeElement).toBe(trigger)
@@ -98,6 +99,7 @@ describe("modal-accessibility", () => {
 
     await Promise.resolve()
     releaseFocusTrap()
+    modalRoot.remove()
     vi.runAllTimers()
 
     expect(document.activeElement).toBe(menuButton)
@@ -116,6 +118,31 @@ describe("modal-accessibility", () => {
 
     expect(document.activeElement).toBe(document.body)
 
+    vi.runAllTimers()
+
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it("waits to restore background focus until active modal roots are gone", () => {
+    const trigger = document.createElement("button")
+    document.body.appendChild(trigger)
+    setVisibleRect(trigger)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.dataset.modalRoot = "true"
+    modalRoot.tabIndex = -1
+    document.body.appendChild(modalRoot)
+    setVisibleRect(modalRoot)
+
+    document.body.tabIndex = -1
+    document.body.focus()
+
+    restoreFocusAfterModalClose(trigger)
+    vi.runOnlyPendingTimers()
+
+    expect(document.activeElement).toBe(document.body)
+
+    modalRoot.remove()
     vi.runAllTimers()
 
     expect(document.activeElement).toBe(trigger)
