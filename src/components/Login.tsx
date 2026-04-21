@@ -40,6 +40,58 @@ const VERIFICATION_MESSAGES = {
     "A new verification email has been sent. Please check your inbox and verify your email before signing in.",
 } as const
 
+const copyToClipboard = async (value: string) => {
+  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+    throw new Error("Clipboard is not available on this device")
+  }
+
+  await navigator.clipboard.writeText(value)
+}
+
+type SocialAuthErrorDetails = {
+  code: string
+  message: string
+  debugText: string
+}
+
+const getSocialAuthErrorDetails = (
+  error: unknown,
+  method: string
+): SocialAuthErrorDetails => {
+  if (error instanceof FirebaseError) {
+    const customData =
+      error.customData && Object.keys(error.customData).length > 0
+        ? `\ncustomData=${JSON.stringify(error.customData)}`
+        : ""
+
+    return {
+      code: error.code,
+      message: error.message,
+      debugText:
+        `provider=${method}\ncode=${error.code}\nmessage=${error.message}` +
+        customData,
+    }
+  }
+
+  if (error instanceof Error) {
+    return {
+      code: "error/unknown",
+      message: error.message,
+      debugText: `provider=${method}\ncode=error/unknown\nmessage=${error.message}`,
+    }
+  }
+
+  const serializedError =
+    typeof error === "string" ? error : JSON.stringify(error, null, 2)
+
+  return {
+    code: "error/non-firebase",
+    message: serializedError,
+    debugText:
+      `provider=${method}\ncode=error/non-firebase\nmessage=${serializedError}`,
+  }
+}
+
 type PasswordInputProps = {
   value: string
   onChange: (e: Event & { currentTarget: HTMLInputElement }) => void
@@ -195,6 +247,47 @@ const Login = () => {
   }
 
   const handleSocialSignInError = (error: unknown, method: string) => {
+    const errorDetails = getSocialAuthErrorDetails(error, method)
+
+    const showDetailedSocialErrorToast = (title: string) => {
+      toast.custom((toastId) => (
+        <div class="pointer-events-auto flex w-full max-w-md flex-col gap-3 rounded-lg border border-destructive/30 bg-background p-4 shadow-lg">
+          <div class="space-y-1">
+            <p class="text-sm font-semibold text-foreground">{title}</p>
+            <p class="text-sm text-muted-foreground break-words">
+              {errorDetails.message}
+            </p>
+            <p class="text-xs font-mono text-destructive break-all">
+              {errorDetails.code}
+            </p>
+          </div>
+          <div class="flex items-center justify-end gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                void copyToClipboard(errorDetails.debugText)
+                  .then(() => toast.success("Copied auth error details"))
+                  .catch((copyError) => {
+                    console.error("Error copying auth details:", copyError)
+                    toast.error("Unable to copy auth error details.")
+                  })
+              }}
+            >
+              Copy error code
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => toast.dismiss(toastId)}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ))
+    }
+
     // Handle account-exists-with-different-credential:
     // User tried to sign in with Provider B but already has an account
     // under Provider A with the same email. Save the pending credential
@@ -208,7 +301,7 @@ const Login = () => {
         setPendingCred(credential)
         const conflictEmail =
           (error.customData?.email as string | undefined) ?? ""
-        toast.error(
+        showDetailedSocialErrorToast(
           conflictEmail
             ? `An account with ${conflictEmail} already exists. Please sign in with your original method to link your accounts.`
             : "An account with this email already exists. Please sign in with your original method to link your accounts."
@@ -217,8 +310,8 @@ const Login = () => {
       }
     }
     console.error(`Error signing in with ${method}:`, error)
-    track("login_failed", { method })
-    toast.error(`Error signing in with ${method}. Please try again.`)
+    track("login_failed", { method, error_code: errorDetails.code })
+    showDetailedSocialErrorToast(`Error signing in with ${method}.`)
   }
 
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
