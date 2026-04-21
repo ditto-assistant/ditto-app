@@ -171,7 +171,7 @@ const Login = () => {
     }
 
     const email = user.email
-    if (email) {
+    if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
         email: email,
