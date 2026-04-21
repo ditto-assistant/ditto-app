@@ -40,56 +40,18 @@ const VERIFICATION_MESSAGES = {
     "A new verification email has been sent. Please check your inbox and verify your email before signing in.",
 } as const
 
+type AuthErrorDetails = {
+  code?: string
+  message: string
+  copyText: string
+}
+
 const copyToClipboard = async (value: string) => {
   if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
     throw new Error("Clipboard is not available on this device")
   }
 
   await navigator.clipboard.writeText(value)
-}
-
-type SocialAuthErrorDetails = {
-  code: string
-  message: string
-  debugText: string
-}
-
-const getSocialAuthErrorDetails = (
-  error: unknown,
-  method: string
-): SocialAuthErrorDetails => {
-  if (error instanceof FirebaseError) {
-    const customData =
-      error.customData && Object.keys(error.customData).length > 0
-        ? `\ncustomData=${JSON.stringify(error.customData)}`
-        : ""
-
-    return {
-      code: error.code,
-      message: error.message,
-      debugText:
-        `provider=${method}\ncode=${error.code}\nmessage=${error.message}` +
-        customData,
-    }
-  }
-
-  if (error instanceof Error) {
-    return {
-      code: "error/unknown",
-      message: error.message,
-      debugText: `provider=${method}\ncode=error/unknown\nmessage=${error.message}`,
-    }
-  }
-
-  const serializedError =
-    typeof error === "string" ? error : JSON.stringify(error, null, 2)
-
-  return {
-    code: "error/non-firebase",
-    message: serializedError,
-    debugText:
-      `provider=${method}\ncode=error/non-firebase\nmessage=${serializedError}`,
-  }
 }
 
 type PasswordInputProps = {
@@ -246,48 +208,100 @@ const Login = () => {
     navigate(redirectTo())
   }
 
-  const handleSocialSignInError = (error: unknown, method: string) => {
-    const errorDetails = getSocialAuthErrorDetails(error, method)
+  const copyAuthDebugText = async (text: string, label: string) => {
+    try {
+      await copyToClipboard(text)
+      toast.success(`${label} copied to clipboard.`)
+    } catch (copyError) {
+      console.error("Failed to copy auth debug text:", copyError)
+      toast.error(`Couldn't copy ${label.toLowerCase()}. Please try again.`)
+    }
+  }
 
-    const showDetailedSocialErrorToast = (title: string) => {
-      toast.custom((toastId) => (
-        <div class="pointer-events-auto flex w-full max-w-md flex-col gap-3 rounded-lg border border-destructive/30 bg-background p-4 shadow-lg">
-          <div class="space-y-1">
-            <p class="text-sm font-semibold text-foreground">{title}</p>
-            <p class="text-sm text-muted-foreground break-words">
-              {errorDetails.message}
-            </p>
-            <p class="text-xs font-mono text-destructive break-all">
-              {errorDetails.code}
-            </p>
-          </div>
-          <div class="flex items-center justify-end gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                void copyToClipboard(errorDetails.debugText)
-                  .then(() => toast.success("Copied auth error details"))
-                  .catch((copyError) => {
-                    console.error("Error copying auth details:", copyError)
-                    toast.error("Unable to copy auth error details.")
-                  })
-              }}
-            >
-              Copy error code
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => toast.dismiss(toastId)}
-            >
-              Dismiss
-            </Button>
-          </div>
-        </div>
-      ))
+  const getAuthErrorDetails = (
+    error: unknown,
+    method: string,
+    fallbackMessage = `Error signing in with ${method}. Please try again.`
+  ): AuthErrorDetails => {
+    if (error instanceof FirebaseError) {
+      const customData =
+        error.customData && Object.keys(error.customData).length > 0
+          ? `\ncustomData=${JSON.stringify(error.customData)}`
+          : ""
+
+      return {
+        code: error.code,
+        message: error.message || fallbackMessage,
+        copyText:
+          `provider=${method}\ncode=${error.code}\nmessage=${error.message}` +
+          customData,
+      }
     }
 
+    if (error instanceof Error) {
+      const code =
+        typeof (error as Error & { code?: unknown }).code === "string"
+          ? ((error as Error & { code?: string }).code ?? undefined)
+          : undefined
+
+      return {
+        code,
+        message: error.message || fallbackMessage,
+        copyText: `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${error.message || fallbackMessage}`,
+      }
+    }
+
+    if (typeof error === "object" && error !== null) {
+      const candidate = error as {
+        code?: unknown
+        message?: unknown
+        name?: unknown
+      }
+      const code =
+        typeof candidate.code === "string" ? candidate.code : undefined
+      const message =
+        typeof candidate.message === "string"
+          ? candidate.message
+          : typeof candidate.name === "string"
+            ? candidate.name
+            : fallbackMessage
+
+      return {
+        code,
+        message,
+        copyText: `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${message}`,
+      }
+    }
+
+    const message = typeof error === "string" ? error : fallbackMessage
+    return {
+      message,
+      copyText: `provider=${method}\nmessage=${message}`,
+    }
+  }
+
+  const showAuthErrorToast = (title: string, details: AuthErrorDetails) => {
+    const copyLabel = details.code ? "Copy code" : "Copy details"
+    const description = details.code
+      ? `${details.code} — ${details.message}`
+      : details.message
+
+    toast.error(title, {
+      description,
+      duration: 12000,
+      action: {
+        label: copyLabel,
+        onClick: () => {
+          void copyAuthDebugText(
+            details.code ?? details.copyText,
+            details.code ?? "Error details"
+          )
+        },
+      },
+    })
+  }
+
+  const handleSocialSignInError = (error: unknown, method: string) => {
     // Handle account-exists-with-different-credential:
     // User tried to sign in with Provider B but already has an account
     // under Provider A with the same email. Save the pending credential
@@ -301,17 +315,24 @@ const Login = () => {
         setPendingCred(credential)
         const conflictEmail =
           (error.customData?.email as string | undefined) ?? ""
-        showDetailedSocialErrorToast(
-          conflictEmail
-            ? `An account with ${conflictEmail} already exists. Please sign in with your original method to link your accounts.`
-            : "An account with this email already exists. Please sign in with your original method to link your accounts."
-        )
+        const title = conflictEmail
+          ? `An account with ${conflictEmail} already exists.`
+          : "An account with this email already exists."
+
+        showAuthErrorToast(title, {
+          code: error.code,
+          message:
+            "Please sign in with your original method to link your accounts.",
+          copyText: `provider=${method}\ncode=${error.code}\nmessage=${error.message}`,
+        })
         return
       }
     }
+
     console.error(`Error signing in with ${method}:`, error)
-    track("login_failed", { method, error_code: errorDetails.code })
-    showDetailedSocialErrorToast(`Error signing in with ${method}.`)
+    const details = getAuthErrorDetails(error, method)
+    track("login_failed", { method, error_code: details.code ?? "unknown" })
+    showAuthErrorToast(`Error signing in with ${method}.`, details)
   }
 
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
