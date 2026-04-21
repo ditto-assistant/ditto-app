@@ -5,6 +5,7 @@ import { FirebaseError } from "firebase/app"
 import {
   type AuthProvider,
   createUserWithEmailAndPassword,
+  getRedirectResult,
   GithubAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
@@ -15,6 +16,7 @@ import {
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   type User,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
@@ -39,6 +41,8 @@ const VERIFICATION_MESSAGES = {
   VERIFICATION_RESENT:
     "A new verification email has been sent. Please check your inbox and verify your email before signing in.",
 } as const
+
+const PENDING_REDIRECT_METHOD_KEY = "pending-social-redirect-method"
 
 type AuthErrorDetails = {
   code?: string
@@ -107,6 +111,8 @@ const Login = () => {
     null
   )
   const [searchParams] = useSearchParams<{ redirect?: string }>()
+  const [hasProcessedRedirectSignIn, setHasProcessedRedirectSignIn] =
+    createSignal(false)
   // SolidJS router: searchParams is a reactive object, access properties directly
   const redirectTo = (): string => searchParams.redirect ?? "/"
 
@@ -116,6 +122,41 @@ const Login = () => {
     if (currentUser && currentUser.emailVerified) {
       navigate(redirectTo())
     }
+  })
+
+  createEffect(() => {
+    if (hasProcessedRedirectSignIn()) {
+      return
+    }
+
+    setHasProcessedRedirectSignIn(true)
+
+    if (typeof window === "undefined") {
+      return
+    }
+
+    const pendingMethod = window.sessionStorage.getItem(
+      PENDING_REDIRECT_METHOD_KEY
+    )
+
+    if (!pendingMethod) {
+      return
+    }
+
+    void (async () => {
+      try {
+        const result = await getRedirectResult(auth)
+        if (!result || !result.user) {
+          return
+        }
+
+        window.sessionStorage.removeItem(PENDING_REDIRECT_METHOD_KEY)
+        await handlePostSocialSignIn(result.user, pendingMethod)
+      } catch (error) {
+        window.sessionStorage.removeItem(PENDING_REDIRECT_METHOD_KEY)
+        handleSocialSignInError(error, pendingMethod)
+      }
+    })()
   })
 
   const handleSignIn = async (e?: Event) => {
@@ -363,6 +404,24 @@ const Login = () => {
 
   const handleGithubSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
+      const { isIOS } = getPlatformInfo()
+
+      if (isIOS) {
+        if (typeof window === "undefined") {
+          throw new Error("GitHub sign-in is unavailable in this environment")
+        }
+
+        try {
+          window.sessionStorage.setItem(PENDING_REDIRECT_METHOD_KEY, "github")
+          const provider = new GithubAuthProvider()
+          await signInWithRedirect(auth, provider)
+        } catch (error) {
+          window.sessionStorage.removeItem(PENDING_REDIRECT_METHOD_KEY)
+          handleSocialSignInError(error, "github")
+        }
+        return
+      }
+
       try {
         const result = await FirebaseAuthentication.signInWithGithub()
         const accessToken = result.credential?.accessToken
