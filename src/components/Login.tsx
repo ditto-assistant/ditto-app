@@ -322,7 +322,6 @@ const Login = () => {
   }
 
   const showAuthErrorToast = (title: string, details: AuthErrorDetails) => {
-    const copyLabel = details.code ? "Copy code" : "Copy details"
     const description = details.code
       ? `${details.code} — ${details.message}`
       : details.message
@@ -331,12 +330,9 @@ const Login = () => {
       description,
       duration: 12000,
       action: {
-        label: copyLabel,
+        label: "Copy details",
         onClick: () => {
-          void copyAuthDebugText(
-            details.code ?? details.copyText,
-            details.code ?? "Error details"
-          )
+          void copyAuthDebugText(details.copyText, "Error details")
         },
       },
     })
