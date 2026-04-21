@@ -16,7 +16,6 @@ import {
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
-  signInWithRedirect,
   type User,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
@@ -280,15 +279,29 @@ const Login = () => {
     }
 
     if (error instanceof Error) {
+      const extendedError = error as Error & {
+        code?: unknown
+        details?: unknown
+        nativeResult?: unknown
+      }
       const code =
-        typeof (error as Error & { code?: unknown }).code === "string"
-          ? ((error as Error & { code?: string }).code ?? undefined)
+        typeof extendedError.code === "string"
+          ? (extendedError.code ?? undefined)
           : undefined
+      const details =
+        typeof extendedError.details === "string" ? extendedError.details : null
+      const nativeResult =
+        extendedError.nativeResult !== undefined
+          ? `\nnativeResult=${JSON.stringify(extendedError.nativeResult)}`
+          : ""
 
       return {
         code,
         message: error.message || fallbackMessage,
-        copyText: `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${error.message || fallbackMessage}`,
+        copyText:
+          `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${error.message || fallbackMessage}` +
+          (details ? `\ndetails=${details}` : "") +
+          nativeResult,
       }
     }
 
@@ -297,6 +310,8 @@ const Login = () => {
         code?: unknown
         message?: unknown
         name?: unknown
+        details?: unknown
+        nativeResult?: unknown
       }
       const code =
         typeof candidate.code === "string" ? candidate.code : undefined
@@ -306,11 +321,20 @@ const Login = () => {
           : typeof candidate.name === "string"
             ? candidate.name
             : fallbackMessage
+      const details =
+        typeof candidate.details === "string" ? candidate.details : null
+      const nativeResult =
+        candidate.nativeResult !== undefined
+          ? `\nnativeResult=${JSON.stringify(candidate.nativeResult)}`
+          : ""
 
       return {
         code,
         message,
-        copyText: `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${message}`,
+        copyText:
+          `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${message}` +
+          (details ? `\ndetails=${details}` : "") +
+          nativeResult,
       }
     }
 
@@ -398,29 +422,15 @@ const Login = () => {
     }
   }
 
-  const startGithubRedirectSignIn = async () => {
-    if (typeof window === "undefined") {
-      throw new Error("GitHub sign-in is unavailable in this environment")
-    }
-
-    window.sessionStorage.setItem(PENDING_REDIRECT_METHOD_KEY, "github")
-    const provider = new GithubAuthProvider()
-
-    try {
-      await signInWithRedirect(auth, provider)
-    } catch (error) {
-      window.sessionStorage.removeItem(PENDING_REDIRECT_METHOD_KEY)
-      throw error
-    }
-  }
-
   const handleGithubSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
       const { isIOS } = getPlatformInfo()
 
       try {
-        const result = await FirebaseAuthentication.signInWithGithub()
-        const accessToken = result.credential?.accessToken
+        const result = await FirebaseAuthentication.signInWithGithub({
+          scopes: ["read:user", "user:email"],
+        })
+        const accessToken = result.credential?.accessToken?.trim()
 
         if (accessToken) {
           const credential = GithubAuthProvider.credential(accessToken)
@@ -430,28 +440,35 @@ const Login = () => {
         }
 
         if (isIOS) {
-          await startGithubRedirectSignIn()
-          return
+          throw {
+            message:
+              "GitHub sign-in failed: native iOS result did not include an OAuth access token.",
+            details:
+              "The native GitHub flow completed, but the returned credential could not be bridged into the Firebase JS SDK.",
+            nativeResult: {
+              credential: result.credential ?? null,
+              user: result.user
+                ? {
+                    uid: result.user.uid,
+                    email: result.user.email,
+                    providerId: result.user.providerId,
+                    providerData: result.user.providerData,
+                  }
+                : null,
+              additionalUserInfo: result.additionalUserInfo ?? null,
+            },
+          }
         }
 
         throw new Error("GitHub sign-in failed: no access token received")
       } catch (error) {
-        if (isIOS) {
-          try {
-            await startGithubRedirectSignIn()
-            return
-          } catch (redirectError) {
-            handleSocialSignInError(redirectError, "github")
-            return
-          }
-        }
-
         handleSocialSignInError(error, "github")
       }
     } else {
       await handleSocialSignIn(new GithubAuthProvider(), "github")
     }
   }
+
   const handleAppleSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
       try {
