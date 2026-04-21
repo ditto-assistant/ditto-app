@@ -43,9 +43,9 @@
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.2.0",
-    "@capacitor/android": "^8.1.0",
+    "@capacitor/android": "^8.3.1",
     "@capacitor/core": "^8.3.1",
-    "@capacitor/ios": "^8.1.0",
+    "@capacitor/ios": "^8.3.1",
     "@kobalte/core": "^0.13.11",
     "@lobehub/icons-static-svg": "1.79.0",
     "@solidjs/router": "^0.15.4",
