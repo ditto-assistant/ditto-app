@@ -402,43 +402,60 @@ const Login = () => {
     }
   }
 
+  const startGithubRedirectSignIn = async () => {
+    if (typeof window === "undefined") {
+      throw new Error("GitHub sign-in is unavailable in this environment")
+    }
+
+    window.sessionStorage.setItem(PENDING_REDIRECT_METHOD_KEY, "github")
+    const provider = new GithubAuthProvider()
+
+    try {
+      await signInWithRedirect(auth, provider)
+    } catch (error) {
+      window.sessionStorage.removeItem(PENDING_REDIRECT_METHOD_KEY)
+      throw error
+    }
+  }
+
   const handleGithubSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
       const { isIOS } = getPlatformInfo()
 
-      if (isIOS) {
-        if (typeof window === "undefined") {
-          throw new Error("GitHub sign-in is unavailable in this environment")
-        }
-
-        try {
-          window.sessionStorage.setItem(PENDING_REDIRECT_METHOD_KEY, "github")
-          const provider = new GithubAuthProvider()
-          await signInWithRedirect(auth, provider)
-        } catch (error) {
-          window.sessionStorage.removeItem(PENDING_REDIRECT_METHOD_KEY)
-          handleSocialSignInError(error, "github")
-        }
-        return
-      }
-
       try {
         const result = await FirebaseAuthentication.signInWithGithub()
         const accessToken = result.credential?.accessToken
-        if (!accessToken) {
-          throw new Error("GitHub sign-in failed: no access token received")
+
+        if (accessToken) {
+          const credential = GithubAuthProvider.credential(accessToken)
+          const { user } = await signInWithCredential(auth, credential)
+          await handlePostSocialSignIn(user, "github")
+          return
         }
-        const credential = GithubAuthProvider.credential(accessToken)
-        const { user } = await signInWithCredential(auth, credential)
-        await handlePostSocialSignIn(user, "github")
+
+        if (isIOS) {
+          await startGithubRedirectSignIn()
+          return
+        }
+
+        throw new Error("GitHub sign-in failed: no access token received")
       } catch (error) {
+        if (isIOS) {
+          try {
+            await startGithubRedirectSignIn()
+            return
+          } catch (redirectError) {
+            handleSocialSignInError(redirectError, "github")
+            return
+          }
+        }
+
         handleSocialSignInError(error, "github")
       }
     } else {
       await handleSocialSignIn(new GithubAuthProvider(), "github")
     }
   }
-
   const handleAppleSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
       try {
