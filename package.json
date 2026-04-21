@@ -51,7 +51,7 @@
     "@solidjs/router": "^0.15.4",
     "@tanstack/query-async-storage-persister": "5.96.2",
     "@tanstack/solid-hotkeys": "^0.8.1",
-    "@tanstack/solid-query": "5.91.4",
+    "@tanstack/solid-query": "5.99.2",
     "@tanstack/solid-query-devtools": "5.91.3",
     "@tanstack/solid-query-persist-client": "5.99.1",
     "class-variance-authority": "^0.7.1",
