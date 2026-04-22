@@ -1,3 +1,5 @@
+import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
+import { Capacitor } from "@capacitor/core"
 import { User } from "firebase/auth"
 import {
   Accessor,
@@ -64,6 +66,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
   onCleanup(() => unsubscribe())
 
   const signOut = async () => {
+    if (Capacitor.isNativePlatform()) {
+      await FirebaseAuthentication.signOut().catch((err) => {
+        console.error("Error signing out native Firebase session:", err)
+      })
+    }
+
     await auth.signOut()
     clearQueryCaches()
     setUser(null)
