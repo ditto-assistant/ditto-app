@@ -4,9 +4,7 @@ import { useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
   type AuthProvider,
-  browserPopupRedirectResolver,
   createUserWithEmailAndPassword,
-  getRedirectResult,
   GithubAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
@@ -17,7 +15,6 @@ import {
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
-  signInWithRedirect,
   type User,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
@@ -42,8 +39,6 @@ const VERIFICATION_MESSAGES = {
   VERIFICATION_RESENT:
     "A new verification email has been sent. Please check your inbox and verify your email before signing in.",
 } as const
-
-const PENDING_REDIRECT_METHOD_KEY = "pending-social-redirect-method"
 
 type AuthErrorDetails = {
   code?: string
@@ -112,8 +107,6 @@ const Login = () => {
     null
   )
   const [searchParams] = useSearchParams<{ redirect?: string }>()
-  const [hasProcessedRedirectSignIn, setHasProcessedRedirectSignIn] =
-    createSignal(false)
   // SolidJS router: searchParams is a reactive object, access properties directly
   const redirectTo = (): string => searchParams.redirect ?? "/"
 
@@ -123,44 +116,6 @@ const Login = () => {
     if (currentUser && currentUser.emailVerified) {
       navigate(redirectTo())
     }
-  })
-
-  createEffect(() => {
-    if (hasProcessedRedirectSignIn()) {
-      return
-    }
-
-    setHasProcessedRedirectSignIn(true)
-
-    if (typeof window === "undefined") {
-      return
-    }
-
-    const pendingMethod = window.sessionStorage.getItem(
-      PENDING_REDIRECT_METHOD_KEY
-    )
-
-    if (!pendingMethod) {
-      return
-    }
-
-    void (async () => {
-      try {
-        const result = await getRedirectResult(
-          auth,
-          browserPopupRedirectResolver
-        )
-        if (!result || !result.user) {
-          return
-        }
-
-        window.sessionStorage.removeItem(PENDING_REDIRECT_METHOD_KEY)
-        await handlePostSocialSignIn(result.user, pendingMethod)
-      } catch (error) {
-        window.sessionStorage.removeItem(PENDING_REDIRECT_METHOD_KEY)
-        handleSocialSignInError(error, pendingMethod)
-      }
-    })()
   })
 
   const handleSignIn = async (e?: Event) => {
@@ -429,45 +384,35 @@ const Login = () => {
 
   const handleGithubSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
-      const isIOS = Capacitor.getPlatform() === "ios"
-
-      const startGithubRedirectSignIn = async () => {
-        sessionStorage.setItem("pendingSocialProvider", "github")
-        await signInWithRedirect(
-          auth,
-          new GithubAuthProvider(),
-          browserPopupRedirectResolver
-        )
-      }
-
       try {
-        const result = await FirebaseAuthentication.signInWithGithub()
+        // GitHub is backed by Firebase's generic OAuth provider on native.
+        // Unlike Google/Apple, the GitHub access token is populated after the
+        // native Firebase sign-in completes, so override the global
+        // skipNativeAuth=true setting for this provider and then bridge the
+        // returned OAuth token into the JS Firebase session.
+        const result = await FirebaseAuthentication.signInWithGithub({
+          skipNativeAuth: false,
+          scopes: ["user:email"],
+        })
         const accessToken = result.credential?.accessToken?.trim()
 
-        if (accessToken) {
-          const credential = GithubAuthProvider.credential(accessToken)
-          const { user } = await signInWithCredential(auth, credential)
-          await handlePostSocialSignIn(user, "github")
-          return
-        }
-
-        if (isIOS) {
-          await startGithubRedirectSignIn()
-          return
-        }
-
-        throw new Error("GitHub sign-in failed: no access token received")
-      } catch (error) {
-        if (isIOS) {
-          try {
-            await startGithubRedirectSignIn()
-            return
-          } catch (redirectError) {
-            handleSocialSignInError(redirectError, "github")
-            return
+        if (!accessToken) {
+          const missingTokenError = new Error(
+            "GitHub sign-in failed: native result did not include an OAuth access token."
+          ) as Error & {
+            details: string
+            nativeResult: unknown
           }
+          missingTokenError.details =
+            "The native GitHub flow completed, but the returned credential could not be bridged into the Firebase JS SDK."
+          missingTokenError.nativeResult = result
+          throw missingTokenError
         }
 
+        const credential = GithubAuthProvider.credential(accessToken)
+        const { user } = await signInWithCredential(auth, credential)
+        await handlePostSocialSignIn(user, "github")
+      } catch (error) {
         handleSocialSignInError(error, "github")
       }
     } else {
