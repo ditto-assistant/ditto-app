@@ -2,12 +2,7 @@
 
 import { Capacitor } from "@capacitor/core"
 import { initializeApp } from "firebase/app"
-import {
-  browserLocalPersistence,
-  browserPopupRedirectResolver,
-  getAuth,
-  initializeAuth,
-} from "firebase/auth"
+import { browserLocalPersistence, getAuth, initializeAuth } from "firebase/auth"
 import { firebaseConfig } from "@/firebaseConfig"
 
 // Initialize Firebase
@@ -21,6 +16,5 @@ const app = initializeApp(firebaseConfig)
 export const auth = Capacitor.isNativePlatform()
   ? initializeAuth(app, {
       persistence: browserLocalPersistence,
-      popupRedirectResolver: browserPopupRedirectResolver,
     })
   : getAuth(app)

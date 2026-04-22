@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
   type AuthProvider,
+  browserPopupRedirectResolver,
   createUserWithEmailAndPassword,
   getRedirectResult,
   GithubAuthProvider,
@@ -145,7 +146,10 @@ const Login = () => {
 
     void (async () => {
       try {
-        const result = await getRedirectResult(auth)
+        const result = await getRedirectResult(
+          auth,
+          browserPopupRedirectResolver
+        )
         if (!result || !result.user) {
           return
         }
@@ -429,7 +433,11 @@ const Login = () => {
 
       const startGithubRedirectSignIn = async () => {
         sessionStorage.setItem("pendingSocialProvider", "github")
-        await signInWithRedirect(auth, new GithubAuthProvider())
+        await signInWithRedirect(
+          auth,
+          new GithubAuthProvider(),
+          browserPopupRedirectResolver
+        )
       }
 
       try {
