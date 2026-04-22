@@ -2,7 +2,12 @@
 
 import { Capacitor } from "@capacitor/core"
 import { initializeApp } from "firebase/app"
-import { browserLocalPersistence, getAuth, initializeAuth } from "firebase/auth"
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  getAuth,
+  initializeAuth,
+} from "firebase/auth"
 import { firebaseConfig } from "@/firebaseConfig"
 
 // Initialize Firebase
@@ -14,5 +19,8 @@ const app = initializeApp(firebaseConfig)
 // fires right away rather than hanging while IndexedDB opens.
 // On web, getAuth() uses the default browser persistence.
 export const auth = Capacitor.isNativePlatform()
-  ? initializeAuth(app, { persistence: browserLocalPersistence })
+  ? initializeAuth(app, {
+      persistence: browserLocalPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    })
   : getAuth(app)
