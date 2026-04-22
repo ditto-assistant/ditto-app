@@ -16,6 +16,7 @@ import {
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   type User,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
@@ -424,12 +425,15 @@ const Login = () => {
 
   const handleGithubSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
-      const { isIOS } = getPlatformInfo()
+      const isIOS = Capacitor.getPlatform() === "ios"
+
+      const startGithubRedirectSignIn = async () => {
+        sessionStorage.setItem("pendingSocialProvider", "github")
+        await signInWithRedirect(auth, new GithubAuthProvider())
+      }
 
       try {
-        const result = await FirebaseAuthentication.signInWithGithub({
-          scopes: ["read:user", "user:email"],
-        })
+        const result = await FirebaseAuthentication.signInWithGithub()
         const accessToken = result.credential?.accessToken?.trim()
 
         if (accessToken) {
@@ -440,28 +444,22 @@ const Login = () => {
         }
 
         if (isIOS) {
-          throw {
-            message:
-              "GitHub sign-in failed: native iOS result did not include an OAuth access token.",
-            details:
-              "The native GitHub flow completed, but the returned credential could not be bridged into the Firebase JS SDK.",
-            nativeResult: {
-              credential: result.credential ?? null,
-              user: result.user
-                ? {
-                    uid: result.user.uid,
-                    email: result.user.email,
-                    providerId: result.user.providerId,
-                    providerData: result.user.providerData,
-                  }
-                : null,
-              additionalUserInfo: result.additionalUserInfo ?? null,
-            },
-          }
+          await startGithubRedirectSignIn()
+          return
         }
 
         throw new Error("GitHub sign-in failed: no access token received")
       } catch (error) {
+        if (isIOS) {
+          try {
+            await startGithubRedirectSignIn()
+            return
+          } catch (redirectError) {
+            handleSocialSignInError(redirectError, "github")
+            return
+          }
+        }
+
         handleSocialSignInError(error, "github")
       }
     } else {
