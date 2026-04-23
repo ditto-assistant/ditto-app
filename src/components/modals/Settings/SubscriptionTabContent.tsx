@@ -307,6 +307,7 @@ const LinkedAccountsCard: Component = () => {
                       size="sm"
                       disabled={linkingProvider() !== null}
                       onClick={() => handleLink(provider.id, provider.provider)}
+                      aria-label={`Link ${provider.name} account`}
                     >
                       <Link class="h-3 w-3 mr-1" />
                       {linkingProvider() === provider.id
