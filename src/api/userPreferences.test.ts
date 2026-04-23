@@ -33,7 +33,6 @@ function makeUserResponse() {
       creditBalanceUsd: 5,
       hasPaymentMethod: true,
       bonusGranted: false,
-      signupBonusGranted: true,
       autoTopupEnabled: false,
       autoTopupAmountCents: 500,
       autoTopupThresholdCents: 200,

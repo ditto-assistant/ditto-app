@@ -38,7 +38,6 @@ function validUserData(overrides: Record<string, unknown> = {}) {
       creditBalanceUsd: 9.5,
       hasPaymentMethod: true,
       bonusGranted: false,
-      signupBonusGranted: true,
       autoTopupEnabled: false,
       autoTopupAmountCents: 500,
       autoTopupThresholdCents: 200,

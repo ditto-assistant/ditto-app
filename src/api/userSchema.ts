@@ -31,7 +31,6 @@ const BillingSchema = z.object({
   creditBalanceUsd: z.number(),
   hasPaymentMethod: z.boolean(),
   bonusGranted: z.boolean(),
-  signupBonusGranted: z.boolean().optional().default(false),
   autoTopupEnabled: z.boolean(),
   autoTopupAmountCents: z.number(),
   autoTopupThresholdCents: z.number(),
