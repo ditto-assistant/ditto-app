@@ -2,9 +2,11 @@
 
 # Parse command line arguments
 VERBOSE=false
+USE_AUTO_MERGE=false
 while [[ "$#" -gt 0 ]]; do
     case $1 in
         --verbose) VERBOSE=true ;;
+        --auto-merge) USE_AUTO_MERGE=true ;;
         *) echo "Unknown parameter: $1"; exit 1 ;;
     esac
     shift
@@ -42,7 +44,7 @@ log INFO "Starting dependabot PR processing script..."
 
 # Get all open PRs with the dependencies label and created by dependabot
 log INFO "Fetching open dependabot PRs..."
-prs=$(gh pr list --label dependencies --author app/dependabot --json number,title,statusCheckRollup --jq '.[]')
+prs=$(gh pr list --label dependencies --author app/dependabot --json number,title,statusCheckRollup,headRefOid --jq '.[]')
 
 if [ -z "$prs" ]; then
     log INFO "No dependabot PRs found to process"
@@ -54,6 +56,7 @@ log INFO "Found PRs to process..."
 while IFS= read -r pr_json; do
     pr_number=$(echo "$pr_json" | jq -r '.number')
     pr_title=$(echo "$pr_json" | jq -r '.title')
+    head_ref_oid=$(echo "$pr_json" | jq -r '.headRefOid')
     checks_passed=true
     
     log INFO "----------------------------------------"
@@ -105,11 +108,31 @@ while IFS= read -r pr_json; do
         fi
 
         log INFO "Squash merging PR #$pr_number..."
-        if gh pr merge "$pr_number" --squash --auto; then
-            log INFO "Successfully enabled auto-merge for PR #$pr_number"
-        else
-            log INFO "❌ Failed to merge PR #$pr_number"
+        merge_output_file=$(mktemp)
+        merge_succeeded=false
+
+        if [ "$USE_AUTO_MERGE" = true ]; then
+            if gh pr merge "$pr_number" --squash --auto --match-head-commit "$head_ref_oid" >"$merge_output_file" 2>&1; then
+                log INFO "Successfully enabled auto-merge for PR #$pr_number"
+                merge_succeeded=true
+            elif grep -q "enablePullRequestAutoMerge" "$merge_output_file"; then
+                log INFO "Auto-merge is unavailable for this repo, falling back to direct merge..."
+            else
+                log INFO "❌ Failed to enable auto-merge for PR #$pr_number"
+                cat "$merge_output_file"
+            fi
         fi
+
+        if [ "$merge_succeeded" = false ]; then
+            if gh pr merge "$pr_number" --squash --delete-branch --match-head-commit "$head_ref_oid" >"$merge_output_file" 2>&1; then
+                log INFO "Successfully merged PR #$pr_number"
+            else
+                log INFO "❌ Failed to merge PR #$pr_number"
+                cat "$merge_output_file"
+            fi
+        fi
+
+        rm -f "$merge_output_file"
     else
         log INFO "⚠️ Skipping PR #$pr_number due to failed checks"
     fi
