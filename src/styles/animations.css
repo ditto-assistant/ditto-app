@@ -209,3 +209,20 @@
     transform: rotateY(360deg);
   }
 }
+
+/* Credit burn: small floating text that rises and fades when a prompt
+   response reports credit usage. */
+@keyframes dittoCreditBurn {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px);
+  }
+}

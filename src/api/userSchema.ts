@@ -28,10 +28,10 @@ const BillingSchema = z.object({
     "prepaid_auto",
     "legacy_subscription",
   ]),
-  freeMessagesRemaining: z.number(),
   creditBalanceUsd: z.number(),
   hasPaymentMethod: z.boolean(),
   bonusGranted: z.boolean(),
+  signupBonusGranted: z.boolean().optional().default(false),
   autoTopupEnabled: z.boolean(),
   autoTopupAmountCents: z.number(),
   autoTopupThresholdCents: z.number(),
@@ -39,6 +39,10 @@ const BillingSchema = z.object({
   autoTopupMonthlySpentCents: z.number(),
   autoTopupBudgetPeriodStart: z.coerce.date().optional(),
   modelAccessTier: z.number(),
+  dailyMessagesUsed: z.number().optional().default(0),
+  dailyMessageLimit: z.number().optional().default(0),
+  dailyWindowResetAt: z.coerce.date().optional(),
+  paymentFailedAt: z.coerce.date().optional(),
 })
 
 const UserPreferencesSchema = z.object({
@@ -51,6 +55,7 @@ const UserPreferencesSchema = z.object({
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()
     .default(""),
+  onboardingDismissed: z.boolean().optional().default(false),
 })
 
 export const UserSchema = z.object({

@@ -31,16 +31,18 @@ function makeUserResponse() {
     planTier: 1,
     billing: {
       mode: "prepaid_manual" as const,
-      freeMessagesRemaining: 18,
       creditBalanceUsd: 5,
       hasPaymentMethod: true,
       bonusGranted: false,
+      signupBonusGranted: true,
       autoTopupEnabled: false,
       autoTopupAmountCents: 500,
       autoTopupThresholdCents: 200,
       autoTopupMonthlyBudgetCents: 2000,
       autoTopupMonthlySpentCents: 0,
       modelAccessTier: 1,
+      dailyMessagesUsed: 0,
+      dailyMessageLimit: 0,
     },
     preferences: {
       preferredModels: {

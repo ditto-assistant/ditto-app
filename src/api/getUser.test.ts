@@ -35,10 +35,10 @@ function validUserData(overrides: Record<string, unknown> = {}) {
     stripeCustomerID: "cus_abc123",
     billing: {
       mode: "prepaid_manual",
-      freeMessagesRemaining: 12,
       creditBalanceUsd: 9.5,
       hasPaymentMethod: true,
       bonusGranted: false,
+      signupBonusGranted: true,
       autoTopupEnabled: false,
       autoTopupAmountCents: 500,
       autoTopupThresholdCents: 200,
@@ -46,6 +46,8 @@ function validUserData(overrides: Record<string, unknown> = {}) {
       autoTopupMonthlySpentCents: 0,
       autoTopupBudgetPeriodStart: "2026-03-01T00:00:00Z",
       modelAccessTier: 1,
+      dailyMessagesUsed: 0,
+      dailyMessageLimit: 0,
     },
     preferences: {
       preferredModels: {
@@ -98,7 +100,7 @@ describe("UserSchema", () => {
       expect(result.planTier).toBe(2)
       expect(result.stripeCustomerID).toBe("cus_abc123")
       expect(result.billing.mode).toBe("prepaid_manual")
-      expect(result.billing.freeMessagesRemaining).toBe(12)
+      expect(result.billing.creditBalanceUsd).toBe(9.5)
     })
 
     it("should coerce currentPeriodEnd string to Date", () => {

@@ -17,7 +17,7 @@ export function CheckoutForm(props: CheckoutFormProps): JSX.Element {
   const auth = useAuth()
   const token = useToken()
 
-  // Block all payment forms on native platforms — Stripe checkout is web-only.
+  // Block all payment forms on native platforms; Stripe checkout is web-only.
   return (
     <Show when={!isNativePlatform()}>
       <Switch>

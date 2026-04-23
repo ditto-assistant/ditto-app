@@ -1,15 +1,20 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, onMount } from "solid-js"
+import { createEffect, createMemo, createSignal, onMount, Show } from "solid-js"
+import { toast } from "sonner-solid"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
+import OnboardingOverlay from "@/components/onboarding/OnboardingOverlay"
+import PaymentFailureBanner from "@/components/PaymentFailureBanner"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import { useOnboarding } from "@/hooks/useOnboarding"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
+import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
 import { prefetchModals } from "@/lib/prefetchModals"
@@ -20,7 +25,27 @@ export default function HomeScreen() {
   const { showTOS, setShowTOS } = useTOSCheck()
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
+  const userQuery = useUser()
   const queryClient = useQueryClient()
+
+  // Onboarding overlay state (scoped per-user; synced with backend flag)
+  const userId = () => user()?.uid
+  const serverOnboardingDismissed = () =>
+    userQuery.isLoading
+      ? undefined
+      : userQuery.data?.preferences.onboardingDismissed
+  const onboarding = useOnboarding(userId, serverOnboardingDismissed)
+
+  // Onboarding shows only after TOS is resolved and for logged-in users with
+  // a loaded user profile. Always false during loading states.
+  const showOnboarding = createMemo(
+    () =>
+      !!user() &&
+      !showTOS() &&
+      !userQuery.isLoading &&
+      userQuery.data !== undefined &&
+      !onboarding.isDismissed()
+  )
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
@@ -52,12 +77,11 @@ export default function HomeScreen() {
     ) {
       queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
     }
-    // Handle token success redirect
+    // Handle token success redirect: show a quick toast and refresh user data
+    // (invalidation already happened above). No separate modal any more.
     if (tokenSuccess === "true") {
-      const openTokenModal = modal.createOpenHandler(ModalIdEnum.tokenCheckout)
-      track("subscription", { action: "view", context: "checkout" })
-      openTokenModal()
-      window.sessionStorage.setItem("token_success", "true")
+      track("subscription", { action: "purchase_success", context: "checkout" })
+      toast.success("Credits added. Ready to chat.", { duration: 4000 })
       return
     }
     // Handle modal opening from URL params
@@ -135,6 +159,11 @@ export default function HomeScreen() {
 
   return (
     <>
+      <PaymentFailureBanner
+        paymentFailedAt={userQuery.data?.billing.paymentFailedAt ?? null}
+        stripeCustomerID={userQuery.data?.stripeCustomerID}
+      />
+
       <LayoutSelector
         topBar={<TopBar />}
         chatFeed={
@@ -166,6 +195,14 @@ export default function HomeScreen() {
         onOpenChange={setShowTOS}
         isNewAccount={true} // Always show Accept/Decline for users who haven't accepted TOS
       />
+
+      <Show when={showOnboarding()}>
+        <OnboardingOverlay
+          onDismiss={onboarding.dismiss}
+          planTier={userQuery.data?.planTier ?? 0}
+          hasPaymentMethod={userQuery.data?.billing.hasPaymentMethod ?? false}
+        />
+      </Show>
     </>
   )
 }

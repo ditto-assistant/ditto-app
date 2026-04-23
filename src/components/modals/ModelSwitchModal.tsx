@@ -25,7 +25,8 @@ import {
   groupIntoFamilies,
   ModelFamily,
 } from "@/lib/model-families"
-import { getPlatformInfo } from "@/lib/platform"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { openStripeCheckout } from "@/lib/stripeActions"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import {
@@ -57,7 +58,7 @@ interface ModelSwitchModalProps {
 }
 
 /**
- * Quick model switch modal — family-based picker.
+ * Quick model switch modal: family-based picker.
  *
  * - Clicking a family row selects the best flavor for your tier
  *   (stays open if family has multiple flavors so you can refine).
@@ -81,9 +82,15 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   // Brief highlight on newly selected model for feedback animation
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
 
-  const userTier = () => userQuery.data?.planTier ?? 0
+  // Use modelAccessTier (derived from credit balance + plan) for gating in the
+  // picker; fall back to planTier for legacy subscribers.
+  const userTier = () =>
+    userQuery.data?.billing.modelAccessTier ?? userQuery.data?.planTier ?? 0
   const currentModelName = () => modelPrefs.preferences?.mainModel
   const isAccessible = (tier: number) => tier <= userTier()
+  const hasPaymentMethod = () =>
+    userQuery.data?.billing.hasPaymentMethod ?? false
+  const creditBalanceUsd = () => userQuery.data?.billing.creditBalanceUsd ?? 0
 
   const families = createMemo(() => {
     const models = promptModels()
@@ -109,7 +116,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const hasLockedModels = () =>
     families().some((f) => f.flavors.some((m) => !isAccessible(m.minimumTier)))
 
-  // Select model without closing — used when family has multiple flavors
+  // Select model without closing; used when family has multiple flavors.
   const selectModel = (modelName: string) => {
     if (modelName === currentModelName()) return
     track("settings", { action: "update", context: "model" })
@@ -128,6 +135,12 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const handleLocked = () => {
     triggerHaptic(VibrationPatterns.Warning)
     props.onClose()
+    // Users without billing go straight to Stripe checkout; users with billing
+    // fall back to the Settings tab so they can see which tier they need.
+    if (!hasPaymentMethod() && !isNativePlatform()) {
+      void openStripeCheckout()
+      return
+    }
     openSettingsGeneral()
   }
 
@@ -213,6 +226,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       family={family}
                       currentModelName={currentModelName()}
                       userTier={userTier()}
+                      hasPaymentMethod={hasPaymentMethod()}
+                      creditBalanceUsd={creditBalanceUsd()}
                       isPending={modelPrefs.isPending}
                       pendingModel={modelPrefs.pendingModel}
                       justSelected={justSelected()}
@@ -269,8 +284,27 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 </For>
               </div>
               <Show when={hasLockedModels()}>
-                <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                  Upgrade to unlock stronger models and variants.
+                <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    <Show
+                      when={!hasPaymentMethod()}
+                      fallback={<>Upgrade to unlock stronger models.</>}
+                    >
+                      Set up billing to unlock every model.
+                    </Show>
+                  </span>
+                  <Show when={!hasPaymentMethod() && !isNativePlatform()}>
+                    <button
+                      type="button"
+                      class="underline underline-offset-2 font-medium text-primary hover:no-underline"
+                      onClick={() => {
+                        props.onClose()
+                        void openStripeCheckout()
+                      }}
+                    >
+                      Set up billing
+                    </button>
+                  </Show>
                 </div>
               </Show>
             </Show>
@@ -296,6 +330,10 @@ function isExpensiveModel(model: LLMModel): boolean {
   return model.costPerMillionOutputTokens >= EXPENSIVE_OUTPUT_COST_THRESHOLD
 }
 
+function isAccessible(minimumTier: number, userTier: number): boolean {
+  return minimumTier <= userTier
+}
+
 // ---------------------------------------------------------------------------
 // FamilyRow
 // ---------------------------------------------------------------------------
@@ -304,6 +342,8 @@ interface FamilyRowProps {
   family: ModelFamily
   currentModelName: string | undefined
   userTier: number
+  hasPaymentMethod: boolean
+  creditBalanceUsd: number
   isPending: boolean
   pendingModel: string | undefined
   justSelected: string | null
@@ -393,7 +433,7 @@ function FamilyRow(props: FamilyRowProps) {
         isActiveFamily() ? "bg-accent" : "hover:bg-accent/30"
       )}
     >
-      {/* Family header — click to select default flavor */}
+      {/* Family header: click to select default flavor. */}
       <button
         type="button"
         onClick={handleClick}
@@ -448,6 +488,19 @@ function FamilyRow(props: FamilyRowProps) {
                 value={displayModel().intelligenceLevel}
                 label="Intelligence"
               />
+              <Show
+                when={
+                  costEstimate() !== null &&
+                  costEstimate()! > 0 &&
+                  props.creditBalanceUsd > 0 &&
+                  isAccessible(displayModel().minimumTier, props.userTier)
+                }
+              >
+                <span class="font-mono">
+                  ~{Math.floor(props.creditBalanceUsd / (costEstimate() ?? 1))}{" "}
+                  messages
+                </span>
+              </Show>
             </div>
           </Show>
 
@@ -455,7 +508,12 @@ function FamilyRow(props: FamilyRowProps) {
             when={!hasFlavors() && displayModel().minimumTier > props.userTier}
           >
             <div class="mt-0.5 text-[11px] text-muted-foreground">
-              Upgrade required
+              <Show
+                when={!props.hasPaymentMethod}
+                fallback={<>Upgrade required</>}
+              >
+                Requires billing
+              </Show>
             </div>
           </Show>
         </div>
@@ -473,7 +531,7 @@ function FamilyRow(props: FamilyRowProps) {
         </div>
       </button>
 
-      {/* Flavor pills — always visible for multi-flavor families */}
+      {/* Flavor pills: always visible for multi-flavor families. */}
       <Show when={hasFlavors()}>
         <div
           class="flex flex-wrap items-center gap-2 sm:gap-1.5 px-3 pb-2.5 -mt-0.5"
@@ -557,7 +615,7 @@ function FamilyRow(props: FamilyRowProps) {
                     {flavor.displayName}
                     <Show when={flavorCost() !== null}>
                       {" "}
-                      &mdash; {formatCostPerPrompt(flavorCost()!)}/msg
+                      - {formatCostPerPrompt(flavorCost()!)}/msg
                     </Show>
                     <Show when={expensive()}> ($$$ expensive)</Show>
                   </TooltipContent>
@@ -568,7 +626,7 @@ function FamilyRow(props: FamilyRowProps) {
         </div>
       </Show>
 
-      {/* Reasoning effort control — shown when active model supports reasoning */}
+      {/* Reasoning effort control: shown when active model supports reasoning. */}
       <Show when={isActiveFamily() && displayModel().maxReasoningLevel > 0}>
         <div class="flex items-center gap-2 px-3 pb-2.5 -mt-0.5">
           <Brain class="w-3.5 h-3.5 text-muted-foreground shrink-0" />

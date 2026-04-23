@@ -8,7 +8,11 @@ import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
 import { PromptContentType } from "@/types/content"
-import { ErrorPaymentRequired, isPaymentRequiredError } from "@/types/errors"
+import {
+  DittoHTTPError,
+  ErrorPaymentRequired,
+  isPaymentRequiredError,
+} from "@/types/errors"
 
 type TextCallback = (text: string) => void
 
@@ -80,6 +84,16 @@ export async function prompt(opts: {
       predictedIntent: string
     }
   }) => void
+  /**
+   * Usage callback fired once per message when the backend emits a
+   * `usage` SSE event. Credits are token units (1 credit = 1 token; divide
+   * by 1e9 to get USD for display).
+   */
+  onUsage?: (usage: {
+    cumulativeCreditsUsed: number
+    deltaCreditsUsed: number
+    creditBalanceUsd: number
+  }) => void
   // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
   personalitySummary?: string
   memoryStats?: string
@@ -121,8 +135,27 @@ export async function prompt(opts: {
       body: JSON.stringify(body),
       onopen: async (response) => {
         if (response.status === 402) throw ErrorPaymentRequired
-        if (!response.ok)
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+        if (!response.ok) {
+          // Read the body so SendMessage can distinguish between generic 429
+          // and structured errors like `daily_message_limit_reached`.
+          let bodyText = ""
+          try {
+            bodyText = await response.text()
+          } catch {
+            // Body already consumed or unavailable; fall back to status text.
+          }
+          let payload: unknown
+          try {
+            payload = bodyText ? JSON.parse(bodyText) : undefined
+          } catch {
+            payload = undefined
+          }
+          throw new DittoHTTPError(
+            response.status,
+            `HTTP ${response.status}: ${response.statusText}`,
+            { bodyText, payload }
+          )
+        }
       },
       onmessage: (message) => {
         try {
@@ -229,6 +262,21 @@ export async function prompt(opts: {
               const toolCalls: ToolCallInfo[] = eventData?.data ?? []
               if (toolCalls.length > 0) opts.onToolCalls?.(toolCalls)
               break
+
+            case "usage": {
+              // Backend sends: EventContent{Data: {cumulativeCreditsUsed, deltaCreditsUsed, creditBalanceUsd}}
+              const usageData = eventData?.data
+              if (usageData && opts.onUsage) {
+                opts.onUsage({
+                  cumulativeCreditsUsed: Number(
+                    usageData.cumulativeCreditsUsed ?? 0
+                  ),
+                  deltaCreditsUsed: Number(usageData.deltaCreditsUsed ?? 0),
+                  creditBalanceUsd: Number(usageData.creditBalanceUsd ?? 0),
+                })
+              }
+              break
+            }
 
             case "error":
               // Backend sends: EventContent{Message: msg} -> {"message": "error message"}

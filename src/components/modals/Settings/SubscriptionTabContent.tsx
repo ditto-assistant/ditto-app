@@ -51,6 +51,7 @@ import { track } from "@/lib/analytics"
 import { SiApple, SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { isNativePlatform } from "@/lib/platform"
+import { openStripeCheckout, openStripePortal } from "@/lib/stripeActions"
 import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
 
@@ -184,7 +185,7 @@ const LinkedAccountsCard: Component = () => {
       toast.success("Account linked successfully!")
     } catch (error) {
       if (error instanceof FirebaseError) {
-        // User dismissed the provider popup — not a real error, stay quiet.
+        // User dismissed the provider popup; not a real error, stay quiet.
         if (
           error.code === "auth/popup-closed-by-user" ||
           error.code === "auth/cancelled-popup-request"
@@ -198,7 +199,7 @@ const LinkedAccountsCard: Component = () => {
         }
 
         // The provider credential (e.g. Apple ID, Google account) is already
-        // linked to a *different* Ditto user — commonly happens when Apple
+        // linked to a *different* Ditto user; commonly happens when Apple
         // Private Relay created a phantom account on a prior sign-in.
         if (error.code === "auth/credential-already-in-use") {
           const providerName =
@@ -371,8 +372,7 @@ const SubscriptionTabContent: Component = () => {
   const auth = useAuth()
   const userAvatar = useUserAvatar()
   const queryClient = useQueryClient()
-  const { createOpenHandler, createCloseHandler } = useModal()
-  const openTokenModal = createOpenHandler(ModalId.tokenCheckout)
+  const { createCloseHandler } = useModal()
   const closeSettingsModal = createCloseHandler(ModalId.settings)
   const { fontSize, setFontSize } = useFontSize()
   const { openWhatsNew } = useWhatsNew()
@@ -590,25 +590,39 @@ const SubscriptionTabContent: Component = () => {
                   <div class="grid gap-3 md:grid-cols-3">
                     <div class="rounded-md border p-3">
                       <div class="text-xs uppercase tracking-wide text-muted-foreground">
-                        Free Messages Left
-                      </div>
-                      <div class="mt-1 text-2xl font-semibold">
-                        {billingData()?.freeMessagesRemaining ?? 0}
-                      </div>
-                      <div class="mt-1 text-xs text-muted-foreground">
-                        Ditto uses these first, even if you add billing early.
-                      </div>
-                    </div>
-                    <div class="rounded-md border p-3">
-                      <div class="text-xs uppercase tracking-wide text-muted-foreground">
                         Credit Balance
                       </div>
                       <div class="mt-1 text-2xl font-semibold">
                         {formatUsd(billingData()?.creditBalanceUsd ?? 0)}
                       </div>
                       <div class="mt-1 text-xs text-muted-foreground">
-                        After your free messages run out, Ditto deducts from
-                        this balance as you use it.
+                        Credits are denominated in dollars and deducted as you
+                        chat.
+                      </div>
+                    </div>
+                    <div class="rounded-md border p-3">
+                      <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                        Daily Messages
+                      </div>
+                      <div class="mt-1 text-2xl font-semibold">
+                        <Show
+                          when={(billingData()?.dailyMessageLimit ?? 0) > 0}
+                          fallback={<>Unlimited</>}
+                        >
+                          {billingData()?.dailyMessagesUsed ?? 0} /{" "}
+                          {billingData()?.dailyMessageLimit ?? 0}
+                        </Show>
+                      </div>
+                      <div class="mt-1 text-xs text-muted-foreground">
+                        <Show
+                          when={(billingData()?.dailyMessageLimit ?? 0) > 0}
+                          fallback={
+                            <>Billing is set up, so no daily cap applies.</>
+                          }
+                        >
+                          Rolling 24 hour window. Set up billing to remove the
+                          cap.
+                        </Show>
                       </div>
                     </div>
                     <div class="rounded-md border p-3">
@@ -619,7 +633,7 @@ const SubscriptionTabContent: Component = () => {
                         Tier {billingData()?.modelAccessTier ?? 0}
                       </div>
                       <div class="mt-1 text-xs text-muted-foreground">
-                        Higher balances unlock more expensive models.
+                        Higher tiers unlock more capable models.
                       </div>
                     </div>
                   </div>
@@ -627,30 +641,30 @@ const SubscriptionTabContent: Component = () => {
                   <div class="rounded-md border p-4">
                     <div class="flex flex-wrap items-start justify-between gap-3">
                       <div class="space-y-1">
-                        <div class="font-medium">How billing works</div>
+                        <div class="font-medium">How credits work</div>
                         <p class="text-sm text-muted-foreground">
-                          Start with 30 free messages. After that, Ditto uses
-                          prepaid credits. There is no subscription for new
-                          accounts.
+                          Chats cost credits, denominated in dollars. You start
+                          with $2 free to try any Tier 0 model. Set up billing
+                          to unlock every model and get a $3 bonus on your first
+                          deposit.
                         </p>
                         <p class="text-sm text-muted-foreground">
-                          If you add billing early, you keep every remaining
-                          free message. Credits start only after your free
-                          messages reach zero.
+                          Auto top-up keeps your balance full in the background.
+                          Turn it off anytime if you prefer manual top-ups.
                         </p>
                       </div>
                       <Show when={!isNativePlatform()}>
                         <Button
                           variant="default"
                           size="sm"
-                          onClick={() => {
-                            closeSettingsModal()
+                          onClick={async () => {
                             track("subscription", {
                               action: "view",
                               context: "checkout",
                               entry: "settings",
                             })
-                            openTokenModal()
+                            closeSettingsModal()
+                            await openStripeCheckout()
                           }}
                         >
                           Add Credits
@@ -661,7 +675,7 @@ const SubscriptionTabContent: Component = () => {
 
                   <Show when={isLegacySubscriber()}>
                     <div class="rounded-md border border-amber-500/40 bg-amber-500/8 p-4">
-                      <div class="flex flex-wrap items-start justify-between gap-3">
+                      <div class="flex flex-col gap-3">
                         <div>
                           <div class="mb-1 flex items-center gap-2">
                             <span class="font-medium">Legacy Subscription</span>
@@ -671,8 +685,9 @@ const SubscriptionTabContent: Component = () => {
                           </div>
                           <p class="text-sm text-muted-foreground">
                             Your account is still on the older subscription
-                            system. We are leaving that intact while prepaid
-                            billing rolls out.
+                            system. Pay as you go with auto top-up. No more
+                            running out of tokens, and you only pay for what you
+                            use.
                           </p>
                           <Show
                             when={
@@ -690,11 +705,33 @@ const SubscriptionTabContent: Component = () => {
                             </div>
                           </Show>
                         </div>
-                        <ManageSubscriptionForm>
-                          <Button type="submit" variant="outline" size="sm">
-                            Manage Subscription
-                          </Button>
-                        </ManageSubscriptionForm>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <Show when={!isNativePlatform()}>
+                            <Button
+                              type="button"
+                              variant="default"
+                              size="sm"
+                              onClick={async () => {
+                                track("subscription", {
+                                  action: "switch_to_prepaid",
+                                  context: "portal",
+                                  entry: "settings",
+                                })
+                                await openStripePortal({
+                                  stripeCustomerID:
+                                    userData()?.stripeCustomerID ?? undefined,
+                                })
+                              }}
+                            >
+                              Switch to simplified billing
+                            </Button>
+                          </Show>
+                          <ManageSubscriptionForm>
+                            <Button type="submit" variant="outline" size="sm">
+                              Manage Subscription
+                            </Button>
+                          </ManageSubscriptionForm>
+                        </div>
                       </div>
                     </div>
                   </Show>

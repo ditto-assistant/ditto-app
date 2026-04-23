@@ -3,6 +3,7 @@ import {
   Brain,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   LucideIcon,
   Menu,
   Pencil,
@@ -15,6 +16,12 @@ import QuickSearch from "@/components/QuickSearch"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
+  Popover,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -25,10 +32,12 @@ import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
+import { useUser } from "@/hooks/useUser"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
-import { getPlatformInfo } from "@/lib/platform"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
+import { openStripeCheckout } from "@/lib/stripeActions"
 import { cn } from "@/lib/utils"
 
 const { isMac, modKey } = getPlatformInfo()
@@ -173,7 +182,7 @@ const TopBar: Component = () => {
                 when={isHomeVisible() && !activeThreadId()}
                 fallback={
                   <div class="relative inline-flex items-center">
-                    {/* Back to home — absolute, anchored to the badge */}
+                    {/* Back to home; absolute, anchored to the badge. */}
                     <button
                       onClick={() => requestHome()}
                       class="absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full hover:bg-muted transition-colors"
@@ -262,6 +271,7 @@ const TopBar: Component = () => {
             }}
             iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
           />
+          <BillingTopBarControl isWidescreen={!!isWidescreen()} />
           {/* Brain button - widescreen only, with chevron indicator to show it controls sidebar */}
           <Show when={isWidescreen()}>
             <TopBarIconButton
@@ -280,7 +290,7 @@ const TopBar: Component = () => {
         </TopBarButtonGroup>
       </nav>
 
-      {/* Quick Search Modal — Portal to body so it's not clipped by header */}
+      {/* Quick Search Modal; Portal to body so it's not clipped by header. */}
       <Portal>
         <QuickSearch
           isOpen={searchOpen()}
@@ -367,6 +377,127 @@ interface TopBarButtonGroupProps {
 
 const TopBarButtonGroup: Component<TopBarButtonGroupProps> = (props) => {
   return <div class="flex items-center gap-2">{props.children}</div>
+}
+
+// ---------------------------------------------------------------------------
+// Billing control: "Set up billing" chip or credit balance popover
+// ---------------------------------------------------------------------------
+
+interface BillingTopBarControlProps {
+  isWidescreen: boolean
+}
+
+const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
+  const userQuery = useUser()
+  const modal = useModal()
+
+  // Never render on native platforms; Stripe is web-only.
+  if (isNativePlatform()) return null
+
+  const billing = () =>
+    userQuery.isLoading ? undefined : userQuery.data?.billing
+
+  const formatUsd = (amount: number) =>
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount)
+
+  const openSettingsBilling = modal.createOpenHandler(
+    ModalIdEnum.settings,
+    "general"
+  )
+
+  const handleSetupBilling = async () => {
+    track("subscription", {
+      action: "view",
+      context: "checkout",
+      entry: "topbar",
+    })
+    await openStripeCheckout()
+  }
+
+  return (
+    <Show when={billing()}>
+      {(b) => (
+        <Show
+          when={b().hasPaymentMethod}
+          fallback={
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  onClick={handleSetupBilling}
+                  aria-label="Set up billing"
+                  class="h-9 gap-1.5 px-3"
+                >
+                  <CreditCard class="h-4 w-4" />
+                  <Show when={props.isWidescreen} fallback={null}>
+                    <span class="text-xs font-medium">Set up billing</span>
+                  </Show>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                Set up billing to unlock every model
+              </TooltipContent>
+            </Tooltip>
+          }
+        >
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label="Credit balance"
+                class="h-9 gap-1.5 px-3 font-mono"
+              >
+                <CreditCard class="h-4 w-4 text-primary" />
+                <span class="text-xs">{formatUsd(b().creditBalanceUsd)}</span>
+              </Button>
+            </PopoverTrigger>
+            <PopoverPortal>
+              <PopoverContent class="w-64 p-3" align="end">
+                <div class="flex flex-col gap-2">
+                  <div>
+                    <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                      Credit balance
+                    </div>
+                    <div class="text-lg font-semibold font-mono">
+                      {formatUsd(b().creditBalanceUsd)}
+                    </div>
+                    <p class="text-xs text-muted-foreground mt-1">
+                      Remaining credits. Auto top-up is{" "}
+                      {b().autoTopupEnabled ? "on" : "off"}.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      track("subscription", {
+                        action: "view",
+                        context: "settings",
+                        entry: "topbar_popover",
+                      })
+                      openSettingsBilling()
+                    }}
+                  >
+                    Manage billing
+                  </Button>
+                </div>
+              </PopoverContent>
+            </PopoverPortal>
+          </Popover>
+        </Show>
+      )}
+    </Show>
+  )
 }
 
 export default TopBar

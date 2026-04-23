@@ -17,7 +17,6 @@ import Modal from "@/components/modals/Modal"
 import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
-import TokenModal from "@/components/modals/TokenModal"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
@@ -124,9 +123,6 @@ const modalRegistry: ModalRegistry = {
   [ModalId.whatsNew]: {
     component: () => <WhatsNew />,
   },
-  [ModalId.tokenCheckout]: {
-    component: () => <TokenModal />,
-  },
   [ModalId.artifacts]: {
     component: () => (
       <LazyShow
@@ -146,7 +142,7 @@ interface SimulatorEntryProps {
   class?: string
 }
 
-// Force dark mode in simulator — set before ThemeProvider reads it
+// Force dark mode in simulator; set before ThemeProvider reads it.
 if (typeof window !== "undefined") {
   localStorage.setItem("ditto-ui-theme", "dark")
   document.documentElement.classList.add("dark")

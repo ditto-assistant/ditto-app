@@ -78,6 +78,7 @@ import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { openStripeCheckout } from "@/lib/stripeActions"
 import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 import {
   cn,
@@ -250,7 +251,7 @@ export default function SendMessage(props: SendMessageProps) {
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
-  // Reactive model name — keep as primitive for proper SolidJS reactivity
+  // Reactive model name; keep as primitive for proper SolidJS reactivity.
   const currentModelName = () => preferences.preferences?.mainModel
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
@@ -300,6 +301,60 @@ export default function SendMessage(props: SendMessageProps) {
       paymentError() ||
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
   )
+
+  // Free-tier composer character limit. Only applies when billing mode is
+  // "free"; paid users and legacy subscribers are unrestricted.
+  const FREE_TIER_CHAR_LIMIT = 4000
+  const FREE_TIER_CHAR_WARN_THRESHOLD = 3500
+
+  const isFreeMode = createMemo(() => {
+    if (user.isLoading) return false
+    return user.data?.billing?.mode === "free"
+  })
+  const messageLength = createMemo(() => message().length)
+  const freeTierCharsRemaining = createMemo(
+    () => FREE_TIER_CHAR_LIMIT - messageLength()
+  )
+  const showCharCounter = createMemo(
+    () => isFreeMode() && messageLength() > FREE_TIER_CHAR_WARN_THRESHOLD
+  )
+  const isOverCharLimit = createMemo(
+    () => isFreeMode() && messageLength() > FREE_TIER_CHAR_LIMIT
+  )
+
+  // Daily throttle state mirrored from the user profile. When backend returns
+  // 429 with `daily_message_limit_reached`, we also remember it locally so
+  // the composer can reflect the cap without refetching immediately.
+  const [throttledUntil, setThrottledUntil] = createSignal<Date | null>(null)
+  const isThrottled = createMemo(() => {
+    const until = throttledUntil()
+    if (until && until.getTime() > Date.now()) return true
+    if (user.isLoading) return false
+    const billing = user.data?.billing
+    if (!billing) return false
+    const limit = billing.dailyMessageLimit ?? 0
+    if (limit <= 0) return false
+    return (billing.dailyMessagesUsed ?? 0) >= limit
+  })
+  const throttleMessagesRemaining = createMemo(() => {
+    if (user.isLoading) return null
+    const billing = user.data?.billing
+    if (!billing) return null
+    const limit = billing.dailyMessageLimit ?? 0
+    if (limit <= 0) return null
+    return Math.max(0, limit - (billing.dailyMessagesUsed ?? 0))
+  })
+
+  // Transient floating credit burn animation shown above the composer when a
+  // message response includes usage data. Cleared automatically after 1s.
+  const [burnUsd, setBurnUsd] = createSignal<number | null>(null)
+  const showCreditBurn = (usd: number) => {
+    setBurnUsd(usd)
+    window.setTimeout(() => {
+      setBurnUsd((prev) => (prev === usd ? null : prev))
+    }, 1100)
+  }
+
   const pendingFocusTimeouts = new Set<number>()
 
   // Track if THIS device has an active SSE stream
@@ -341,7 +396,7 @@ export default function SendMessage(props: SendMessageProps) {
           !isLocalStreamActive()
         ) {
           setIsWaitingForResponse(false)
-          // No invalidateQueries here — the message is already in cache via
+          // No invalidateQueries here; the message is already in cache via
           // finalizeOptimisticMessage. A full refetch replaces all Memory
           // object references, causing SolidJS For to recreate the entire
           // DOM list and reset scrollTop to 0.
@@ -541,6 +596,28 @@ export default function SendMessage(props: SendMessageProps) {
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
     if (isWaitingForResponse()) return
+    if (isOverCharLimit()) {
+      toast.error(
+        `Shorten your message by ${
+          messageLength() - FREE_TIER_CHAR_LIMIT
+        } characters.`
+      )
+      return
+    }
+    if (isThrottled()) {
+      toast.error(
+        "Daily message limit reached. Set up billing for unlimited.",
+        {
+          action: !isNativePlatform()
+            ? {
+                label: "Set up billing",
+                onClick: () => void openStripeCheckout(),
+              }
+            : undefined,
+        }
+      )
+      return
+    }
     if (
       message() === "" &&
       images().length === 0 &&
@@ -708,6 +785,12 @@ export default function SendMessage(props: SendMessageProps) {
         onSeedMemories: (seedMemories) => {
           addSeedMemories(seedMemories)
         },
+        onUsage: (usage) => {
+          // Credits are token units; 1e9 credits = $1. Convert to dollars for
+          // the floating burn indicator.
+          const usd = usage.deltaCreditsUsed / 1_000_000_000
+          if (usd > 0) showCreditBurn(usd)
+        },
       })
 
       // Immediately reset waiting state when prompt completes
@@ -759,6 +842,7 @@ export default function SendMessage(props: SendMessageProps) {
 
         // Provide a more specific error message to the user
         let errorMessage = "An error occurred while sending your message."
+        let dailyThrottleHandled = false
 
         if (error instanceof Error) {
           const status = getErrorStatus(error)
@@ -779,7 +863,43 @@ export default function SendMessage(props: SendMessageProps) {
           } else if (status === 402) {
             errorMessage = "Payment required. Please upgrade your plan."
           } else if (status === 429) {
-            errorMessage = "Too many requests. Please try again later."
+            // Try to parse structured daily-limit payload off the thrown error.
+            const payload = (error as { payload?: unknown }).payload as
+              | { error?: string; dailyLimit?: number; resetAt?: string }
+              | undefined
+            if (payload?.error === "daily_message_limit_reached") {
+              const limit = payload.dailyLimit ?? 30
+              const resetAt = payload.resetAt ? new Date(payload.resetAt) : null
+              if (resetAt && !Number.isNaN(resetAt.getTime())) {
+                setThrottledUntil(resetAt)
+              }
+              track("throttle", {
+                action: "hit",
+                context: "daily_message_limit",
+              })
+              toast.error(
+                `You've used ${limit} messages today. Set up billing for unlimited.`,
+                {
+                  duration: 10_000,
+                  action: !isNativePlatform()
+                    ? {
+                        label: "Set up billing",
+                        onClick: () => {
+                          track("subscription", {
+                            action: "view",
+                            context: "checkout",
+                            entry: "throttle_toast",
+                          })
+                          void openStripeCheckout()
+                        },
+                      }
+                    : undefined,
+                }
+              )
+              dailyThrottleHandled = true
+            } else {
+              errorMessage = "Too many requests. Please try again later."
+            }
           } else if (status === 208) {
             errorMessage = "Ditto is already processing a request."
           } else if (status !== undefined || hasErrorStatus(error, 451)) {
@@ -794,7 +914,9 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
 
-        toast.error(errorMessage)
+        if (!dailyThrottleHandled) {
+          toast.error(errorMessage)
+        }
 
         // Rollback optimistic message and restore the user's input
         restoreInputAfterError()
@@ -1323,7 +1445,7 @@ export default function SendMessage(props: SendMessageProps) {
                           file
                           {progress().total > 1 ? "s" : ""}
                           {progress().currentFile &&
-                            ` — ${progress().currentFile}`}
+                            `: ${progress().currentFile}`}
                         </span>
                       </div>
                       <Show when={progress().totalBytes > 0}>
@@ -1344,6 +1466,17 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </Show>
 
+              {/* Floating credit burn animation. Appears briefly when a
+                  message response emits usage data. */}
+              <Show when={burnUsd() !== null}>
+                <div
+                  aria-hidden="true"
+                  class="pointer-events-none absolute right-4 -top-6 text-xs font-mono text-muted-foreground/80 animate-in fade-in slide-in-from-bottom-2 duration-300"
+                  style={{ animation: "dittoCreditBurn 1s ease-out forwards" }}
+                >
+                  -${burnUsd()!.toFixed(3)}
+                </div>
+              </Show>
               <div class="relative w-full mb-2">
                 <Textarea
                   ref={textAreaRef}
@@ -1381,7 +1514,46 @@ export default function SendMessage(props: SendMessageProps) {
                     </div>
                   </div>
                 </Show>
+                {/* Free-tier character counter */}
+                <Show when={showCharCounter()}>
+                  <div
+                    aria-live="polite"
+                    class={cn(
+                      "absolute right-2 bottom-1.5 text-[11px] font-mono tabular-nums pointer-events-none",
+                      isOverCharLimit()
+                        ? "text-destructive"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    <Show
+                      when={isOverCharLimit()}
+                      fallback={<>{freeTierCharsRemaining()}</>}
+                    >
+                      {freeTierCharsRemaining()}
+                    </Show>
+                  </div>
+                </Show>
               </div>
+              {/* Daily throttle hints and warnings */}
+              <Show
+                when={
+                  isFreeMode() &&
+                  !isThrottled() &&
+                  throttleMessagesRemaining() !== null &&
+                  (throttleMessagesRemaining() as number) <= 5 &&
+                  (throttleMessagesRemaining() as number) > 0
+                }
+              >
+                <div class="mb-2 px-1 text-xs text-muted-foreground">
+                  {throttleMessagesRemaining()} messages remaining today. Set up
+                  billing for unlimited.
+                </div>
+              </Show>
+              <Show when={isThrottled()}>
+                <div class="mb-2 px-1 text-xs text-destructive">
+                  Daily message limit reached. Set up billing for unlimited.
+                </div>
+              </Show>
 
               <Show
                 when={!isVoiceRecording()}
@@ -1605,14 +1777,20 @@ export default function SendMessage(props: SendMessageProps) {
                               disabled={
                                 showSalesPitch() ||
                                 isUploading() ||
-                                isAuthLoading()
+                                isAuthLoading() ||
+                                isOverCharLimit() ||
+                                isThrottled()
                               }
                               aria-label={
                                 isAuthLoading()
                                   ? "Signing in..."
                                   : isUploading()
                                     ? "Uploading files..."
-                                    : "Send message"
+                                    : isOverCharLimit()
+                                      ? "Message is over the character limit"
+                                      : isThrottled()
+                                        ? "Daily message limit reached"
+                                        : "Send message"
                               }
                               class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={vibrateLight}
@@ -1635,8 +1813,15 @@ export default function SendMessage(props: SendMessageProps) {
                       </TooltipTrigger>
                       <TooltipContent>
                         <Switch fallback={<>Send message</>}>
+                          <Match when={isOverCharLimit()}>
+                            Shorten your message by{" "}
+                            {messageLength() - FREE_TIER_CHAR_LIMIT} characters.
+                          </Match>
+                          <Match when={isThrottled()}>
+                            Daily limit reached. Set up billing for unlimited.
+                          </Match>
                           <Match when={showSalesPitch()}>
-                            You need tokens to use this model
+                            You need credits to use this model
                           </Match>
                           <Match when={isAuthLoading()}>Signing in...</Match>
                           <Match when={isUploading()}>Uploading files...</Match>
