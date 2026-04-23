@@ -28,7 +28,7 @@
     "generate:icons": "bun scripts/generate-icons.ts",
     "test:login": "bun scripts/tests/playwright-login.ts",
     "browsertools": "bun scripts/browsertools.ts",
-    "typecheck": "bun install --force && tsgo -p .",
+    "typecheck": "tsgo -p .",
     "typecheck:watch": "tsgo -p . --watch",
     "typecheck:diagnostics": "tsgo -p . --extendedDiagnostics",
     "prepare": "husky",
