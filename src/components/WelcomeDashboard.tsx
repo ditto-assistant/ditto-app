@@ -146,7 +146,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             alt="Ditto mascot"
             class="h-16 w-16 mx-auto"
             aria-hidden="true"
-  />
+          />
           <h1 class="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">
             {greeting()}
           </h1>
