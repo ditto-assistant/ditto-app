@@ -185,7 +185,7 @@ const TopBar: Component = () => {
                     <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
                       <img
                         src="/icons/clear/ditto-icon-192x192.png"
-                        alt=""
+                        alt="Ditto logo"
                         class="h-5 w-5"
                       />
                       <span class="text-sm font-medium text-foreground">
