@@ -2,6 +2,7 @@ import { Hash, Loader2, MessageSquare, Network, Search, X } from "lucide-solid"
 import {
   Component,
   createEffect,
+  createMemo,
   createSignal,
   For,
   on,
@@ -16,10 +17,12 @@ import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 import type { Memory } from "@/api/memories"
+import type { Session } from "@/api/sessions"
 import { getMemoryText } from "@/lib/memory-utils"
 import type { Subject } from "@/types/common"
 
@@ -30,16 +33,52 @@ interface QuickSearchProps {
   anchorRef?: HTMLElement
 }
 
+type QuickSearchThreadResult = Pick<Session, "title" | "type" | "updatedAt"> & {
+  id: string | null
+  description?: string
+}
+
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
   const { viewSubject } = useSubjectViewer()
   const { showMemoryNetwork } = useMemoryNetwork()
+  const { activeThreadId, setActiveThreadId, sessions } = useThreads()
   const modal = useModal()
 
   const [inputValue, setInputValue] = createSignal("")
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | null>(null)
   let panelRef: HTMLDivElement | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
+
+  const threadResults = createMemo(() => {
+    const term = inputValue().trim().toLowerCase()
+    if (!term) return []
+
+    const mainThread: QuickSearchThreadResult = {
+      id: null,
+      title: "Main Thread",
+      type: "chat",
+      updatedAt: "",
+      description: "All conversations",
+    }
+
+    const sessionThreads: QuickSearchThreadResult[] = sessions().map(
+      (session) => ({
+        id: session.id,
+        title: session.title,
+        type: session.type,
+        updatedAt: session.updatedAt,
+      })
+    )
+
+    return [mainThread, ...sessionThreads].filter((thread) => {
+      const searchableText = [thread.title, thread.type, thread.description]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+      return searchableText.includes(term)
+    })
+  })
 
   // Focus input when opened
   createEffect(
@@ -109,6 +148,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     setPendingMemory(memory)
   }
 
+  const handleThreadClick = (thread: QuickSearchThreadResult) => {
+    track("quick_search", { action: "thread_click" })
+    props.onClose()
+    setActiveThreadId(thread.id)
+  }
+
   const handleShowGraph = (subject: Subject) => {
     track("quick_search", { action: "show_graph", context: "subject" })
     props.onClose()
@@ -123,7 +168,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   }
 
   const hasResults = () =>
-    unifiedSearch.subjects.length > 0 || unifiedSearch.memories.length > 0
+    threadResults().length > 0 ||
+    unifiedSearch.subjects.length > 0 ||
+    unifiedSearch.memories.length > 0
 
   return (
     <Show when={props.isOpen}>
@@ -161,7 +208,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <input
               ref={setInputRef}
               type="text"
-              placeholder="Search memories and subjects..."
+              placeholder="Search threads, memories, and subjects..."
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
               class={cn(
@@ -169,7 +216,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 "placeholder:text-muted-foreground/60",
                 "focus:outline-none"
               )}
-              aria-label="Search memories and subjects"
+              aria-label="Search threads, memories, and subjects"
             />
             <Show when={unifiedSearch.isSearching}>
               <Loader2 class="h-4 w-4 text-muted-foreground animate-spin" />
@@ -187,7 +234,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
             <Show when={!inputValue().trim()}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                Search your memories and subjects
+                Search your threads, memories, and subjects
               </div>
             </Show>
 
@@ -201,6 +248,61 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             >
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
                 No results found
+              </div>
+            </Show>
+
+            {/* Threads */}
+            <Show when={threadResults().length > 0}>
+              <div class="px-3 pt-3 pb-1">
+                <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
+                  Threads ({threadResults().length})
+                </div>
+                <div class="space-y-0.5">
+                  <For each={threadResults().slice(0, 6)}>
+                    {(thread) => (
+                      <button
+                        onClick={() => handleThreadClick(thread)}
+                        class={cn(
+                          "w-full min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
+                          "hover:bg-amber-100/60 dark:hover:bg-amber-900/20",
+                          "transition-colors text-left cursor-pointer",
+                          activeThreadId() === thread.id &&
+                            "bg-amber-100/70 dark:bg-amber-900/25"
+                        )}
+                        aria-current={
+                          activeThreadId() === thread.id ? "true" : undefined
+                        }
+                      >
+                        <MessageSquare class="h-3.5 w-3.5 text-amber-500/70 dark:text-amber-400/60 shrink-0" />
+                        <div class="flex-1 min-w-0">
+                          <div class="text-sm text-foreground truncate">
+                            {thread.title || "Untitled Thread"}
+                          </div>
+                          <Show
+                            when={thread.updatedAt}
+                            fallback={
+                              <div class="text-[10px] text-muted-foreground mt-0.5">
+                                {thread.description}
+                              </div>
+                            }
+                          >
+                            <div class="text-[10px] text-muted-foreground mt-0.5">
+                              {formatTimestamp(thread.updatedAt)}
+                            </div>
+                          </Show>
+                        </div>
+                        <Show when={thread.type === "external"}>
+                          <Badge
+                            variant="outline"
+                            class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
+                          >
+                            External
+                          </Badge>
+                        </Show>
+                      </button>
+                    )}
+                  </For>
+                </div>
               </div>
             </Show>
 
