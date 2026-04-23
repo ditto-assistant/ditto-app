@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
 
@@ -16,6 +17,7 @@ interface ModelDetailsProps {
   model: LLMModel | ImageModel | null
   isOpen: boolean
   onClose: () => void
+  returnFocusTo?: HTMLElement | null
 }
 
 // Format description with proper capitalization
@@ -114,7 +116,13 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
             }
           }}
         >
-          <DialogContent class="sm:max-w-[600px] max-h-[85vh] overflow-y-auto">
+          <DialogContent
+            class="sm:max-w-[600px] max-h-[85vh] overflow-y-auto"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              restoreFocusAfterModalClose(props.returnFocusTo)
+            }}
+          >
             <DialogHeader>
               <DialogTitle class="flex items-center justify-between">
                 <span class="text-xl">{model().displayName}</span>

@@ -18,7 +18,8 @@ import {
   type User,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
-import { createEffect, createSignal, Match, Show, Switch } from "solid-js"
+import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
@@ -27,8 +28,9 @@ import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
-import { SiGithub, SiGoogle } from "@/lib/brand-icons"
+import { SiApple, SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
+import { getPlatformInfo } from "@/lib/platform"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: "Please verify your email before signing in.",
@@ -37,6 +39,20 @@ const VERIFICATION_MESSAGES = {
   VERIFICATION_RESENT:
     "A new verification email has been sent. Please check your inbox and verify your email before signing in.",
 } as const
+
+type AuthErrorDetails = {
+  code?: string
+  message: string
+  copyText: string
+}
+
+const copyToClipboard = async (value: string) => {
+  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+    throw new Error("Clipboard is not available on this device")
+  }
+
+  await navigator.clipboard.writeText(value)
+}
 
 type PasswordInputProps = {
   value: string
@@ -169,7 +185,7 @@ const Login = () => {
     }
 
     const email = user.email
-    if (email) {
+    if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
         email: email,
@@ -192,6 +208,120 @@ const Login = () => {
     navigate(redirectTo())
   }
 
+  const copyAuthDebugText = async (text: string, label: string) => {
+    try {
+      await copyToClipboard(text)
+      toast.success(`${label} copied to clipboard.`)
+    } catch (copyError) {
+      console.error("Failed to copy auth debug text:", copyError)
+      toast.error(`Couldn't copy ${label.toLowerCase()}. Please try again.`)
+    }
+  }
+
+  const getAuthErrorDetails = (
+    error: unknown,
+    method: string,
+    fallbackMessage = `Error signing in with ${method}. Please try again.`
+  ): AuthErrorDetails => {
+    if (error instanceof FirebaseError) {
+      const customData =
+        error.customData && Object.keys(error.customData).length > 0
+          ? `\ncustomData=${JSON.stringify(error.customData)}`
+          : ""
+
+      return {
+        code: error.code,
+        message: error.message || fallbackMessage,
+        copyText:
+          `provider=${method}\ncode=${error.code}\nmessage=${error.message}` +
+          customData,
+      }
+    }
+
+    if (error instanceof Error) {
+      const extendedError = error as Error & {
+        code?: unknown
+        details?: unknown
+        nativeResult?: unknown
+      }
+      const code =
+        typeof extendedError.code === "string"
+          ? (extendedError.code ?? undefined)
+          : undefined
+      const details =
+        typeof extendedError.details === "string" ? extendedError.details : null
+      const nativeResult =
+        extendedError.nativeResult !== undefined
+          ? `\nnativeResult=${JSON.stringify(extendedError.nativeResult)}`
+          : ""
+
+      return {
+        code,
+        message: error.message || fallbackMessage,
+        copyText:
+          `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${error.message || fallbackMessage}` +
+          (details ? `\ndetails=${details}` : "") +
+          nativeResult,
+      }
+    }
+
+    if (typeof error === "object" && error !== null) {
+      const candidate = error as {
+        code?: unknown
+        message?: unknown
+        name?: unknown
+        details?: unknown
+        nativeResult?: unknown
+      }
+      const code =
+        typeof candidate.code === "string" ? candidate.code : undefined
+      const message =
+        typeof candidate.message === "string"
+          ? candidate.message
+          : typeof candidate.name === "string"
+            ? candidate.name
+            : fallbackMessage
+      const details =
+        typeof candidate.details === "string" ? candidate.details : null
+      const nativeResult =
+        candidate.nativeResult !== undefined
+          ? `\nnativeResult=${JSON.stringify(candidate.nativeResult)}`
+          : ""
+
+      return {
+        code,
+        message,
+        copyText:
+          `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${message}` +
+          (details ? `\ndetails=${details}` : "") +
+          nativeResult,
+      }
+    }
+
+    const message = typeof error === "string" ? error : fallbackMessage
+    return {
+      message,
+      copyText: `provider=${method}\nmessage=${message}`,
+    }
+  }
+
+  const showAuthErrorToast = (title: string, details: AuthErrorDetails) => {
+    const description = details.code
+      ? `${details.code} — ${details.message}`
+      : details.message
+
+    toast.error(title, {
+      description,
+      duration: 12000,
+      action: {
+        label: "Copy details",
+        onClick: () => {
+          void copyAuthDebugText(details.copyText, "Error details")
+        },
+      },
+    })
+  }
+
   const handleSocialSignInError = (error: unknown, method: string) => {
     // Handle account-exists-with-different-credential:
     // User tried to sign in with Provider B but already has an account
@@ -206,17 +336,24 @@ const Login = () => {
         setPendingCred(credential)
         const conflictEmail =
           (error.customData?.email as string | undefined) ?? ""
-        toast.error(
-          conflictEmail
-            ? `An account with ${conflictEmail} already exists. Please sign in with your original method to link your accounts.`
-            : "An account with this email already exists. Please sign in with your original method to link your accounts."
-        )
+        const title = conflictEmail
+          ? `An account with ${conflictEmail} already exists.`
+          : "An account with this email already exists."
+
+        showAuthErrorToast(title, {
+          code: error.code,
+          message:
+            "Please sign in with your original method to link your accounts.",
+          copyText: `provider=${method}\ncode=${error.code}\nmessage=${error.message}`,
+        })
         return
       }
     }
+
     console.error(`Error signing in with ${method}:`, error)
-    track("login_failed", { method })
-    toast.error(`Error signing in with ${method}. Please try again.`)
+    const details = getAuthErrorDetails(error, method)
+    track("login_failed", { method, error_code: details.code ?? "unknown" })
+    showAuthErrorToast(`Error signing in with ${method}.`, details)
   }
 
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
@@ -248,11 +385,30 @@ const Login = () => {
   const handleGithubSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
       try {
-        const result = await FirebaseAuthentication.signInWithGithub()
-        const accessToken = result.credential?.accessToken
+        // GitHub is backed by Firebase's generic OAuth provider on native.
+        // Unlike Google/Apple, the GitHub access token is populated after the
+        // native Firebase sign-in completes, so override the global
+        // skipNativeAuth=true setting for this provider and then bridge the
+        // returned OAuth token into the JS Firebase session.
+        const result = await FirebaseAuthentication.signInWithGithub({
+          skipNativeAuth: false,
+          scopes: ["user:email"],
+        })
+        const accessToken = result.credential?.accessToken?.trim()
+
         if (!accessToken) {
-          throw new Error("GitHub sign-in failed: no access token received")
+          const missingTokenError = new Error(
+            "GitHub sign-in failed: native result did not include an OAuth access token."
+          ) as Error & {
+            details: string
+            nativeResult: unknown
+          }
+          missingTokenError.details =
+            "The native GitHub flow completed, but the returned credential could not be bridged into the Firebase JS SDK."
+          missingTokenError.nativeResult = result
+          throw missingTokenError
         }
+
         const credential = GithubAuthProvider.credential(accessToken)
         const { user } = await signInWithCredential(auth, credential)
         await handlePostSocialSignIn(user, "github")
@@ -263,6 +419,69 @@ const Login = () => {
       await handleSocialSignIn(new GithubAuthProvider(), "github")
     }
   }
+
+  const handleAppleSignIn = async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        // Native iOS uses AuthenticationServices; the plugin returns an ID
+        // token + nonce that Firebase consumes via signInWithCredential.
+        const result = await FirebaseAuthentication.signInWithApple({
+          scopes: ["email", "name"],
+        })
+        const idToken = result.credential?.idToken
+        if (!idToken) {
+          throw new Error("Apple sign-in failed: no ID token received")
+        }
+        const provider = new OAuthProvider("apple.com")
+        const credential = provider.credential({
+          idToken,
+          rawNonce: result.credential?.nonce,
+        })
+        const { user } = await signInWithCredential(auth, credential)
+        await handlePostSocialSignIn(user, "apple")
+      } catch (error) {
+        handleSocialSignInError(error, "apple")
+      }
+    } else {
+      // Web: Firebase handles the popup + nonce for us.
+      const provider = new OAuthProvider("apple.com")
+      provider.addScope("email")
+      provider.addScope("name")
+      await handleSocialSignIn(provider, "apple")
+    }
+  }
+
+  // Sign-in provider order by platform:
+  // - Mac OS / iOS: Apple first (native platform ecosystem)
+  // - Android / default: Google first
+  // - GitHub is always third
+  // Platform info is cached for the session, so compute once at render time.
+  const { isIOS, isMac } = getPlatformInfo()
+  // The "or continue with" divider above already provides that context,
+  // so the visible label is just the provider name. `ariaLabel` keeps the
+  // full intent available to screen readers that jump straight to the button.
+  const appleOption = {
+    icon: SiApple,
+    label: "Apple",
+    ariaLabel: "Continue with Apple",
+    onClick: handleAppleSignIn,
+  }
+  const googleOption = {
+    icon: SiGoogle,
+    label: "Google",
+    ariaLabel: "Continue with Google",
+    onClick: handleGoogleSignIn,
+  }
+  const githubOption = {
+    icon: SiGithub,
+    label: "GitHub",
+    ariaLabel: "Continue with GitHub",
+    onClick: handleGithubSignIn,
+  }
+  const signInOptions =
+    isIOS || isMac
+      ? [appleOption, googleOption, githubOption]
+      : [googleOption, appleOption, githubOption]
 
   const handleResendVerification = async () => {
     if (!auth.currentUser) {
@@ -611,20 +830,19 @@ const Login = () => {
 
           <Show when={!isCreatingAccount() && !isPasswordReset()}>
             <div class="flex flex-col gap-3">
-              <Button
-                variant="outline"
-                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
-                onClick={handleGoogleSignIn}
-              >
-                <SiGoogle class="mr-3 h-5 w-5" /> Continue with Google
-              </Button>
-              <Button
-                variant="outline"
-                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
-                onClick={handleGithubSignIn}
-              >
-                <SiGithub class="mr-3 h-5 w-5" /> Continue with GitHub
-              </Button>
+              <For each={signInOptions}>
+                {(option) => (
+                  <Button
+                    variant="outline"
+                    class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
+                    onClick={option.onClick}
+                    aria-label={option.ariaLabel}
+                  >
+                    <Dynamic component={option.icon} class="mr-3 h-5 w-5" />{" "}
+                    {option.label}
+                  </Button>
+                )}
+              </For>
             </div>
           </Show>
 

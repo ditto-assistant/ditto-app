@@ -143,7 +143,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
         <div class="text-center space-y-3">
           <img
             src="/icons/round/ditto-avatar-192x192.png"
-            alt=""
+            alt="Ditto mascot"
             class="h-16 w-16 mx-auto"
             aria-hidden="true"
           />

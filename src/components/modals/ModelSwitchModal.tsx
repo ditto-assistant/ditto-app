@@ -16,6 +16,7 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { usePromptStats } from "@/hooks/usePromptStats"
 import {
   estimateCostPerPrompt,
@@ -52,6 +53,7 @@ const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
 interface ModelSwitchModalProps {
   isOpen: boolean
   onClose: () => void
+  returnFocusTo?: HTMLElement | null
 }
 
 /**
@@ -74,6 +76,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const promptStats = usePromptStats()
 
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
+  const [detailReturnFocusTo, setDetailReturnFocusTo] =
+    createSignal<HTMLElement | null>(null)
   // Brief highlight on newly selected model for feedback animation
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
 
@@ -173,6 +177,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       >
         <DialogContent
           hideCloseButton={isMobile}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            restoreFocusAfterModalClose(props.returnFocusTo)
+          }}
           class={cn(
             "flex flex-col gap-0 p-0 overflow-hidden",
             isMobile
@@ -252,7 +260,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         }
                         selectModel(best.name)
                       }}
-                      onLongPress={(model) => setDetailModel(model)}
+                      onLongPress={(model, returnFocusTarget) => {
+                        setDetailReturnFocusTo(returnFocusTarget)
+                        setDetailModel(model)
+                      }}
                     />
                   )}
                 </For>
@@ -271,6 +282,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
         model={detailModel()}
         isOpen={!!detailModel()}
         onClose={() => setDetailModel(null)}
+        returnFocusTo={detailReturnFocusTo()}
       />
     </>
   )
@@ -302,7 +314,7 @@ interface FamilyRowProps {
   onReasoningChange: (effort: string) => void
   onSelectPill: (name: string) => void
   onSelectDefault: () => void
-  onLongPress: (model: LLMModel) => void
+  onLongPress: (model: LLMModel, returnFocusTo: HTMLElement | null) => void
 }
 
 function FamilyRow(props: FamilyRowProps) {
@@ -339,14 +351,16 @@ function FamilyRow(props: FamilyRowProps) {
   // Long press handling
   let longPressTimer: ReturnType<typeof setTimeout> | null = null
   let isLongPress = false
+  let longPressTarget: HTMLButtonElement | null = null
 
-  const handlePointerDown = () => {
+  const handlePointerDown = (event: PointerEvent) => {
     if (!isMobile) return
     isLongPress = false
+    longPressTarget = event.currentTarget as HTMLButtonElement
     longPressTimer = setTimeout(() => {
       isLongPress = true
       triggerHaptic(HapticPattern.Medium)
-      props.onLongPress(displayModel())
+      props.onLongPress(displayModel(), longPressTarget)
     }, LONG_PRESS_DURATION)
   }
 
@@ -355,6 +369,7 @@ function FamilyRow(props: FamilyRowProps) {
       clearTimeout(longPressTimer)
       longPressTimer = null
     }
+    longPressTarget = null
   }
 
   const handleClick = () => {

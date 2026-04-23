@@ -40,6 +40,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const [searchTerm, setSearchTerm] = createSignal("")
 
+  const focusMenuTrigger = () => {
+    document
+      .querySelector<HTMLElement>("[data-modal-return-focus-default='true']")
+      ?.focus()
+  }
+
   // Prefer backend firstName/lastName (editable in Settings) over Firebase
   // displayName, which doesn't update when the user edits their name or
   // when their linked Google account profile name changes.
@@ -61,18 +67,21 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     }
     track("memory_graph", { action: "view", entry: "drawer" })
     setRequestedDashboardView("home")
+    focusMenuTrigger()
     modal.createOpenHandler(ModalId.memories)()
     props.onClose()
   }
 
   const handleApps = () => {
     track("apps", { action: "view", entry: "drawer" })
+    focusMenuTrigger()
     modal.createOpenHandler(ModalId.settings, "apps")()
     props.onClose()
   }
 
   const handleArtifacts = () => {
     track("artifacts", { action: "view", entry: "drawer" })
+    focusMenuTrigger()
     modal.createOpenHandler(ModalId.artifacts)()
     props.onClose()
   }
@@ -82,6 +91,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       props.onPersonality()
     } else {
       track("personality_dashboard", { action: "view", entry: "drawer" })
+      focusMenuTrigger()
       modal.createOpenHandler(ModalId.personalityAssessments)()
       props.onClose()
     }
@@ -89,12 +99,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
 
   const handleSettings = () => {
     track("settings", { action: "view", entry: "drawer" })
+    focusMenuTrigger()
     modal.createOpenHandler(ModalId.settings)()
     props.onClose()
   }
 
   const handleKeyboardShortcuts = () => {
     track("keyboard_shortcuts", { action: "view", entry: "drawer" })
+    focusMenuTrigger()
     modal.createOpenHandler(ModalId.keyboardShortcuts)()
     props.onClose()
   }
