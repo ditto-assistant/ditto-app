@@ -306,7 +306,8 @@ const LinkedAccountsCard: Component = () => {
                       variant="outline"
                       size="sm"
                       disabled={linkingProvider() !== null}
-                      onClick={() => handleLink(provider.id, provider.provider)}
+                      onClick={() => handleLink(provider.id, provider.id)}
+                      aria-label={`Link ${provider.name} account`}
                     >
                       <Link class="h-3 w-3 mr-1" />
                       {linkingProvider() === provider.id
@@ -323,8 +324,9 @@ const LinkedAccountsCard: Component = () => {
                     title={
                       totalLinkedProviders() <= 1
                         ? "Cannot unlink your only sign-in method"
-                        : `Unlink ${provider.name}`
+                        : `Unlink ${provider.name} account`
                     }
+                    aria-label={`Unlink ${provider.name} account`}
                   >
                     <Unlink class="h-3 w-3 mr-1" />
                     Unlink
