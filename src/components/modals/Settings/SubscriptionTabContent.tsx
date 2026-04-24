@@ -644,9 +644,8 @@ const SubscriptionTabContent: Component = () => {
                         <div class="font-medium">How credits work</div>
                         <p class="text-sm text-muted-foreground">
                           Chats cost credits, denominated in dollars. You start
-                          with $2 free to try any Tier 0 model. Set up billing
-                          to unlock every model and get a $3 bonus on your first
-                          deposit.
+                          with $2 free. Set up billing to unlock every model and
+                          get a $3 bonus on your first deposit.
                         </p>
                         <p class="text-sm text-muted-foreground">
                           Auto top-up keeps your balance full in the background.

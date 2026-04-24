@@ -119,9 +119,9 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             </p>
           </div>
           <p class="text-xs text-muted-foreground">
-            Chats cost credits, denominated in dollars. You start with $2 free
-            to try any Tier 0 model. Set up billing to unlock every model and
-            get a $3 bonus on your first deposit.
+            Chats cost credits, denominated in dollars. You start with $2 free.
+            Set up billing to unlock every model and get a $3 bonus on your
+            first deposit.
           </p>
           <p class="text-xs text-muted-foreground">
             Auto top-up keeps your balance full in the background, so you never
