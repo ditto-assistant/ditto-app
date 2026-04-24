@@ -467,7 +467,7 @@ function FamilyRow(props: FamilyRowProps) {
               <Tooltip>
                 <TooltipTrigger
                   as="span"
-                  class="text-[10px] text-muted-foreground font-mono shrink-0"
+                  class="text-[11px] text-muted-foreground font-mono shrink-0"
                 >
                   {formatCostPerPrompt(costEstimate()!)}/msg
                 </TooltipTrigger>
@@ -476,33 +476,31 @@ function FamilyRow(props: FamilyRowProps) {
             </Show>
           </div>
 
-          <Show when={!hasFlavors()}>
-            <div class="flex items-center gap-3 mt-0.5 text-[10px] text-muted-foreground">
-              <StatBar
-                icon={<Zap class="w-3 h-3" />}
-                value={displayModel().speedLevel}
-                label="Speed"
-              />
-              <StatBar
-                icon={<Brain class="w-3 h-3" />}
-                value={displayModel().intelligenceLevel}
-                label="Intelligence"
-              />
-              <Show
-                when={
-                  costEstimate() !== null &&
-                  costEstimate()! > 0 &&
-                  props.creditBalanceUsd > 0 &&
-                  isAccessible(displayModel().minimumTier, props.userTier)
-                }
-              >
-                <span class="font-mono">
-                  ~{Math.floor(props.creditBalanceUsd / (costEstimate() ?? 1))}{" "}
-                  messages
-                </span>
-              </Show>
-            </div>
-          </Show>
+          <div class="flex items-center gap-3 mt-0.5 text-[11px] text-muted-foreground">
+            <StatBar
+              icon={<Zap class="w-3 h-3" />}
+              value={displayModel().speedLevel}
+              label="Speed"
+            />
+            <StatBar
+              icon={<Brain class="w-3 h-3" />}
+              value={displayModel().intelligenceLevel}
+              label="Intelligence"
+            />
+            <Show
+              when={
+                costEstimate() !== null &&
+                costEstimate()! > 0 &&
+                props.creditBalanceUsd > 0 &&
+                isAccessible(displayModel().minimumTier, props.userTier)
+              }
+            >
+              <span class="font-mono">
+                ~{Math.floor(props.creditBalanceUsd / (costEstimate() ?? 1))}{" "}
+                messages
+              </span>
+            </Show>
+          </div>
 
           <Show
             when={!hasFlavors() && displayModel().minimumTier > props.userTier}
@@ -603,7 +601,7 @@ function FamilyRow(props: FamilyRowProps) {
                     <Show when={flavorCost() !== null}>
                       <span
                         class={cn(
-                          "text-[9px] font-mono leading-tight",
+                          "text-[11px] font-mono leading-tight",
                           isSelected() ? "opacity-80" : "text-muted-foreground"
                         )}
                       >
