@@ -41,6 +41,20 @@ const VERIFICATION_MESSAGES = {
     "A new verification email has been sent. Please check your inbox and verify your email before signing in.",
 } as const
 
+type AuthErrorDetails = {
+  code?: string
+  message: string
+  copyText: string
+}
+
+const copyToClipboard = async (value: string) => {
+  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+    throw new Error("Clipboard is not available on this device")
+  }
+
+  await navigator.clipboard.writeText(value)
+}
+
 type PasswordInputProps = {
   value: string
   onChange: (e: Event & { currentTarget: HTMLInputElement }) => void
@@ -172,7 +186,7 @@ const Login = () => {
     }
 
     const email = user.email
-    if (email) {
+    if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
         email: email,
@@ -195,6 +209,120 @@ const Login = () => {
     navigate(redirectTo())
   }
 
+  const copyAuthDebugText = async (text: string, label: string) => {
+    try {
+      await copyToClipboard(text)
+      toast.success(`${label} copied to clipboard.`)
+    } catch (copyError) {
+      console.error("Failed to copy auth debug text:", copyError)
+      toast.error(`Couldn't copy ${label.toLowerCase()}. Please try again.`)
+    }
+  }
+
+  const getAuthErrorDetails = (
+    error: unknown,
+    method: string,
+    fallbackMessage = `Error signing in with ${method}. Please try again.`
+  ): AuthErrorDetails => {
+    if (error instanceof FirebaseError) {
+      const customData =
+        error.customData && Object.keys(error.customData).length > 0
+          ? `\ncustomData=${JSON.stringify(error.customData)}`
+          : ""
+
+      return {
+        code: error.code,
+        message: error.message || fallbackMessage,
+        copyText:
+          `provider=${method}\ncode=${error.code}\nmessage=${error.message}` +
+          customData,
+      }
+    }
+
+    if (error instanceof Error) {
+      const extendedError = error as Error & {
+        code?: unknown
+        details?: unknown
+        nativeResult?: unknown
+      }
+      const code =
+        typeof extendedError.code === "string"
+          ? (extendedError.code ?? undefined)
+          : undefined
+      const details =
+        typeof extendedError.details === "string" ? extendedError.details : null
+      const nativeResult =
+        extendedError.nativeResult !== undefined
+          ? `\nnativeResult=${JSON.stringify(extendedError.nativeResult)}`
+          : ""
+
+      return {
+        code,
+        message: error.message || fallbackMessage,
+        copyText:
+          `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${error.message || fallbackMessage}` +
+          (details ? `\ndetails=${details}` : "") +
+          nativeResult,
+      }
+    }
+
+    if (typeof error === "object" && error !== null) {
+      const candidate = error as {
+        code?: unknown
+        message?: unknown
+        name?: unknown
+        details?: unknown
+        nativeResult?: unknown
+      }
+      const code =
+        typeof candidate.code === "string" ? candidate.code : undefined
+      const message =
+        typeof candidate.message === "string"
+          ? candidate.message
+          : typeof candidate.name === "string"
+            ? candidate.name
+            : fallbackMessage
+      const details =
+        typeof candidate.details === "string" ? candidate.details : null
+      const nativeResult =
+        candidate.nativeResult !== undefined
+          ? `\nnativeResult=${JSON.stringify(candidate.nativeResult)}`
+          : ""
+
+      return {
+        code,
+        message,
+        copyText:
+          `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${message}` +
+          (details ? `\ndetails=${details}` : "") +
+          nativeResult,
+      }
+    }
+
+    const message = typeof error === "string" ? error : fallbackMessage
+    return {
+      message,
+      copyText: `provider=${method}\nmessage=${message}`,
+    }
+  }
+
+  const showAuthErrorToast = (title: string, details: AuthErrorDetails) => {
+    const description = details.code
+      ? `${details.code} — ${details.message}`
+      : details.message
+
+    toast.error(title, {
+      description,
+      duration: 12000,
+      action: {
+        label: "Copy details",
+        onClick: () => {
+          void copyAuthDebugText(details.copyText, "Error details")
+        },
+      },
+    })
+  }
+
   const handleSocialSignInError = (error: unknown, method: string) => {
     // Handle account-exists-with-different-credential:
     // User tried to sign in with Provider B but already has an account
@@ -209,17 +337,24 @@ const Login = () => {
         setPendingCred(credential)
         const conflictEmail =
           (error.customData?.email as string | undefined) ?? ""
-        toast.error(
-          conflictEmail
-            ? `An account with ${conflictEmail} already exists. Please sign in with your original method to link your accounts.`
-            : "An account with this email already exists. Please sign in with your original method to link your accounts."
-        )
+        const title = conflictEmail
+          ? `An account with ${conflictEmail} already exists.`
+          : "An account with this email already exists."
+
+        showAuthErrorToast(title, {
+          code: error.code,
+          message:
+            "Please sign in with your original method to link your accounts.",
+          copyText: `provider=${method}\ncode=${error.code}\nmessage=${error.message}`,
+        })
         return
       }
     }
+
     console.error(`Error signing in with ${method}:`, error)
-    track("login_failed", { method })
-    toast.error(`Error signing in with ${method}. Please try again.`)
+    const details = getAuthErrorDetails(error, method)
+    track("login_failed", { method, error_code: details.code ?? "unknown" })
+    showAuthErrorToast(`Error signing in with ${method}.`, details)
   }
 
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
@@ -251,11 +386,30 @@ const Login = () => {
   const handleGithubSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
       try {
-        const result = await FirebaseAuthentication.signInWithGithub()
-        const accessToken = result.credential?.accessToken
+        // GitHub is backed by Firebase's generic OAuth provider on native.
+        // Unlike Google/Apple, the GitHub access token is populated after the
+        // native Firebase sign-in completes, so override the global
+        // skipNativeAuth=true setting for this provider and then bridge the
+        // returned OAuth token into the JS Firebase session.
+        const result = await FirebaseAuthentication.signInWithGithub({
+          skipNativeAuth: false,
+          scopes: ["user:email"],
+        })
+        const accessToken = result.credential?.accessToken?.trim()
+
         if (!accessToken) {
-          throw new Error("GitHub sign-in failed: no access token received")
+          const missingTokenError = new Error(
+            "GitHub sign-in failed: native result did not include an OAuth access token."
+          ) as Error & {
+            details: string
+            nativeResult: unknown
+          }
+          missingTokenError.details =
+            "The native GitHub flow completed, but the returned credential could not be bridged into the Firebase JS SDK."
+          missingTokenError.nativeResult = result
+          throw missingTokenError
         }
+
         const credential = GithubAuthProvider.credential(accessToken)
         const { user } = await signInWithCredential(auth, credential)
         await handlePostSocialSignIn(user, "github")
