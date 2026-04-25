@@ -7,7 +7,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { isNativePlatform } from "@/lib/platform"
 
-const DAYS_30_MS = 30 * 24 * 60 * 60 * 1000
+const DAYS_7_MS = 7 * 24 * 60 * 60 * 1000
 const DISMISS_STORAGE_KEY = "ditto-dismissed-payment-failure"
 
 function readDismissedAt(): string | null {
@@ -53,7 +53,7 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
     const failedAt = props.paymentFailedAt
     if (!failedAt) return false
     const age = Date.now() - failedAt.getTime()
-    return age >= 0 && age <= DAYS_30_MS
+    return age >= 0 && age <= DAYS_7_MS
   })
 
   const shouldShow = createMemo(() => {

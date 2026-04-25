@@ -1,7 +1,7 @@
 import type {
   Stripe,
   StripeElements,
-  StripePaymentElement,
+  StripePaymentElement as StripePaymentElementInstance,
 } from "@stripe/stripe-js"
 import {
   Component,
@@ -60,9 +60,6 @@ const StripePaymentElement: Component<StripePaymentElementProps> = (props) => {
   let mountRef: HTMLDivElement | undefined
   const [stripe, setStripe] = createSignal<Stripe | null>(null)
   const [elements, setElements] = createSignal<StripeElements | null>(null)
-  const [paymentEl, setPaymentEl] = createSignal<StripePaymentElement | null>(
-    null
-  )
   const [ready, setReady] = createSignal(false)
   const [isComplete, setIsComplete] = createSignal(false)
   const [loadError, setLoadError] = createSignal<string | null>(null)
@@ -82,7 +79,7 @@ const StripePaymentElement: Component<StripePaymentElementProps> = (props) => {
     if (!secret || !mountRef) return
 
     let cancelled = false
-    let createdPaymentEl: StripePaymentElement | null = null
+    let createdPaymentEl: StripePaymentElementInstance | null = null
 
     void (async () => {
       try {
@@ -122,7 +119,6 @@ const StripePaymentElement: Component<StripePaymentElementProps> = (props) => {
           return
         }
         createdPaymentEl = pe
-        setPaymentEl(pe)
 
         pe.on("ready", () => {
           if (cancelled) return
@@ -159,7 +155,6 @@ const StripePaymentElement: Component<StripePaymentElementProps> = (props) => {
       } catch {
         // Stripe throws if unmount races with mount; non-fatal.
       }
-      setPaymentEl(null)
       setElements(null)
       setReady(false)
       setIsComplete(false)
@@ -182,10 +177,6 @@ const StripePaymentElement: Component<StripePaymentElementProps> = (props) => {
       // Older Stripe.js versions may not accept this update — non-fatal.
     }
   })
-
-  // Ensure paymentEl reference is consumed so SolidJS keeps it reactive
-  // and lints don't strip it.
-  void paymentEl
 
   return (
     <div class="flex flex-col gap-2">
