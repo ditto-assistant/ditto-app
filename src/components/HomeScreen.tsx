@@ -162,6 +162,7 @@ export default function HomeScreen() {
       <PaymentFailureBanner
         paymentFailedAt={userQuery.data?.billing.paymentFailedAt ?? null}
         stripeCustomerID={userQuery.data?.stripeCustomerID}
+        billingMode={userQuery.data?.billing.mode}
       />
 
       <LayoutSelector

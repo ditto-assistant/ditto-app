@@ -409,6 +409,19 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     ModalIdEnum.settings,
     "general"
   )
+  const openTopUpModal = modal.createOpenHandler(ModalIdEnum.tokenCheckout)
+
+  // Free tier users get a "Add credits" nudge once they've used 80% of their
+  // daily message allotment so they don't hit the 429 limit cold.
+  const isApproachingDailyLimit = createMemo(() => {
+    const b = billing()
+    if (!b) return false
+    if (b.mode !== "free") return false
+    const limit = b.dailyMessageLimit ?? 0
+    if (limit <= 0) return false
+    const used = b.dailyMessagesUsed ?? 0
+    return used >= limit * 0.8
+  })
 
   const handleSetupBilling = async () => {
     track("subscription", {
@@ -416,7 +429,22 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
       context: "checkout",
       entry: "topbar",
     })
+    // Prefer the in-app TopUpModal when available; fall back to the hosted
+    // Checkout for users where Stripe Elements can't load (e.g. missing key).
+    if (import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY) {
+      openTopUpModal()
+      return
+    }
     await openStripeCheckout()
+  }
+
+  const handleAddCredits = () => {
+    track("subscription", {
+      action: "view",
+      context: "topup_modal",
+      entry: "topbar_threshold",
+    })
+    openTopUpModal()
   }
 
   return (
@@ -430,19 +458,36 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                 <Button
                   type="button"
                   size="sm"
-                  variant="default"
-                  onClick={handleSetupBilling}
-                  aria-label="Set up billing"
+                  variant={
+                    isApproachingDailyLimit() ? "destructive" : "default"
+                  }
+                  onClick={
+                    isApproachingDailyLimit()
+                      ? handleAddCredits
+                      : handleSetupBilling
+                  }
+                  aria-label={
+                    isApproachingDailyLimit() ? "Add credits" : "Set up billing"
+                  }
                   class="h-9 gap-1.5 px-3"
                 >
                   <CreditCard class="h-4 w-4" />
                   <Show when={props.isWidescreen} fallback={null}>
-                    <span class="text-xs font-medium">Set up billing</span>
+                    <span class="text-xs font-medium">
+                      {isApproachingDailyLimit()
+                        ? "Add credits"
+                        : "Set up billing"}
+                    </span>
                   </Show>
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                Set up billing to unlock every model
+                <Show
+                  when={isApproachingDailyLimit()}
+                  fallback="Set up billing to unlock every model"
+                >
+                  You're close to today's limit — add credits to keep going.
+                </Show>
               </TooltipContent>
             </Tooltip>
           }
@@ -475,21 +520,31 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                       {b().autoTopupEnabled ? "on" : "off"}.
                     </p>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      track("subscription", {
-                        action: "view",
-                        context: "settings",
-                        entry: "topbar_popover",
-                      })
-                      openSettingsBilling()
-                    }}
-                  >
-                    Manage billing
-                  </Button>
+                  <div class="flex flex-col gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="default"
+                      onClick={handleAddCredits}
+                    >
+                      Add credits
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        track("subscription", {
+                          action: "view",
+                          context: "settings",
+                          entry: "topbar_popover",
+                        })
+                        openSettingsBilling()
+                      }}
+                    >
+                      Manage billing
+                    </Button>
+                  </div>
                 </div>
               </PopoverContent>
             </PopoverPortal>

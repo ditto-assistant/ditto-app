@@ -1,9 +1,11 @@
 import { AlertTriangle, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
+import { toast } from "sonner-solid"
+import { createPortalSession } from "@/api/v5/billing"
 import { Button } from "@/components/ui/button"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { isNativePlatform } from "@/lib/platform"
-import { openStripePortal } from "@/lib/stripeActions"
 
 const DAYS_30_MS = 30 * 24 * 60 * 60 * 1000
 const DISMISS_STORAGE_KEY = "ditto-dismissed-payment-failure"
@@ -28,6 +30,12 @@ interface PaymentFailureBannerProps {
   /** Timestamp of the latest failed payment, or null when everything is fine. */
   paymentFailedAt: Date | null
   stripeCustomerID?: string
+  /** User's billing mode — controls whether we open the in-app PM list or the legacy portal. */
+  billingMode?:
+    | "free"
+    | "prepaid_manual"
+    | "prepaid_auto"
+    | "legacy_subscription"
 }
 
 /**
@@ -38,6 +46,8 @@ interface PaymentFailureBannerProps {
  */
 const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
   const [dismissedAt, setDismissedAt] = createSignal(readDismissedAt())
+  const { createOpenHandler } = useModal()
+  const openSettingsBilling = createOpenHandler(ModalId.settings, "general")
 
   const isRecent = createMemo(() => {
     const failedAt = props.paymentFailedAt
@@ -86,9 +96,22 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
                 action: "update_card",
                 context: "payment_failed_banner",
               })
-              await openStripePortal({
-                stripeCustomerID: props.stripeCustomerID,
-              })
+              if (props.billingMode === "legacy_subscription") {
+                // Legacy subscribers manage cards through the hosted portal.
+                try {
+                  const result = await createPortalSession(window.location.href)
+                  window.location.href = result.url
+                } catch (err) {
+                  toast.error(
+                    err instanceof Error
+                      ? err.message
+                      : "Couldn't open billing portal."
+                  )
+                }
+                return
+              }
+              // Prepaid + free users have the in-app saved-cards UI in Settings.
+              openSettingsBilling()
             }}
           >
             Update card

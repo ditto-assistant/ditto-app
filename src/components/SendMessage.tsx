@@ -288,6 +288,7 @@ export default function SendMessage(props: SendMessageProps) {
     ModalId.settings,
     "general"
   )
+  const openTopUpModal = modal.createOpenHandler(ModalId.tokenCheckout)
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
@@ -877,20 +878,27 @@ export default function SendMessage(props: SendMessageProps) {
                 action: "hit",
                 context: "daily_message_limit",
               })
+              const resetText =
+                resetAt && !Number.isNaN(resetAt.getTime())
+                  ? ` Resets at ${resetAt.toLocaleTimeString([], {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}.`
+                  : ""
               toast.error(
-                `You've used ${limit} messages today. Set up billing for unlimited.`,
+                `Daily limit reached (${limit} messages).${resetText}`,
                 {
                   duration: 10_000,
                   action: !isNativePlatform()
                     ? {
-                        label: "Set up billing",
+                        label: "Add credits",
                         onClick: () => {
                           track("subscription", {
                             action: "view",
-                            context: "checkout",
+                            context: "topup_modal",
                             entry: "throttle_toast",
                           })
-                          void openStripeCheckout()
+                          openTopUpModal()
                         },
                       }
                     : undefined,

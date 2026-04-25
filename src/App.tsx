@@ -242,6 +242,16 @@ const modalRegistry: ModalRegistry = {
   [ModalId.keyboardShortcuts]: {
     component: () => <KeyboardShortcutsModal />,
   },
+  [ModalId.tokenCheckout]: {
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/billing/TopUpModalContainer")}
+        fallback={<div />}
+      >
+        {(TopUpContainer) => <TopUpContainer />}
+      </LazyShow>
+    ),
+  },
 }
 
 /**

@@ -18,18 +18,11 @@ import {
   Unlink,
   X,
 } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createSignal,
-  For,
-  Match,
-  Show,
-  Switch,
-} from "solid-js"
+import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
 import { toast } from "sonner-solid"
-import { updateUserBilling } from "@/api/updateUserBilling"
 import type { User } from "@/api/userSchema"
+import AutoTopupSettings from "@/components/billing/AutoTopupSettings"
+import PaymentMethodsList from "@/components/billing/PaymentMethodsList"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
 import { ModeToggle } from "@/components/mode-toggle"
@@ -51,9 +44,8 @@ import { track } from "@/lib/analytics"
 import { SiApple, SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { isNativePlatform } from "@/lib/platform"
-import { openStripeCheckout, openStripePortal } from "@/lib/stripeActions"
+import { openStripePortal } from "@/lib/stripeActions"
 import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
-import { cn } from "@/lib/utils"
 
 // Name edit form component that uses form actions
 const NameEditForm: Component<{
@@ -371,18 +363,11 @@ const SubscriptionTabContent: Component = () => {
   const [isEditingName, setIsEditingName] = createSignal(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
-  const queryClient = useQueryClient()
-  const { createCloseHandler } = useModal()
+  const { createCloseHandler, createOpenHandler } = useModal()
   const closeSettingsModal = createCloseHandler(ModalId.settings)
+  const openTopUpModal = createOpenHandler(ModalId.tokenCheckout)
   const { fontSize, setFontSize } = useFontSize()
   const { openWhatsNew } = useWhatsNew()
-  const [savingBilling, setSavingBilling] = createSignal(false)
-  const [autoTopupEnabled, setAutoTopupEnabled] = createSignal(false)
-  const [autoTopupAmountCents, setAutoTopupAmountCents] = createSignal(500)
-  const [autoTopupThresholdCents, setAutoTopupThresholdCents] =
-    createSignal(200)
-  const [autoTopupMonthlyBudgetCents, setAutoTopupMonthlyBudgetCents] =
-    createSignal(2000)
 
   const handleLogout = () => {
     auth.signOut()
@@ -400,16 +385,6 @@ const SubscriptionTabContent: Component = () => {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(amount)
-  const formatCents = (amountCents: number) => formatUsd(amountCents / 100)
-
-  createEffect(() => {
-    const billing = billingData()
-    if (!billing) return
-    setAutoTopupEnabled(billing.autoTopupEnabled)
-    setAutoTopupAmountCents(billing.autoTopupAmountCents)
-    setAutoTopupThresholdCents(billing.autoTopupThresholdCents)
-    setAutoTopupMonthlyBudgetCents(billing.autoTopupMonthlyBudgetCents)
-  })
 
   const handleRetry = () => {
     userQuery.refetch?.()
@@ -421,30 +396,6 @@ const SubscriptionTabContent: Component = () => {
       return error.message
     }
     return "An error occurred while loading your billing information. Please try again."
-  }
-
-  const saveBillingPreferences = async () => {
-    const authUser = auth.user()
-    if (!authUser) return
-    setSavingBilling(true)
-    try {
-      const updated = await updateUserBilling({
-        autoTopupEnabled: autoTopupEnabled(),
-        autoTopupAmountCents: autoTopupAmountCents(),
-        autoTopupThresholdCents: autoTopupThresholdCents(),
-        autoTopupMonthlyBudgetCents: autoTopupMonthlyBudgetCents(),
-      })
-      queryClient.setQueryData(["user", authUser.uid], updated)
-      toast.success("Billing preferences saved")
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Failed to save billing settings"
-      )
-    } finally {
-      setSavingBilling(false)
-    }
   }
 
   return (
@@ -656,14 +607,13 @@ const SubscriptionTabContent: Component = () => {
                         <Button
                           variant="default"
                           size="sm"
-                          onClick={async () => {
+                          onClick={() => {
                             track("subscription", {
                               action: "view",
-                              context: "checkout",
+                              context: "topup_modal",
                               entry: "settings",
                             })
-                            closeSettingsModal()
-                            await openStripeCheckout()
+                            openTopUpModal()
                           }}
                         >
                           Add Credits
@@ -671,6 +621,10 @@ const SubscriptionTabContent: Component = () => {
                       </Show>
                     </div>
                   </div>
+
+                  <Show when={!isNativePlatform()}>
+                    <PaymentMethodsList />
+                  </Show>
 
                   <Show when={isLegacySubscriber()}>
                     <div class="rounded-md border border-amber-500/40 bg-amber-500/8 p-4">
@@ -735,111 +689,18 @@ const SubscriptionTabContent: Component = () => {
                     </div>
                   </Show>
 
-                  <div class="rounded-md border p-4">
-                    <div class="font-medium">Budget Guardrails</div>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                      These saved values are used for the automatic top-up
-                      rollout. The default recommendation is a $5 top-up with a
-                      $2 threshold and a $20 monthly budget.
-                    </p>
-                    <div class="mt-4 grid gap-4 md:grid-cols-2">
-                      <label class="space-y-2 text-sm">
-                        <span class="font-medium">Auto top-up enabled</span>
-                        <button
-                          type="button"
-                          onClick={() => setAutoTopupEnabled((value) => !value)}
-                          class={cn(
-                            "flex h-10 w-full items-center justify-between rounded-md border px-3 text-left",
-                            autoTopupEnabled()
-                              ? "border-primary bg-primary/5"
-                              : "border-border"
-                          )}
-                        >
-                          <span>
-                            {autoTopupEnabled() ? "Enabled" : "Disabled"}
-                          </span>
-                          <Badge
-                            variant={
-                              autoTopupEnabled() ? "default" : "secondary"
-                            }
-                          >
-                            {autoTopupEnabled() ? "On" : "Off"}
-                          </Badge>
-                        </button>
-                      </label>
-
-                      <label class="space-y-2 text-sm">
-                        <span class="font-medium">Top-up amount</span>
-                        <Input
-                          type="number"
-                          min="500"
-                          step="100"
-                          value={String(autoTopupAmountCents())}
-                          onInput={(e) =>
-                            setAutoTopupAmountCents(
-                              Number(e.currentTarget.value)
-                            )
-                          }
-                        />
-                        <div class="text-xs text-muted-foreground">
-                          {formatCents(autoTopupAmountCents())}
-                        </div>
-                      </label>
-
-                      <label class="space-y-2 text-sm">
-                        <span class="font-medium">Trigger threshold</span>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="100"
-                          value={String(autoTopupThresholdCents())}
-                          onInput={(e) =>
-                            setAutoTopupThresholdCents(
-                              Number(e.currentTarget.value)
-                            )
-                          }
-                        />
-                        <div class="text-xs text-muted-foreground">
-                          {formatCents(autoTopupThresholdCents())}
-                        </div>
-                      </label>
-
-                      <label class="space-y-2 text-sm">
-                        <span class="font-medium">Monthly budget</span>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="100"
-                          value={String(autoTopupMonthlyBudgetCents())}
-                          onInput={(e) =>
-                            setAutoTopupMonthlyBudgetCents(
-                              Number(e.currentTarget.value)
-                            )
-                          }
-                        />
-                        <div class="text-xs text-muted-foreground">
-                          Saved budget:{" "}
-                          {formatCents(autoTopupMonthlyBudgetCents())}
-                        </div>
-                      </label>
+                  <Show when={!isNativePlatform()}>
+                    <div class="rounded-md border p-4">
+                      <div class="mb-3">
+                        <div class="font-medium">Auto-topup</div>
+                        <p class="mt-1 text-sm text-muted-foreground">
+                          Automatically refill your balance when it gets low, up
+                          to a monthly cap you control.
+                        </p>
+                      </div>
+                      <AutoTopupSettings embedded />
                     </div>
-                    <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-                      <p class="text-xs text-muted-foreground">
-                        Used this month:{" "}
-                        {formatCents(
-                          billingData()?.autoTopupMonthlySpentCents ?? 0
-                        )}
-                      </p>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={saveBillingPreferences}
-                        disabled={savingBilling()}
-                      >
-                        {savingBilling() ? "Saving..." : "Save Guardrails"}
-                      </Button>
-                    </div>
-                  </div>
+                  </Show>
 
                   <div class="rounded-md border p-4">
                     <div class="font-medium">Need Help?</div>

@@ -5,12 +5,12 @@ import {
   Sparkles,
   WandSparkles,
 } from "lucide-solid"
-import { Component, For, JSX, Show } from "solid-js"
+import { Component, createSignal, For, JSX, Show } from "solid-js"
+import AddPaymentMethodDialog from "@/components/billing/AddPaymentMethodDialog"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { track } from "@/lib/analytics"
 import { isNativePlatform } from "@/lib/platform"
-import { openStripeCheckout } from "@/lib/stripeActions"
 import type { OnboardingDismissSource } from "@/hooks/useOnboarding"
 
 interface FeatureCardProps {
@@ -55,11 +55,12 @@ interface OnboardingOverlayProps {
  * the dollar-denominated credit model and avoids the word "tokens".
  */
 const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
-  const handleSetupBilling = async () => {
+  const [showAddCard, setShowAddCard] = createSignal(false)
+
+  const handleSetupBilling = () => {
     track("onboarding_cta", { context: "setup_billing" })
-    // Dismiss first so the overlay doesn't flash back in on Stripe redirect.
-    props.onDismiss("checkout")
-    await openStripeCheckout()
+    // Open the in-app SetupIntent flow — captures a card without spending.
+    setShowAddCard(true)
   }
 
   const handleStartChatting = () => {
@@ -151,6 +152,17 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
           </Button>
         </div>
       </DialogContent>
+      <Show when={showAddCard()}>
+        <AddPaymentMethodDialog
+          message="Save a card to unlock every model. We won't charge it until you top up."
+          onClose={() => setShowAddCard(false)}
+          onSuccess={() => {
+            setShowAddCard(false)
+            // Treat saving a card as completing onboarding.
+            props.onDismiss("checkout")
+          }}
+        />
+      </Show>
     </Dialog>
   )
 }
