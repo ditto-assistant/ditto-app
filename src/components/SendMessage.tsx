@@ -286,6 +286,7 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
+  onMessageSent?: () => void
 }
 
 export default function SendMessage(props: SendMessageProps) {
@@ -854,6 +855,7 @@ export default function SendMessage(props: SendMessageProps) {
       setIsWaitingForResponse(true)
       setIsLocalStreamActive(true)
       blurTextareaOnMobile()
+      props.onMessageSent?.()
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId

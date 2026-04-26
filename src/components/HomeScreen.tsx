@@ -1,16 +1,19 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, onMount } from "solid-js"
+import { toast } from "sonner-solid"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
+import OnboardingOverlay from "@/components/onboarding/OnboardingOverlay"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import { useOnboarding } from "@/hooks/useOnboarding"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import {
@@ -30,6 +33,12 @@ export default function HomeScreen() {
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const {
+    step,
+    messageCount,
+    advance,
+    onMessageSent: trackMessage,
+  } = useOnboarding()
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
@@ -40,6 +49,32 @@ export default function HomeScreen() {
     if (import.meta.env.VITE_SIMULATOR) return
     prefetchModals()
   })
+
+  // Phase 2: celebrate first message sent
+  createEffect(() => {
+    const count = messageCount()
+    if (count === 1 && step() >= 1) {
+      track("onboarding", { action: "first_message_sent" })
+      toast.success("First message sent! Ditto is learning about you.", {
+        description: "Memories will appear as you chat.",
+        duration: 5000,
+      })
+      advance()
+    }
+  })
+
+  // Phase 4: power-user keyboard shortcut hint after 10 messages
+  createEffect(() => {
+    const count = messageCount()
+    if (count === 10) {
+      track("onboarding", { action: "power_user_hint" })
+      toast("Pro tip: press ? to see keyboard shortcuts", { duration: 6000 })
+    }
+  })
+
+  const handleMessageSent = () => {
+    trackMessage()
+  }
 
   // Handle URL parameters for opening modals - runs once on mount
   // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues
@@ -167,6 +202,7 @@ export default function HomeScreen() {
                     onImageCapture={(handler) => {
                       imageCaptureHandlerRef = handler
                     }}
+                    onMessageSent={handleMessageSent}
                   />
                 </div>
               }
@@ -188,6 +224,7 @@ export default function HomeScreen() {
       />
 
       <FreeUsernamePrompt blocked={showTOS()} />
+      <OnboardingOverlay />
     </>
   )
 }
