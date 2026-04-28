@@ -7,7 +7,7 @@ const DISMISSED_KEY = "onboardingDismissed"
 const TOOLTIPS_SEEN_KEY = "featuresTooltipsSeen"
 const MSG_COUNT_KEY = "onboardingMessageCount"
 
-export type OnboardingStep = 0 | 1 | 2 | 3 | 4
+type OnboardingStep = 0 | 1 | 2 | 3 | 4
 
 function readStep(): OnboardingStep {
   const raw = localStorage.getItem(STEP_KEY)
