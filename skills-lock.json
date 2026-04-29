@@ -1,6 +1,11 @@
 {
   "version": 1,
   "skills": {
+    "capacitor-plugins": {
+      "source": "capawesome-team/skills",
+      "sourceType": "github",
+      "computedHash": "0e156ec2525f216a7f0756c966a6026001cbfd80f0c8e467180dd09d976c9126"
+    },
     "solidjs-patterns": {
       "source": "omniaura/skills",
       "sourceType": "github",

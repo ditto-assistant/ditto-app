@@ -1,5 +1,14 @@
-import { Check, ClipboardCopy, Key, Plus, Trash2, X } from "lucide-solid"
+import {
+  Check,
+  ClipboardCopy,
+  ExternalLink,
+  Key,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-solid"
 import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import { Button } from "@/components/ui/button"
@@ -14,6 +23,7 @@ import {
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
 import { track } from "@/lib/analytics"
+import { SiClaude, SiCursor, SiGemini, SiOpenai } from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
 
 function formatDate(date: Date): string {
@@ -189,11 +199,11 @@ function highlightCode(code: string, lang: "json" | "bash"): string {
     // Apply other syntax highlighting
     processed = processed
       .replace(
-        /(claude|mcp|add|--transport|http|--header)/g,
+        /(claude|codex|export|mcp|add|list|--transport|--url|http|--header|--bearer-token-env-var)/g,
         '<span class="text-blue-400">$1</span>'
       ) // Commands and flags
       .replace(
-        /(Bearer|Authorization)/g,
+        /(Bearer|Authorization|DITTO_MCP_API_KEY)/g,
         '<span class="text-yellow-400">$1</span>'
       ) // Auth keywords
 
@@ -253,10 +263,95 @@ const CodeBlock: Component<{
   )
 }
 
+interface CopyFieldProps {
+  label: string
+  value: string
+  hint?: string
+  secret?: boolean
+  copyable?: boolean
+}
+
+const CopyField: Component<CopyFieldProps> = (props) => {
+  const [copied, setCopied] = createSignal(false)
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(props.value)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // Silent fail - the icon animation provides feedback
+    }
+  }
+
+  return (
+    <div class="rounded-md border bg-background/60 p-3">
+      <div class="mb-1 flex items-center justify-between gap-3">
+        <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          {props.label}
+        </span>
+        <Show when={props.copyable !== false}>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-6 w-6 p-0"
+            onClick={handleCopy}
+            aria-label={`Copy ${props.label}`}
+          >
+            <Show
+              when={copied()}
+              fallback={<ClipboardCopy class="h-3.5 w-3.5" />}
+            >
+              <Check class="h-3.5 w-3.5 text-green-500" />
+            </Show>
+          </Button>
+        </Show>
+      </div>
+      <code
+        class={cn(
+          "block break-all rounded bg-muted px-2.5 py-2 font-mono text-xs text-foreground",
+          props.copyable !== false ? "select-all" : "select-text",
+          props.secret && "text-muted-foreground"
+        )}
+      >
+        {props.value}
+      </code>
+      <Show when={props.hint}>
+        <p class="mt-1.5 text-[11px] leading-4 text-muted-foreground">
+          {props.hint}
+        </p>
+      </Show>
+    </div>
+  )
+}
+
+interface SetupIntegration {
+  id: string
+  label: string
+  description: string
+  icon: Component<{ class?: string }>
+  docsUrl: string
+  fields: CopyFieldProps[]
+  guidance?: CopyFieldProps[]
+  steps: string[]
+  codeLabel?: string
+  code?: string
+  lang?: "json" | "bash"
+  advanced?: {
+    title: string
+    description: string
+    codeLabel: string
+    code: string
+    lang?: "json" | "bash"
+  }
+}
+
 const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
   const [expanded, setExpanded] = createSignal(false)
+  const [activeId, setActiveId] = createSignal("codex-app")
 
   const apiKeyPlaceholder = () => props.apiKey || "YOUR_API_KEY"
+  const bearerHeaderValue = () => `Bearer ${apiKeyPlaceholder()}`
 
   const cursorConfig = () => `{
   "mcpServers": {
@@ -280,9 +375,229 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
   }
 }`
 
-  const claudeCodeCommand =
+  const claudeCodeCommand = () =>
+    `claude mcp add --transport http ditto ${getCurrentMCPURL()}`
+
+  const claudeCodeTokenCommand =
     () => `claude mcp add --transport http ditto ${getCurrentMCPURL()} \\
   --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
+
+  const codexCliCommand =
+    () => `export DITTO_MCP_API_KEY="${apiKeyPlaceholder()}"
+codex mcp add --url ${getCurrentMCPURL()} \\
+  --bearer-token-env-var DITTO_MCP_API_KEY ditto
+codex mcp list`
+
+  const codexAppEnvVar = "MCP_BEARER_TOKEN"
+
+  const codexConfig = () => `[mcp_servers.ditto]
+url = "${getCurrentMCPURL()}"
+bearer_token_env_var = "${codexAppEnvVar}"`
+
+  const integrations = (): SetupIntegration[] => [
+    {
+      id: "codex-app",
+      label: "Codex App",
+      description:
+        "Use these values in Codex Settings > Integrations & MCP > Connect to a custom MCP.",
+      icon: SiOpenai,
+      docsUrl: "https://developers.openai.com/codex/app/settings",
+      fields: [
+        { label: "Name", value: "Ditto" },
+        { label: "URL", value: getCurrentMCPURL() },
+        { label: "Header key", value: "Authorization" },
+        {
+          label: "Header value",
+          value: bearerHeaderValue(),
+          secret: !props.apiKey,
+        },
+      ],
+      guidance: [
+        {
+          label: "Transport",
+          value: "Streamable HTTP",
+          hint: "Select this option in the segmented control.",
+          copyable: false,
+        },
+      ],
+      steps: [
+        "Open Codex settings with Cmd + ,.",
+        "Choose Integrations & MCP, then add a custom MCP server named Ditto.",
+        "Select Streamable HTTP, paste the URL, then add the Authorization header.",
+      ],
+      advanced: {
+        title: "Advanced: config.toml",
+        description:
+          "Use this only if you want to edit Codex's config file instead of using the app form.",
+        codeLabel: "Copy config.toml snippet",
+        code: codexConfig(),
+      },
+    },
+    {
+      id: "codex-cli",
+      label: "Codex CLI",
+      description:
+        "Register Ditto once in the CLI. Codex shares this MCP config with the IDE extension and app.",
+      icon: SiOpenai,
+      docsUrl: "https://developers.openai.com/codex/mcp",
+      fields: [],
+      guidance: [
+        { label: "Server name", value: "ditto", copyable: false },
+        { label: "URL", value: getCurrentMCPURL(), copyable: false },
+        {
+          label: "Token env var",
+          value: "DITTO_MCP_API_KEY",
+          copyable: false,
+        },
+      ],
+      steps: [
+        "Export your Ditto API key in your shell.",
+        "Run the Codex MCP command below.",
+        "Confirm Ditto appears in codex mcp list.",
+      ],
+      codeLabel: "Copy Codex CLI command",
+      code: codexCliCommand(),
+      lang: "bash",
+    },
+    {
+      id: "claude-ai",
+      label: "Claude.ai",
+      description:
+        "Connect Ditto as a remote custom connector in Claude.ai. OAuth handles sign-in, so no API key is required.",
+      icon: SiClaude,
+      docsUrl:
+        "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+      fields: [{ label: "URL", value: getCurrentMCPURL() }],
+      guidance: [{ label: "Connector name", value: "Ditto", copyable: false }],
+      steps: [
+        "Open Claude.ai Settings > Connectors.",
+        "Choose Add custom connector.",
+        "Paste the Ditto MCP URL and complete the OAuth sign-in flow.",
+      ],
+    },
+    {
+      id: "claude-code",
+      label: "Claude Code",
+      description:
+        "Add Ditto from a terminal, then authenticate with OAuth from Claude Code.",
+      icon: SiClaude,
+      docsUrl: "https://code.claude.com/docs/en/mcp",
+      fields: [],
+      guidance: [
+        { label: "Server name", value: "ditto", copyable: false },
+        { label: "Transport", value: "http", copyable: false },
+        { label: "URL", value: getCurrentMCPURL(), copyable: false },
+        { label: "Auth", value: "OAuth", copyable: false },
+      ],
+      steps: [
+        "Run the command below in the project where you use Claude Code.",
+        "Open Claude Code and run /mcp.",
+        "Choose Ditto and complete the browser OAuth flow.",
+      ],
+      codeLabel: "Copy Claude Code command",
+      code: claudeCodeCommand(),
+      lang: "bash",
+      advanced: {
+        title: "Advanced: token command",
+        description:
+          "Use this only if OAuth is unavailable and you want to pass a Ditto API key as an Authorization header.",
+        codeLabel: "Copy Claude Code token command",
+        code: claudeCodeTokenCommand(),
+        lang: "bash",
+      },
+    },
+    {
+      id: "claude-desktop",
+      label: "Claude Desktop",
+      description:
+        "Add Ditto as a remote custom connector in Claude Desktop. OAuth handles sign-in, so no API key is required.",
+      icon: SiClaude,
+      docsUrl:
+        "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+      fields: [{ label: "URL", value: getCurrentMCPURL() }],
+      guidance: [{ label: "Connector name", value: "Ditto", copyable: false }],
+      steps: [
+        "Open Claude Desktop Settings > Connectors.",
+        "Choose MCP, then add a custom connector.",
+        "Paste the Ditto MCP URL and sign in with OAuth.",
+      ],
+      advanced: {
+        title: "Advanced: local JSON config",
+        description:
+          "Use this only if you want Claude Desktop to connect through a local token-backed config at ~/Library/Application Support/Claude/claude_desktop_config.json instead of the connector flow.",
+        codeLabel: "Copy Claude Desktop JSON",
+        code: cursorConfig(),
+        lang: "json",
+      },
+    },
+    {
+      id: "cursor",
+      label: "Cursor",
+      description:
+        "Add Ditto as a remote MCP server in Cursor. Use OAuth when Cursor prompts for authentication.",
+      icon: SiCursor,
+      docsUrl: "https://cursor.com/docs/mcp",
+      fields: [{ label: "URL", value: getCurrentMCPURL() }],
+      guidance: [
+        { label: "Server name", value: "ditto", copyable: false },
+        {
+          label: "Transport",
+          value: "Streamable HTTP",
+          copyable: false,
+        },
+        { label: "Auth", value: "OAuth", copyable: false },
+      ],
+      steps: [
+        "Open Cursor Settings > MCP.",
+        "Add a new remote MCP server named Ditto.",
+        "Paste the Ditto MCP URL and complete the OAuth prompt.",
+      ],
+      advanced: {
+        title: "Advanced: token JSON config",
+        description:
+          "Use this only if OAuth is unavailable in your Cursor build or you need a token-backed config file.",
+        codeLabel: "Copy Cursor JSON",
+        code: cursorConfig(),
+        lang: "json",
+      },
+    },
+    {
+      id: "antigravity",
+      label: "Antigravity",
+      description:
+        "Antigravity uses serverUrl for remote MCP servers, but the auth header is the same.",
+      icon: SiGemini,
+      docsUrl: "https://antigravity.google/docs/mcp",
+      fields: [],
+      guidance: [
+        {
+          label: "Config path",
+          value: "~/.gemini/antigravity/mcp_config.json",
+          copyable: false,
+        },
+        { label: "serverUrl", value: getCurrentMCPURL(), copyable: false },
+        { label: "Header key", value: "Authorization", copyable: false },
+        {
+          label: "Header value",
+          value: bearerHeaderValue(),
+          secret: !props.apiKey,
+          copyable: false,
+        },
+      ],
+      steps: [
+        "Open the Antigravity MCP config file.",
+        "Paste the JSON below.",
+        "Restart Antigravity.",
+      ],
+      codeLabel: "Copy Antigravity JSON",
+      code: antigravityConfig(),
+      lang: "json",
+    },
+  ]
+
+  const activeIntegration = () =>
+    integrations().find((integration) => integration.id === activeId()) ??
+    integrations()[0]
 
   return (
     <Card>
@@ -303,101 +618,128 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
         </CardTitle>
       </CardHeader>
       <Show when={expanded()}>
-        <CardContent class="space-y-6">
-          {/* Claude.ai OAuth */}
-          <div class="space-y-2">
-            <h4 class="text-sm font-medium">Claude.ai (OAuth)</h4>
-            <p class="text-xs text-muted-foreground">
-              Connect via OAuth — no API key needed:
-            </p>
-            <ol class="text-xs text-muted-foreground list-decimal list-inside space-y-1">
-              <li>Go to Claude.ai → Settings → Connectors</li>
-              <li>Add custom connector</li>
-              <li>Use this MCP URL:</li>
-            </ol>
-            <CodeBlock
-              code={getCurrentMCPURL()}
-              label="Copy MCP URL for Claude.ai"
-            />
-            <ol
-              class="text-xs text-muted-foreground list-decimal list-inside space-y-1"
-              start="4"
-            >
-              <li>
-                Optional: Advanced settings for OAuth Client ID/Secret (only if
-                pre-registered)
-              </li>
-              <li>Click Connect and complete sign-in</li>
-            </ol>
+        <CardContent class="space-y-4">
+          <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            <For each={integrations()}>
+              {(integration) => (
+                <button
+                  type="button"
+                  class={cn(
+                    "flex min-w-max items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors",
+                    activeId() === integration.id
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-background hover:bg-muted"
+                  )}
+                  onClick={() => setActiveId(integration.id)}
+                >
+                  <Dynamic component={integration.icon} class="h-4 w-4" />
+                  {integration.label}
+                </button>
+              )}
+            </For>
           </div>
 
-          {/* Claude Code */}
-          <div class="space-y-2">
-            <h4 class="text-sm font-medium">Claude Code</h4>
-            <p class="text-xs text-muted-foreground">
-              Run this command in your terminal:{" "}
-              <a
-                href="https://code.claude.com/docs/en/mcp"
+          <div class="space-y-4 rounded-lg border bg-muted/20 p-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-2">
+                  <Dynamic
+                    component={activeIntegration().icon}
+                    class="h-5 w-5 text-foreground"
+                  />
+                  <h4 class="text-sm font-semibold">
+                    {activeIntegration().label}
+                  </h4>
+                </div>
+                <p class="text-xs leading-5 text-muted-foreground">
+                  {activeIntegration().description}
+                </p>
+              </div>
+              <Button
+                as="a"
+                href={activeIntegration().docsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="underline hover:text-primary"
+                variant="outline"
+                size="sm"
+                class="h-8 shrink-0 px-2 text-xs"
               >
-                (full guide)
-              </a>
-            </p>
-            <CodeBlock
-              code={claudeCodeCommand()}
-              label="Copy Claude Code command"
-              lang="bash"
-            />
-          </div>
+                Docs
+                <ExternalLink class="h-3.5 w-3.5" />
+              </Button>
+            </div>
 
-          {/* Cursor / Claude Desktop */}
-          <div class="space-y-2">
-            <h4 class="text-sm font-medium">Cursor / Claude Desktop</h4>
-            <p class="text-xs text-muted-foreground">
-              Add to{" "}
-              <code class="bg-muted px-1 rounded">~/.cursor/mcp.json</code> or
-              Claude Desktop config:
-            </p>
-            <CodeBlock
-              code={cursorConfig()}
-              label="Copy Cursor configuration"
-              lang="json"
-            />
-          </div>
-
-          {/* Antigravity */}
-          <div class="space-y-2">
-            <h4 class="text-sm font-medium">Antigravity IDE</h4>
-            <p class="text-xs text-muted-foreground">
-              Add to{" "}
-              <code class="bg-muted px-1 rounded">
-                ~/.gemini/antigravity/mcp_config.json
-              </code>{" "}
-              (uses <code class="bg-muted px-1 rounded">serverUrl</code>):
-            </p>
-            <CodeBlock
-              code={antigravityConfig()}
-              label="Copy Antigravity configuration"
-              lang="json"
-            />
-          </div>
-
-          {/* Setup Steps */}
-          <div class="space-y-2">
-            <h4 class="text-sm font-medium">Next Steps</h4>
-            <ol class="text-xs text-muted-foreground space-y-1 list-decimal list-inside">
-              <li>Copy the appropriate configuration for your IDE</li>
-              <Show when={!props.apiKey}>
-                <li>
-                  Replace{" "}
-                  <code class="bg-muted px-1 rounded">YOUR_API_KEY</code> with
-                  your actual key
-                </li>
-              </Show>
-              <li>Restart your IDE to connect</li>
+            <ol class="space-y-1 text-xs leading-5 text-muted-foreground">
+              <For each={activeIntegration().steps}>
+                {(step, index) => (
+                  <li>
+                    <span class="mr-2 font-mono text-[11px] text-primary">
+                      {index() + 1}.
+                    </span>
+                    {step}
+                  </li>
+                )}
+              </For>
             </ol>
+
+            <Show when={activeIntegration().guidance?.length}>
+              <div class="grid gap-2 md:grid-cols-2">
+                <For each={activeIntegration().guidance}>
+                  {(field) => <CopyField {...field} />}
+                </For>
+              </div>
+            </Show>
+
+            <Show when={activeIntegration().fields.length > 0}>
+              <div class="space-y-2">
+                <div class="text-xs font-medium text-muted-foreground">
+                  Copy these values
+                </div>
+                <div class="grid gap-2 md:grid-cols-2">
+                  <For each={activeIntegration().fields}>
+                    {(field) => <CopyField {...field} />}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
+            <Show when={activeIntegration().code}>
+              {(code) => (
+                <div class="space-y-2">
+                  <div class="text-xs font-medium text-muted-foreground">
+                    {activeIntegration().codeLabel}
+                  </div>
+                  <CodeBlock
+                    code={code()}
+                    label={activeIntegration().codeLabel}
+                    lang={activeIntegration().lang}
+                  />
+                </div>
+              )}
+            </Show>
+
+            <Show when={activeIntegration().advanced}>
+              {(advanced) => (
+                <details class="rounded-md border bg-background/60 p-3">
+                  <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                    {advanced().title}
+                  </summary>
+                  <p class="mt-2 text-xs leading-5 text-muted-foreground">
+                    {advanced().description}
+                  </p>
+                  <div class="mt-3 space-y-2">
+                    <div class="text-xs font-medium text-muted-foreground">
+                      {advanced().codeLabel}
+                    </div>
+                    <CodeBlock
+                      code={advanced().code}
+                      label={advanced().codeLabel}
+                      lang={advanced().lang}
+                    />
+                  </div>
+                </details>
+              )}
+            </Show>
           </div>
         </CardContent>
       </Show>
