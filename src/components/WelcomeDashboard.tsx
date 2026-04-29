@@ -142,7 +142,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
         {/* Greeting */}
         <div class="text-center space-y-3">
           <img
-            src="/icons/round/ditto-avatar-192x192.png"
+            src="/assets/originals/paperditto.svg"
             alt="Ditto mascot"
             class="h-16 w-16 mx-auto"
             aria-hidden="true"
@@ -187,10 +187,9 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             class={cn(
               "flex-1 min-w-[160px] max-w-[220px]",
               "flex items-center justify-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
-              "text-emerald-600 dark:text-emerald-400",
-              "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
-              "border border-emerald-500/20 dark:border-emerald-500/15",
-              "transition-colors cursor-pointer"
+              "text-emerald-700 dark:text-emerald-300",
+              "bg-card shadow-paper border-none",
+              "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
           >
             Continue in main thread
@@ -202,10 +201,9 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
               class={cn(
                 "flex-1 min-w-[160px] max-w-[220px]",
                 "flex items-center justify-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
-                "text-emerald-600 dark:text-emerald-400",
-                "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
-                "border border-emerald-500/20 dark:border-emerald-500/15",
-                "transition-colors cursor-pointer"
+                "text-emerald-700 dark:text-emerald-300",
+                "bg-card shadow-paper border-none",
+                "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
               )}
             >
               Recent Threads
@@ -243,9 +241,8 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
               "flex-1 min-w-[160px] max-w-[220px]",
               "flex items-center justify-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
               "text-primary",
-              "hover:bg-primary/10",
-              "border border-primary/20",
-              "transition-colors cursor-pointer"
+              "bg-card shadow-paper border-none",
+              "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
           >
             <Plus class="h-3.5 w-3.5" />
@@ -264,11 +261,9 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                 <button
                   onClick={() => handlePromptClick(item.label, item.prompt)}
                   class={cn(
-                    "rounded-xl border px-4 py-3",
-                    "border-amber-500/20 dark:border-amber-500/15",
-                    "bg-amber-50/50 dark:bg-amber-950/20",
-                    "hover:bg-amber-100/60 dark:hover:bg-amber-900/30",
-                    "hover:border-amber-500/40 dark:hover:border-amber-500/30",
+                    "rounded-xl px-4 py-3",
+                    "bg-card shadow-paper border-none",
+                    "hover:-translate-y-0.5 hover:shadow-lg",
                     "transition-all text-left cursor-pointer group"
                   )}
                 >
@@ -292,26 +287,26 @@ export default WelcomeDashboard
 
 const COLOR_MAP = {
   cyan: {
-    border: "border-cyan-500/20 dark:border-cyan-500/15",
-    bg: "bg-cyan-50/50 dark:bg-cyan-950/20",
-    hoverBg: "hover:bg-cyan-100/60 dark:hover:bg-cyan-900/30",
-    hoverBorder: "hover:border-cyan-500/40 dark:hover:border-cyan-500/30",
-    icon: "text-cyan-600 dark:text-cyan-400",
+    border: "border-none shadow-paper",
+    bg: "bg-card",
+    hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
+    hoverBorder: "",
+    icon: "text-primary dark:text-primary",
     value: "text-cyan-700 dark:text-cyan-300",
   },
   emerald: {
-    border: "border-emerald-500/20 dark:border-emerald-500/15",
-    bg: "bg-emerald-50/50 dark:bg-emerald-950/20",
-    hoverBg: "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
-    hoverBorder: "hover:border-emerald-500/40 dark:hover:border-emerald-500/30",
+    border: "border-none shadow-paper",
+    bg: "bg-card",
+    hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
+    hoverBorder: "",
     icon: "text-emerald-600 dark:text-emerald-400",
     value: "text-emerald-700 dark:text-emerald-300",
   },
   violet: {
-    border: "border-violet-500/20 dark:border-violet-500/15",
-    bg: "bg-violet-50/50 dark:bg-violet-950/20",
-    hoverBg: "hover:bg-violet-100/60 dark:hover:bg-violet-900/30",
-    hoverBorder: "hover:border-violet-500/40 dark:hover:border-violet-500/30",
+    border: "border-none shadow-paper",
+    bg: "bg-card",
+    hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
+    hoverBorder: "",
     icon: "text-violet-600 dark:text-violet-400",
     value: "text-violet-700 dark:text-violet-300",
   },

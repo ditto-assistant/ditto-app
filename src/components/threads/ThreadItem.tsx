@@ -56,7 +56,7 @@ export function ThreadItem(props: ThreadItemProps) {
       >
         <Plug2
           class={cn(
-            "h-3.5 w-3.5 flex-shrink-0 text-cyan-500/80",
+            "h-3.5 w-3.5 flex-shrink-0 text-primary/80",
             props.isActive && "text-primary"
           )}
         />

@@ -176,13 +176,8 @@
           .getRegistrations()
           .then(function (registrations) {
             for (let registration of registrations) {
-              // Unregister any non-Vite PWA service workers
-              if (
-                registration.scriptURL &&
-                !registration.scriptURL.includes("sw.js")
-              ) {
-                registration.unregister()
-              }
+              // Force unregister ALL service workers to clear PWA cache for CSS updates
+              registration.unregister();
             }
           })
           .catch(function (error) {

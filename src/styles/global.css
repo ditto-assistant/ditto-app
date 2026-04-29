@@ -69,21 +69,14 @@ body {
 /* background-attachment: fixed keeps the background stationary and extends into safe area */
 html:not(.dark),
 html:not(.dark) body {
-  background:
-    linear-gradient(
-      135deg,
-      rgba(100, 120, 200, 0.08) 0%,
-      rgba(60, 180, 120, 0.08) 50%,
-      rgba(200, 160, 50, 0.08) 100%
-    ),
-    rgba(255, 255, 255, 1);
+  background: var(--background);
   background-attachment: fixed;
 }
 
 /* Dark mode uses the standard dark background */
 html.dark,
 html.dark body {
-  background: #121212;
+  background: var(--background);
   background-attachment: fixed;
 }
 

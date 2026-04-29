@@ -212,7 +212,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     label: "Top Subjects",
     title: "Top Subjects",
     isQueryNode: false,
-    color: "#8B5CF6",
+    color: "#d14d4d", // Muted construction paper red for center
   })
 
   // Right sidebar resize handlers

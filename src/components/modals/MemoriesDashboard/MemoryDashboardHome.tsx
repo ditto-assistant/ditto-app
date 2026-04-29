@@ -92,7 +92,7 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
                 variant="ghost"
                 size="sm"
                 onClick={() => props.onViewExternalMemories?.()}
-                class="h-6 px-2 text-[10px] gap-1 text-cyan-500 hover:text-cyan-400"
+                class="h-6 px-2 text-[10px] gap-1 text-primary hover:text-primary"
                 aria-label="Browse external memories"
               >
                 <Plug2 class="h-3 w-3" />
@@ -148,8 +148,8 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
             }
             fallback={
               <div class="flex flex-col items-center justify-center py-10 text-center gap-3">
-                <div class="flex items-center justify-center h-14 w-14 rounded-full bg-cyan-500/10">
-                  <Brain class="h-7 w-7 text-cyan-500 opacity-70" />
+                <div class="flex items-center justify-center h-14 w-14 rounded-full bg-primary/10">
+                  <Brain class="h-7 w-7 text-primary opacity-70" />
                 </div>
                 <div>
                   <p class="text-sm font-medium text-foreground">

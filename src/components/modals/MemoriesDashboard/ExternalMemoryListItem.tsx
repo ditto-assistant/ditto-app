@@ -25,13 +25,13 @@ const ExternalMemoryListItem: Component<ExternalMemoryListItemProps> = (
   return (
     <button
       onClick={() => props.onClick?.(props.externalMemory)}
-      class={`w-full text-left bg-card border border-cyan-500/20 rounded-lg p-3 hover:border-cyan-500/40 hover:bg-cyan-500/5 transition-all cursor-pointer ${props.class ?? ""}`}
+      class={`w-full text-left bg-card border border-primary/20 rounded-lg p-3 hover:border-primary/40 hover:bg-primary/5 transition-all cursor-pointer ${props.class ?? ""}`}
       aria-label={`External memory: ${truncatedContent()}`}
     >
       {/* Source badge */}
       <div class="flex items-center gap-2 mb-1.5">
-        <ExternalLink class="h-3.5 w-3.5 text-cyan-500 flex-shrink-0" />
-        <span class="text-[10px] font-medium text-cyan-600 dark:text-cyan-400 uppercase tracking-wider">
+        <ExternalLink class="h-3.5 w-3.5 text-primary flex-shrink-0" />
+        <span class="text-[10px] font-medium text-primary dark:text-primary uppercase tracking-wider">
           {props.externalMemory.source}
         </span>
         <Show when={props.externalMemory.sourceContext}>
@@ -55,7 +55,7 @@ const ExternalMemoryListItem: Component<ExternalMemoryListItemProps> = (
           </span>
         </Show>
         <Show when={props.externalMemory.similarity != null}>
-          <span class="text-[10px] text-cyan-500 font-mono">
+          <span class="text-[10px] text-primary font-mono">
             {((props.externalMemory.similarity ?? 0) * 100).toFixed(0)}% match
           </span>
         </Show>

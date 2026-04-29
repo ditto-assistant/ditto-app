@@ -71,7 +71,7 @@ interface LastSyncStatus {
 export default function PersonalityAssessmentOverlay() {
   const { user } = useAuth()
   const { count: messageCount, loading: memoryCountLoading } = useMemoryCount()
-  const { assessments, loading, error, refetch } = usePersonalityAssessments()
+  const personalityAssessments = usePersonalityAssessments()
   const jobStatusQuery = usePersonalityJobStatus()
   const lastSyncQuery = usePersonalityLastSync()
   const [selectedAssessment, setSelectedAssessment] =
@@ -90,11 +90,11 @@ export default function PersonalityAssessmentOverlay() {
   // Derive sync state from API data (JobStatus has nested status object)
   const isSyncing = createMemo(
     () =>
-      jobStatusQuery.data?.status.status === "processing" ||
-      jobStatusQuery.data?.status.status === "pending"
+      jobStatusQuery.data?.status?.status === "processing" ||
+      jobStatusQuery.data?.status?.status === "pending"
   )
   const syncStatus = createMemo(
-    () => jobStatusQuery.data?.status.errorMessage || null
+    () => jobStatusQuery.data?.status?.errorMessage || null
   )
 
   // Combine rate limit data with job status for full sync status
@@ -124,7 +124,7 @@ export default function PersonalityAssessmentOverlay() {
 
   // Consolidated loading state for cleaner Switch/Match conditions
   const isLoading = createMemo(
-    () => loading || memoryCountLoading || lastSyncQuery.isLoading
+    () => personalityAssessments.loading || memoryCountLoading || lastSyncQuery.isLoading
   )
 
   // Handle sync completion
@@ -143,7 +143,7 @@ export default function PersonalityAssessmentOverlay() {
 
     if (jobData.status === "completed") {
       setLastHandledJobState(jobStateKey)
-      refetch()
+      personalityAssessments.refetch()
     } else if (jobData.status === "error") {
       setLastHandledJobState(jobStateKey)
       toast.error(
@@ -156,7 +156,7 @@ export default function PersonalityAssessmentOverlay() {
 
   const handleRefresh = () => {
     track("personality", { action: "refresh" })
-    refetch()
+    personalityAssessments.refetch()
     toast.success("Refreshed Ditto's personality understanding")
   }
 
@@ -573,7 +573,7 @@ export default function PersonalityAssessmentOverlay() {
   }
 
   const sortedAssessments = createMemo(() => {
-    return [...assessments].sort((a, b) => {
+    return [...personalityAssessments.assessments].sort((a, b) => {
       const order = ["big-five", "mbti", "disc"]
       return order.indexOf(a.assessment_id) - order.indexOf(b.assessment_id)
     })
@@ -618,7 +618,7 @@ export default function PersonalityAssessmentOverlay() {
                   </span>
                   <div class="flex-1 h-1.5 bg-muted rounded-full overflow-hidden min-w-8">
                     <div
-                      class="h-full bg-linear-to-r from-blue-400 to-cyan-400 rounded-full"
+                      class="h-full bg-linear-to-r from-blue-400 to-primary rounded-full"
                       style={{ width: `${(dim.score / 5) * 100}%` }}
                     />
                   </div>
@@ -768,20 +768,20 @@ export default function PersonalityAssessmentOverlay() {
                   </Match>
 
                   {/* Error state */}
-                  <Match when={error}>
+                  <Match when={personalityAssessments.error}>
                     <ErrorState
                       class="h-64"
                       iconBgClass="bg-red-100 dark:bg-red-900/20"
                       icon={<AlertCircle class="h-8 w-8 text-red-500" />}
                       title="Couldn't load personality insights"
-                      message={error || "An unknown error occurred"}
+                      message={personalityAssessments.error || "An unknown error occurred"}
                       onRetry={handleRefresh}
                       retryLabel="Try Again"
                     />
                   </Match>
 
                   {/* Empty state - no assessments and not syncing */}
-                  <Match when={assessments.length === 0 && !isSyncing()}>
+                  <Match when={personalityAssessments.assessments.length === 0 && !isSyncing()}>
                     <div class="text-center max-w-lg mx-auto">
                       <div class="mb-8">
                         <div class="w-24 h-24 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg">

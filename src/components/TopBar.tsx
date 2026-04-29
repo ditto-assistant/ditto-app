@@ -133,10 +133,7 @@ const TopBar: Component = () => {
         // No transition or height changes - fixed height to prevent layout shift
       )}
       style={{
-        background:
-          effectiveTheme() === "light"
-            ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
-            : "rgba(18, 18, 18, 0.9)",
+        background: "var(--header-background)",
       }}
     >
       <nav
@@ -151,7 +148,7 @@ const TopBar: Component = () => {
             onClick={handleSettingsClick}
             ariaLabel="Open menu"
             data-modal-return-focus-default="true"
-            iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
+            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
           />
           <Show when={isWidescreen()}>
             <TopBarIconButton
@@ -159,7 +156,7 @@ const TopBar: Component = () => {
               tooltip={`New thread (${isMac ? "⌥" : "Alt+"}N)`}
               onClick={handleNewThread}
               ariaLabel="Create new thread"
-              iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
+              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
             />
           </Show>
         </TopBarButtonGroup>
@@ -180,11 +177,11 @@ const TopBar: Component = () => {
                       aria-label="Back to home"
                       title="Home"
                     >
-                      <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
+                      <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                     </button>
                     <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
                       <img
-                        src="/icons/clear/ditto-icon-192x192.png"
+                        src="/assets/originals/paperditto.svg"
                         alt="Ditto logo"
                         class="h-5 w-5"
                       />
@@ -197,7 +194,7 @@ const TopBar: Component = () => {
               >
                 {/* Branded header when home screen is showing */}
                 <img
-                  src="/assets/logos/heyditto-icon-words-128.png"
+                  src="/assets/originals/paperditto.svg"
                   alt="Hey Ditto"
                   class="h-8"
                 />
@@ -215,7 +212,7 @@ const TopBar: Component = () => {
                     onClick={handleBackToMain}
                     aria-label="Back to main thread"
                   >
-                    <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
+                    <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">Back to main</TooltipContent>
@@ -223,7 +220,7 @@ const TopBar: Component = () => {
               {/* Thread badge */}
               <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20">
                 <img
-                  src="/icons/clear/ditto-icon-192x192.png"
+                  src="/assets/originals/paperditto.svg"
                   alt=""
                   class="h-5 w-5"
                 />
@@ -241,7 +238,7 @@ const TopBar: Component = () => {
                     onClick={handleEditThread}
                     aria-label="Edit thread"
                   >
-                    <Pencil class="h-3 w-3 text-muted-foreground" />
+                    <Pencil class="h-3 w-3 text-primary" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">Edit thread</TooltipContent>
@@ -260,7 +257,7 @@ const TopBar: Component = () => {
             buttonRef={(el) => {
               searchButtonRef = el
             }}
-            iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
+            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
           />
           {/* Brain button - widescreen only, with chevron indicator to show it controls sidebar */}
           <Show when={isWidescreen()}>
@@ -273,7 +270,7 @@ const TopBar: Component = () => {
                   ? "Close memories sidebar"
                   : "Open memories sidebar"
               }
-              iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
+              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
               showChevron={sidebarOpen() ? "left" : "right"}
             />
           </Show>
@@ -336,10 +333,10 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
             props["data-modal-return-focus-default"]
           }
           class={cn(
-            "h-10 p-0 border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
-            "hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80",
+            "h-10 p-0 border-none ring-1 ring-border shadow-sm shadow-paper",
+            "hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md",
             "transition-all group",
-            "bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent",
+            "bg-card dark:bg-transparent hover:bg-card/90 dark:hover:bg-transparent focus:bg-card/90 dark:focus:bg-transparent",
             // Widescreen sidebar toggle: wider button with chevron
             props.showChevron
               ? "w-14 rounded-l-full rounded-r-lg gap-0.5"
@@ -348,10 +345,10 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
         >
           <Icon class={iconClass()} />
           <Show when={props.showChevron === "right"}>
-            <ChevronRight class="h-3 w-3 -ml-0.5 text-black/60 dark:text-cyan-400/70 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors" />
+            <ChevronRight class="h-3 w-3 -ml-0.5 text-primary/70 group-hover:opacity-80 transition-opacity" />
           </Show>
           <Show when={props.showChevron === "left"}>
-            <ChevronLeft class="h-3 w-3 -ml-0.5 text-black/60 dark:text-cyan-400/70 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors" />
+            <ChevronLeft class="h-3 w-3 -ml-0.5 text-primary/70 group-hover:opacity-80 transition-opacity" />
           </Show>
         </Button>
       </TooltipTrigger>

@@ -70,7 +70,7 @@ export function ThemeProvider(props: ThemeProviderProps) {
       // This affects the iOS status bar and home indicator safe area colors
       themeColorMeta.setAttribute(
         "content",
-        resolved === "light" ? "#ffffff" : "#121212"
+        "#fdfbf7" // Paperism creamy card color
       )
     }
   })

@@ -362,7 +362,7 @@ const OnboardingEmptyState: Component = () => {
       <div class="onboarding-welcome">
         <div class="onboarding-avatar" aria-hidden="true">
           <img
-            src="/icons/round/ditto-avatar-192x192.png"
+            src="/assets/originals/paperditto.svg"
             alt=""
             width={64}
             height={64}
@@ -443,7 +443,7 @@ const ThreadEmptyState: Component = () => {
       <div class="onboarding-welcome">
         <div class="onboarding-avatar" aria-hidden="true">
           <img
-            src="/icons/round/ditto-avatar-192x192.png"
+            src="/assets/originals/paperditto.svg"
             alt=""
             width={64}
             height={64}

@@ -176,7 +176,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     <Show when={props.isOpen}>
       {/* Backdrop */}
       <div
-        class="fixed inset-0 z-50 bg-black/20 dark:bg-black/40 backdrop-blur-[2px]"
+        class="fixed inset-0 z-50 bg-foreground/10 backdrop-blur-[1px]"
         onClick={props.onClose}
         aria-hidden="true"
       />
@@ -264,16 +264,16 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                         onClick={() => handleThreadClick(thread)}
                         class={cn(
                           "w-full min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
-                          "hover:bg-amber-100/60 dark:hover:bg-amber-900/20",
+                          "hover:bg-primary/10",
                           "transition-colors text-left cursor-pointer",
                           activeThreadId() === thread.id &&
-                            "bg-amber-100/70 dark:bg-amber-900/25"
+                            "bg-primary/20"
                         )}
                         aria-current={
                           activeThreadId() === thread.id ? "true" : undefined
                         }
                       >
-                        <MessageSquare class="h-3.5 w-3.5 text-amber-500/70 dark:text-amber-400/60 shrink-0" />
+                        <MessageSquare class="h-3.5 w-3.5 text-primary/70 shrink-0" />
                         <div class="flex-1 min-w-0">
                           <div class="text-sm text-foreground truncate">
                             {thread.title || "Untitled Thread"}
@@ -320,11 +320,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleSubjectClick(subject)}
                           class={cn(
                             "flex-1 min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
-                            "hover:bg-violet-100/60 dark:hover:bg-violet-900/20",
+                            "hover:bg-primary/10",
                             "transition-colors text-left group cursor-pointer"
                           )}
                         >
-                          <Hash class="h-3.5 w-3.5 text-violet-500/60 dark:text-violet-400/50 shrink-0" />
+                          <Hash class="h-3.5 w-3.5 text-primary/60 shrink-0" />
                           <span class="text-sm text-foreground truncate">
                             {subject.subjectText}
                           </span>
@@ -379,11 +379,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             onClick={() => handleMemoryClick(memory)}
                             class={cn(
                               "flex-1 min-w-0 flex items-start gap-2 px-2.5 py-2 rounded-lg",
-                              "hover:bg-cyan-100/60 dark:hover:bg-cyan-900/20",
+                              "hover:bg-primary/10",
                               "transition-colors text-left cursor-pointer"
                             )}
                           >
-                            <MessageSquare class="h-3.5 w-3.5 text-cyan-500/60 dark:text-cyan-400/50 mt-0.5 shrink-0" />
+                            <MessageSquare class="h-3.5 w-3.5 text-primary/60 mt-0.5 shrink-0" />
                             <div class="flex-1 min-w-0">
                               <div class="text-sm text-foreground truncate">
                                 {prompt}

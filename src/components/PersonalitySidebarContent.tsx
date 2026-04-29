@@ -71,7 +71,7 @@ const ASSESSMENT_CONFIG: Record<
   "big-five": {
     label: "Big Five",
     subtitle: "Core personality traits",
-    gradient: "from-blue-500 to-cyan-500",
+    gradient: "from-blue-500 to-primary",
     bgColor: "bg-blue-950/40",
     iconBg: "bg-blue-500/20",
     textColor: "text-blue-400",
@@ -466,7 +466,7 @@ export default function PersonalitySidebarContent() {
                                               </span>
                                               <div class="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden min-w-8">
                                                 <div
-                                                  class="h-full bg-linear-to-r from-blue-400 to-cyan-400 rounded-full"
+                                                  class="h-full bg-linear-to-r from-blue-400 to-primary rounded-full"
                                                   style={{
                                                     width: `${(dim.score / 5) * 100}%`,
                                                   }}

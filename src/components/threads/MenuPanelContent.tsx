@@ -123,11 +123,11 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
 
   return (
     <div class="flex flex-col h-full" data-menu-panel>
-      {/* Header */}
-      <div class="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
+      {/* Header - Aligned with TopBar height (72px) */}
+      <div class="flex items-center justify-between px-4 h-[72px] border-b border-border/50 shrink-0">
         <div class="flex items-center gap-2">
           <img
-            src="/icons/clear/ditto-icon-192x192.png"
+            src="/assets/originals/paperditto.svg"
             alt=""
             class="h-5 w-5"
           />
@@ -178,25 +178,25 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             icon={Brain}
             label="Memories"
             onClick={handleMemories}
-            color="text-cyan-400"
+            color="text-primary"
           />
           <QuickAccessButton
             icon={Briefcase}
             label="Artifacts"
             onClick={handleArtifacts}
-            color="text-blue-400"
+            color="text-primary"
           />
           <QuickAccessButton
             icon={LayoutGrid}
             label="Apps"
             onClick={handleApps}
-            color="text-green-400"
+            color="text-primary"
           />
           <QuickAccessButton
             icon={UserCheck}
             label="Personality"
             onClick={handlePersonality}
-            color="text-purple-400"
+            color="text-primary"
           />
         </div>
       </div>

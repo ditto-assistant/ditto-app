@@ -66,20 +66,20 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
               track("memory_detail", { action: "view" })
               props.onShowChatMessage(props.memory)
             }}
-            class="p-2 hover:bg-white/10 rounded-lg transition-colors"
+            class="p-2 hover:bg-primary/10 rounded-lg transition-colors"
             title="Show Full Thread"
             aria-label="Show full thread"
           >
-            <MessageCircle size={16} class="text-blue-400" />
+            <MessageCircle size={16} class="text-primary" />
           </button>
           <Show when={showCloseButton() && props.onClose}>
             <button
               onClick={props.onClose}
-              class="p-2 hover:bg-white/10 rounded-lg transition-colors"
+              class="p-2 hover:bg-primary/10 rounded-lg transition-colors"
               title="Close"
               aria-label="Close memory card"
             >
-              <X size={16} class="text-white/60" />
+              <X size={16} class="text-primary/60" />
             </button>
           </Show>
         </div>
@@ -89,20 +89,20 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
         <div class="space-y-4">
           {/* Overview Section */}
           <div class="overview-section">
-            <div class="text-sm font-medium text-white/80 mb-3">Overview</div>
+            <div class="text-sm font-medium text-foreground/80 mb-3">Overview</div>
             <div class="space-y-3">
               <Show when={memoryText().prompt}>
                 <div class="overview-item">
-                  <div class="text-xs text-white/60 mb-1">User Prompt:</div>
-                  <div class="text-sm text-white/90 bg-white/5 p-3 rounded-lg border border-white/10">
+                  <div class="text-xs text-muted-foreground mb-1">User Prompt:</div>
+                  <div class="text-sm text-foreground bg-primary/5 p-3 rounded-lg border border-primary/10">
                     {truncatedPrompt()}
                   </div>
                 </div>
               </Show>
               <Show when={memoryText().response}>
                 <div class="overview-item">
-                  <div class="text-xs text-white/60 mb-1">AI Response:</div>
-                  <div class="text-sm text-white/90 bg-white/5 p-3 rounded-lg border border-white/10">
+                  <div class="text-xs text-muted-foreground mb-1">AI Response:</div>
+                  <div class="text-sm text-foreground bg-primary/5 p-3 rounded-lg border border-primary/10">
                     {truncatedResponse()}
                   </div>
                 </div>
@@ -117,12 +117,12 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
                 track("memory_detail", { action: "view" })
                 props.onShowChatMessage(props.memory)
               }}
-              class="w-full py-3 px-4 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 rounded-lg transition-all duration-200 flex items-center justify-center gap-2 text-blue-400 hover:text-blue-300"
+              class="w-full py-3 px-4 bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-lg transition-all duration-200 flex items-center justify-center gap-2 text-primary"
             >
               <MessageCircle size={16} />
               <span class="font-medium">Show Full Thread</span>
             </button>
-            <div class="text-xs text-white/50 text-center mt-2">
+            <div class="text-xs text-muted-foreground text-center mt-2">
               View the complete conversation
             </div>
           </div>
@@ -140,7 +140,7 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
               })
               setSubjectsCollapsed(!subjectsCollapsed())
             }}
-            class="subjects-toggle flex items-center justify-between w-full text-sm font-medium text-white/80 mb-2 hover:text-white/90 transition-colors"
+            class="subjects-toggle flex items-center justify-between w-full text-sm font-medium text-foreground/80 mb-2 hover:text-foreground transition-colors"
             aria-label="Toggle related subjects"
             aria-expanded={!subjectsCollapsed()}
           >
