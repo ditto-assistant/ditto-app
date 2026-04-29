@@ -481,7 +481,7 @@ vi.mock("lucide-solid", () => ({
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
-  Crown: () => <span data-testid="icon-crown" />,
+  CreditCard: () => <span data-testid="icon-credit-card" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
@@ -1649,15 +1649,16 @@ describe("SendMessage", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      // The Card component renders with "Out of Ditto Tokens" text
-      expect(screen.getByText("Out of Ditto Tokens")).toBeInTheDocument()
+      expect(
+        screen.getByText("Add credits to keep chatting")
+      ).toBeInTheDocument()
     })
 
-    it("shows 'Subscribe to a Plan' for free users", () => {
+    it("shows add credits action for users without credits", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Subscribe to a Plan")).toBeInTheDocument()
+      expect(screen.getByText("Add credits")).toBeInTheDocument()
     })
 
     it("keeps the composer available while free messages remain", () => {
@@ -1672,15 +1673,17 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("Out of Ditto Tokens")).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("Add credits to keep chatting")
+      ).not.toBeInTheDocument()
       expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
-    it("shows 'Manage Subscription' for paid users", () => {
+    it("keeps paid exhausted users on the add credits action", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 1 })
       renderSendMessage()
 
-      expect(screen.getByText("Manage Subscription")).toBeInTheDocument()
+      expect(screen.getByText("Add credits")).toBeInTheDocument()
     })
 
     it("hides the message input when sales pitch is shown", () => {

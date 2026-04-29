@@ -3,7 +3,7 @@ import {
   AudioLines,
   Bot,
   Camera,
-  Crown,
+  CreditCard,
   Expand,
   FileText,
   Image,
@@ -283,10 +283,6 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage,
   } = useComposeContext()
   const modal = useModal()
-  const openSubscriptionsTab = modal.createOpenHandler(
-    ModalId.settings,
-    "general"
-  )
   const openTopUpModal = modal.createOpenHandler(ModalId.tokenCheckout)
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
@@ -1356,7 +1352,7 @@ export default function SendMessage(props: SendMessageProps) {
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    Out of Ditto Tokens
+                    Add credits to keep chatting
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
@@ -1373,30 +1369,17 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           heyditto.ai
                         </a>{" "}
-                        in your browser to purchase tokens or manage your
-                        subscription.
+                        in your browser to add credits.
                       </>
                     }
                   >
-                    <Show
-                      when={user?.data?.planTier ?? 0}
-                      fallback={
-                        <>
-                          Subscribe to keep using{" "}
-                          <Badge variant="outline" class="font-medium ml-1">
-                            {preferences.preferences?.mainModel || ""}
-                          </Badge>
-                        </>
-                      }
-                    >
-                      <>
-                        You&apos;ve run out of tokens. Upgrade your plan to keep
-                        using{" "}
-                        <Badge variant="outline" class="font-medium ml-1">
-                          {preferences.preferences?.mainModel || ""}
-                        </Badge>
-                      </>
-                    </Show>
+                    <>
+                      Free messages or prepaid credits are used up. Add credits
+                      to keep using{" "}
+                      <Badge variant="outline" class="font-medium ml-1">
+                        {preferences.preferences?.mainModel || ""}
+                      </Badge>
+                    </>
                   </Show>
                 </CardContent>
                 <Show when={!isNativePlatform()}>
@@ -1406,15 +1389,10 @@ export default function SendMessage(props: SendMessageProps) {
                       variant="default"
                       size="sm"
                       class="w-full justify-start"
-                      onClick={openSubscriptionsTab}
+                      onClick={openTopUpModal}
                     >
-                      <Crown class="mr-2 h-4 w-4" />
-                      <Show
-                        when={user?.data?.planTier ?? 0}
-                        fallback={<>Subscribe to a Plan</>}
-                      >
-                        Manage Subscription
-                      </Show>
+                      <CreditCard class="mr-2 h-4 w-4" />
+                      Add credits
                     </Button>
                   </CardFooter>
                 </Show>
