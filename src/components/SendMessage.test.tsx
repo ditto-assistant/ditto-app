@@ -578,6 +578,7 @@ beforeEach(() => {
   }))
 
   // Reset user data
+  delete (mockUserData as { billing?: unknown }).billing
   Object.assign(mockUserData, {
     balance: 1000,
     planTier: 1,
@@ -1623,6 +1624,22 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.getByText("Subscribe to a Plan")).toBeInTheDocument()
+    })
+
+    it("keeps the composer available while free messages remain", () => {
+      Object.assign(mockUserData, {
+        balance: 0,
+        planTier: 0,
+        billing: {
+          mode: "free",
+          freeMessageLimit: 30,
+          freeMessagesRemaining: 12,
+        },
+      })
+      renderSendMessage()
+
+      expect(screen.queryByText("Out of Ditto Tokens")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
     it("shows 'Manage Subscription' for paid users", () => {

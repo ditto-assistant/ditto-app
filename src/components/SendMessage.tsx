@@ -296,11 +296,12 @@ export default function SendMessage(props: SendMessageProps) {
   const hasCamera = () => cameraInfo().hasCamera
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
-  const showSalesPitch = createMemo(
-    () =>
-      paymentError() ||
-      (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
-  )
+  const showSalesPitch = createMemo(() => {
+    if (paymentError() || user.isLoading) return paymentError()
+    const freeRemaining = user.data?.billing?.freeMessagesRemaining ?? 0
+    if (freeRemaining > 0) return false
+    return (user.data?.balance ?? 1_000_000_000) <= 0
+  })
 
   // Free-tier composer character limit. Only applies when billing mode is
   // "free"; paid users and legacy subscribers are unrestricted.
