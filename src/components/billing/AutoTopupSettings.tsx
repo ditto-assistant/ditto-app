@@ -15,16 +15,16 @@ import {
   AUTOTOPUP_THRESHOLD_MAX_CENTS,
   AUTOTOPUP_THRESHOLD_MIN_CENTS,
   type AutoTopupConfigUpdate,
+  createCheckoutSession,
   updateAutoTopupConfig,
 } from "@/api/v5/billing"
-import AddPaymentMethodDialog from "@/components/billing/AddPaymentMethodDialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
-import { formatCentsAsUsd, parseUsdToCents } from "@/lib/stripeJs"
+import { formatCentsAsUsd, parseUsdToCents } from "@/lib/money"
 
 const DEFAULT_AMOUNT_CENTS = 500 // $5
 const DEFAULT_THRESHOLD_CENTS = 200 // $2
@@ -83,9 +83,9 @@ interface AutoTopupSettingsProps {
  * Auto-topup configuration form.
  *
  * Reads current state from `useUser().billing` (already part of the user
- * profile) and saves via the v5 PATCH `/billing/autotopup` endpoint. When
- * the user toggles auto-topup on without a saved card, we prompt them to add
- * one first via `<AddPaymentMethodDialog />`.
+ * profile) and saves via the v5 PATCH `/billing/autotopup` endpoint. When the
+ * user toggles auto-topup on without a Dodo payment method, we send them
+ * through Dodo checkout to set one up.
  */
 const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
   const userQuery = useUser()
@@ -99,7 +99,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
   )
   const [budgetCents, setBudgetCents] = createSignal(DEFAULT_BUDGET_CENTS)
   const [saving, setSaving] = createSignal(false)
-  const [showAddCard, setShowAddCard] = createSignal(false)
+  const [settingUpPayment, setSettingUpPayment] = createSignal(false)
 
   // Hydrate from user profile when it loads (and on every refresh).
   createEffect(() => {
@@ -158,12 +158,35 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
       return
     }
     if (next && !hasPaymentMethod()) {
-      // Don't actually flip enabled on; first prompt for a card. The dialog's
-      // onSuccess callback will save the new config.
-      setShowAddCard(true)
+      void startPaymentSetup()
       return
     }
     setEnabled(next)
+  }
+
+  const startPaymentSetup = async () => {
+    if (hasErrors()) {
+      toast.error("Fix validation errors before setting up payments.")
+      return
+    }
+    setSettingUpPayment(true)
+    try {
+      const session = await createCheckoutSession(
+        amountCents(),
+        "auto_topup_setup"
+      )
+      track("billing", {
+        action: "autotopup_setup_checkout",
+        amount_cents: String(amountCents()),
+        provider: session.provider,
+      })
+      window.location.href = session.checkoutUrl
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to start checkout."
+      )
+      setSettingUpPayment(false)
+    }
   }
 
   const persist = async (overrides?: AutoTopupConfigUpdate) => {
@@ -243,9 +266,9 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
             >
               <Show
                 when={hasPaymentMethod()}
-                fallback="Add a card below to enable auto-topup."
+                fallback="Set up payments with Dodo checkout to enable auto-topup."
               >
-                We'll charge your default card when your balance gets low.
+                We'll use your Dodo payment method when your balance gets low.
               </Show>
             </Show>
           </p>
@@ -254,7 +277,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
           checked={enabled()}
           onChange={handleToggle}
           aria-label="Enable auto-topup"
-          disabled={saving() || !autoTopupSupported()}
+          disabled={saving() || settingUpPayment() || !autoTopupSupported()}
         />
       </div>
 
@@ -319,7 +342,12 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
           type="button"
           size="sm"
           onClick={() => persist()}
-          disabled={saving() || hasErrors() || !autoTopupSupported()}
+          disabled={
+            saving() ||
+            settingUpPayment() ||
+            hasErrors() ||
+            !autoTopupSupported()
+          }
         >
           <Show when={saving()} fallback={<>Save auto-topup</>}>
             Saving…
@@ -327,24 +355,20 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
         </Button>
       </div>
 
-      <Show when={showAddCard()}>
-        <AddPaymentMethodDialog
-          message="Save a card to enable auto-topup."
-          onClose={() => setShowAddCard(false)}
-          onSuccess={async () => {
-            setShowAddCard(false)
-            // Refresh user profile so hasPaymentMethod flips, then enable.
-            const uid = authUser()?.uid
-            if (uid) {
-              await queryClient.invalidateQueries({ queryKey: ["user", uid] })
-              await queryClient.invalidateQueries({
-                queryKey: ["payment-methods", uid],
-              })
-            }
-            // Now that the card is saved, persist with enabled=true.
-            await persist({ enabled: true })
-          }}
-        />
+      <Show when={!hasPaymentMethod() && autoTopupSupported()}>
+        <div class="flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={startPaymentSetup}
+            disabled={settingUpPayment() || hasErrors()}
+          >
+            <Show when={settingUpPayment()} fallback={<>Set up payments</>}>
+              Opening…
+            </Show>
+          </Button>
+        </div>
       </Show>
     </div>
   )

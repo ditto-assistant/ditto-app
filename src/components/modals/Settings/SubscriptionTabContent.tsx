@@ -22,7 +22,6 @@ import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
 import { toast } from "sonner-solid"
 import type { User } from "@/api/userSchema"
 import AutoTopupSettings from "@/components/billing/AutoTopupSettings"
-import PaymentMethodsList from "@/components/billing/PaymentMethodsList"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
 import { ModeToggle } from "@/components/mode-toggle"
@@ -44,7 +43,6 @@ import { track } from "@/lib/analytics"
 import { SiApple, SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { isNativePlatform } from "@/lib/platform"
-import { openStripePortal } from "@/lib/stripeActions"
 import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 
 // Name edit form component that uses form actions
@@ -609,15 +607,6 @@ const SubscriptionTabContent: Component = () => {
                     </div>
                   </div>
 
-                  <Show
-                    when={
-                      !isNativePlatform() &&
-                      billingData()?.billingProvider === "stripe"
-                    }
-                  >
-                    <PaymentMethodsList />
-                  </Show>
-
                   <Show when={isLegacySubscriber()}>
                     <div class="rounded-md border border-amber-500/40 bg-amber-500/8 p-4">
                       <div class="flex flex-col gap-3">
@@ -651,26 +640,6 @@ const SubscriptionTabContent: Component = () => {
                           </Show>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
-                          <Show when={!isNativePlatform()}>
-                            <Button
-                              type="button"
-                              variant="default"
-                              size="sm"
-                              onClick={async () => {
-                                track("subscription", {
-                                  action: "switch_to_prepaid",
-                                  context: "portal",
-                                  entry: "settings",
-                                })
-                                await openStripePortal({
-                                  stripeCustomerID:
-                                    userData()?.stripeCustomerID ?? undefined,
-                                })
-                              }}
-                            >
-                              Switch to simplified billing
-                            </Button>
-                          </Show>
                           <ManageSubscriptionForm>
                             <Button type="submit" variant="outline" size="sm">
                               Manage Subscription
@@ -683,7 +652,8 @@ const SubscriptionTabContent: Component = () => {
 
                   <Show
                     when={
-                      !isNativePlatform() && billingData()?.autoTopupSupported
+                      !isNativePlatform() &&
+                      billingData()?.billingProvider === "dodo"
                     }
                   >
                     <div class="rounded-md border p-4">

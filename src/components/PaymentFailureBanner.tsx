@@ -1,7 +1,5 @@
 import { AlertTriangle, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
-import { toast } from "sonner-solid"
-import { createPortalSession } from "@/api/v5/billing"
 import { Button } from "@/components/ui/button"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
@@ -101,17 +99,7 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
                 props.billingMode === "legacy_subscription" ||
                 props.billingProvider === "stripe"
               ) {
-                // Legacy subscribers manage cards through the hosted portal.
-                try {
-                  const result = await createPortalSession(window.location.href)
-                  window.location.href = result.url
-                } catch (err) {
-                  toast.error(
-                    err instanceof Error
-                      ? err.message
-                      : "Couldn't open billing portal."
-                  )
-                }
+                openSettingsBilling()
                 return
               }
               if (props.billingProvider === "dodo") {

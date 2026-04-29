@@ -2,6 +2,7 @@ import { AlertCircle, CircleDollarSign, ExternalLink } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
+  type CheckoutSessionSource,
   createCheckoutSession,
   TOPUP_AMOUNT_MAX_CENTS,
   TOPUP_AMOUNT_MIN_CENTS,
@@ -11,7 +12,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
-import { formatCentsAsUsd, parseUsdToCents } from "@/lib/stripeJs"
+import { formatCentsAsUsd, parseUsdToCents } from "@/lib/money"
 import { cn } from "@/lib/utils"
 
 const PRESET_AMOUNTS_CENTS = [500, 1000, 2000, 5000] as const
@@ -21,6 +22,8 @@ interface TopUpModalProps {
   onClose: () => void
   /** Pre-selected top-up amount in cents. Defaults to $5. */
   defaultAmountCents?: number
+  /** Metadata source for the Dodo checkout session. */
+  source?: CheckoutSessionSource
 }
 
 /**
@@ -96,7 +99,10 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
     setRedirecting(true)
     setStage("redirecting")
     try {
-      const session = await createCheckoutSession(amountCents, "manual")
+      const session = await createCheckoutSession(
+        amountCents,
+        props.source ?? "manual"
+      )
       track("billing", {
         action: "topup_checkout_redirect",
         amount_cents: String(amountCents),

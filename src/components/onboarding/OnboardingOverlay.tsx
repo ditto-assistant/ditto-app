@@ -6,7 +6,8 @@ import {
   WandSparkles,
 } from "lucide-solid"
 import { Component, createSignal, For, JSX, Show } from "solid-js"
-import AddPaymentMethodDialog from "@/components/billing/AddPaymentMethodDialog"
+import { toast } from "sonner-solid"
+import { createCheckoutSession } from "@/api/v5/billing"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { track } from "@/lib/analytics"
@@ -55,12 +56,20 @@ interface OnboardingOverlayProps {
  * the dollar-denominated credit model and avoids the word "tokens".
  */
 const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
-  const [showAddCard, setShowAddCard] = createSignal(false)
+  const [settingUpBilling, setSettingUpBilling] = createSignal(false)
 
-  const handleSetupBilling = () => {
+  const handleSetupBilling = async () => {
     track("onboarding_cta", { context: "setup_billing" })
-    // Open the in-app SetupIntent flow — captures a card without spending.
-    setShowAddCard(true)
+    setSettingUpBilling(true)
+    try {
+      const session = await createCheckoutSession(500, "auto_topup_setup")
+      window.location.href = session.checkoutUrl
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to start checkout."
+      )
+      setSettingUpBilling(false)
+    }
   }
 
   const handleStartChatting = () => {
@@ -136,8 +145,11 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
               class="w-full"
               onClick={handleSetupBilling}
               aria-label="Set up billing"
+              disabled={settingUpBilling()}
             >
-              Set up billing
+              <Show when={settingUpBilling()} fallback={<>Set up billing</>}>
+                Opening…
+              </Show>
             </Button>
           </Show>
           <Button
@@ -150,17 +162,6 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
           </Button>
         </div>
       </DialogContent>
-      <Show when={showAddCard()}>
-        <AddPaymentMethodDialog
-          message="Save a card to unlock every model. We won't charge it until you top up."
-          onClose={() => setShowAddCard(false)}
-          onSuccess={() => {
-            setShowAddCard(false)
-            // Treat saving a card as completing onboarding.
-            props.onDismiss("checkout")
-          }}
-        />
-      </Show>
     </Dialog>
   )
 }
