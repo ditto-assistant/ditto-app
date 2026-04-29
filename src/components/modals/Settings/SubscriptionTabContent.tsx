@@ -553,27 +553,15 @@ const SubscriptionTabContent: Component = () => {
                     </div>
                     <div class="rounded-md border p-3">
                       <div class="text-xs uppercase tracking-wide text-muted-foreground">
-                        Daily Messages
+                        Free Messages
                       </div>
                       <div class="mt-1 text-2xl font-semibold">
-                        <Show
-                          when={(billingData()?.dailyMessageLimit ?? 0) > 0}
-                          fallback={<>Unlimited</>}
-                        >
-                          {billingData()?.dailyMessagesUsed ?? 0} /{" "}
-                          {billingData()?.dailyMessageLimit ?? 0}
-                        </Show>
+                        {billingData()?.freeMessagesUsed ?? 0} /{" "}
+                        {billingData()?.freeMessageLimit ?? 30}
                       </div>
                       <div class="mt-1 text-xs text-muted-foreground">
-                        <Show
-                          when={(billingData()?.dailyMessageLimit ?? 0) > 0}
-                          fallback={
-                            <>Billing is set up, so no daily cap applies.</>
-                          }
-                        >
-                          Rolling 24 hour window. Set up billing to remove the
-                          cap.
-                        </Show>
+                        {billingData()?.freeMessagesRemaining ?? 30} free
+                        messages remaining.
                       </div>
                     </div>
                     <div class="rounded-md border p-3">
@@ -594,13 +582,12 @@ const SubscriptionTabContent: Component = () => {
                       <div class="space-y-1">
                         <div class="font-medium">How credits work</div>
                         <p class="text-sm text-muted-foreground">
-                          Chats cost credits, denominated in dollars. You start
-                          with $2 free. Set up billing to unlock every model and
-                          get a $3 bonus on your first deposit.
+                          Start with 30 free messages. After that, pay as you go
+                          with credits denominated in dollars.
                         </p>
                         <p class="text-sm text-muted-foreground">
-                          Auto top-up keeps your balance full in the background.
-                          Turn it off anytime if you prefer manual top-ups.
+                          Add credits when you are ready to keep chatting. No
+                          subscription required.
                         </p>
                       </div>
                       <Show when={!isNativePlatform()}>
@@ -622,7 +609,12 @@ const SubscriptionTabContent: Component = () => {
                     </div>
                   </div>
 
-                  <Show when={!isNativePlatform()}>
+                  <Show
+                    when={
+                      !isNativePlatform() &&
+                      billingData()?.billingProvider === "stripe"
+                    }
+                  >
                     <PaymentMethodsList />
                   </Show>
 
@@ -689,7 +681,11 @@ const SubscriptionTabContent: Component = () => {
                     </div>
                   </Show>
 
-                  <Show when={!isNativePlatform()}>
+                  <Show
+                    when={
+                      !isNativePlatform() && billingData()?.autoTopupSupported
+                    }
+                  >
                     <div class="rounded-md border p-4">
                       <div class="mb-3">
                         <div class="font-medium">Auto-topup</div>

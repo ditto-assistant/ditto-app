@@ -120,14 +120,12 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             </p>
           </div>
           <p class="text-xs text-muted-foreground">
-            Chats cost credits, denominated in dollars. You start with $2 free.
-            Set up billing to unlock every model and get a $3 bonus on your
-            first deposit.
+            Start with 30 free messages. After that, pay as you go with credits
+            denominated in dollars.
           </p>
           <p class="text-xs text-muted-foreground">
-            Auto top-up keeps your balance full in the background, so you never
-            run out mid-conversation. Turn it off anytime if you prefer to pay
-            manually.
+            Add credits when you are ready to keep chatting. No subscription
+            required.
           </p>
         </div>
 

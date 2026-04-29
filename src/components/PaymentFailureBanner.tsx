@@ -29,13 +29,13 @@ function writeDismissedAt(iso: string) {
 interface PaymentFailureBannerProps {
   /** Timestamp of the latest failed payment, or null when everything is fine. */
   paymentFailedAt: Date | null
-  stripeCustomerID?: string
   /** User's billing mode — controls whether we open the in-app PM list or the legacy portal. */
   billingMode?:
     | "free"
     | "prepaid_manual"
     | "prepaid_auto"
     | "legacy_subscription"
+  billingProvider?: "none" | "dodo" | "stripe"
 }
 
 /**
@@ -48,6 +48,7 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
   const [dismissedAt, setDismissedAt] = createSignal(readDismissedAt())
   const { createOpenHandler } = useModal()
   const openSettingsBilling = createOpenHandler(ModalId.settings, "general")
+  const openTopUpModal = createOpenHandler(ModalId.tokenCheckout)
 
   const isRecent = createMemo(() => {
     const failedAt = props.paymentFailedAt
@@ -83,8 +84,8 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
       >
         <AlertTriangle class="h-4 w-4 shrink-0 text-destructive" />
         <div class="flex-1 min-w-0 text-sm text-foreground">
-          Last payment didn't go through. Update your card to keep auto top-up
-          running.
+          Last payment didn't go through. Add credits or update billing to keep
+          chatting.
         </div>
         <Show when={!isNativePlatform()}>
           <Button
@@ -96,7 +97,10 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
                 action: "update_card",
                 context: "payment_failed_banner",
               })
-              if (props.billingMode === "legacy_subscription") {
+              if (
+                props.billingMode === "legacy_subscription" ||
+                props.billingProvider === "stripe"
+              ) {
                 // Legacy subscribers manage cards through the hosted portal.
                 try {
                   const result = await createPortalSession(window.location.href)
@@ -110,11 +114,19 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
                 }
                 return
               }
-              // Prepaid + free users have the in-app saved-cards UI in Settings.
+              if (props.billingProvider === "dodo") {
+                openTopUpModal()
+                return
+              }
               openSettingsBilling()
             }}
           >
-            Update card
+            <Show
+              when={props.billingProvider === "dodo"}
+              fallback="Update billing"
+            >
+              Add credits
+            </Show>
           </Button>
         </Show>
         <button

@@ -62,9 +62,10 @@ export default function HomeScreen() {
     const openModalParam = urlParams.get("openModal")
     const openTab = urlParams.get("openTab")
     const tokenSuccess = urlParams.get("tokenSuccess")
+    const topupSuccess = urlParams.get("topupSuccess")
     const portalReturn = urlParams.get("portalReturn")
     // Exit early if no params to process
-    if (!openModalParam && !tokenSuccess && !portalReturn) {
+    if (!openModalParam && !tokenSuccess && !topupSuccess && !portalReturn) {
       return
     }
     // Clear URL parameters using non-reactive history API
@@ -73,13 +74,14 @@ export default function HomeScreen() {
     if (
       portalReturn ||
       tokenSuccess === "true" ||
+      topupSuccess === "true" ||
       urlParams.get("success") === "true"
     ) {
       queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
     }
     // Handle token success redirect: show a quick toast and refresh user data
     // (invalidation already happened above). No separate modal any more.
-    if (tokenSuccess === "true") {
+    if (tokenSuccess === "true" || topupSuccess === "true") {
       track("subscription", { action: "purchase_success", context: "checkout" })
       toast.success("Credits added. Ready to chat.", { duration: 4000 })
       return
@@ -161,8 +163,8 @@ export default function HomeScreen() {
     <>
       <PaymentFailureBanner
         paymentFailedAt={userQuery.data?.billing.paymentFailedAt ?? null}
-        stripeCustomerID={userQuery.data?.stripeCustomerID}
         billingMode={userQuery.data?.billing.mode}
+        billingProvider={userQuery.data?.billing.billingProvider}
       />
 
       <LayoutSelector

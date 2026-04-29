@@ -1,27 +1,14 @@
-import { useQueryClient } from "@tanstack/solid-query"
-import { AlertCircle, CheckCircle2, CircleDollarSign } from "lucide-solid"
-import {
-  Component,
-  createMemo,
-  createResource,
-  createSignal,
-  For,
-  Show,
-} from "solid-js"
+import { AlertCircle, CircleDollarSign, ExternalLink } from "lucide-solid"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
-  createCustomerSession,
-  createPaymentIntent,
+  createCheckoutSession,
   TOPUP_AMOUNT_MAX_CENTS,
   TOPUP_AMOUNT_MIN_CENTS,
 } from "@/api/v5/billing"
-import StripePaymentElement, {
-  type StripePaymentElementHandle,
-} from "@/components/billing/StripePaymentElement"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { formatCentsAsUsd, parseUsdToCents } from "@/lib/stripeJs"
@@ -39,26 +26,19 @@ interface TopUpModalProps {
 /**
  * In-app top-up flow.
  *
- * 1. User picks a preset or types a custom amount ($1–$500).
- * 2. We create a PaymentIntent + CustomerSession in parallel.
- * 3. The PaymentElement renders inside a Dialog with the saved-PM picker.
- * 4. On Pay → `stripe.confirmPayment({ elements, redirect: "if_required" })`.
- * 5. On success, refresh user profile so the credit balance updates.
+ * User picks a preset or types a custom amount ($5-$500). The backend creates
+ * a Dodo checkout session and we redirect to its hosted checkout URL.
  */
 const TopUpModal: Component<TopUpModalProps> = (props) => {
   const userQuery = useUser()
-  const queryClient = useQueryClient()
-  const { user: authUser } = useAuth()
 
-  type Stage = "select-amount" | "pay" | "success"
+  type Stage = "select-amount" | "redirecting"
   const [stage, setStage] = createSignal<Stage>("select-amount")
   const [selectedAmountCents, setSelectedAmountCents] = createSignal<number>(
     props.defaultAmountCents ?? PRESET_AMOUNTS_CENTS[0]
   )
   const [customUsd, setCustomUsd] = createSignal("")
-  const [confirming, setConfirming] = createSignal(false)
-  const [stripeHandle, setStripeHandle] =
-    createSignal<StripePaymentElementHandle | null>(null)
+  const [redirecting, setRedirecting] = createSignal(false)
   const [paymentError, setPaymentError] = createSignal<string | null>(null)
 
   const customCentsParsed = createMemo<number | null>(() => {
@@ -86,23 +66,6 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
     return null
   })
 
-  // Resource is keyed on the amount the user committed to when they hit
-  // "Continue". Using `fetcher` returning both clientSecrets in parallel.
-  const [intentResource] = createResource(
-    () => (stage() === "pay" ? effectiveAmountCents() : null),
-    async (amountCents) => {
-      if (!amountCents) return null
-      const [paymentIntent, customerSession] = await Promise.all([
-        createPaymentIntent(amountCents, "manual"),
-        createCustomerSession(),
-      ])
-      return {
-        paymentIntent,
-        customerSession,
-      }
-    }
-  )
-
   const previousFailedAt = () => userQuery.data?.billing.paymentFailedAt
   const failedRecently = createMemo(() => {
     const failedAt = previousFailedAt()
@@ -112,85 +75,44 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
   })
 
   const handleClose = () => {
-    if (confirming()) return
+    if (redirecting()) return
     props.onClose()
   }
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
     const err = amountValidationError()
     if (err) {
       toast.error(err)
       return
     }
+    const amountCents = effectiveAmountCents()
+    if (!amountCents) return
     track("billing", {
       action: "topup_continue",
-      amount_cents: String(effectiveAmountCents() ?? 0),
+      amount_cents: String(amountCents),
+      provider: "dodo",
     })
     setPaymentError(null)
-    setStage("pay")
-  }
-
-  const handlePay = async () => {
-    const handle = stripeHandle()
-    if (!handle) return
-    const stripe = handle.stripe()
-    const elements = handle.elements()
-    if (!stripe || !elements) {
-      setPaymentError(
-        "Stripe isn't ready yet — give it a second and try again."
-      )
-      return
-    }
-    setConfirming(true)
-    setPaymentError(null)
+    setRedirecting(true)
+    setStage("redirecting")
     try {
-      const result = await stripe.confirmPayment({
-        elements,
-        redirect: "if_required",
-        confirmParams: {
-          return_url: `${window.location.origin}/?topupSuccess=true`,
-        },
+      const session = await createCheckoutSession(amountCents, "manual")
+      track("billing", {
+        action: "topup_checkout_redirect",
+        amount_cents: String(amountCents),
+        provider: session.provider,
       })
-
-      if (result.error) {
-        // confirmPayment surfaces validation + auth errors here; redirect-style
-        // failures redirect the page so we never reach this code.
-        const message =
-          result.error.message ?? "Payment failed. Try a different card."
-        setPaymentError(message)
-        track("billing", {
-          action: "topup_failed",
-          reason: result.error.type ?? "unknown",
-        })
-        return
-      }
-
-      const intent = result.paymentIntent
-      const status = intent?.status
-      if (status === "succeeded" || status === "processing") {
-        track("billing", {
-          action: "topup_succeeded",
-          amount_cents: String(intent?.amount ?? effectiveAmountCents() ?? 0),
-        })
-        toast.success("Credits added. Ready to chat.")
-        // Refresh profile so the new balance shows everywhere immediately.
-        const uid = authUser()?.uid
-        if (uid) {
-          await queryClient.invalidateQueries({ queryKey: ["user", uid] })
-        }
-        setStage("success")
-      } else if (status === "requires_action") {
-        // 3DS / SCA — Stripe.js handled the prompt; treat as in-progress.
-        toast.info("Payment is pending verification.")
-      } else {
-        setPaymentError(`Unexpected payment status: ${status ?? "unknown"}`)
-      }
+      window.location.href = session.checkoutUrl
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Payment failed unexpectedly."
+        err instanceof Error
+          ? err.message
+          : "Couldn't start checkout. Try again."
       setPaymentError(message)
+      setStage("select-amount")
+      setRedirecting(false)
     } finally {
-      setConfirming(false)
+      // Successful checkout creation navigates away before this matters.
     }
   }
 
@@ -204,7 +126,7 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
     >
       <DialogContent
         class="w-full max-w-md rounded-2xl p-6 flex flex-col gap-5 overflow-y-auto max-h-[90dvh]"
-        hideCloseButton={confirming()}
+        hideCloseButton={redirecting()}
       >
         {/* Header */}
         <div class="flex flex-col items-center text-center gap-3 pt-1">
@@ -213,15 +135,11 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
           </div>
           <div>
             <DialogTitle class="text-xl font-bold text-foreground">
-              <Show when={stage() === "success"} fallback="Add credits">
-                Credits added
-              </Show>
+              Add credits
             </DialogTitle>
-            <Show when={stage() !== "success"}>
-              <p class="text-sm text-muted-foreground mt-1">
-                Pay-as-you-go credits, denominated in dollars.
-              </p>
-            </Show>
+            <p class="text-sm text-muted-foreground mt-1">
+              Hosted checkout. No subscription required.
+            </p>
           </div>
         </div>
 
@@ -232,8 +150,7 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
           >
             <AlertCircle class="h-4 w-4 mt-0.5 shrink-0 text-destructive" />
             <p class="text-xs text-foreground">
-              Last payment failed — try a different card or check that your
-              billing details are correct.
+              Last payment failed. Start a new checkout to add credits.
             </p>
           </div>
         </Show>
@@ -294,6 +211,11 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
             <Show when={amountValidationError() && isCustomActive()}>
               <p class="text-xs text-destructive">{amountValidationError()}</p>
             </Show>
+            <Show when={paymentError()}>
+              <p class="text-sm text-destructive" role="alert">
+                {paymentError()}
+              </p>
+            </Show>
           </div>
           <div class="flex gap-2">
             <Button
@@ -308,97 +230,28 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
               type="button"
               class="flex-1"
               onClick={handleContinue}
-              disabled={!!amountValidationError()}
+              disabled={!!amountValidationError() || redirecting()}
             >
-              Continue
+              <Show when={redirecting()} fallback={<>Continue</>}>
+                Opening…
+              </Show>
             </Button>
           </div>
         </Show>
 
-        {/* Stage 2: pay */}
-        <Show when={stage() === "pay"}>
-          <div class="flex flex-col gap-4">
-            <div class="rounded-lg border bg-muted/30 p-3 flex items-center justify-between">
-              <span class="text-sm text-muted-foreground">Top up</span>
-              <span class="text-lg font-semibold font-mono">
-                {formatCentsAsUsd(effectiveAmountCents() ?? 0)}
-              </span>
-            </div>
-            <Show
-              when={!intentResource.loading && intentResource()}
-              fallback={
-                <div class="flex flex-col gap-2">
-                  <p class="text-sm text-muted-foreground">
-                    Setting up secure payment…
-                  </p>
-                  <div class="h-32 rounded-md bg-muted/40 animate-skeleton-pulse" />
-                </div>
-              }
-            >
-              {(data) => (
-                <StripePaymentElement
-                  clientSecret={data().paymentIntent.clientSecret}
-                  customerSessionClientSecret={
-                    data().customerSession.clientSecret
-                  }
-                  saveByDefault
-                  onReady={(h) => setStripeHandle(h)}
-                  onError={(msg) => setPaymentError(msg)}
-                />
-              )}
-            </Show>
-            <Show when={intentResource.error}>
-              <p class="text-sm text-destructive" role="alert">
-                Couldn't load payment form:{" "}
-                {intentResource.error instanceof Error
-                  ? intentResource.error.message
-                  : "Unknown error"}
-              </p>
-            </Show>
+        <Show when={stage() === "redirecting"}>
+          <div class="flex flex-col gap-4 text-center">
+            <ExternalLink class="mx-auto h-8 w-8 text-primary" />
+            <p class="text-sm text-muted-foreground">
+              Opening secure checkout for{" "}
+              {formatCentsAsUsd(effectiveAmountCents() ?? 0)}.
+            </p>
             <Show when={paymentError()}>
               <p class="text-sm text-destructive" role="alert">
                 {paymentError()}
               </p>
             </Show>
-            <div class="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                class="flex-1"
-                onClick={() => setStage("select-amount")}
-                disabled={confirming()}
-              >
-                Back
-              </Button>
-              <Button
-                type="button"
-                class="flex-1"
-                onClick={handlePay}
-                disabled={
-                  confirming() ||
-                  !stripeHandle()?.ready() ||
-                  !stripeHandle()?.isComplete()
-                }
-              >
-                <Show when={confirming()} fallback={<>Pay</>}>
-                  Processing…
-                </Show>
-              </Button>
-            </div>
           </div>
-        </Show>
-
-        {/* Stage 3: success */}
-        <Show when={stage() === "success"}>
-          <div class="flex flex-col items-center text-center gap-3">
-            <CheckCircle2 class="h-10 w-10 text-emerald-500" />
-            <p class="text-sm text-muted-foreground">
-              Your balance is up to date. You can keep chatting.
-            </p>
-          </div>
-          <Button class="w-full" onClick={handleClose}>
-            Done
-          </Button>
         </Show>
       </DialogContent>
     </Dialog>

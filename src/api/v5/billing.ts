@@ -20,6 +20,12 @@ export const PaymentIntentResponseSchema = z.object({
   amountCents: z.number(),
 })
 
+export const CheckoutSessionResponseSchema = z.object({
+  provider: z.enum(["dodo", "stripe", "none"]),
+  checkoutUrl: z.string().url(),
+  sessionId: z.string(),
+})
+
 export const PaymentMethodViewSchema = z.object({
   id: z.string(),
   brand: z.string(),
@@ -55,6 +61,7 @@ export const AutoTopupConfigResponseSchema = z.object({
 })
 
 export type PaymentMethodView = z.infer<typeof PaymentMethodViewSchema>
+export type CheckoutSession = z.infer<typeof CheckoutSessionResponseSchema>
 export type AutoTopupConfig = z.infer<typeof AutoTopupConfigResponseSchema>
 export type AutoTopupConfigUpdate = {
   enabled?: boolean
@@ -63,12 +70,13 @@ export type AutoTopupConfigUpdate = {
   monthlyBudgetCents?: number
 }
 export type PaymentIntentSource = "manual" | "auto_topup"
+export type CheckoutSessionSource = "manual" | "migration"
 
 // ---------------------------------------------------------------------------
 // Validation ranges (mirror backend; keep in sync with autotopup_config.go)
 // ---------------------------------------------------------------------------
 
-export const TOPUP_AMOUNT_MIN_CENTS = 100 // $1
+export const TOPUP_AMOUNT_MIN_CENTS = 500 // $5
 export const TOPUP_AMOUNT_MAX_CENTS = 50000 // $500
 
 export const AUTOTOPUP_AMOUNT_MIN_CENTS = 500 // $5
@@ -120,6 +128,24 @@ export function createPaymentIntent(
   return fetchDittoAPIOrThrow(
     (userId) => `/api/v5/users/${userId}/billing/payment-intent`,
     PaymentIntentResponseSchema,
+    {
+      method: "POST",
+      body: { amountCents, source },
+    }
+  )
+}
+
+/**
+ * Create a provider-neutral hosted checkout session for a one-off top-up.
+ * New pay-as-you-go billing uses Dodo; callers redirect to `checkoutUrl`.
+ */
+export function createCheckoutSession(
+  amountCents: number,
+  source: CheckoutSessionSource = "manual"
+) {
+  return fetchDittoAPIOrThrow(
+    (userId) => `/api/v5/users/${userId}/billing/checkout-session`,
+    CheckoutSessionResponseSchema,
     {
       method: "POST",
       body: { amountCents, source },

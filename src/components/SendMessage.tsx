@@ -78,7 +78,6 @@ import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
-import { openStripeCheckout } from "@/lib/stripeActions"
 import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 import {
   cn,
@@ -323,27 +322,20 @@ export default function SendMessage(props: SendMessageProps) {
     () => isFreeMode() && messageLength() > FREE_TIER_CHAR_LIMIT
   )
 
-  // Daily throttle state mirrored from the user profile. When backend returns
-  // 429 with `daily_message_limit_reached`, we also remember it locally so
-  // the composer can reflect the cap without refetching immediately.
-  const [throttledUntil, setThrottledUntil] = createSignal<Date | null>(null)
-  const isThrottled = createMemo(() => {
-    const until = throttledUntil()
-    if (until && until.getTime() > Date.now()) return true
-    if (user.isLoading) return false
-    const billing = user.data?.billing
-    if (!billing) return false
-    const limit = billing.dailyMessageLimit ?? 0
-    if (limit <= 0) return false
-    return (billing.dailyMessagesUsed ?? 0) >= limit
-  })
-  const throttleMessagesRemaining = createMemo(() => {
+  const freeMessagesRemaining = createMemo(() => {
     if (user.isLoading) return null
     const billing = user.data?.billing
     if (!billing) return null
-    const limit = billing.dailyMessageLimit ?? 0
+    const limit = billing.freeMessageLimit ?? 0
     if (limit <= 0) return null
-    return Math.max(0, limit - (billing.dailyMessagesUsed ?? 0))
+    return Math.max(0, billing.freeMessagesRemaining ?? 0)
+  })
+  const freeMessagesExhausted = createMemo(() => {
+    if (user.isLoading) return false
+    const billing = user.data?.billing
+    if (!billing || billing.mode !== "free") return false
+    const limit = billing.freeMessageLimit ?? 0
+    return limit > 0 && (billing.freeMessagesRemaining ?? 0) <= 0
   })
 
   // Transient floating credit burn animation shown above the composer when a
@@ -605,18 +597,15 @@ export default function SendMessage(props: SendMessageProps) {
       )
       return
     }
-    if (isThrottled()) {
-      toast.error(
-        "Daily message limit reached. Set up billing for unlimited.",
-        {
-          action: !isNativePlatform()
-            ? {
-                label: "Set up billing",
-                onClick: () => void openStripeCheckout(),
-              }
-            : undefined,
-        }
-      )
+    if (freeMessagesExhausted()) {
+      toast.error("Free messages used. Add credits to keep chatting.", {
+        action: !isNativePlatform()
+          ? {
+              label: "Add credits",
+              onClick: () => openTopUpModal(),
+            }
+          : undefined,
+      })
       return
     }
     if (
@@ -843,7 +832,7 @@ export default function SendMessage(props: SendMessageProps) {
 
         // Provide a more specific error message to the user
         let errorMessage = "An error occurred while sending your message."
-        let dailyThrottleHandled = false
+        let billingErrorHandled = false
 
         if (error instanceof Error) {
           const status = getErrorStatus(error)
@@ -862,52 +851,32 @@ export default function SendMessage(props: SendMessageProps) {
           ) {
             errorMessage = "Files are too large to upload."
           } else if (status === 402) {
-            errorMessage = "Payment required. Please upgrade your plan."
-          } else if (status === 429) {
-            // Try to parse structured daily-limit payload off the thrown error.
             const payload = (error as { payload?: unknown }).payload as
-              | { error?: string; dailyLimit?: number; resetAt?: string }
+              | { error?: string }
               | undefined
-            if (payload?.error === "daily_message_limit_reached") {
-              const limit = payload.dailyLimit ?? 30
-              const resetAt = payload.resetAt ? new Date(payload.resetAt) : null
-              if (resetAt && !Number.isNaN(resetAt.getTime())) {
-                setThrottledUntil(resetAt)
-              }
-              track("throttle", {
-                action: "hit",
-                context: "daily_message_limit",
-              })
-              const resetText =
-                resetAt && !Number.isNaN(resetAt.getTime())
-                  ? ` Resets at ${resetAt.toLocaleTimeString([], {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}.`
-                  : ""
-              toast.error(
-                `Daily limit reached (${limit} messages).${resetText}`,
-                {
-                  duration: 10_000,
-                  action: !isNativePlatform()
-                    ? {
-                        label: "Add credits",
-                        onClick: () => {
-                          track("subscription", {
-                            action: "view",
-                            context: "topup_modal",
-                            entry: "throttle_toast",
-                          })
-                          openTopUpModal()
-                        },
-                      }
-                    : undefined,
-                }
-              )
-              dailyThrottleHandled = true
-            } else {
-              errorMessage = "Too many requests. Please try again later."
-            }
+            errorMessage =
+              payload?.error === "free_messages_exhausted"
+                ? "Free messages used. Add credits to keep chatting."
+                : "Payment required. Add credits to keep chatting."
+            toast.error(errorMessage, {
+              duration: 10_000,
+              action: !isNativePlatform()
+                ? {
+                    label: "Add credits",
+                    onClick: () => {
+                      track("subscription", {
+                        action: "view",
+                        context: "topup_modal",
+                        entry: "payment_required_toast",
+                      })
+                      openTopUpModal()
+                    },
+                  }
+                : undefined,
+            })
+            billingErrorHandled = true
+          } else if (status === 429) {
+            errorMessage = "Too many requests. Please try again later."
           } else if (status === 208) {
             errorMessage = "Ditto is already processing a request."
           } else if (status !== undefined || hasErrorStatus(error, 451)) {
@@ -922,7 +891,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
 
-        if (!dailyThrottleHandled) {
+        if (!billingErrorHandled) {
           toast.error(errorMessage)
         }
 
@@ -1542,24 +1511,24 @@ export default function SendMessage(props: SendMessageProps) {
                   </div>
                 </Show>
               </div>
-              {/* Daily throttle hints and warnings */}
+              {/* Free-message hints and warnings */}
               <Show
                 when={
                   isFreeMode() &&
-                  !isThrottled() &&
-                  throttleMessagesRemaining() !== null &&
-                  (throttleMessagesRemaining() as number) <= 5 &&
-                  (throttleMessagesRemaining() as number) > 0
+                  !freeMessagesExhausted() &&
+                  freeMessagesRemaining() !== null &&
+                  (freeMessagesRemaining() as number) <= 5 &&
+                  (freeMessagesRemaining() as number) > 0
                 }
               >
                 <div class="mb-2 px-1 text-xs text-muted-foreground">
-                  {throttleMessagesRemaining()} messages remaining today. Set up
-                  billing for unlimited.
+                  {freeMessagesRemaining()} free messages remaining. Add credits
+                  to keep chatting.
                 </div>
               </Show>
-              <Show when={isThrottled()}>
+              <Show when={freeMessagesExhausted()}>
                 <div class="mb-2 px-1 text-xs text-destructive">
-                  Daily message limit reached. Set up billing for unlimited.
+                  Free messages used. Add credits to keep chatting.
                 </div>
               </Show>
 
@@ -1787,7 +1756,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 isUploading() ||
                                 isAuthLoading() ||
                                 isOverCharLimit() ||
-                                isThrottled()
+                                freeMessagesExhausted()
                               }
                               aria-label={
                                 isAuthLoading()
@@ -1796,8 +1765,8 @@ export default function SendMessage(props: SendMessageProps) {
                                     ? "Uploading files..."
                                     : isOverCharLimit()
                                       ? "Message is over the character limit"
-                                      : isThrottled()
-                                        ? "Daily message limit reached"
+                                      : freeMessagesExhausted()
+                                        ? "Free messages used"
                                         : "Send message"
                               }
                               class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
@@ -1825,8 +1794,8 @@ export default function SendMessage(props: SendMessageProps) {
                             Shorten your message by{" "}
                             {messageLength() - FREE_TIER_CHAR_LIMIT} characters.
                           </Match>
-                          <Match when={isThrottled()}>
-                            Daily limit reached. Set up billing for unlimited.
+                          <Match when={freeMessagesExhausted()}>
+                            Free messages used. Add credits to keep chatting.
                           </Match>
                           <Match when={showSalesPitch()}>
                             You need credits to use this model

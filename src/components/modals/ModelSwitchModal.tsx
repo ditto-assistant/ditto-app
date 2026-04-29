@@ -26,7 +26,6 @@ import {
   ModelFamily,
 } from "@/lib/model-families"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
-import { openStripeCheckout } from "@/lib/stripeActions"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import {
@@ -73,6 +72,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { showConfirmationDialog } = useConfirmationDialog()
   const { isMobile } = getPlatformInfo()
   const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
+  const openTopUpModal = createOpenHandler(ModalId.tokenCheckout)
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const promptStats = usePromptStats()
 
@@ -135,10 +135,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const handleLocked = () => {
     triggerHaptic(VibrationPatterns.Warning)
     props.onClose()
-    // Users without billing go straight to Stripe checkout; users with billing
+    // Users without billing go straight to hosted checkout; users with billing
     // fall back to the Settings tab so they can see which tier they need.
     if (!hasPaymentMethod() && !isNativePlatform()) {
-      void openStripeCheckout()
+      openTopUpModal()
       return
     }
     openSettingsGeneral()
@@ -299,7 +299,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       class="underline underline-offset-2 font-medium text-primary hover:no-underline"
                       onClick={() => {
                         props.onClose()
-                        void openStripeCheckout()
+                        openTopUpModal()
                       }}
                     >
                       Set up billing

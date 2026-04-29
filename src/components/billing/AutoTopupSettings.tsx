@@ -116,6 +116,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
 
   const billing = () => userQuery.data?.billing
   const hasPaymentMethod = () => !!billing()?.hasPaymentMethod
+  const autoTopupSupported = () => !!billing()?.autoTopupSupported
   const monthlySpentCents = () => billing()?.autoTopupMonthlySpentCents ?? 0
   const spentPercent = createMemo(() => {
     const cap = budgetCents()
@@ -152,6 +153,10 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
   )
 
   const handleToggle = (next: boolean) => {
+    if (next && !autoTopupSupported()) {
+      toast.error("Auto-topup is not available for this billing provider.")
+      return
+    }
     if (next && !hasPaymentMethod()) {
       // Don't actually flip enabled on; first prompt for a card. The dialog's
       // onSuccess callback will save the new config.
@@ -162,6 +167,10 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
   }
 
   const persist = async (overrides?: AutoTopupConfigUpdate) => {
+    if (!autoTopupSupported()) {
+      toast.error("Auto-topup is not available for this billing provider.")
+      return
+    }
     if (hasErrors()) {
       toast.error("Fix validation errors before saving.")
       return
@@ -229,10 +238,15 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
           </div>
           <p class="text-xs text-muted-foreground">
             <Show
-              when={hasPaymentMethod()}
-              fallback="Add a card below to enable auto-topup."
+              when={autoTopupSupported()}
+              fallback="Manual credit top-ups are available for this account."
             >
-              We'll charge your default card when your balance gets low.
+              <Show
+                when={hasPaymentMethod()}
+                fallback="Add a card below to enable auto-topup."
+              >
+                We'll charge your default card when your balance gets low.
+              </Show>
             </Show>
           </p>
         </div>
@@ -240,7 +254,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
           checked={enabled()}
           onChange={handleToggle}
           aria-label="Enable auto-topup"
-          disabled={saving()}
+          disabled={saving() || !autoTopupSupported()}
         />
       </div>
 
@@ -305,7 +319,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
           type="button"
           size="sm"
           onClick={() => persist()}
-          disabled={saving() || hasErrors()}
+          disabled={saving() || hasErrors() || !autoTopupSupported()}
         >
           <Show when={saving()} fallback={<>Save auto-topup</>}>
             Saving…

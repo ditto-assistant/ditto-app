@@ -37,7 +37,6 @@ function validUserData(overrides: Record<string, unknown> = {}) {
       mode: "prepaid_manual",
       creditBalanceUsd: 9.5,
       hasPaymentMethod: true,
-      bonusGranted: false,
       autoTopupEnabled: false,
       autoTopupAmountCents: 500,
       autoTopupThresholdCents: 200,
@@ -45,8 +44,13 @@ function validUserData(overrides: Record<string, unknown> = {}) {
       autoTopupMonthlySpentCents: 0,
       autoTopupBudgetPeriodStart: "2026-03-01T00:00:00Z",
       modelAccessTier: 1,
-      dailyMessagesUsed: 0,
-      dailyMessageLimit: 0,
+      freeMessagesUsed: 0,
+      freeMessageLimit: 30,
+      freeMessagesRemaining: 30,
+      billingProvider: "dodo",
+      billingPortalProvider: "none",
+      checkoutProvider: "dodo",
+      autoTopupSupported: false,
     },
     preferences: {
       preferredModels: {

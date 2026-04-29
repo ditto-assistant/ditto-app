@@ -30,8 +30,8 @@ const BillingSchema = z.object({
   ]),
   creditBalanceUsd: z.number(),
   hasPaymentMethod: z.boolean(),
-  bonusGranted: z.boolean(),
   autoTopupEnabled: z.boolean(),
+  autoTopupSupported: z.boolean().optional().default(false),
   autoTopupAmountCents: z.number(),
   autoTopupThresholdCents: z.number(),
   autoTopupMonthlyBudgetCents: z.number(),
@@ -41,6 +41,21 @@ const BillingSchema = z.object({
   dailyMessagesUsed: z.number().optional().default(0),
   dailyMessageLimit: z.number().optional().default(0),
   dailyWindowResetAt: z.coerce.date().optional(),
+  freeMessagesUsed: z.number().optional().default(0),
+  freeMessageLimit: z.number().optional().default(30),
+  freeMessagesRemaining: z.number().optional().default(30),
+  billingProvider: z
+    .enum(["none", "dodo", "stripe"])
+    .optional()
+    .default("none"),
+  billingPortalProvider: z
+    .enum(["none", "dodo", "stripe"])
+    .optional()
+    .default("none"),
+  checkoutProvider: z
+    .enum(["none", "dodo", "stripe"])
+    .optional()
+    .default("dodo"),
   paymentFailedAt: z.coerce.date().optional(),
 })
 

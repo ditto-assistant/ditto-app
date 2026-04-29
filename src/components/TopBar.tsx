@@ -37,7 +37,6 @@ import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
-import { openStripeCheckout } from "@/lib/stripeActions"
 import { cn } from "@/lib/utils"
 
 const { isMac, modKey } = getPlatformInfo()
@@ -391,7 +390,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   const userQuery = useUser()
   const modal = useModal()
 
-  // Never render on native platforms; Stripe is web-only.
+  // Native shells do not currently expose the external billing redirect here.
   if (isNativePlatform()) return null
 
   const billing = () =>
@@ -411,15 +410,13 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   )
   const openTopUpModal = modal.createOpenHandler(ModalIdEnum.tokenCheckout)
 
-  // Free tier users get a "Add credits" nudge once they've used 80% of their
-  // daily message allotment so they don't hit the 429 limit cold.
-  const isApproachingDailyLimit = createMemo(() => {
+  const isApproachingFreeMessageLimit = createMemo(() => {
     const b = billing()
     if (!b) return false
     if (b.mode !== "free") return false
-    const limit = b.dailyMessageLimit ?? 0
+    const limit = b.freeMessageLimit ?? 0
     if (limit <= 0) return false
-    const used = b.dailyMessagesUsed ?? 0
+    const used = b.freeMessagesUsed ?? 0
     return used >= limit * 0.8
   })
 
@@ -429,13 +426,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
       context: "checkout",
       entry: "topbar",
     })
-    // Prefer the in-app TopUpModal when available; fall back to the hosted
-    // Checkout for users where Stripe Elements can't load (e.g. missing key).
-    if (import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY) {
-      openTopUpModal()
-      return
-    }
-    await openStripeCheckout()
+    openTopUpModal()
   }
 
   const handleAddCredits = () => {
@@ -459,22 +450,24 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                   type="button"
                   size="sm"
                   variant={
-                    isApproachingDailyLimit() ? "destructive" : "default"
+                    isApproachingFreeMessageLimit() ? "destructive" : "default"
                   }
                   onClick={
-                    isApproachingDailyLimit()
+                    isApproachingFreeMessageLimit()
                       ? handleAddCredits
                       : handleSetupBilling
                   }
                   aria-label={
-                    isApproachingDailyLimit() ? "Add credits" : "Set up billing"
+                    isApproachingFreeMessageLimit()
+                      ? "Add credits"
+                      : "Set up billing"
                   }
                   class="h-9 gap-1.5 px-3"
                 >
                   <CreditCard class="h-4 w-4" />
                   <Show when={props.isWidescreen} fallback={null}>
                     <span class="text-xs font-medium">
-                      {isApproachingDailyLimit()
+                      {isApproachingFreeMessageLimit()
                         ? "Add credits"
                         : "Set up billing"}
                     </span>
@@ -483,10 +476,11 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
               </TooltipTrigger>
               <TooltipContent side="bottom">
                 <Show
-                  when={isApproachingDailyLimit()}
+                  when={isApproachingFreeMessageLimit()}
                   fallback="Set up billing to unlock every model"
                 >
-                  You're close to today's limit — add credits to keep going.
+                  Your free messages are almost used — add credits to keep
+                  going.
                 </Show>
               </TooltipContent>
             </Tooltip>
