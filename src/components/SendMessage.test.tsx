@@ -920,16 +920,47 @@ describe("SendMessage", () => {
       mockPrompt.mockRejectedValue(ErrorPaymentRequired)
       renderSendMessage()
 
-      const sendBtn = screen.getByLabelText("Send message")
-      fireEvent.click(sendBtn)
+      const submit = mockRegisterSubmitCallback.mock.calls.at(-1)?.[0]
+      expect(submit).toEqual(expect.any(Function))
+      await submit()
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Please upgrade to a paid plan to continue"
+          "Add credits to keep chatting.",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Add credits" }),
+          })
         )
       })
       expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
       expect(mockUserRefetch).toHaveBeenCalled()
+    })
+
+    it("uses free-message exhausted copy for payment required errors", async () => {
+      Object.assign(mockUserData, {
+        balance: 1000,
+        billing: {
+          mode: "free",
+          freeMessageLimit: 30,
+          freeMessagesRemaining: 0,
+        },
+      })
+      mockMessage[1]("hello")
+      mockPrompt.mockRejectedValue(ErrorPaymentRequired)
+      renderSendMessage()
+
+      const submit = mockRegisterSubmitCallback.mock.calls.at(-1)?.[0]
+      expect(submit).toEqual(expect.any(Function))
+      await submit()
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          "Free messages used. Add credits to keep chatting.",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Add credits" }),
+          })
+        )
+      })
     })
 
     it("handles HTTP 413 (file too large) error", async () => {
@@ -957,7 +988,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Please upgrade to a paid plan to continue"
+          "Add credits to keep chatting.",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Add credits" }),
+          })
         )
       })
     })

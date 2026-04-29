@@ -799,21 +799,35 @@ export default function SendMessage(props: SendMessageProps) {
       if (isPaymentRequiredError(error)) {
         track("payment_required", { context: "send_message" })
         if (isNativePlatform()) {
-          toast.error("Out of tokens. Tap to open the web app to add more.", {
-            action: {
-              label: "Open Web",
-              onClick: () => {
-                window.open(
-                  DITTO_SUBSCRIBE_URL,
-                  "_blank",
-                  "noopener,noreferrer"
-                )
+          toast.error(
+            "Add credits to keep chatting. Open the web app to continue.",
+            {
+              action: {
+                label: "Open Web",
+                onClick: () => {
+                  window.open(
+                    DITTO_SUBSCRIBE_URL,
+                    "_blank",
+                    "noopener,noreferrer"
+                  )
+                },
               },
-            },
-            duration: 10_000,
-          })
+              duration: 10_000,
+            }
+          )
         } else {
-          toast.error("Please upgrade to a paid plan to continue")
+          toast.error(
+            freeMessagesExhausted()
+              ? "Free messages used. Add credits to keep chatting."
+              : "Add credits to keep chatting.",
+            {
+              action: {
+                label: "Add credits",
+                onClick: openTopUpModal,
+              },
+              duration: 10_000,
+            }
+          )
         }
         setPaymentError(true)
         restoreInputAfterError()
