@@ -94,6 +94,10 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockQueryClient = {
+  invalidateQueries: vi.fn(),
+  setQueryData: vi.fn(),
+}
 
 const mockUploadImage = vi.fn(
   async () => "https://example.com/uploaded-image.png"
@@ -357,6 +361,7 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 
 // Mock @tanstack/solid-query — useQuery is called for stream status polling
 vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => mockQueryClient,
   useQuery: () => ({
     data: { isStreaming: false },
     isLoading: false,

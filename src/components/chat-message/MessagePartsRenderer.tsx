@@ -96,6 +96,78 @@ const TOOL_META: Record<
   },
 }
 
+const ARTIFACT_OPERATION_META: Record<
+  string,
+  { activeLabel: string; doneLabel: string; fallbackTitle: string }
+> = {
+  create: {
+    activeLabel: "Creating artifact...",
+    doneLabel: "Created artifact",
+    fallbackTitle: "Created artifact",
+  },
+  update: {
+    activeLabel: "Updating artifact...",
+    doneLabel: "Updated artifact",
+    fallbackTitle: "Updated artifact",
+  },
+  present: {
+    activeLabel: "Opening artifact...",
+    doneLabel: "Presented artifact",
+    fallbackTitle: "Presented artifact",
+  },
+  read: {
+    activeLabel: "Reading artifact...",
+    doneLabel: "Read artifact",
+    fallbackTitle: "Read artifact",
+  },
+  list: {
+    activeLabel: "Listing artifacts...",
+    doneLabel: "Listed artifacts",
+    fallbackTitle: "Artifacts listed",
+  },
+  rename: {
+    activeLabel: "Renaming artifact...",
+    doneLabel: "Renamed artifact",
+    fallbackTitle: "Renamed artifact",
+  },
+  delete: {
+    activeLabel: "Deleting artifact...",
+    doneLabel: "Deleted artifact",
+    fallbackTitle: "Deleted artifact",
+  },
+}
+
+const parseRecord = (value: unknown): Record<string, unknown> | null => {
+  if (!value) return null
+  if (typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>
+  }
+  if (typeof value !== "string") return null
+  try {
+    const parsed = JSON.parse(value)
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+const getArtifactOperation = (...values: unknown[]) => {
+  for (const value of values) {
+    const operation = parseRecord(value)?.operation
+    if (typeof operation === "string") {
+      const normalized = operation.trim().toLowerCase()
+      if (normalized) return normalized
+    }
+  }
+  return ""
+}
+
+const getArtifactOperationMeta = (operation: string) =>
+  ARTIFACT_OPERATION_META[operation] ?? null
+
 /** Format a snake_case tool name into a human-readable label.
  * Handles MCP prefixed names like "heyditto__fetch_memories" → "Heyditto: Fetch Memories" */
 function formatToolName(name: string): string {
@@ -304,6 +376,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           collapsedStates()[toolCallKey] !== undefined
             ? collapsedStates()[toolCallKey]
             : isStreaming()
+        const getToolCallArgsText = () => {
+          const liveArgs = props.streamingArgs?.()?.get(part.toolCall!.id)
+          if (liveArgs) return liveArgs
+          const raw = part.toolCall!.rawArguments
+          if (raw) return raw
+          return typeof args === "string" ? args : JSON.stringify(args, null, 2)
+        }
+        const getToolCallLabel = () => {
+          const artifactOperation =
+            name === "artifacts"
+              ? getArtifactOperation(getToolCallArgsText(), args)
+              : ""
+          const artifactMeta = getArtifactOperationMeta(artifactOperation)
+          if (artifactMeta) {
+            return isStreaming()
+              ? artifactMeta.activeLabel
+              : artifactMeta.doneLabel
+          }
+          return isStreaming() ? meta.activeLabel : meta.doneLabel
+        }
         return (
           <Collapsible
             open={getToolCallOpen()}
@@ -318,7 +410,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   />
                   <div class="flex-1">
                     <span class="text-sm font-medium text-muted-foreground">
-                      {isStreaming() ? meta.activeLabel : meta.doneLabel}
+                      {getToolCallLabel()}
                     </span>
                   </div>
                   <Show
@@ -334,19 +426,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <CollapsibleContent class="px-3 pb-3">
                 <div class="text-xs text-muted-foreground">
                   <pre class="whitespace-pre-wrap wrap-break-word font-mono">
-                    {(() => {
-                      // Use signal-backed streaming args for live updates during streaming
-                      const liveArgs = props
-                        .streamingArgs?.()
-                        ?.get(part.toolCall!.id)
-                      if (liveArgs) return liveArgs
-                      // Fall back to store-backed rawArguments or parsed args
-                      const raw = part.toolCall!.rawArguments
-                      if (raw) return raw
-                      return typeof args === "string"
-                        ? args
-                        : JSON.stringify(args, null, 2)
-                    })()}
+                    {getToolCallArgsText()}
                   </pre>
                 </div>
               </CollapsibleContent>
@@ -512,15 +592,33 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const primaryArtifact =
             artifactCount > 0 ? parsedOutput.artifacts[0] : artifact
           const openArtifact = (item: any) => {
-            const artifactId = typeof item?.id === "string" ? item.id : ""
+            const artifactId =
+              typeof item?.id === "string"
+                ? item.id
+                : typeof item?.artifact_id === "string"
+                  ? item.artifact_id
+                  : typeof item?.artifactId === "string"
+                    ? item.artifactId
+                    : ""
             if (artifactId) viewArtifact(artifactId)
           }
+          const resultOperationMeta = getArtifactOperationMeta(
+            getArtifactOperation(parsedOutput, artifact)
+          )
           const primaryArtifactId =
-            typeof primaryArtifact?.id === "string" ? primaryArtifact.id : ""
+            typeof primaryArtifact?.id === "string"
+              ? primaryArtifact.id
+              : typeof parsedOutput.artifact_id === "string"
+                ? parsedOutput.artifact_id
+                : typeof parsedOutput.artifactId === "string"
+                  ? parsedOutput.artifactId
+                  : ""
           const title =
             artifact?.title ||
             artifact?.path ||
-            (artifactCount > 0 ? "Artifacts listed" : "Artifact updated")
+            (artifactCount > 0
+              ? "Artifacts listed"
+              : resultOperationMeta?.fallbackTitle || "Artifact updated")
           const subtitle =
             artifactCount > 0
               ? `${artifactCount} ${artifactCount === 1 ? "artifact" : "artifacts"} in this thread`
@@ -529,7 +627,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   artifact?.revision ? `rev ${artifact.revision}` : "",
                 ]
                   .filter(Boolean)
-                  .join(" · ")
+                  .join(" · ") ||
+                resultOperationMeta?.doneLabel ||
+                "Artifact operation completed"
 
           return (
             <Collapsible

@@ -30,6 +30,7 @@ import {
   For,
   lazy,
   Match,
+  onCleanup,
   Show,
   Suspense,
   Switch,
@@ -202,6 +203,11 @@ export const ArtifactsWorkspace: Component<{
     null
   )
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
+  const [isWideViewport, setIsWideViewport] = createSignal(
+    typeof window === "undefined"
+      ? true
+      : window.matchMedia("(min-width: 768px)").matches
+  )
 
   const artifactsQuery = useAgentArtifacts(agentId)
   const collectionsQuery = useCollections()
@@ -216,6 +222,12 @@ export const ArtifactsWorkspace: Component<{
     const id = selectedBookmarkId()
     return bookmarks.find((bookmark) => bookmark.id === id) ?? null
   })
+  const hasSelectedItem = createMemo(
+    () => !!selectedArtifact() || !!selectedBookmark()
+  )
+  const shouldAutoSelectFirstItem = createMemo(
+    () => props.context === "sidebar" || isWideViewport()
+  )
   const collectionTitles = createMemo(() => {
     const titles = new Map<string, string>()
     for (const collection of collectionsQuery.data ?? []) {
@@ -264,6 +276,14 @@ export const ArtifactsWorkspace: Component<{
       return
     }
     selectBookmark(item.bookmark, shouldTrack)
+  }
+
+  const clearSelection = () => {
+    setSelectedArtifactId(null)
+    setSelectedBookmarkId(null)
+    setConfirmDeleteId(null)
+    setConfirmDeleteBookmarkId(null)
+    setMovingBookmarkId(null)
   }
 
   const artifactMatchesFilter = (artifact: AgentArtifact) => {
@@ -346,6 +366,15 @@ export const ArtifactsWorkspace: Component<{
     artifactsQuery.error || bookmarksQuery.error || collectionsQuery.error
 
   createEffect(() => {
+    if (typeof window === "undefined") return
+    const mediaQuery = window.matchMedia("(min-width: 768px)")
+    const handleChange = () => setIsWideViewport(mediaQuery.matches)
+    handleChange()
+    mediaQuery.addEventListener("change", handleChange)
+    onCleanup(() => mediaQuery.removeEventListener("change", handleChange))
+  })
+
+  createEffect(() => {
     const initialTarget =
       modal.getModalState(ModalId.artifacts)?.initialTabId ?? ""
     if (!initialTarget || initialTarget === handledInitialTarget()) return
@@ -422,12 +451,20 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
-    if (
-      !selectedKey ||
-      !items.some((item) => `${item.kind}:${item.id}` === selectedKey)
-    ) {
-      selectSavedItem(items[0], false)
+    const selectionIsVisible =
+      !!selectedKey &&
+      items.some((item) => `${item.kind}:${item.id}` === selectedKey)
+    if (selectionIsVisible) return
+
+    if (!shouldAutoSelectFirstItem()) {
+      if (selectedKey) {
+        setSelectedArtifactId(null)
+        setSelectedBookmarkId(null)
+      }
+      return
     }
+
+    selectSavedItem(items[0], false)
   })
 
   createEffect(() => {
@@ -604,10 +641,12 @@ export const ArtifactsWorkspace: Component<{
       >
         <aside
           class={cn(
-            "flex shrink-0 flex-col border-border",
+            "flex min-h-0 flex-col border-border",
             props.context === "sidebar"
-              ? "h-[300px] border-b"
-              : "h-[300px] border-b md:h-auto md:min-h-0 md:w-[340px] md:border-b-0 md:border-r"
+              ? "h-[300px] shrink-0 border-b"
+              : hasSelectedItem()
+                ? "h-[300px] shrink-0 border-b md:h-auto md:w-[340px] md:shrink-0 md:border-b-0 md:border-r"
+                : "flex-1 border-b md:h-auto md:w-[340px] md:flex-none md:shrink-0 md:border-b-0 md:border-r"
           )}
         >
           <div class="space-y-3 border-b border-border p-3">
@@ -806,7 +845,14 @@ export const ArtifactsWorkspace: Component<{
           </div>
         </aside>
 
-        <section class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <section
+          class={cn(
+            "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+            props.context !== "sidebar" &&
+              !hasSelectedItem() &&
+              "hidden md:flex"
+          )}
+        >
           <Show
             keyed
             when={selectedArtifact()}
@@ -844,6 +890,7 @@ export const ArtifactsWorkspace: Component<{
                     }
                     onDelete={() => handleDeleteBookmark(bookmark)}
                     onCancelDelete={() => setConfirmDeleteBookmarkId(null)}
+                    onClose={clearSelection}
                   />
                 )}
               </Show>
@@ -891,6 +938,17 @@ export const ArtifactsWorkspace: Component<{
                       </div>
 
                       <div class="flex flex-wrap items-center gap-2">
+                        <Show when={props.context !== "sidebar"}>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            class="h-8 w-8 md:hidden"
+                            onClick={clearSelection}
+                            aria-label="Close artifact detail"
+                          >
+                            <X class="h-4 w-4" />
+                          </Button>
+                        </Show>
                         <Show when={artifact.editable}>
                           <div class="inline-flex rounded-md border border-border bg-muted/20 p-0.5">
                             <button
@@ -1173,6 +1231,7 @@ const BookmarkDetailPane: Component<{
   onMove: (collectionId: string) => void
   onDelete: () => void
   onCancelDelete: () => void
+  onClose: () => void
 }> = (props) => {
   const availableCollections = () =>
     props.collections.filter(
@@ -1196,6 +1255,15 @@ const BookmarkDetailPane: Component<{
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
+            <Button
+              size="icon"
+              variant="ghost"
+              class="h-8 w-8 md:hidden"
+              onClick={props.onClose}
+              aria-label="Close bookmark detail"
+            >
+              <X class="h-4 w-4" />
+            </Button>
             <Show when={availableCollections().length > 0}>
               <div class="relative">
                 <Button
