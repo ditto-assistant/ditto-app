@@ -31,6 +31,7 @@ import {
   createSignal,
   For,
   Match,
+  on,
   onCleanup,
   Show,
   Switch,
@@ -376,6 +377,9 @@ export const ArtifactsWorkspace: Component<{
   const [expandedFolders, setExpandedFolders] = createSignal<
     Record<string, boolean>
   >({})
+  const [listScrollTops, setListScrollTops] = createSignal<
+    Record<string, number>
+  >({})
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let listScrollRef: HTMLDivElement | undefined
 
@@ -433,15 +437,27 @@ export const ArtifactsWorkspace: Component<{
   const renameArtifact = useRenameAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
 
+  const listScrollKey = () =>
+    `${agentId()}::${filter()}::${searchQuery().trim()}`
+
+  const currentListScrollTop = () => listScrollTops()[listScrollKey()] ?? 0
+
+  const rememberListScroll = () => {
+    const scrollTop = listScrollRef?.scrollTop ?? currentListScrollTop()
+    const key = listScrollKey()
+    setListScrollTops((current) => {
+      if (current[key] === scrollTop) return current
+      return { ...current, [key]: scrollTop }
+    })
+    return scrollTop
+  }
+
   const restoreListScroll = (scrollTop: number) => {
     if (!listScrollRef) return
     listScrollRef.scrollTop = scrollTop
   }
 
-  const preserveListScroll = (callback: () => void) => {
-    const scrollTop = listScrollRef?.scrollTop ?? 0
-    callback()
-
+  const scheduleListScrollRestore = (scrollTop = currentListScrollTop()) => {
     if (typeof window === "undefined") {
       restoreListScroll(scrollTop)
       return
@@ -449,6 +465,12 @@ export const ArtifactsWorkspace: Component<{
 
     window.queueMicrotask(() => restoreListScroll(scrollTop))
     window.requestAnimationFrame(() => restoreListScroll(scrollTop))
+  }
+
+  const preserveListScroll = (callback: () => void) => {
+    const scrollTop = rememberListScroll()
+    callback()
+    scheduleListScrollRestore(scrollTop)
   }
 
   const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
@@ -533,6 +555,7 @@ export const ArtifactsWorkspace: Component<{
     void artifactsQuery.fetchNextPage()
   }
   const handleListScroll = () => {
+    rememberListScroll()
     if (usesTreeView()) return
     const element = listScrollRef
     if (!element) return
@@ -549,6 +572,15 @@ export const ArtifactsWorkspace: Component<{
     mediaQuery.addEventListener("change", handleChange)
     onCleanup(() => mediaQuery.removeEventListener("change", handleChange))
   })
+
+  createEffect(
+    on(
+      () => [workspaceScreen(), listScrollKey()] as const,
+      ([screen]) => {
+        if (screen === "browser") scheduleListScrollRestore()
+      }
+    )
+  )
 
   createEffect(() => {
     if (usesTreeView()) {
@@ -1058,6 +1090,7 @@ export const ArtifactsWorkspace: Component<{
       <div
         ref={(el) => {
           listScrollRef = el
+          scheduleListScrollRestore()
         }}
         onScroll={handleListScroll}
         class="min-h-0 flex-1 overflow-auto p-2"
