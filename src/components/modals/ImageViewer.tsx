@@ -15,6 +15,7 @@ import {
   Show,
 } from "solid-js"
 import Modal from "@/components/modals/Modal"
+import PdfPreview from "@/components/PdfPreview"
 import { Button } from "@/components/ui/button"
 import { useImageViewer } from "@/hooks/useImageViewer"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -343,15 +344,10 @@ function MediaViewer(props: MediaViewerProps) {
     switch (props.type) {
       case "pdf":
         return (
-          <iframe
-            src={props.url}
+          <PdfPreview
+            url={props.url}
+            filename={props.filename ?? "PDF"}
             class="media-viewer-content pdf-viewer"
-            style={{
-              width: "100%",
-              height: "100%",
-              border: "none",
-            }}
-            title="PDF Preview"
           />
         )
 

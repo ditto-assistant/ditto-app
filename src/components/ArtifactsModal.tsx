@@ -40,6 +40,7 @@ import { toast } from "sonner-solid"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
+import PdfPreview from "@/components/PdfPreview"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -2142,11 +2143,7 @@ const ArtifactBody: Component<{
       <Match when={isPdfArtifact(props.artifact) && openURL()}>
         <div class="flex h-full min-h-0 flex-col bg-muted/10">
           <div class="min-h-0 flex-1 overflow-hidden bg-card">
-            <iframe
-              src={openURL()}
-              title={filename()}
-              class="h-full w-full border-0"
-            />
+            <PdfPreview url={openURL()} filename={filename()} />
           </div>
         </div>
       </Match>
