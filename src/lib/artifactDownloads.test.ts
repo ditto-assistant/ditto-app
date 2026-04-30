@@ -14,7 +14,7 @@ describe("markdownToPdfBlob", () => {
     expect(pdf).toContain("/Type /Pages")
     expect(pdf).toContain("/Kids [6 0 R]")
     expect(pdf).not.toContain("/Kids 6 0 R")
-    expect(pdf).toContain("(Artifact Export)")
+    expect(pdf).not.toContain("(Artifact Export)")
     expect(pdf).toContain("(Export Test)")
     expect(pdf).toContain("(This content should render in a downloaded PDF.)")
   })

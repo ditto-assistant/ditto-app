@@ -91,18 +91,8 @@ const wrapText = (text: string, maxChars: number) => {
   return lines
 }
 
-const markdownToPdfLines = (markdown: string, title: string) => {
+const markdownToPdfLines = (markdown: string) => {
   const lines: PdfTextLine[] = []
-  const trimmedTitle = title.trim()
-  if (trimmedTitle) {
-    lines.push({
-      text: trimmedTitle,
-      font: "bold",
-      size: 18,
-      indent: 0,
-      gapBefore: 0,
-    })
-  }
 
   let inCodeBlock = false
   for (const rawLine of markdown.replace(/\r\n/g, "\n").split("\n")) {
@@ -200,7 +190,7 @@ const fontResource = (font: PdfTextLine["font"]) => {
   return "F1"
 }
 
-const buildPdf = (markdown: string, title: string) => {
+const buildPdf = (markdown: string) => {
   const pages: string[] = []
   let currentCommands: string[] = []
   let y = PAGE_HEIGHT - PAGE_MARGIN
@@ -225,7 +215,7 @@ const buildPdf = (markdown: string, title: string) => {
     y -= lineHeight
   }
 
-  for (const line of markdownToPdfLines(markdown, title)) {
+  for (const line of markdownToPdfLines(markdown)) {
     const maxChars = Math.max(
       20,
       Math.floor((CONTENT_WIDTH - line.indent) / (line.size * 0.52))
@@ -279,5 +269,5 @@ const buildPdf = (markdown: string, title: string) => {
   return pdf
 }
 
-export const markdownToPdfBlob = (markdown: string, title: string) =>
-  new Blob([buildPdf(markdown, title)], { type: "application/pdf" })
+export const markdownToPdfBlob = (markdown: string, _title?: string) =>
+  new Blob([buildPdf(markdown)], { type: "application/pdf" })
