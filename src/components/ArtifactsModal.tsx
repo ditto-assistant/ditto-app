@@ -424,7 +424,7 @@ export const ArtifactsWorkspace: Component<{
     const id = selectedArtifactId()
     if (!id) return false
     const artifact = selectedArtifactFromList()
-    if (!artifact) return selectedArtifactViewerId() === id
+    if (!artifact) return true
     return canReadArtifactContent(artifact)
   })
   const selectedArtifact = createMemo(() => {
@@ -1185,14 +1185,42 @@ export const ArtifactsWorkspace: Component<{
         keyed
         when={selectedArtifact()}
         fallback={
-          <div class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-            <SplitSquareHorizontal class="h-10 w-10 text-muted-foreground/50" />
-            <p class="text-sm font-medium">Select a saved item</p>
-            <p class="max-w-sm text-xs text-muted-foreground">
-              Artifacts and bookmarks live together here so search can span
-              generated files, attachments, and saved exchanges.
-            </p>
-          </div>
+          <Show
+            when={selectedArtifactId()}
+            fallback={
+              <div class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+                <SplitSquareHorizontal class="h-10 w-10 text-muted-foreground/50" />
+                <p class="text-sm font-medium">Select a saved item</p>
+                <p class="max-w-sm text-xs text-muted-foreground">
+                  Artifacts and bookmarks live together here so search can span
+                  generated files, attachments, and saved exchanges.
+                </p>
+              </div>
+            }
+          >
+            <div class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-muted-foreground">
+              <Show
+                when={readQuery.error}
+                fallback={
+                  <>
+                    <Loader2 class="h-5 w-5 animate-spin" />
+                    <p class="text-sm font-medium">Loading artifact</p>
+                  </>
+                }
+              >
+                <AlertCircle class="h-8 w-8 text-destructive" />
+                <div>
+                  <p class="text-sm font-medium text-foreground">
+                    Artifact did not load
+                  </p>
+                  <p class="mt-1 max-w-sm text-xs">
+                    Ditto opened the artifact viewer, but the artifact detail
+                    request failed.
+                  </p>
+                </div>
+              </Show>
+            </div>
+          </Show>
         }
       >
         {(artifact) => {
@@ -1637,6 +1665,7 @@ const ArtifactsModal: Component = () => {
       mobileDock="top"
       mobileDockSize="50dvh"
       mobileDockBreakpoint="(max-width: 900px)"
+      dockBackgroundInteractive={true}
       useGradientTitle={false}
     >
       <ArtifactsWorkspace context="modal" variant="workspace" />

@@ -43,6 +43,7 @@ interface ModalProps {
   mobileDock?: "top" | "bottom"
   mobileDockSize?: string
   mobileDockBreakpoint?: string
+  dockBackgroundInteractive?: boolean
   /** Allow background interaction for non-modal floating sheets. */
   backgroundInteractive?: boolean
 }
@@ -88,6 +89,7 @@ export default function Modal({
   mobileDock,
   mobileDockSize = "56dvh",
   mobileDockBreakpoint = "(max-width: 767px)",
+  dockBackgroundInteractive = false,
   backgroundInteractive = false,
 }: ModalProps) {
   const {
@@ -131,7 +133,7 @@ export default function Modal({
   const [isSmallViewport, setIsSmallViewport] = createSignal(
     typeof window === "undefined"
       ? false
-      : window.matchMedia("(max-width: 767px)").matches
+      : window.matchMedia(mobileDockBreakpoint).matches
   )
   const [prevInitialTabId, setPrevInitialTabId] = createSignal<
     string | undefined
@@ -315,7 +317,7 @@ export default function Modal({
   })
 
   createEffect(() => {
-    if (backgroundInteractive) return
+    if (allowsBackgroundInteraction()) return
     if (!modalState || !modalRef) return
 
     const activeModalRef = modalRef
@@ -366,6 +368,8 @@ export default function Modal({
   }
 
   const isDocked = () => !!mobileDock && isSmallViewport() && !isFullscreen()
+  const allowsBackgroundInteraction = () =>
+    backgroundInteractive || (dockBackgroundInteractive && isDocked())
 
   if (!modalState) return null
 
@@ -464,7 +468,7 @@ export default function Modal({
         )}
         style={modalStyle()}
         role="dialog"
-        aria-modal={backgroundInteractive ? "false" : "true"}
+        aria-modal={allowsBackgroundInteraction() ? "false" : "true"}
         aria-labelledby={titleId}
         tabIndex={-1}
         onMouseDown={(e) => {

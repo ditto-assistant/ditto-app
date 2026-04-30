@@ -3,9 +3,9 @@ import { ModalId, useModal } from "@/hooks/useModal"
 
 const [requestedArtifactId, setRequestedArtifactId] = createSignal<
   string | null
->(null)
+>(null, { equals: false })
 const [requestedArtifactWorkspaceMode, setRequestedArtifactWorkspaceMode] =
-  createSignal<"artifacts" | "bookmarks" | null>(null)
+  createSignal<"artifacts" | "bookmarks" | null>(null, { equals: false })
 
 export const selectedArtifactViewerId = requestedArtifactId
 export const selectedArtifactWorkspaceMode = requestedArtifactWorkspaceMode
