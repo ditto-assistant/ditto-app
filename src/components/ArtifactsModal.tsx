@@ -38,7 +38,7 @@ import { toast } from "sonner-solid"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1220,23 +1220,24 @@ export const ArtifactsWorkspace: Component<{
                             </Button>
                             <Show when={artifact.editable}>
                               <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    class="h-8 w-8"
-                                    disabled={
-                                      readQuery.isLoading ||
-                                      selectedIsTruncated()
-                                    }
-                                    aria-label="Download artifact"
-                                  >
-                                    <Download class="h-4 w-4" />
-                                  </Button>
+                                <DropdownMenuTrigger
+                                  class={cn(
+                                    buttonVariants({
+                                      size: "icon",
+                                      variant: "ghost",
+                                    }),
+                                    "h-8 w-8"
+                                  )}
+                                  disabled={
+                                    readQuery.isLoading || selectedIsTruncated()
+                                  }
+                                  aria-label="Download artifact"
+                                >
+                                  <Download class="h-4 w-4" />
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
                                   <DropdownMenuItem
-                                    onClick={() =>
+                                    onSelect={() =>
                                       handleDownloadMarkdown(artifact)
                                     }
                                     class="h-9"
@@ -1245,7 +1246,7 @@ export const ArtifactsWorkspace: Component<{
                                     <span>Markdown</span>
                                   </DropdownMenuItem>
                                   <DropdownMenuItem
-                                    onClick={() => handleDownloadPdf(artifact)}
+                                    onSelect={() => handleDownloadPdf(artifact)}
                                     class="h-9"
                                   >
                                     <File class="h-4 w-4" />
