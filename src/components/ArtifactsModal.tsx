@@ -258,6 +258,7 @@ export const ArtifactsWorkspace: Component<{
     setSelectedBookmarkId(null)
     setConfirmDeleteId(null)
     setConfirmDeleteBookmarkId(null)
+    setViewMode("preview")
   }
 
   const selectBookmark = (bookmark: BookmarkedPair, shouldTrack = true) => {
@@ -392,7 +393,7 @@ export const ArtifactsWorkspace: Component<{
       if (artifactId) {
         setSelectedArtifactId(artifactId)
         setSelectedBookmarkId(null)
-        setViewMode("edit")
+        setViewMode("preview")
       }
       return
     }
@@ -414,7 +415,7 @@ export const ArtifactsWorkspace: Component<{
     setFilter("all")
     setSelectedArtifactId(requestedId)
     setSelectedBookmarkId(null)
-    setViewMode("edit")
+    setViewMode("preview")
     clearArtifactViewerRequest()
   })
 
@@ -925,15 +926,21 @@ export const ArtifactsWorkspace: Component<{
                             aria-label="Artifact title"
                             disabled={!artifact.editable}
                           />
-                          <Input
-                            value={draftPath()}
-                            onInput={(event) =>
-                              setDraftPath(event.currentTarget.value)
+                          <Show
+                            when={
+                              props.context !== "sidebar" && isWideViewport()
                             }
-                            class="h-9 font-mono text-xs"
-                            aria-label="Artifact path"
-                            disabled={!artifact.editable}
-                          />
+                          >
+                            <Input
+                              value={draftPath()}
+                              onInput={(event) =>
+                                setDraftPath(event.currentTarget.value)
+                              }
+                              class="h-9 font-mono text-xs"
+                              aria-label="Artifact path"
+                              disabled={!artifact.editable}
+                            />
+                          </Show>
                         </div>
                       </div>
 
