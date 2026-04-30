@@ -89,11 +89,15 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
         <div class="space-y-4">
           {/* Overview Section */}
           <div class="overview-section">
-            <div class="text-sm font-medium text-foreground/80 mb-3">Overview</div>
+            <div class="text-sm font-medium text-foreground/80 mb-3">
+              Overview
+            </div>
             <div class="space-y-3">
               <Show when={memoryText().prompt}>
                 <div class="overview-item">
-                  <div class="text-xs text-muted-foreground mb-1">User Prompt:</div>
+                  <div class="text-xs text-muted-foreground mb-1">
+                    User Prompt:
+                  </div>
                   <div class="text-sm text-foreground bg-primary/5 p-3 rounded-lg border border-primary/10">
                     {truncatedPrompt()}
                   </div>
@@ -101,7 +105,9 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
               </Show>
               <Show when={memoryText().response}>
                 <div class="overview-item">
-                  <div class="text-xs text-muted-foreground mb-1">AI Response:</div>
+                  <div class="text-xs text-muted-foreground mb-1">
+                    AI Response:
+                  </div>
                   <div class="text-sm text-foreground bg-primary/5 p-3 rounded-lg border border-primary/10">
                     {truncatedResponse()}
                   </div>

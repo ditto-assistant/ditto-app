@@ -9,7 +9,7 @@
 import "./simulator-global.css"
 import { MemoryRouter, Route } from "@solidjs/router"
 import { Brain, Settings as SettingsIcon, UserCheck } from "lucide-solid"
-import { Component, lazy, Suspense } from "solid-js"
+import { Component, lazy, onMount, Suspense } from "solid-js"
 import { Toaster } from "sonner-solid"
 import ComposeModal from "@/components/modals/ComposeModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"

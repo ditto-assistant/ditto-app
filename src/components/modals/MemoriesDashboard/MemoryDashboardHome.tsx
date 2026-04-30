@@ -71,7 +71,10 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
           <div class="flex items-center gap-4">
             <span class="inline-flex items-center gap-1.5 font-bold">
               <Hash class="h-3.5 w-3.5 text-[var(--construction-purple)]" />
-              <span class="text-[var(--construction-purple)]">{formatCount(totalMemoryCount)}</span> memories
+              <span class="text-[var(--construction-purple)]">
+                {formatCount(totalMemoryCount)}
+              </span>{" "}
+              memories
             </span>
           </div>
           <div class="flex items-center gap-1">

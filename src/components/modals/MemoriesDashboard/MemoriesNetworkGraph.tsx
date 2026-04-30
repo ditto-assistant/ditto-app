@@ -97,7 +97,7 @@ interface MemoriesNetworkGraphProps {
 }
 
 const SUBJECT_NODE_COLOR = "#5e8c61" // Muted construction paper green
-const KEY_SUBJECT_COLOR = "#4a6fa5"    // Muted construction paper blue
+const KEY_SUBJECT_COLOR = "#4a6fa5" // Muted construction paper blue
 const EXTERNAL_MEMORY_COLOR = "#8e7fb3" // Muted construction paper purple
 const SUBJECT_NODE_SIZE = 18
 const MAX_SUBJECTS_PER_PAIR = 5
@@ -575,7 +575,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           (cleanRootLabel.length > 30 ? "..." : ""),
         title: `${rootNodeConfig.title || cleanRootLabel}\n\n🧠 Neural Activity:\n• ${networkStats.totalMemories} memories\n• ${networkStats.totalSubjects} subjects\n• ${networkStats.keySubjects} key subjects`,
         color: {
-          background: rootNodeConfig.color || (rootNodeConfig.isQueryNode ? "#8c3a3a" : "#5c4d3c"),
+          background:
+            rootNodeConfig.color ||
+            (rootNodeConfig.isQueryNode ? "#8c3a3a" : "#5c4d3c"),
           border: "#2d2822",
           highlight: {
             background: "#5c4d3c",
@@ -970,10 +972,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           nodes: {
             borderWidth: 1.5,
             borderWidthSelected: 2,
-            font: { 
-              color: "#5c4d3c", 
-              size: 13, 
-              face: "Inter, system-ui, sans-serif" 
+            font: {
+              color: "#5c4d3c",
+              size: 13,
+              face: "Inter, system-ui, sans-serif",
             },
             color: {
               border: "#2d2822",
@@ -1471,17 +1473,17 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               <div class="memory-network-stats-title">
                 <div class="flex items-center justify-between">
                   <span>🧠 Neural Activity</span>
-                    <button
-                      onClick={() => {
-                        triggerHaptic(HapticPattern.Light)
-                        setShowNeuralActivity(false)
-                      }}
-                      class="text-primary/60 hover:text-primary transition-colors p-1 rounded hover:bg-primary/10"
-                      title="Hide Neural Activity"
-                      aria-label="Hide neural activity"
-                    >
-                      <X size={14} />
-                    </button>
+                  <button
+                    onClick={() => {
+                      triggerHaptic(HapticPattern.Light)
+                      setShowNeuralActivity(false)
+                    }}
+                    class="text-primary/60 hover:text-primary transition-colors p-1 rounded hover:bg-primary/10"
+                    title="Hide Neural Activity"
+                    aria-label="Hide neural activity"
+                  >
+                    <X size={14} />
+                  </button>
                 </div>
               </div>
               <div class="memory-network-stats-item">
@@ -1704,13 +1706,17 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                             </span>
                           </div>
                           <div class="flex justify-between">
-                            <span class="text-foreground/70">Subject Type:</span>
+                            <span class="text-foreground/70">
+                              Subject Type:
+                            </span>
                             <span class="font-medium text-primary">
                               {subject.isKeySubject ? "Key Subject" : "Regular"}
                             </span>
                           </div>
                           <div class="flex justify-between">
-                            <span class="text-foreground/70">Network Impact:</span>
+                            <span class="text-foreground/70">
+                              Network Impact:
+                            </span>
                             <span class="font-medium text-primary">
                               {(
                                 (subject.pairCount /
@@ -1721,7 +1727,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                             </span>
                           </div>
                           <div class="flex justify-between">
-                            <span class="text-foreground/70">Relevance Score:</span>
+                            <span class="text-foreground/70">
+                              Relevance Score:
+                            </span>
                             <span class="font-medium text-destructive">
                               {Math.min(subject.pairCount * 20, 100)}%
                             </span>
@@ -1922,7 +1930,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                             title="Back to Memory Details"
                             aria-label="Back to memory details"
                           >
-                            <ArrowLeft size={16} class="text-muted-foreground" />
+                            <ArrowLeft
+                              size={16}
+                              class="text-muted-foreground"
+                            />
                           </button>
                         </Show>
                         <button

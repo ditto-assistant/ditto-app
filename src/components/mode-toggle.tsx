@@ -9,8 +9,14 @@ export function ModeToggle() {
     console.log("[ModeToggle] clicked:", newTheme)
     track("settings", { action: "update", context: "theme" })
     setTheme(newTheme)
-    console.log("[ModeToggle] setTheme called, localStorage now:", localStorage.getItem("ditto-ui-theme"))
-    console.log("[ModeToggle] html classes:", document.documentElement.className)
+    console.log(
+      "[ModeToggle] setTheme called, localStorage now:",
+      localStorage.getItem("ditto-ui-theme")
+    )
+    console.log(
+      "[ModeToggle] html classes:",
+      document.documentElement.className
+    )
   }
 
   return (

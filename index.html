@@ -177,7 +177,7 @@
           .then(function (registrations) {
             for (let registration of registrations) {
               // Force unregister ALL service workers to clear PWA cache for CSS updates
-              registration.unregister();
+              registration.unregister()
             }
           })
           .catch(function (error) {

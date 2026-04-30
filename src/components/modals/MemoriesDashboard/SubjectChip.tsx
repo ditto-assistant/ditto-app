@@ -24,9 +24,7 @@ const SubjectChip: Component<SubjectChipProps> = (props) => {
     >
       <span class="truncate max-w-[160px]">{props.name}</span>
       <Show when={props.count != null}>
-        <span class="text-primary/60 font-mono text-[10px]">
-          {props.count}
-        </span>
+        <span class="text-primary/60 font-mono text-[10px]">{props.count}</span>
       </Show>
       <Show when={props.similarity != null}>
         <span class="text-primary/60 font-mono text-[10px]">

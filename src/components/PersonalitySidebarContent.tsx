@@ -87,7 +87,8 @@ const ASSESSMENT_CONFIG: Record<
   mbti: {
     label: "MBTI",
     subtitle: "Personality type",
-    gradient: "from-[var(--construction-purple)] to-[var(--construction-purple)]",
+    gradient:
+      "from-[var(--construction-purple)] to-[var(--construction-purple)]",
     bgColor: "bg-card",
     iconBg: "bg-[var(--construction-purple)]",
     textColor: "text-white",
@@ -327,7 +328,8 @@ export default function PersonalitySidebarContent() {
                           Ditto is Learning...
                         </h3>
                         <p class="text-xs text-muted-foreground truncate">
-                          {syncStatus() || "Analyzing your recent conversations"}
+                          {syncStatus() ||
+                            "Analyzing your recent conversations"}
                         </p>
                       </div>
                     </div>
@@ -430,9 +432,7 @@ export default function PersonalitySidebarContent() {
                                   config?.iconBg
                                 )}
                               >
-                                <IconComponent
-                                  class="h-5 w-5"
-                                />
+                                <IconComponent class="h-5 w-5" />
                               </div>
 
                               {/* Content */}

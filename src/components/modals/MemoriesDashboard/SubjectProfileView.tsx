@@ -408,7 +408,9 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
         <Show when={subjectMemories.isLoading}>
           <div class="flex flex-col items-center justify-center py-12 gap-3">
             <Loader2 class="h-6 w-6 animate-spin text-[var(--construction-blue)]" />
-            <p class="text-sm text-muted-foreground font-medium">Loading memories...</p>
+            <p class="text-sm text-muted-foreground font-medium">
+              Loading memories...
+            </p>
           </div>
         </Show>
 

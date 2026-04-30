@@ -10,9 +10,11 @@
   --radius-md: calc(var(--radius) - 1px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  
+
   /* Paperism Shadow - Shared base */
-  --shadow-paper: 0 2px 8px -2px rgba(16, 16, 25, 0.08), 0 4px 16px -4px rgba(16, 16, 25, 0.08);
+  --shadow-paper:
+    0 2px 8px -2px rgba(16, 16, 25, 0.08),
+    0 4px 16px -4px rgba(16, 16, 25, 0.08);
 
   /* Transitions */
   --transition-quick: 0.1s ease;
@@ -91,7 +93,6 @@
   --construction-green-light: #f0f6f0;
   --construction-blue-light: #f0f4f9;
   --construction-purple-light: #f4f2f8;
-
 }
 
 .dark {

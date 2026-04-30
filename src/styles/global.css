@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap');
+@import url("https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap");
 @import "tailwindcss";
 @import "./variables.css";
 @import "./buttons.css";
@@ -67,11 +67,18 @@ body {
 
 @layer utilities {
   .font-serif {
-    font-family: "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
+    font-family:
+      "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
   }
 }
 
-h1, h2, h3, h4, h5, h6, .font-heading {
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.font-heading {
   font-family: "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
 }
 

@@ -124,7 +124,10 @@ export default function PersonalityAssessmentOverlay() {
 
   // Consolidated loading state for cleaner Switch/Match conditions
   const isLoading = createMemo(
-    () => personalityAssessments.loading || memoryCountLoading || lastSyncQuery.isLoading
+    () =>
+      personalityAssessments.loading ||
+      memoryCountLoading ||
+      lastSyncQuery.isLoading
   )
 
   // Handle sync completion
@@ -692,7 +695,9 @@ export default function PersonalityAssessmentOverlay() {
           <Modal
             id={ModalId.personalityAssessments}
             title="Ditto's Personality"
-            icon={<UserCheck class="h-5 w-5 text-[var(--construction-purple)]" />}
+            icon={
+              <UserCheck class="h-5 w-5 text-[var(--construction-purple)]" />
+            }
           >
             <div class="flex flex-col h-full bg-background text-foreground">
               <div class="flex-1 overflow-y-auto p-4 sm:p-6">
@@ -772,16 +777,26 @@ export default function PersonalityAssessmentOverlay() {
                     <ErrorState
                       class="h-64"
                       iconBgClass="bg-red-100 dark:bg-red-900/20"
-                      icon={<AlertCircle class="h-8 w-8 text-[var(--construction-red)]" />}
+                      icon={
+                        <AlertCircle class="h-8 w-8 text-[var(--construction-red)]" />
+                      }
                       title="Couldn't load personality insights"
-                      message={personalityAssessments.error || "An unknown error occurred"}
+                      message={
+                        personalityAssessments.error ||
+                        "An unknown error occurred"
+                      }
                       onRetry={handleRefresh}
                       retryLabel="Try Again"
                     />
                   </Match>
 
                   {/* Empty state - no assessments and not syncing */}
-                  <Match when={personalityAssessments.assessments.length === 0 && !isSyncing()}>
+                  <Match
+                    when={
+                      personalityAssessments.assessments.length === 0 &&
+                      !isSyncing()
+                    }
+                  >
                     <div class="text-center max-w-lg mx-auto">
                       <div class="mb-8">
                         <div class="w-24 h-24 bg-[var(--construction-purple)] rounded-full flex items-center justify-center mx-auto mb-6 shadow-paper">
@@ -1031,8 +1046,10 @@ export default function PersonalityAssessmentOverlay() {
                                     class={cn(
                                       "p-2.5 rounded-xl text-white shadow-sm shrink-0 mt-0.5",
                                       "bg-[var(--construction-purple)]", // Solid purple for MBTI, etc.
-                                      assessment.assessment_id === "big-five" && "bg-[var(--construction-blue)]",
-                                      assessment.assessment_id === "disc" && "bg-[var(--construction-green)]"
+                                      assessment.assessment_id === "big-five" &&
+                                        "bg-[var(--construction-blue)]",
+                                      assessment.assessment_id === "disc" &&
+                                        "bg-[var(--construction-green)]"
                                     )}
                                   >
                                     {getInsightIcon(assessment.assessment_id)}

@@ -132,7 +132,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             alt=""
             class="h-14 w-14"
           />
-          <span class="font-bold text-3xl font-serif tracking-tight">Ditto</span>
+          <span class="font-bold text-3xl font-serif tracking-tight">
+            Ditto
+          </span>
         </div>
         <button
           onClick={props.onClose}

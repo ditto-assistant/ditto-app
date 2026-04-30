@@ -266,8 +266,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           "w-full min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
                           "hover:bg-primary/10",
                           "transition-colors text-left cursor-pointer",
-                          activeThreadId() === thread.id &&
-                            "bg-primary/20"
+                          activeThreadId() === thread.id && "bg-primary/20"
                         )}
                         aria-current={
                           activeThreadId() === thread.id ? "true" : undefined

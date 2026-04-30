@@ -170,6 +170,11 @@ const shouldShowLineCount = (artifact: AgentArtifact) =>
     artifact.artifactType === "markdown" ||
     artifact.fileType === "markdown")
 
+const canReadArtifactContent = (artifact: AgentArtifact) =>
+  artifact.editable ||
+  artifact.artifactType === "markdown" ||
+  artifact.fileType === "markdown"
+
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return BookmarkCheck
@@ -279,12 +284,27 @@ export const ArtifactsWorkspace: Component<{
   const [mobileResizeDragged, setMobileResizeDragged] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let workspaceRootRef: HTMLDivElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let listScrollRef: HTMLDivElement | undefined
 
   const artifactsQuery = useAgentArtifacts(agentId)
-  const selectedArtifact = createMemo(() => {
+  const selectedArtifactFromList = createMemo(() => {
     const artifacts = artifactsQuery.data?.items ?? []
     const id = selectedArtifactId()
     return artifacts.find((artifact) => artifact.id === id) ?? null
+  })
+  const readQuery = useAgentArtifactRead(agentId, selectedArtifactId, () => {
+    const id = selectedArtifactId()
+    if (!id) return false
+    const artifact = selectedArtifactFromList()
+    if (!artifact) return selectedArtifactViewerId() === id
+    return canReadArtifactContent(artifact)
+  })
+  const selectedArtifact = createMemo(() => {
+    const listArtifact = selectedArtifactFromList()
+    if (listArtifact) return listArtifact
+    const read = readQuery.data
+    return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
   const hasSelectedItem = createMemo(() => !!selectedArtifact())
   const shouldAutoSelectFirstItem = createMemo(
@@ -296,24 +316,39 @@ export const ArtifactsWorkspace: Component<{
     !isReaderMode() &&
     !isWideViewport() &&
     hasSelectedItem()
-  const readQuery = useAgentArtifactRead(
-    agentId,
-    selectedArtifactId,
-    () => selectedArtifact()?.editable ?? false
-  )
   const createArtifact = useCreateAgentArtifact()
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
 
-  const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
-    if (shouldTrack) {
-      track("artifacts", { action: "select", type: artifact.artifactType })
-      clearArtifactViewerRequest()
+  const restoreListScroll = (scrollTop: number) => {
+    if (!listScrollRef) return
+    listScrollRef.scrollTop = scrollTop
+  }
+
+  const preserveListScroll = (callback: () => void) => {
+    const scrollTop = listScrollRef?.scrollTop ?? 0
+    callback()
+
+    if (typeof window === "undefined") {
+      restoreListScroll(scrollTop)
+      return
     }
-    setSelectedArtifactId(artifact.id)
-    setConfirmDeleteId(null)
-    setViewMode("preview")
+
+    window.queueMicrotask(() => restoreListScroll(scrollTop))
+    window.requestAnimationFrame(() => restoreListScroll(scrollTop))
+  }
+
+  const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
+    preserveListScroll(() => {
+      if (shouldTrack) {
+        track("artifacts", { action: "select", type: artifact.artifactType })
+        clearArtifactViewerRequest()
+      }
+      setSelectedArtifactId(artifact.id)
+      setConfirmDeleteId(null)
+      setViewMode("preview")
+    })
   }
 
   const selectSavedItem = (item: SavedItem, shouldTrack = true) => {
@@ -423,6 +458,11 @@ export const ArtifactsWorkspace: Component<{
     const selectedKey = selectedArtifactId() ?? ""
     const requestedId = selectedArtifactViewerId()
     if (requestedId) {
+      if (readQuery.data?.artifact.id === requestedId) {
+        clearArtifactViewerRequest()
+        return
+      }
+
       const requestedItemIsVisible = items.some(
         (item) => item.id === requestedId
       )
@@ -470,7 +510,7 @@ export const ArtifactsWorkspace: Component<{
     }
 
     const artifactChanged = draftSourceArtifactId() !== artifact.id
-    if (!artifact.editable) {
+    if (!canReadArtifactContent(artifact)) {
       const signature = draftSignatureFor(
         artifact.id,
         artifact.title,
@@ -865,23 +905,27 @@ export const ArtifactsWorkspace: Component<{
             style={mobileListPaneStyle()}
             class={cn(
               "flex min-h-0 flex-col overflow-hidden border-border",
+              props.context !== "sidebar" &&
+                "md:h-auto md:w-[340px] md:flex-none md:shrink-0 md:border-b-0 md:border-r",
               isMobileSplitWorkspace() && "order-3",
               props.context === "sidebar"
-                ? "h-[300px] shrink-0 border-b"
+                ? "h-[300px] w-full shrink-0 border-b"
                 : isMobileSplitWorkspace()
                   ? "shrink-0 border-t"
                   : hasSelectedItem()
-                    ? "h-[300px] shrink-0 border-b md:h-auto md:w-[340px] md:shrink-0 md:border-b-0 md:border-r"
-                    : "flex-1 border-b md:h-auto md:w-[340px] md:flex-none md:shrink-0 md:border-b-0 md:border-r"
+                    ? "h-[300px] shrink-0 border-b"
+                    : "flex-1 border-b"
             )}
           >
             <div class="space-y-3 border-b border-border p-3">
               <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
-                  <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                     Workspace
                   </p>
-                  <p class="truncate text-sm font-semibold">{threadTitle()}</p>
+                  <p class="truncate text-base font-serif font-bold text-foreground">
+                    {threadTitle()}
+                  </p>
                 </div>
                 <Button
                   size="sm"
@@ -894,12 +938,18 @@ export const ArtifactsWorkspace: Component<{
               </div>
 
               <div class="relative">
-                <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground z-10" />
                 <Input
                   value={searchQuery()}
                   onInput={(event) => setSearchQuery(event.currentTarget.value)}
                   placeholder="Search artifacts..."
-                  class="h-9 pl-9"
+                  class={cn(
+                    "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
+                    "bg-muted border border-border shadow-inner",
+                    "placeholder:text-muted-foreground/70",
+                    "focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary",
+                    "transition-all"
+                  )}
                 />
               </div>
 
@@ -970,7 +1020,12 @@ export const ArtifactsWorkspace: Component<{
               </div>
             </Show>
 
-            <div class="min-h-0 flex-1 overflow-auto p-2">
+            <div
+              ref={(el) => {
+                listScrollRef = el
+              }}
+              class="min-h-0 flex-1 overflow-auto p-2"
+            >
               <Show when={listHasError()}>
                 <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
                   <div class="flex items-center justify-between gap-2">
@@ -1090,7 +1145,7 @@ export const ArtifactsWorkspace: Component<{
                               when={artifact.editable}
                               fallback={
                                 <div class="mt-2 min-w-0">
-                                  <h3 class="truncate text-sm font-semibold">
+                                  <h3 class="truncate text-lg font-bold">
                                     {artifact.title || artifact.path}
                                   </h3>
                                   <p class="mt-1 truncate font-mono text-xs text-muted-foreground">
@@ -1694,13 +1749,27 @@ const ArtifactBody: Component<{
       <Match when={isBookmarkArtifact(props.artifact)}>
         <BookmarkArtifactBody artifact={props.artifact} />
       </Match>
-      <Match when={props.artifact.editable && props.readLoading}>
+      <Match
+        when={
+          (props.artifact.editable ||
+            props.artifact.artifactType === "markdown" ||
+            props.artifact.fileType === "markdown") &&
+          props.readLoading
+        }
+      >
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
           Loading artifact content
         </div>
       </Match>
-      <Match when={props.artifact.editable && props.readError}>
+      <Match
+        when={
+          (props.artifact.editable ||
+            props.artifact.artifactType === "markdown" ||
+            props.artifact.fileType === "markdown") &&
+          props.readError
+        }
+      >
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <AlertCircle class="h-8 w-8 text-destructive" />
           <div>
@@ -1712,7 +1781,13 @@ const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
-      <Match when={props.artifact.editable}>
+      <Match
+        when={
+          props.artifact.editable ||
+          props.artifact.artifactType === "markdown" ||
+          props.artifact.fileType === "markdown"
+        }
+      >
         <Show
           when={props.viewMode === "edit"}
           fallback={

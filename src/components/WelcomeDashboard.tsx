@@ -269,7 +269,9 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                 >
                   <div class="flex items-center gap-2">
                     <Sparkles class="h-3.5 w-3.5 text-[var(--construction-yellow)] transition-colors shrink-0" />
-                    <span class="text-sm font-bold text-foreground">{item.label}</span>
+                    <span class="text-sm font-bold text-foreground">
+                      {item.label}
+                    </span>
                   </div>
                 </button>
               )}
@@ -343,9 +345,7 @@ const StatCard: Component<StatCardProps> = (props) => {
       aria-label={`${formatCount(props.value)} ${props.label}`}
     >
       <Icon class={cn("h-5 w-5 mx-auto mb-2", colors().icon)} />
-      <div
-        class={cn("text-xl font-bold leading-none mb-1", colors().value)}
-      >
+      <div class={cn("text-xl font-bold leading-none mb-1", colors().value)}>
         {formatCount(props.value)}
       </div>
       <div class="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">

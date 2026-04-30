@@ -39,7 +39,7 @@ export const AgentArtifactListResultSchema = z.object({
   total: z.number(),
 })
 
-export const AgentArtifactAttachmentSchema = z.object({
+const AgentArtifactAttachmentSchema = z.object({
   kind: z.string(),
   url: z.string().optional().default(""),
   previewURL: z.string().optional().default(""),

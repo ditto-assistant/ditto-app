@@ -107,7 +107,7 @@ export function ThemeProvider(props: ThemeProviderProps) {
     setTheme: (newTheme: Theme) => {
       // 1. Update local state immediately (Optimistic UI)
       setLocalTheme(newTheme)
-      
+
       // 2. Persist to storage
       localStorage.setItem(storageKey, newTheme)
 

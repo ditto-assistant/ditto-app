@@ -126,7 +126,9 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
               <For each={props.results.descriptions}>
                 {(description) => (
                   <div class="p-4 bg-secondary/30 rounded-xl border-l-4 border-l-[var(--construction-blue)]">
-                    <p class="text-sm leading-relaxed text-foreground/90">{description}</p>
+                    <p class="text-sm leading-relaxed text-foreground/90">
+                      {description}
+                    </p>
                   </div>
                 )}
               </For>
