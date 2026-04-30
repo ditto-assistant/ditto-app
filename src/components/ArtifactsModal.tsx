@@ -56,6 +56,7 @@ import {
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
 } from "@/hooks/useArtifactViewer"
+import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
@@ -135,10 +136,44 @@ const draftSignatureFor = (
     content,
   })
 
+const imageFileTypes = new Set(["png", "jpg", "jpeg", "webp", "gif"])
+
+const artifactExtension = (artifact: AgentArtifact) => {
+  const source = artifact.originalFilename || artifact.path || artifact.title
+  const match = source.toLowerCase().match(/\.([a-z0-9]+)(?:[?#].*)?$/)
+  return match?.[1] ?? ""
+}
+
+const isBookmarkArtifact = (artifact: AgentArtifact) =>
+  artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
+
+const isImageArtifact = (artifact: AgentArtifact) =>
+  artifact.artifactType === "image_generation" ||
+  artifact.contentType.toLowerCase().startsWith("image/") ||
+  imageFileTypes.has(artifact.fileType.toLowerCase()) ||
+  imageFileTypes.has(artifactExtension(artifact))
+
+const isPdfArtifact = (artifact: AgentArtifact) =>
+  artifact.contentType.toLowerCase().includes("application/pdf") ||
+  artifact.fileType.toLowerCase() === "pdf" ||
+  artifactExtension(artifact) === "pdf"
+
+const getArtifactPreviewURL = (artifact: AgentArtifact) =>
+  artifact.previewURL || artifact.downloadURL || artifact.fileURL
+
+const getArtifactOpenURL = (artifact: AgentArtifact) =>
+  artifact.downloadURL || artifact.fileURL || artifact.previewURL
+
+const shouldShowLineCount = (artifact: AgentArtifact) =>
+  !isBookmarkArtifact(artifact) &&
+  (artifact.editable ||
+    artifact.artifactType === "markdown" ||
+    artifact.fileType === "markdown")
+
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return BookmarkCheck
-  if (artifact.artifactType === "image_generation") return FileImage
+  if (isImageArtifact(artifact)) return FileImage
   if (artifact.fileType === "markdown") return FileText
   return File
 }
@@ -146,7 +181,9 @@ const getArtifactIcon = (artifact: AgentArtifact) => {
 const getArtifactKindLabel = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return "Bookmark"
-  if (artifact.artifactType === "image_generation") return "Image"
+  if (artifact.artifactType === "image_generation") return "Generated image"
+  if (isImageArtifact(artifact)) return "Image"
+  if (isPdfArtifact(artifact)) return "PDF"
   if (artifact.artifactType === "attachment") {
     return artifact.fileType === "markdown"
       ? "Markdown attachment"
@@ -168,9 +205,6 @@ const metadataString = (
   const value = artifact.metadata?.[key]
   return typeof value === "string" ? value : undefined
 }
-
-const isBookmarkArtifact = (artifact: AgentArtifact) =>
-  artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
 
 const getBookmarkTitle = (artifact: AgentArtifact) =>
   truncateText(
@@ -290,8 +324,9 @@ export const ArtifactsWorkspace: Component<{
       case "markdown":
         return artifact.fileType === "markdown"
       case "attachment":
-      case "image_generation":
         return artifact.artifactType === filter()
+      case "image_generation":
+        return isImageArtifact(artifact)
       case "bookmark":
         return isBookmarkArtifact(artifact)
     }
@@ -675,8 +710,9 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const openDownload = (artifact: AgentArtifact) => {
-    if (!artifact.downloadURL) return
-    window.open(artifact.downloadURL, "_blank", "noopener,noreferrer")
+    const url = getArtifactOpenURL(artifact)
+    if (!url) return
+    window.open(url, "_blank", "noopener,noreferrer")
     track("artifacts", { action: "open_download", type: artifact.artifactType })
   }
 
@@ -703,6 +739,13 @@ export const ArtifactsWorkspace: Component<{
     })
   )
 
+  const closeMobileDetail = () => {
+    setSelectedArtifactId(null)
+    setConfirmDeleteId(null)
+    setMobileDetailExpanded(false)
+    setClampedMobileListHeight(300)
+  }
+
   const toggleMobileDetailSize = () => {
     const rootHeight =
       workspaceRootRef?.getBoundingClientRect().height ??
@@ -716,6 +759,21 @@ export const ArtifactsWorkspace: Component<{
 
     setClampedMobileListHeight(0)
     setMobileDetailExpanded(true)
+  }
+
+  const handleMobileDividerClick = () => {
+    if (mobileResizeDragged()) return
+    if (mobileDetailExpanded() || mobileListHeight() < 80) {
+      toggleMobileDetailSize()
+      return
+    }
+    closeMobileDetail()
+  }
+
+  const handleMobileDividerKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" && event.key !== " ") return
+    event.preventDefault()
+    handleMobileDividerClick()
   }
 
   const handleMobileDividerPointerDown = (event: PointerEvent) => {
@@ -935,21 +993,18 @@ export const ArtifactsWorkspace: Component<{
           <div
             class="relative z-10 flex h-9 shrink-0 cursor-row-resize items-center justify-center border-y border-border bg-background/95 shadow-[0_8px_18px_rgba(0,0,0,0.28)]"
             style={{ "touch-action": "none" }}
+            role="button"
+            tabIndex={0}
+            aria-label={
+              mobileDetailExpanded()
+                ? "Restore artifact split view"
+                : "Close artifact preview"
+            }
             onPointerDown={handleMobileDividerPointerDown}
+            onClick={handleMobileDividerClick}
+            onKeyDown={handleMobileDividerKeyDown}
           >
-            <button
-              type="button"
-              class="inline-flex h-7 min-w-32 items-center justify-center gap-2 rounded-full border border-blue-400/50 bg-blue-500/15 px-4 text-blue-100 shadow-sm active:scale-95"
-              onClick={() => {
-                if (mobileResizeDragged()) return
-                toggleMobileDetailSize()
-              }}
-              aria-label={
-                mobileDetailExpanded()
-                  ? "Restore artifact split view"
-                  : "Expand artifact viewer"
-              }
-            >
+            <span class="inline-flex h-7 min-w-32 items-center justify-center gap-2 rounded-full border border-blue-400/50 bg-blue-500/15 px-4 text-blue-100 shadow-sm active:scale-95">
               <GripHorizontal class="h-4 w-4" />
               <ChevronDown
                 class={cn(
@@ -957,7 +1012,7 @@ export const ArtifactsWorkspace: Component<{
                   mobileDetailExpanded() && "rotate-180"
                 )}
               />
-            </button>
+            </span>
           </div>
         </Show>
 
@@ -1112,7 +1167,7 @@ export const ArtifactsWorkspace: Component<{
                             >
                               <Copy class="h-4 w-4" />
                             </Button>
-                            <Show when={artifact.downloadURL}>
+                            <Show when={getArtifactOpenURL(artifact)}>
                               <Button
                                 size="icon"
                                 variant="ghost"
@@ -1179,7 +1234,7 @@ export const ArtifactsWorkspace: Component<{
                         <Clock class="h-3.5 w-3.5" />
                         Updated {formatTimestamp(artifact.updatedAt)}
                       </span>
-                      <Show when={!isBookmarkArtifact(artifact)}>
+                      <Show when={shouldShowLineCount(artifact)}>
                         <span>{artifact.totalLines} lines</span>
                       </Show>
                       <Show when={artifact.messageRole}>
@@ -1207,7 +1262,11 @@ export const ArtifactsWorkspace: Component<{
                       content={draftContent()}
                       setContent={setDraftContent}
                       onSave={handleSave}
-                      canEdit={!selectedIsTruncated() && !isReaderMode()}
+                      canEdit={
+                        artifact.editable &&
+                        !selectedIsTruncated() &&
+                        !isReaderMode()
+                      }
                       twoPane={props.context !== "sidebar" && !isReaderMode()}
                       readerMode={isReaderMode()}
                     />
@@ -1287,6 +1346,7 @@ const ArtifactsModal: Component = () => {
       fullScreen={!(isSmallViewport() && isArtifactLaunch())}
       mobileDock={isSmallViewport() && isArtifactLaunch() ? "top" : undefined}
       mobileDockSize="52dvh"
+      backgroundInteractive={isSmallViewport() && isArtifactLaunch()}
       useGradientTitle={false}
     >
       <ArtifactsWorkspace
@@ -1308,6 +1368,8 @@ const SavedItemListItem: Component<{
     return getArtifactIcon(artifact())
   }
   const isBookmark = () => isBookmarkArtifact(artifact())
+  const imagePreviewURL = () =>
+    isImageArtifact(artifact()) ? getArtifactPreviewURL(artifact()) : ""
 
   return (
     <button
@@ -1321,19 +1383,35 @@ const SavedItemListItem: Component<{
       )}
     >
       <div class="flex items-start gap-3">
-        <div
-          class={cn(
-            "mt-0.5 rounded-md border p-1.5",
-            props.selected
-              ? "border-blue-400/40 bg-blue-500/15 text-blue-300"
-              : "border-border bg-muted/30 text-muted-foreground"
-          )}
+        <Show
+          when={imagePreviewURL()}
+          fallback={
+            <div
+              class={cn(
+                "mt-0.5 rounded-md border p-1.5",
+                props.selected
+                  ? "border-blue-400/40 bg-blue-500/15 text-blue-300"
+                  : "border-border bg-muted/30 text-muted-foreground"
+              )}
+            >
+              {(() => {
+                const Icon = ItemIcon()
+                return <Icon class="h-4 w-4" />
+              })()}
+            </div>
+          }
         >
-          {(() => {
-            const Icon = ItemIcon()
-            return <Icon class="h-4 w-4" />
-          })()}
-        </div>
+          {(url) => (
+            <div class="h-14 w-16 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
+              <img
+                src={url()}
+                alt=""
+                loading="lazy"
+                class="h-full w-full object-cover"
+              />
+            </div>
+          )}
+        </Show>
         <div class="min-w-0 flex-1">
           <div class="flex items-center justify-between gap-2">
             <p class="truncate text-sm font-medium">
@@ -1359,7 +1437,7 @@ const SavedItemListItem: Component<{
           </p>
           <div class="mt-2 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
             <span>{getArtifactKindLabel(artifact())}</span>
-            <Show when={!isBookmark()}>
+            <Show when={shouldShowLineCount(artifact())}>
               <span>{artifact().totalLines} lines</span>
             </Show>
             <span>{formatTimestamp(artifact().updatedAt)}</span>
@@ -1445,6 +1523,15 @@ const ArtifactBody: Component<{
   twoPane: boolean
   readerMode?: boolean
 }> = (props) => {
+  const { handleImageClick } = useImageViewerHandler()
+  const previewURL = () => getArtifactPreviewURL(props.artifact)
+  const openURL = () => getArtifactOpenURL(props.artifact)
+  const filename = () =>
+    props.artifact.originalFilename ||
+    props.artifact.title ||
+    props.artifact.path ||
+    "Artifact"
+
   return (
     <Switch>
       <Match when={isBookmarkArtifact(props.artifact)}>
@@ -1531,7 +1618,78 @@ const ArtifactBody: Component<{
           </Suspense>
         </Show>
       </Match>
-      <Match when={props.artifact.downloadURL}>
+      <Match when={isImageArtifact(props.artifact) && previewURL()}>
+        <div class="flex h-full min-h-0 flex-col bg-muted/10">
+          <div class="min-h-0 flex-1 overflow-auto p-3 sm:p-5">
+            <button
+              type="button"
+              class="mx-auto flex min-h-full w-full max-w-5xl items-center justify-center rounded-md border border-border bg-card/70 p-2 transition-colors hover:border-blue-400/60"
+              onClick={() => handleImageClick(openURL() || previewURL())}
+              aria-label="Open image viewer"
+            >
+              <img
+                src={previewURL()}
+                alt={filename()}
+                class="max-h-[70dvh] w-auto max-w-full rounded object-contain"
+                loading="lazy"
+              />
+            </button>
+          </div>
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground sm:px-5">
+            <span class="min-w-0 truncate">{filename()}</span>
+            <div class="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-8"
+                onClick={() => handleImageClick(openURL() || previewURL())}
+              >
+                <FileImage class="h-4 w-4" />
+                View
+              </Button>
+              <Show when={openURL()}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="h-8"
+                  onClick={() =>
+                    window.open(openURL(), "_blank", "noopener,noreferrer")
+                  }
+                >
+                  <ExternalLink class="h-4 w-4" />
+                  Open
+                </Button>
+              </Show>
+            </div>
+          </div>
+        </div>
+      </Match>
+      <Match when={isPdfArtifact(props.artifact) && openURL()}>
+        <div class="flex h-full min-h-0 flex-col bg-muted/10">
+          <div class="min-h-0 flex-1 overflow-hidden bg-card">
+            <iframe
+              src={openURL()}
+              title={filename()}
+              class="h-full w-full border-0"
+            />
+          </div>
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground sm:px-5">
+            <span class="min-w-0 truncate">{filename()}</span>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="h-8"
+              onClick={() =>
+                window.open(openURL(), "_blank", "noopener,noreferrer")
+              }
+            >
+              <ExternalLink class="h-4 w-4" />
+              Open
+            </Button>
+          </div>
+        </div>
+      </Match>
+      <Match when={openURL()}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-4 p-8 text-center">
           <FileImage class="h-12 w-12 text-blue-300" />
           <div>
@@ -1543,11 +1701,7 @@ const ArtifactBody: Component<{
           <Button
             variant="outline"
             onClick={() =>
-              window.open(
-                props.artifact.downloadURL,
-                "_blank",
-                "noopener,noreferrer"
-              )
+              window.open(openURL(), "_blank", "noopener,noreferrer")
             }
           >
             <ExternalLink class="h-4 w-4" />

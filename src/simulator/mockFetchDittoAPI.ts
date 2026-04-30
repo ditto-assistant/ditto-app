@@ -35,6 +35,8 @@ type SimulatorArtifact = {
   contentType: string
   content: string
   downloadURL: string
+  fileURL: string
+  previewURL: string
   storageKey: string
   fileID: string
   originalFilename: string
@@ -115,6 +117,8 @@ const makeArtifact = (
   contentType: "text/markdown; charset=utf-8",
   content,
   downloadURL: "",
+  fileURL: "",
+  previewURL: "",
   storageKey: "",
   fileID: "",
   originalFilename: path,
@@ -163,6 +167,26 @@ let simulatorArtifacts = [
           "Artifacts and bookmarks appear together so the workspace search can find saved files and conversations.",
         source: "simulator",
       },
+    }
+  ),
+  makeArtifact(
+    "sim-image-1",
+    "uploads/simulator-image.png",
+    "Simulator image preview",
+    "",
+    {
+      artifactType: "attachment",
+      fileType: "png",
+      contentType: "image/png",
+      editable: false,
+      totalLines: 0,
+      sizeBytes: 0,
+      downloadURL: "/assets/originals/ditto-avatar.png",
+      fileURL: "/assets/originals/ditto-avatar.png",
+      previewURL: "/assets/originals/ditto-avatar.png",
+      originalFilename: "simulator-image.png",
+      messageRole: "input",
+      metadata: { source: "simulator", kind: "image" },
     }
   ),
 ]
@@ -321,6 +345,18 @@ const handleSimulatorRequest = (
         medianInputTokens: 0,
         medianOutputTokens: 0,
         source: "global",
+      },
+    }
+  }
+
+  if (path === "/api/v4/region/status") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        countryCode: "US",
+        regionNotice: null,
+        blocked: false,
       },
     }
   }

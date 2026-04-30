@@ -42,6 +42,8 @@ interface ModalProps {
   /** Dock non-fullscreen modals on small screens instead of using desktop coordinates. */
   mobileDock?: "top" | "bottom"
   mobileDockSize?: string
+  /** Allow background interaction for non-modal floating sheets. */
+  backgroundInteractive?: boolean
 }
 
 const MIN_WIDTH = 280
@@ -84,6 +86,7 @@ export default function Modal({
   initialSize,
   mobileDock,
   mobileDockSize = "56dvh",
+  backgroundInteractive = false,
 }: ModalProps) {
   const {
     createBringToFrontHandler,
@@ -292,6 +295,7 @@ export default function Modal({
   })
 
   createEffect(() => {
+    if (backgroundInteractive) return
     if (!modalState || !modalRef) return
 
     const activeModalRef = modalRef
@@ -440,7 +444,7 @@ export default function Modal({
         )}
         style={modalStyle()}
         role="dialog"
-        aria-modal="true"
+        aria-modal={backgroundInteractive ? "false" : "true"}
         aria-labelledby={titleId}
         tabIndex={-1}
         onMouseDown={(e) => {
