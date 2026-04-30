@@ -117,7 +117,7 @@ export default function AudioWaveVisualizer(props: AudioWaveVisualizerProps) {
       {/* Center dot */}
       <div
         class={cn(
-          "absolute w-4 h-4 rounded-full bg-white/90 shadow-md",
+          "absolute w-4 h-4 rounded-full bg-card shadow-md",
           isToolCalling() && "animate-ping"
         )}
       />

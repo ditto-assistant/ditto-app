@@ -95,7 +95,7 @@ html.light .memoryNetwork.bg-background {
 
 .neural-dashboard-button {
   background: var(--primary);
-  color: white;
+  color: var(--primary-foreground);
   border: none;
   transition: all 0.3s ease;
 }
@@ -302,11 +302,11 @@ html.light .neural-dashboard-loading {
 }
 
 [data-theme="light"] .memory-preview-card .memory-preview-title {
-  color: #1a1a1a !important;
+  color: var(--foreground) !important;
 }
 
 [data-theme="light"] .memory-preview-card .memory-preview-content {
-  color: rgba(0, 0, 0, 0.85) !important;
+  color: var(--muted-foreground) !important;
 }
 
 [data-theme="light"] .memory-preview-card .memory-preview-content * {
@@ -766,23 +766,23 @@ html.light .neural-dashboard-loading {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: linear-gradient(45deg, #7289da, #2ecc71);
+  background: var(--primary);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
-  color: white;
+  color: var(--primary-foreground);
 }
 
 .memory-preview-title {
   font-size: 16px;
   font-weight: 600;
-  color: #e8e8e8;
+  color: var(--foreground);
   flex: 1;
 }
 
 .memory-preview-content {
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--muted-foreground);
   font-size: 14px;
   line-height: 1.5;
   overflow-y: auto;
@@ -861,16 +861,16 @@ html.light .neural-dashboard-loading {
   justify-content: center;
   font-size: 12px;
   font-weight: bold;
-  color: white;
+  color: var(--primary-foreground);
   flex-shrink: 0;
 }
 
 .chat-message-avatar.user {
-  background: #3b82f6;
+  background: var(--primary);
 }
 
 .chat-message-avatar.ditto {
-  background: #22c55e;
+  background: var(--status-positive);
 }
 
 /* Copy button styling - scoped to MemoryNetwork to avoid affecting other components */
@@ -1011,25 +1011,24 @@ html.light .neural-dashboard-loading {
 }
 
 .memory-preview-subject {
-  background: rgba(92, 77, 60, 0.15);
-  border: 1px solid rgba(92, 77, 60, 0.3);
-  color: #2ecc71;
+  background: color-mix(in oklch, var(--status-positive) 14%, transparent);
+  border: 1px solid color-mix(in oklch, var(--status-positive) 32%, transparent);
+  color: var(--status-positive);
   padding: 6px 12px;
   border-radius: 16px;
   font-size: 12px;
   font-weight: 500;
   /* Improve visual appeal */
   transition: all 0.2s ease;
-  backdrop-filter: blur(4px);
-  box-shadow: 0 2px 8px rgba(92, 77, 60, 0.1);
+  box-shadow: var(--shadow-paper);
 }
 
 .memory-preview-subject.key-subject {
-  background: rgba(255, 215, 0, 0.15);
-  border: 1px solid rgba(255, 215, 0, 0.4);
-  color: #ffd700;
+  background: color-mix(in oklch, var(--primary) 16%, transparent);
+  border: 1px solid color-mix(in oklch, var(--primary) 38%, transparent);
+  color: var(--primary);
   /* Enhanced key subject styling */
-  box-shadow: 0 2px 8px rgba(255, 215, 0, 0.15);
+  box-shadow: var(--shadow-paper);
   font-weight: 600;
   /* Make key subjects stand out */
   position: relative;
@@ -1062,12 +1061,11 @@ html.light .neural-dashboard-loading {
 }
 
 .memory-network-control-button {
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--card);
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px;
-  color: white;
+  color: var(--foreground);
   cursor: pointer;
   transition: all 0.3s ease;
   display: flex;
@@ -1078,14 +1076,15 @@ html.light .neural-dashboard-loading {
 }
 
 .memory-network-control-button:hover {
-  background: rgba(92, 77, 60, 0.3);
-  border-color: rgba(92, 77, 60, 0.5);
+  background: var(--muted);
+  border-color: var(--primary);
   transform: scale(1.05);
 }
 
 .memory-network-control-button.active {
-  background: rgba(92, 77, 60, 0.5);
-  border-color: rgba(92, 77, 60, 0.8);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
 }
 
 /* Path tracing visualization */
@@ -1114,13 +1113,13 @@ html.light .neural-dashboard-loading {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: linear-gradient(45deg, #7289da, #2ecc71);
-  border: 2px solid rgba(0, 0, 0, 0.8);
+  background: var(--primary);
+  border: 2px solid var(--background);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 8px;
-  color: white;
+  color: var(--primary-foreground);
   z-index: 10;
 }
 
@@ -1217,12 +1216,11 @@ html.light .neural-dashboard-loading {
   bottom: 16px;
   left: 16px;
   z-index: 20;
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--card);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 12px 16px;
-  color: white;
+  color: var(--foreground);
   font-size: 12px;
   min-width: 200px;
 }
@@ -1230,7 +1228,7 @@ html.light .neural-dashboard-loading {
 .memory-network-stats-title {
   font-weight: 600;
   margin-bottom: 8px;
-  color: #7289da;
+  color: var(--primary);
 }
 
 .memory-network-stats-item {
@@ -1240,7 +1238,7 @@ html.light .neural-dashboard-loading {
 }
 
 .memory-network-stats-value {
-  color: #2ecc71;
+  color: var(--status-positive);
   font-weight: 500;
 }
 
@@ -1640,23 +1638,23 @@ html.light .neural-dashboard-loading {
 }
 
 .memory-network-legend .legend-swatch.node.query {
-  background: #d14d4d; /* Muted Red */
+  background: var(--destructive);
 }
 
 .memory-network-legend .legend-swatch.node.memory {
-  background: #e8b05d; /* Muted Gold */
+  background: var(--construction-gold);
 }
 
 .memory-network-legend .legend-swatch.node.subject {
-  background: #5e8c61; /* Muted Green */
+  background: var(--construction-green);
 }
 
 .memory-network-legend .legend-swatch.node.key-subject {
-  background: #4a6fa5; /* Muted Blue */
+  background: var(--construction-blue);
 }
 
 .memory-network-legend .legend-swatch.node.external {
-  background: #8e7fb3; /* Muted Purple */
+  background: var(--construction-purple);
 }
 
 .memory-network-legend .legend-note {
@@ -1674,19 +1672,18 @@ html.light .neural-dashboard-loading {
   top: 16px;
   right: 16px;
   z-index: 30;
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--card);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 6px;
-  color: white;
+  color: var(--foreground);
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .memory-network-legend-toggle:hover {
-  background: rgba(92, 77, 60, 0.3);
-  border-color: rgba(92, 77, 60, 0.5);
+  background: var(--muted);
+  border-color: var(--primary);
   transform: scale(1.03);
 }
 
@@ -1727,27 +1724,20 @@ html.light .neural-dashboard-loading {
 /* iOS-style View Toggle */
 .view-toggle-container {
   display: flex;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: var(--muted);
+  border: 1px solid var(--border);
   border-radius: 20px;
   padding: 2px;
-  backdrop-filter: blur(10px);
   transition: all 0.3s ease;
 }
 
 /* Light mode toggle container */
-.light .view-toggle-container,
-html.light .view-toggle-container {
-  background: rgba(0, 0, 0, 0.08);
-  border: 1px solid rgba(0, 0, 0, 0.15);
-}
-
 .view-toggle-option {
   padding: 6px 12px;
   border-radius: 18px;
   font-size: 12px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--muted-foreground);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -1757,35 +1747,15 @@ html.light .view-toggle-container {
   text-align: center;
 }
 
-/* Light mode toggle option */
-.light .view-toggle-option,
-html.light .view-toggle-option {
-  color: rgba(0, 0, 0, 0.7);
-}
-
 .view-toggle-option:hover {
-  color: rgba(255, 255, 255, 0.9);
-}
-
-/* Light mode toggle option hover */
-.light .view-toggle-option:hover,
-html.light .view-toggle-option:hover {
-  color: rgba(0, 0, 0, 0.95);
+  color: var(--foreground);
 }
 
 .view-toggle-option.active {
-  background: rgba(92, 77, 60, 0.8);
-  color: white;
-  box-shadow: 0 2px 8px rgba(92, 77, 60, 0.4);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: var(--shadow-paper);
   transform: scale(1.05);
-}
-
-/* Light mode active toggle */
-.light .view-toggle-option.active,
-html.light .view-toggle-option.active {
-  background: rgba(37, 99, 235, 0.9);
-  color: white;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
 }
 
 /* Mobile optimizations for toggle */
@@ -2077,11 +2047,11 @@ html.light .view-toggle-option.active {
 }
 
 .prompt-content {
-  border-left: 3px solid rgba(59, 130, 246, 0.5);
+  border: 1px solid color-mix(in oklch, var(--primary) 35%, transparent);
 }
 
 .response-content {
-  border-left: 3px solid rgba(34, 197, 94, 0.5);
+  border: 1px solid color-mix(in oklch, var(--status-positive) 35%, transparent);
 }
 
 /* Subjects section */
@@ -2441,11 +2411,11 @@ html.light .view-toggle-option.active {
 }
 
 [data-theme="light"] .memory-card-view .memory-preview-title {
-  color: #1a1a1a !important;
+  color: var(--foreground) !important;
 }
 
 [data-theme="light"] .memory-card-view .memory-preview-content {
-  color: rgba(0, 0, 0, 0.85) !important;
+  color: var(--muted-foreground) !important;
 }
 
 [data-theme="light"] .memory-card-view .memory-preview-content * {

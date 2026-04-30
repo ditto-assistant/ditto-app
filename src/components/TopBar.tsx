@@ -12,7 +12,6 @@ import {
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
-import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -35,7 +34,6 @@ const { isMac, modKey } = getPlatformInfo()
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
-  const { effectiveTheme } = useTheme()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { sidebarOpen, setSidebarOpen } = useMemoryNetwork()
   const { setMobileDrawerOpen } = useSettingsSidebar()

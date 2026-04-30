@@ -123,8 +123,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             class={cn(
               "group relative flex items-center gap-2 px-3 py-2.5 cursor-pointer transition-colors rounded-md mx-1",
               "hover:bg-muted/60",
-              activeThreadId() === null &&
-                "bg-muted border-l-2 border-primary pl-[10px]"
+              activeThreadId() === null && "bg-muted ring-1 ring-border"
             )}
             onClick={() => handleSwitch(null)}
             role="button"

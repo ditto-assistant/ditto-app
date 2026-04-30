@@ -15,12 +15,7 @@
 }
 
 .widescreen-background {
-  background: linear-gradient(
-    135deg,
-    rgba(100, 120, 200, 0.05) 0%,
-    rgba(60, 180, 120, 0.05) 50%,
-    rgba(200, 160, 50, 0.05) 100%
-  );
+  background: var(--background);
   pointer-events: none;
 }
 
@@ -29,11 +24,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(
-    ellipse at right center,
-    rgba(0, 0, 0, 0.1) 0%,
-    transparent 60%
-  );
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
   pointer-events: none;
   z-index: 1;
 }
@@ -252,8 +243,8 @@
 }
 
 .widescreen-sidebar-close:hover {
-  background: rgba(220, 38, 38, 0.6);
-  color: rgba(255, 255, 255, 1);
+  background: var(--destructive);
+  color: var(--destructive-foreground);
   transform: scale(1.05);
 }
 
@@ -277,18 +268,11 @@
 /* Light theme adjustments - removed, let neural-dashboard-container handle its own styling */
 
 :not(.dark) .widescreen-chat-content {
-  box-shadow:
-    0 20px 60px rgba(0, 0, 0, 0.15),
-    0 0 0 1px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-paper);
 }
 
 :not(.dark) .widescreen-chat-content::before {
-  background: linear-gradient(
-    135deg,
-    rgba(114, 137, 218, 0.2),
-    rgba(60, 180, 120, 0.15),
-    rgba(200, 160, 50, 0.15)
-  );
+  background: var(--background);
 }
 
 /* Removed - let neural-dashboard-container handle its own styling */
@@ -456,7 +440,7 @@
 .widescreen-sidebar-toggle-button-active {
   background: var(--background);
   color: var(--foreground);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-paper);
 }
 
 .widescreen-sidebar-toggle-button svg {
@@ -467,39 +451,13 @@
 .widescreen-sidebar-content .slider::-webkit-slider-thumb {
   background: var(--primary) !important;
   border: 3px solid var(--background) !important;
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.3),
-    0 2px 4px rgba(0, 0, 0, 0.2) !important;
+  box-shadow: var(--slider-thumb-hover-shadow) !important;
 }
 
 .widescreen-sidebar-content .slider::-moz-range-thumb {
   background: var(--primary) !important;
   border: 3px solid var(--background) !important;
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.3),
-    0 2px 4px rgba(0, 0, 0, 0.2) !important;
-}
-
-/* Ensure slider thumb is visible in dark mode */
-.dark .widescreen-sidebar-content .slider::-webkit-slider-thumb {
-  background: #3684c9 !important;
-  border: 3px solid #121212 !important;
-}
-
-.dark .widescreen-sidebar-content .slider::-moz-range-thumb {
-  background: #3684c9 !important;
-  border: 3px solid #121212 !important;
-}
-
-/* Ensure slider thumb is visible in light mode */
-:not(.dark) .widescreen-sidebar-content .slider::-webkit-slider-thumb {
-  background: #2563eb !important;
-  border: 3px solid #ffffff !important;
-}
-
-:not(.dark) .widescreen-sidebar-content .slider::-moz-range-thumb {
-  background: #2563eb !important;
-  border: 3px solid #ffffff !important;
+  box-shadow: var(--slider-thumb-hover-shadow) !important;
 }
 
 /* Ensure chat messages don't get too wide in widescreen */

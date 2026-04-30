@@ -9,7 +9,7 @@
 import "./simulator-global.css"
 import { MemoryRouter, Route } from "@solidjs/router"
 import { Brain, Settings as SettingsIcon, UserCheck } from "lucide-solid"
-import { Component, lazy, onMount, Suspense } from "solid-js"
+import { Component, lazy, Suspense } from "solid-js"
 import { Toaster } from "sonner-solid"
 import ComposeModal from "@/components/modals/ComposeModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -146,16 +146,7 @@ interface SimulatorEntryProps {
   class?: string
 }
 
-// Simulator settings logic moved into component to avoid side-effects on import
-
 const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
-  onMount(() => {
-    // Force dark mode in simulator mode
-    localStorage.setItem("ditto-ui-theme", "dark")
-    document.documentElement.classList.add("dark")
-    document.documentElement.classList.remove("light")
-  })
-
   return (
     <div class={props.class ?? "w-full h-full"}>
       <MemoryRouter>
@@ -188,7 +179,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                               <Suspense
                                                 fallback={<AppSkeleton />}
                                               >
-                                                <Layout class="main-layout simulator-layout dark">
+                                                <Layout class="main-layout simulator-layout">
                                                   <HomeScreen />
                                                 </Layout>
                                               </Suspense>

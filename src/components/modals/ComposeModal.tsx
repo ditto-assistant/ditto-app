@@ -109,11 +109,7 @@ export default function ComposeModal() {
               form="compose-form"
               variant="default"
               size="default"
-              class={cn(
-                "bg-linear-to-r from-primary to-blue-400",
-                "flex items-center gap-2",
-                "h-10 px-6"
-              )}
+              class={cn("flex items-center gap-2", "h-10 px-6")}
               disabled={isWaitingForResponse() || !message().trim()}
             >
               <PlaneTakeoff class="h-5 w-5" />

@@ -188,7 +188,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
               "flex-1 min-w-[160px] max-w-[220px]",
               "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
               "text-[var(--construction-green)] bg-card",
-              "shadow-paper border-none ring-1 ring-black/5",
+              "shadow-paper border-none ring-1 ring-border",
               "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
           >
@@ -202,7 +202,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                 "flex-1 min-w-[160px] max-w-[220px]",
                 "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
                 "text-[var(--construction-green)] bg-card",
-                "shadow-paper border-none ring-1 ring-black/5",
+                "shadow-paper border-none ring-1 ring-border",
                 "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
               )}
             >
@@ -241,7 +241,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
               "flex-1 min-w-[160px] max-w-[220px]",
               "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
               "text-[var(--construction-blue)] bg-card",
-              "shadow-paper border-none ring-1 ring-black/5",
+              "shadow-paper border-none ring-1 ring-border",
               "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
           >
@@ -262,7 +262,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                   onClick={() => handlePromptClick(item.label, item.prompt)}
                   class={cn(
                     "rounded-xl px-4 py-3.5",
-                    "bg-card shadow-paper border-none ring-1 ring-black/5",
+                    "bg-card shadow-paper border-none ring-1 ring-border",
                     "hover:-translate-y-0.5 hover:shadow-lg",
                     "transition-all text-left cursor-pointer group"
                   )}
@@ -289,7 +289,7 @@ export default WelcomeDashboard
 
 const COLOR_MAP = {
   cyan: {
-    border: "border-none shadow-paper ring-1 ring-black/5",
+    border: "border-none shadow-paper ring-1 ring-border",
     bg: "bg-card",
     hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
     hoverBorder: "",
@@ -297,7 +297,7 @@ const COLOR_MAP = {
     value: "text-[var(--construction-blue)]",
   },
   emerald: {
-    border: "border-none shadow-paper ring-1 ring-black/5",
+    border: "border-none shadow-paper ring-1 ring-border",
     bg: "bg-card",
     hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
     hoverBorder: "",
@@ -305,7 +305,7 @@ const COLOR_MAP = {
     value: "text-[var(--construction-green)]",
   },
   violet: {
-    border: "border-none shadow-paper ring-1 ring-black/5",
+    border: "border-none shadow-paper ring-1 ring-border",
     bg: "bg-card",
     hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
     hoverBorder: "",

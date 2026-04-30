@@ -51,9 +51,9 @@ export default function TokenModal() {
       fallback={
         // Token purchase success view
         <Modal id={ModalId.tokenCheckout} title="Purchase Successful">
-          <div class="flex flex-col items-center text-center p-10 w-full bg-[radial-gradient(circle_at_center,rgba(114,137,218,0.1),transparent_70%)]">
-            <div class="mb-5 bg-white/10 rounded-full p-4 shadow-lg animate-in zoom-in-50 duration-300">
-              <CheckCircle class="text-[64px] text-green-500" />
+          <div class="flex flex-col items-center text-center p-10 w-full bg-background">
+            <div class="mb-5 bg-muted rounded-full p-4 shadow-paper animate-in zoom-in-50 duration-300">
+              <CheckCircle class="text-[64px] text-[var(--status-positive)]" />
             </div>
 
             <h2 class="text-primary text-2xl font-semibold m-0 mb-4 animate-in slide-in-from-bottom-5 duration-300 delay-100">
@@ -67,7 +67,7 @@ export default function TokenModal() {
             <div class="flex flex-col gap-4 animate-in slide-in-from-bottom-5 duration-300 delay-300">
               <Button
                 onClick={closeModal}
-                class="bg-linear-to-r from-primary to-blue-400 hover:bg-linear-to-r hover:from-blue-400 hover:to-primary px-7 py-3 text-lg shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 rounded-lg"
+                class="px-7 py-3 text-lg shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 rounded-lg"
               >
                 Close
               </Button>
@@ -83,7 +83,7 @@ export default function TokenModal() {
         fullScreen={true}
         icon={
           <div
-            class="text-[1.4rem] text-amber-400 flex items-center justify-center drop-shadow-[0_0_6px_rgba(255,215,0,0.6)]"
+            class="text-[1.4rem] text-primary flex items-center justify-center"
             style={{ animation: "coinSpin 4s infinite ease-in-out" }}
           >
             <Coins />
@@ -127,7 +127,7 @@ export default function TokenModal() {
                       class={cn(
                         "grid grid-cols-[80px_1fr_80px] items-center p-4 rounded-lg cursor-pointer bg-background-darker transition-all duration-200 box-border w-full border border-transparent shadow-sm hover:-translate-y-0.5 hover:shadow-md hover:border-primary animate-in slide-in-from-left duration-300",
                         price === amount() &&
-                          "bg-linear-to-r from-primary/20 to-blue-400/20 scale-[1.02] shadow-md",
+                          "bg-primary/15 scale-[1.02] shadow-md ring-1 ring-primary/25",
                         { "delay-100": index() === 0 },
                         { "delay-200": index() === 1 },
                         { "delay-300": index() === 2 },
@@ -148,8 +148,9 @@ export default function TokenModal() {
                       </div>
                       <div
                         class={cn(
-                          "text-right text-sm font-medium text-green-500 bg-green-500/10 py-1 px-2 rounded-full",
-                          price === amount() && "text-white bg-green-500/30"
+                          "text-right text-sm font-medium text-[var(--status-positive)] bg-muted py-1 px-2 rounded-full",
+                          price === amount() &&
+                            "text-[var(--status-positive-foreground)] bg-[var(--status-positive)]"
                         )}
                       >
                         +{bonus}

@@ -21,7 +21,7 @@ interface ModelDetailSheetProps {
 export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
   const provider = () =>
     props.model ? (props.model.provider.toLowerCase() as Vendor) : "openai"
-  const vendorColor = () => VENDOR_COLORS[provider()] || "#666"
+  const vendorColor = () => VENDOR_COLORS[provider()] || "var(--primary)"
 
   const isLLMModel = () => props.model && "attachableImageCount" in props.model
   const imageCount = () =>
@@ -35,7 +35,7 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
       <DialogPrimitive.Portal
         mount={document.getElementById("modal-root") ?? document.body}
       >
-        <DialogPrimitive.Overlay class="fixed inset-0 z-50 bg-black/50 data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0" />
+        <DialogPrimitive.Overlay class="fixed inset-0 z-50 bg-background/80 data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0" />
         <DialogPrimitive.Content
           data-modal-root="true"
           data-modal-z-index={String(MODEL_DETAIL_SHEET_Z_INDEX)}
@@ -85,10 +85,11 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
                 {/* Class Badge + Image Capability */}
                 <div class="flex items-center justify-between gap-2">
                   <Badge
-                    class="text-xs uppercase tracking-wider font-semibold"
+                    class="text-xs uppercase tracking-wider font-semibold border"
                     style={{
-                      "background-color": vendorColor(),
-                      color: "white",
+                      "background-color": "var(--muted)",
+                      "border-color": vendorColor(),
+                      color: "var(--foreground)",
                     }}
                   >
                     {model().characterClass}

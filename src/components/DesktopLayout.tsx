@@ -242,7 +242,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     label: "Top Subjects",
     title: "Top Subjects",
     isQueryNode: false,
-    color: "#d14d4d", // Muted construction paper red for center
+    color: "var(--destructive)",
   })
 
   // Right sidebar resize handlers
@@ -329,7 +329,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       })(),
       isQueryNode: false,
       originalMemory: currentMem,
-      color: "#FF5733",
+      color: "var(--primary)",
     }
   }
 

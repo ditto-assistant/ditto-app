@@ -96,11 +96,29 @@ interface MemoriesNetworkGraphProps {
   onBack?: () => void
 }
 
-const SUBJECT_NODE_COLOR = "#5e8c61" // Muted construction paper green
-const KEY_SUBJECT_COLOR = "#4a6fa5" // Muted construction paper blue
-const EXTERNAL_MEMORY_COLOR = "#8e7fb3" // Muted construction paper purple
+const SUBJECT_NODE_COLOR = "--construction-green"
+const KEY_SUBJECT_COLOR = "--construction-blue"
+const EXTERNAL_MEMORY_COLOR = "--construction-purple"
 const SUBJECT_NODE_SIZE = 18
 const MAX_SUBJECTS_PER_PAIR = 5
+
+const resolveCssColor = (value: string, alpha?: number): string => {
+  const probe = document.createElement("span")
+  probe.style.color =
+    alpha == null
+      ? value
+      : `color-mix(in srgb, ${value} ${Math.round(alpha * 100)}%, transparent)`
+  probe.style.position = "absolute"
+  probe.style.pointerEvents = "none"
+  probe.style.visibility = "hidden"
+  document.body.appendChild(probe)
+  const resolved = getComputedStyle(probe).color
+  probe.remove()
+  return resolved
+}
+
+const themeColor = (token: string, alpha?: number): string =>
+  resolveCssColor(`var(${token})`, alpha)
 
 // Memory type detection
 const getMemoryType = (memory: Memory): { icon: string; type: string } => {
@@ -248,7 +266,6 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
   // Badge color based on root node type
   const badgeColorClass = () => {
-    const color = props.rootNodeConfig.color
     if (props.rootNodeConfig.isQueryNode) {
       // Subject graph: rust/brick red
       return {
@@ -540,10 +557,31 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         effectiveTheme,
       } = getBuildData()
 
-      const nodeFontColor = "#2d2822" // Match var(--foreground) exactly for best readability
-
       const container = containerRef
       if (!container) return
+
+      const graphColors = {
+        nodeFont: themeColor("--foreground"),
+        nodeBorder: themeColor("--foreground"),
+        nodeHighlight: themeColor("--primary"),
+        nodeLabelStroke: themeColor("--background", 0.85),
+        root: themeColor("--primary"),
+        query: themeColor("--destructive"),
+        memory: [
+          themeColor("--construction-gold"),
+          themeColor("--construction-green"),
+          themeColor("--construction-blue"),
+          themeColor("--construction-purple"),
+          themeColor("--construction-red"),
+        ],
+        subject: themeColor(SUBJECT_NODE_COLOR),
+        keySubject: themeColor(KEY_SUBJECT_COLOR),
+        external: themeColor(EXTERNAL_MEMORY_COLOR),
+        edge: themeColor("--foreground", 0.35),
+        externalEdge: themeColor("--construction-blue", 0.4),
+        shadow: themeColor("--foreground", 0.15),
+        activeShadow: themeColor("--foreground", 0.3),
+      }
 
       const nodes = new DataSet<Node>()
       const edges = new DataSet<Edge>()
@@ -576,18 +614,21 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         title: `${rootNodeConfig.title || cleanRootLabel}\n\n🧠 Neural Activity:\n• ${networkStats.totalMemories} memories\n• ${networkStats.totalSubjects} subjects\n• ${networkStats.keySubjects} key subjects`,
         color: {
           background:
-            rootNodeConfig.color ||
-            (rootNodeConfig.isQueryNode ? "#8c3a3a" : "#5c4d3c"),
-          border: "#2d2822",
+            rootNodeConfig.color != null
+              ? resolveCssColor(rootNodeConfig.color)
+              : rootNodeConfig.isQueryNode
+                ? graphColors.query
+                : graphColors.root,
+          border: graphColors.nodeBorder,
           highlight: {
-            background: "#5c4d3c",
-            border: "#2d2822",
+            background: graphColors.nodeHighlight,
+            border: graphColors.nodeBorder,
           },
         },
         level: 0,
         shape: "dot",
         size: rootSize,
-        font: { size: 14, color: nodeFontColor, face: "Inter, Arial" },
+        font: { size: 14, color: graphColors.nodeFont, face: "Inter, Arial" },
         x: persistedNodePositions.get(rootNodeConfig.id)?.x,
         y: persistedNodePositions.get(rootNodeConfig.id)?.y,
       })
@@ -604,8 +645,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         const nodeId = `${path}-${memory.id}`
         if (memoryMapRef.has(nodeId)) return
 
-        const colors = ["#e8b05d", "#528a5c", "#5a8bb0", "#8e7fb3", "#c24141"]
-        const nodeColor = colors[depth % colors.length]
+        const nodeColor = graphColors.memory[depth % graphColors.memory.length]
         const memoryType = getMemoryType(memory)
 
         // Clean prompt text by replacing markdown image syntax with emoji
@@ -637,10 +677,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           title: `${memoryType.type.toUpperCase()}\n${cleanPrompt ? `Prompt: ${cleanPrompt}` : "Memory"}\n\nDepth: Level ${depth + 1}`,
           color: {
             background: nodeColor,
-            border: "#2d2822",
+            border: graphColors.nodeBorder,
             highlight: {
-              background: "#5c4d3c",
-              border: "#2d2822",
+              background: graphColors.nodeHighlight,
+              border: graphColors.nodeBorder,
             },
           },
           level: depth + 1,
@@ -648,7 +688,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           size: nodeSize,
           font: {
             size: Math.max(11 - depth, 9),
-            color: nodeFontColor,
+            color: graphColors.nodeFont,
             face: "Inter, Arial",
           },
           opacity: opacity,
@@ -669,9 +709,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             length: 80 + depth * 30,
             width: edgeWidth,
             color: {
-              color: "rgba(92, 77, 60, 0.4)", // Muted sepia ink for edges
-              highlight: "#5c4d3c",
-              hover: "#5c4d3c",
+              color: graphColors.edge,
+              highlight: graphColors.nodeHighlight,
+              hover: graphColors.nodeHighlight,
             },
             smooth: { enabled: true, type: "dynamic", roundness: 0.3 },
           })
@@ -774,8 +814,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         )
 
         const subjectColor = subj.isKeySubject
-          ? KEY_SUBJECT_COLOR
-          : SUBJECT_NODE_COLOR
+          ? graphColors.keySubject
+          : graphColors.subject
         const subjectNodeId = `shared-subject-${subj.id}`
 
         // Strategic positioning: arrange in a loose grid around the network
@@ -799,10 +839,10 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           title: `Subject: ${subj.subjectText}\nConnected to ${connections} memories across network\n${subj.isKeySubject ? "⭐ Key Subject" : "Regular Subject"}${subj.description ? `\n\n${subj.description}` : ""}`,
           color: {
             background: subjectColor,
-            border: "#2d2822",
+            border: graphColors.nodeBorder,
             highlight: {
-              background: "#5c4d3c",
-              border: "#2d2822",
+              background: graphColors.nodeHighlight,
+              border: graphColors.nodeBorder,
             },
           },
           level: 10, // High level to keep subjects on the periphery
@@ -810,11 +850,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           size: subjectSize,
           font: {
             size: Math.min(10 + Math.log(connections), 14), // Dynamic font size
-            color: nodeFontColor,
+            color: graphColors.nodeFont,
             face: "Inter, Arial",
             multi: "md",
             strokeWidth: 1,
-            strokeColor: "#f8f7f4",
+            strokeColor: graphColors.nodeLabelStroke,
           },
           x: finalX,
           y: finalY,
@@ -825,14 +865,12 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
 
         // Connect to all related memory nodes
         data.connectedMemoryNodes.forEach((memoryNodeId) => {
-          const connectionStrength = Math.min(connections, 5) // Cap edge thickness
-
           edges.add({
             from: memoryNodeId,
             to: subjectNodeId,
             color: {
-              color: "rgba(92, 77, 60, 0.3)", // Light sepia for subject links
-              highlight: "#5c4d3c",
+              color: graphColors.edge,
+              highlight: graphColors.nodeHighlight,
             },
             dashes: [3, 7], // Distinctive dashed pattern for subject connections
             arrows: { to: { enabled: false } },
@@ -864,11 +902,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             label: `🔗 ${preview}`,
             title: `External Memory (${sourceLabel})\n${extMem.content}${extMem.sourceContext ? `\n\nSource: ${extMem.sourceContext}` : ""}${similarityPct ? `\nSimilarity: ${similarityPct}` : ""}`,
             color: {
-              background: EXTERNAL_MEMORY_COLOR,
-              border: "#2d2822",
+              background: graphColors.external,
+              border: graphColors.nodeBorder,
               highlight: {
-                background: "#5c4d3c",
-                border: "#2d2822",
+                background: graphColors.nodeHighlight,
+                border: graphColors.nodeBorder,
               },
             },
             level: 1,
@@ -876,7 +914,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             size: nodeSize,
             font: {
               size: 10,
-              color: nodeFontColor,
+              color: graphColors.nodeFont,
               face: "Inter, Arial",
             },
             x: persistedNodePositions.get(nodeId)?.x,
@@ -892,9 +930,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             length: 120,
             width: 1.5,
             color: {
-              color: "rgba(74, 107, 138, 0.4)", // Muted blue-grey for external links
-              highlight: "#5c4d3c",
-              hover: "#5c4d3c",
+              color: graphColors.externalEdge,
+              highlight: graphColors.nodeHighlight,
+              hover: graphColors.nodeHighlight,
             },
             dashes: [5, 5],
             smooth: { enabled: true, type: "dynamic", roundness: 0.3 },
@@ -973,16 +1011,16 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             borderWidth: 1.5,
             borderWidthSelected: 2,
             font: {
-              color: "#5c4d3c",
+              color: graphColors.nodeFont,
               size: 13,
               face: "Inter, system-ui, sans-serif",
             },
             color: {
-              border: "#2d2822",
+              border: graphColors.nodeBorder,
             },
             shadow: {
               enabled: true,
-              color: "rgba(0, 0, 0, 0.15)",
+              color: graphColors.shadow,
               size: 4,
               x: 1,
               y: 2,
@@ -997,7 +1035,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               ) {
                 if (hovering || selected) {
                   values.shadow = true
-                  values.shadowColor = "rgba(0, 0, 0, 0.3)"
+                  values.shadowColor = graphColors.activeShadow
                   values.shadowSize = 12
                   values.shadowX = 2
                   values.shadowY = 4
@@ -1010,9 +1048,9 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           edges: {
             smooth: { enabled: true, type: "dynamic", roundness: 0.4 },
             color: {
-              color: "rgba(92, 77, 60, 0.4)",
-              highlight: "#5c4d3c",
-              hover: "#5c4d3c",
+              color: graphColors.edge,
+              highlight: graphColors.nodeHighlight,
+              hover: graphColors.nodeHighlight,
               inherit: "from",
               opacity: 0.5,
             },
@@ -1452,7 +1490,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                   <span
                     class="legend-swatch node"
                     style={{
-                      background: EXTERNAL_MEMORY_COLOR,
+                      background: `var(${EXTERNAL_MEMORY_COLOR})`,
                       "border-radius": "2px",
                       transform: "rotate(45deg)",
                       width: "10px",
@@ -1544,7 +1582,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           <Show when={modalState.type === "memory"}>
             {/* Backdrop for click-outside */}
             <div
-              class="fixed inset-0 bg-black/30"
+              class="fixed inset-0 bg-background/80"
               style={{ "z-index": baseZIndex() }}
               onClick={() => setModalState({ type: "none" })}
             />
@@ -1634,7 +1672,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           <Show when={modalState.type === "subject"}>
             {/* Backdrop for click-outside */}
             <div
-              class="fixed inset-0 bg-black/30"
+              class="fixed inset-0 bg-background/80"
               style={{ "z-index": baseZIndex() }}
               onClick={() => setModalState({ type: "none" })}
             />
@@ -1672,7 +1710,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                       <div class="flex items-center gap-2 ml-auto">
                         <button
                           onClick={() => setModalState({ type: "none" })}
-                          class="p-2 hover:bg-white/10 rounded-lg transition-colors"
+                          class="p-2 hover:bg-muted rounded-lg transition-colors"
                           title="Close"
                           aria-label="Close subject details"
                         >
@@ -1698,7 +1736,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                         </h4>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                           <div class="flex justify-between">
-                            <span class="text-white/70">
+                            <span class="text-foreground/70">
                               Total Connections:
                             </span>
                             <span class="font-medium text-primary">
@@ -1747,7 +1785,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           <Show when={modalState.type === "external"}>
             {/* Backdrop for click-outside */}
             <div
-              class="fixed inset-0 z-9999 bg-black/30"
+              class="fixed inset-0 z-9999 bg-background/80"
               onClick={() => setModalState({ type: "none" })}
             />
             <div
@@ -1769,14 +1807,15 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                 ).externalMemory
 
                 const sourceColors: Record<string, string> = {
-                  cursor: "#3B82F6",
-                  "claude-code": "#8B5CF6",
-                  mcp: "#71717A",
-                  note: "#22C55E",
-                  document: "#F59E0B",
+                  cursor: "var(--construction-blue)",
+                  "claude-code": "var(--construction-purple)",
+                  mcp: "var(--muted-foreground)",
+                  note: "var(--construction-green)",
+                  document: "var(--construction-gold)",
                 }
                 const sourceColor =
-                  sourceColors[extMem.source?.toLowerCase()] ?? "#71717A"
+                  sourceColors[extMem.source?.toLowerCase()] ??
+                  "var(--muted-foreground)"
                 const sourceLabel = extMem.source || "External"
 
                 return (
@@ -1787,18 +1826,18 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                       <div class="flex items-center gap-2 ml-auto">
                         <button
                           onClick={() => setModalState({ type: "none" })}
-                          class="p-2 hover:bg-white/10 rounded-lg transition-colors"
+                          class="p-2 hover:bg-muted rounded-lg transition-colors"
                           title="Close"
                         >
-                          <X size={16} class="text-white/60" />
+                          <X size={16} class="text-muted-foreground" />
                         </button>
                       </div>
                     </div>
                     <div class="memory-preview-content">
                       <div class="flex items-center gap-2 mb-3">
                         <span
-                          class="text-[11px] font-semibold text-white px-2 py-0.5 rounded"
-                          style={{ background: sourceColor }}
+                          class="text-[11px] font-semibold text-foreground bg-muted border px-2 py-0.5 rounded"
+                          style={{ "border-color": sourceColor }}
                         >
                           {sourceLabel}
                         </span>
@@ -1888,7 +1927,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                       <div class="text-foreground/80">Invalid memory data</div>
                       <button
                         onClick={() => setModalState({ type: "none" })}
-                        class="mt-4 px-4 py-2 bg-destructive text-white rounded hover:bg-destructive/90"
+                        class="mt-4 px-4 py-2 bg-destructive text-destructive-foreground rounded hover:bg-destructive/90"
                       >
                         Close
                       </button>

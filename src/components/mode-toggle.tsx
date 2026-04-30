@@ -1,4 +1,4 @@
-import { Moon, Sun, Monitor } from "lucide-solid"
+import { Monitor, Moon, Sun } from "lucide-solid"
 import { useTheme } from "@/components/theme-provider"
 import { track } from "@/lib/analytics"
 

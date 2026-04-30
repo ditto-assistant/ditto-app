@@ -125,7 +125,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
             <div class="space-y-3">
               <For each={props.results.descriptions}>
                 {(description) => (
-                  <div class="p-4 bg-secondary/30 rounded-xl border-l-4 border-l-[var(--construction-blue)]">
+                  <div class="p-4 bg-secondary/30 rounded-xl border border-border">
                     <p class="text-sm leading-relaxed text-foreground/90">
                       {description}
                     </p>

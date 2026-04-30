@@ -1533,7 +1533,7 @@ export default function SendMessage(props: SendMessageProps) {
                           onClick={handleExpandClick}
                           disabled={isUploading()}
                           aria-label="Expand message"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                         >
                           <Expand class="h-5 w-5" />
                         </Button>
@@ -1560,7 +1560,7 @@ export default function SendMessage(props: SendMessageProps) {
                             }}
                             disabled={isUploading()}
                             aria-label="Open camera"
-                            class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                             onPointerDown={vibrateLight}
                           >
                             <Camera class="h-5 w-5" />
@@ -1580,7 +1580,7 @@ export default function SendMessage(props: SendMessageProps) {
                           size="icon"
                           disabled={isUploading()}
                           aria-label="Add media"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
                           <Paperclip class="h-5 w-5" />
@@ -1649,7 +1649,7 @@ export default function SendMessage(props: SendMessageProps) {
                           }}
                           disabled={isUploading()}
                           aria-label="Switch model"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
                           {getModelIcon(
@@ -1678,7 +1678,7 @@ export default function SendMessage(props: SendMessageProps) {
                           }}
                           disabled={isUploading() || isWaitingForResponse()}
                           aria-label="Live mode"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
                           <AudioLines class="h-5 w-5" />
@@ -1709,7 +1709,7 @@ export default function SendMessage(props: SendMessageProps) {
                           }}
                           disabled={isUploading()}
                           aria-label="Voice input"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
                           <Mic class="h-5 w-5" />
@@ -1742,7 +1742,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     ? "Uploading files..."
                                     : "Send message"
                               }
-                              class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                              class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={vibrateLight}
                             >
                               <SendHorizonal class="h-5 w-5" />

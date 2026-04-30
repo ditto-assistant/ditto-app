@@ -8,11 +8,7 @@
   min-width: 0;
 }
 
-/* 
- * Link styling with WCAG AA compliant contrast ratios
- * Light mode: #2563eb - Passes contrast check against white background
- * Dark mode: #93c5fd - Passes contrast check against dark backgrounds
- */
+/* Link styling with theme-aware WCAG AA contrast. */
 .markdown-content a {
   color: var(--text-link);
   text-decoration: underline;
@@ -113,7 +109,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #2563eb;
+  color: var(--text-link);
   text-decoration: none;
   background-color: var(--muted);
   padding: 2px 6px;
@@ -129,7 +125,7 @@
 
 .markdown-content button.artifact-link-button:hover {
   background-color: var(--muted);
-  border-color: #2563eb;
+  border-color: var(--text-link);
   opacity: 1;
   text-decoration: none;
 }
@@ -137,7 +133,7 @@
 .markdown-content button.artifact-link-button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-  border-color: #2563eb;
+  border-color: var(--text-link);
 }
 
 .markdown-content button.artifact-link-button .artifact-link-icon {
@@ -173,19 +169,7 @@
   flex-shrink: 0;
 }
 
-/* Dark mode artifact link styling */
-.dark .markdown-content button.artifact-link-button {
-  color: #93c5fd;
-  background-color: var(--muted);
-  border-color: var(--border);
-}
-
-.dark .markdown-content button.artifact-link-button:hover {
-  background-color: var(--muted);
-  border-color: #93c5fd;
-}
-
-/* Subject link styling - similar to memory links but with teal accent */
+/* Subject link styling */
 .markdown-content button.subject-link-button {
   display: inline-flex;
   align-items: center;
@@ -217,7 +201,7 @@
 .markdown-content button.subject-link-button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-  border-color: #0d9488;
+  border-color: var(--construction-blue);
 }
 
 .markdown-content button.subject-link-button .subject-link-icon {
@@ -794,10 +778,12 @@
 
 /* Enhance blockquote styling for better light mode visibility */
 .markdown-content blockquote {
-  border-left: 4px solid var(--border-strong);
-  padding-left: 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 1rem;
   margin-left: 0;
   margin-right: 0;
+  background: var(--muted);
   color: var(--muted-foreground);
   font-style: italic;
 }

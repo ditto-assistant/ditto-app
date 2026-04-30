@@ -1,6 +1,6 @@
-/* 
-  Main CSS variables for Ditto app
-  WCAG AA Compliant Color Scheme
+/*
+  Main CSS variables for Ditto app.
+  Source palette: /Users/peyton/code/ditto/landing-astro/.impeccable.md
 */
 
 :root {
@@ -10,18 +10,18 @@
   --radius-md: calc(var(--radius) - 1px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-
-  /* Paperism Shadow - Shared base */
-  --shadow-paper:
-    0 2px 8px -2px rgba(16, 16, 25, 0.08),
-    0 4px 16px -4px rgba(16, 16, 25, 0.08);
+  --border-radius: var(--radius);
+  --border-radius-sm: var(--radius-sm);
+  --border-radius-md: var(--radius-md);
+  --border-radius-lg: var(--radius-lg);
+  --border-width: 1px;
 
   /* Transitions */
   --transition-quick: 0.1s ease;
   --transition-normal: 0.2s ease;
   --transition-slow: 0.3s ease;
 
-  /* Font Sizes */
+  /* Font sizes */
   --font-size-small: 13px !important;
   --font-size-medium: 14px !important;
   --font-size-large: 16px !important;
@@ -38,106 +38,332 @@
   --header-height: 60px;
   --footer-height: 70px;
   --scrollbar-width: 8px;
+  --spinner-size: 16px;
 
-  /* --- LIGHT MODE (White Paper with Dark Ink Outlines) --- */
-  --background: #ffffff;
-  --foreground: #111111;
-  --card: #ffffff;
-  --card-foreground: #111111;
-  --popover: #ffffff;
-  --popover-foreground: #111111;
-  --primary: #1a1a1a;
-  --primary-rgb: 26, 26, 26;
-  --primary-hover: #000000;
-  --primary-foreground: #ffffff;
-  --secondary: #f5f5f5;
-  --secondary-foreground: #111111;
-  --muted: #f5f5f5;
-  --muted-foreground: #555555;
-  --accent: #f5f5f5;
-  --accent-foreground: #111111;
-  --destructive: #d32f2f;
-  --destructive-foreground: #ffffff;
-  --border: #2a2a2a;
-  --input: #ffffff;
-  --ring: rgba(0, 0, 0, 0.15);
+  /*
+    Paper Light. This is the warm paper palette from the landing brief.
+    It was incorrectly living under .dark in the branch.
+  */
+  --paper: oklch(97% 0.008 85);
+  --ink: oklch(22% 0.015 60);
+  --brass: oklch(62% 0.13 75);
+  --brass-deep: oklch(46% 0.105 75);
+  --plum: oklch(32% 0.08 340);
+  --bone: oklch(92% 0.018 85);
+  --night: oklch(18% 0.03 260);
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: oklch(99% 0.006 85);
+  --card-foreground: var(--ink);
+  --popover: oklch(99% 0.006 85);
+  --popover-foreground: var(--ink);
+  --primary: var(--brass-deep);
+  --primary-rgb: 146, 94, 24;
+  --primary-hover: oklch(40% 0.095 75);
+  --primary-foreground: var(--paper);
+  --secondary: oklch(93% 0.012 85);
+  --secondary-foreground: var(--ink);
+  --muted: oklch(92% 0.014 85);
+  --more-muted: oklch(88% 0.018 85);
+  --muted-foreground: oklch(42% 0.025 65);
+  --accent: oklch(91% 0.026 78);
+  --accent-foreground: var(--ink);
+  --destructive: oklch(45% 0.13 28);
+  --destructive-foreground: var(--paper);
+  --border: oklch(78% 0.025 78);
+  --border-strong: oklch(62% 0.035 75);
+  --border-dark: oklch(38% 0.03 65);
+  --input: oklch(99% 0.006 85);
+  --ring: color-mix(in oklch, var(--brass-deep) 45%, transparent);
 
   /* Status colors */
-  --status-positive: #2e7d32;
-  --status-warning: #ed6c02;
-  --status-danger: #d32f2f;
+  --status-positive: oklch(45% 0.1 145);
+  --status-positive-foreground: var(--paper);
+  --status-warning: var(--brass-deep);
+  --status-warning-foreground: var(--paper);
+  --status-danger: var(--destructive);
+  --status-danger-foreground: var(--destructive-foreground);
 
-  /* Sidebar - Light (white paper, dark outlines) */
-  --sidebar: #fafafa;
-  --sidebar-foreground: #111111;
+  /* Sidebar and app chrome */
+  --sidebar: oklch(94% 0.012 85);
+  --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--primary);
-  --sidebar-accent: #f0f0f0;
-  --sidebar-border: #2a2a2a;
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(90% 0.018 85);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 
   /* Legacy aliases */
   --background-primary: var(--background);
   --background-secondary: var(--card);
   --background-tertiary: var(--muted);
+  --background-input: var(--input);
+  --background-floating: var(--popover);
+  --background-editor: var(--card);
+  --background-editor-header: var(--muted);
+  --background-hover: color-mix(in oklch, var(--foreground) 7%, transparent);
+  --background-active: color-mix(in oklch, var(--foreground) 11%, transparent);
   --text-normal: var(--foreground);
   --text-muted: var(--muted-foreground);
+  --text-link: var(--plum);
+  --text-positive: var(--status-positive);
+  --text-warning: var(--status-warning);
+  --text-danger: var(--destructive);
+  --text-brand: var(--primary);
+  --text-white: var(--primary-foreground);
+  --text-secondary: oklch(36% 0.025 65);
   --border-color: var(--border);
+  --header-background: color-mix(in oklch, var(--background) 94%, var(--card));
+  --footer-background: color-mix(in oklch, var(--background) 92%, var(--card));
+  --hover-overlay: color-mix(in oklch, var(--foreground) 9%, transparent);
+  --hover-element: color-mix(in oklch, var(--foreground) 6%, transparent);
+  --overlay-background: oklch(18% 0.03 260 / 78%);
+  --overlay-background-strong: oklch(18% 0.03 260 / 90%);
+  --overlay-foreground: var(--bone);
+  --interactive-normal: var(--muted-foreground);
+  --interactive-hover: var(--foreground);
+  --interactive-active: var(--primary);
+  --interactive-muted: color-mix(
+    in oklch,
+    var(--muted-foreground) 65%,
+    transparent
+  );
 
-  /* Construction Paper Palette */
-  --construction-red: #d14d4d;
-  --construction-gold: #e8b05d;
-  --construction-green: #5e8c61;
-  --construction-blue: #4a6fa5;
-  --construction-purple: #8e7fb3;
-  --construction-red-light: #fbeaea;
-  --construction-gold-light: #fdf6ea;
-  --construction-green-light: #f0f6f0;
-  --construction-blue-light: #f0f4f9;
-  --construction-purple-light: #f4f2f8;
+  /* Gradients are retired, keep aliases solid for old call sites. */
+  --gradient-start-color: var(--background);
+  --gradient-end-color: var(--background);
+  --gradient-header-light: none;
+  --gradient-title-light: none;
+  --gradient-header-dark: none;
+  --gradient-title-dark: none;
+
+  /* Scrollbars */
+  --scrollbar-track-color: color-mix(
+    in oklch,
+    var(--foreground) 6%,
+    transparent
+  );
+  --scrollbar-thumb-color: color-mix(
+    in oklch,
+    var(--foreground) 22%,
+    transparent
+  );
+  --scrollbar-thumb-hover-color: color-mix(
+    in oklch,
+    var(--foreground) 34%,
+    transparent
+  );
+
+  /* Paperism shadow */
+  --shadow-paper:
+    0 2px 8px -2px color-mix(in oklch, var(--ink) 10%, transparent),
+    0 4px 16px -4px color-mix(in oklch, var(--ink) 8%, transparent);
+
+  /* Muted construction-paper roles used by existing components */
+  --construction-red: var(--destructive);
+  --construction-gold: var(--brass);
+  --construction-green: var(--status-positive);
+  --construction-blue: var(--plum);
+  --construction-purple: var(--plum);
+  --construction-yellow: var(--brass);
+  --construction-red-light: oklch(93% 0.035 28);
+  --construction-gold-light: oklch(93% 0.04 82);
+  --construction-green-light: oklch(92% 0.032 145);
+  --construction-blue-light: oklch(91% 0.028 340);
+  --construction-purple-light: oklch(91% 0.028 340);
+  --construction-blue-alpha: color-mix(in oklch, var(--plum) 20%, transparent);
+  --construction-green-alpha: color-mix(
+    in oklch,
+    var(--status-positive) 20%,
+    transparent
+  );
+
+  /* Data and commerce accents */
+  --chart-1: var(--brass-deep);
+  --chart-2: var(--plum);
+  --chart-3: var(--status-positive);
+  --chart-4: oklch(46% 0.095 25);
+  --chart-5: oklch(42% 0.08 260);
+  --token-gold: var(--brass);
+  --token-gold-glow: color-mix(in oklch, var(--brass) 30%, transparent);
+  --token-button-gradient: var(--primary);
+  --token-button-hover-gradient: var(--primary-hover);
+  --font-size-selector-selected: var(--primary);
+  --font-size-selector-selected-text: var(--primary-foreground);
+  --font-size-selector-unselected: var(--muted);
+  --font-size-selector-unselected-text: var(--foreground);
+  --font-size-selector-unselected-hover: var(--accent);
+
+  /* Form controls */
+  --slider-thumb-background: var(--input);
+  --slider-thumb-shadow:
+    0 0 0 1px var(--border),
+    0 2px 8px color-mix(in oklch, var(--ink) 18%, transparent);
+  --slider-thumb-hover-shadow:
+    0 0 0 1px var(--border-strong),
+    0 4px 12px color-mix(in oklch, var(--ink) 22%, transparent),
+    0 0 0 4px color-mix(in oklch, var(--primary) 18%, transparent);
+  --slider-thumb-active-shadow:
+    0 0 0 2px var(--border-strong),
+    0 4px 16px color-mix(in oklch, var(--ink) 28%, transparent),
+    0 0 0 6px color-mix(in oklch, var(--primary) 26%, transparent);
 }
 
 .dark {
-  /* --- DARK MODE (Antique Parchment Paperism) --- */
-  --background: #f3efe6;
-  --foreground: #2d2822;
-  --card: #fdfbf7;
-  --card-foreground: #2d2822;
-  --popover: #fdfbf7;
-  --popover-foreground: #2d2822;
-  --primary: #5c4d3c;
-  --primary-rgb: 92, 77, 60;
-  --primary-hover: #4a3e30;
-  --primary-foreground: #ffffff;
-  --secondary: #e8e2d5;
-  --secondary-foreground: #2d2822;
-  --muted: #e8e2d5;
-  --muted-foreground: #6b6356;
-  --accent: #f3efe6;
-  --accent-foreground: #2d2822;
-  --destructive: #8c3a3a;
-  --destructive-foreground: #ffffff;
-  --border: #d6ccb8;
-  --input: #fdfbf7;
-  --ring: rgba(92, 77, 60, 0.2);
+  /*
+    Paper Night from the landing brief: ink-blue ground, bone text, sparse
+    brass lamp emphasis. No neon blue, no glass effects.
+  */
+  --background: var(--night);
+  --foreground: var(--bone);
+  --card: oklch(22% 0.032 260);
+  --card-foreground: var(--bone);
+  --popover: oklch(23% 0.035 260);
+  --popover-foreground: var(--bone);
+  --primary: oklch(74% 0.12 75);
+  --primary-rgb: 209, 158, 55;
+  --primary-hover: oklch(80% 0.115 75);
+  --primary-foreground: var(--night);
+  --secondary: oklch(27% 0.03 260);
+  --secondary-foreground: var(--bone);
+  --muted: oklch(26% 0.028 260);
+  --more-muted: oklch(24% 0.026 260);
+  --muted-foreground: oklch(76% 0.018 85);
+  --accent: oklch(30% 0.035 260);
+  --accent-foreground: var(--bone);
+  --destructive: oklch(68% 0.13 28);
+  --destructive-foreground: var(--night);
+  --border: oklch(35% 0.03 260);
+  --border-strong: oklch(46% 0.035 260);
+  --border-dark: oklch(14% 0.025 260);
+  --input: oklch(25% 0.028 260);
+  --ring: color-mix(in oklch, var(--primary) 50%, transparent);
 
-  /* Status colors */
-  --status-positive: #2e7d32;
-  --status-warning: #ed6c02;
-  --status-danger: #d32f2f;
+  --status-positive: oklch(72% 0.11 145);
+  --status-positive-foreground: var(--night);
+  --status-warning: var(--primary);
+  --status-warning-foreground: var(--night);
+  --status-danger: var(--destructive);
+  --status-danger-foreground: var(--destructive-foreground);
 
-  /* Sidebar - Dark */
-  --sidebar: #f3efe6;
-  --sidebar-foreground: #2d2822;
+  --sidebar: oklch(20% 0.03 260);
+  --sidebar-foreground: var(--bone);
   --sidebar-primary: var(--primary);
-  --sidebar-accent: #e8e2d5;
-  --sidebar-border: #d6ccb8;
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(26% 0.03 260);
+  --sidebar-accent-foreground: var(--bone);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 
-  /* Legacy aliases override */
   --background-primary: var(--background);
   --background-secondary: var(--card);
   --background-tertiary: var(--muted);
+  --background-input: var(--input);
+  --background-floating: var(--popover);
+  --background-editor: oklch(20% 0.03 260);
+  --background-editor-header: var(--muted);
+  --background-hover: color-mix(in oklch, var(--foreground) 8%, transparent);
+  --background-active: color-mix(in oklch, var(--foreground) 12%, transparent);
   --text-normal: var(--foreground);
   --text-muted: var(--muted-foreground);
+  --text-link: oklch(82% 0.11 75);
+  --text-positive: var(--status-positive);
+  --text-warning: var(--status-warning);
+  --text-danger: var(--destructive);
+  --text-brand: var(--primary);
+  --text-white: var(--primary-foreground);
+  --text-secondary: oklch(82% 0.018 85);
   --border-color: var(--border);
+  --header-background: color-mix(in oklch, var(--background) 90%, var(--card));
+  --footer-background: color-mix(in oklch, var(--background) 90%, var(--card));
+  --hover-overlay: color-mix(in oklch, var(--foreground) 12%, transparent);
+  --hover-element: color-mix(in oklch, var(--foreground) 8%, transparent);
+  --overlay-background: oklch(14% 0.025 260 / 78%);
+  --overlay-background-strong: oklch(14% 0.025 260 / 90%);
+  --overlay-foreground: var(--bone);
+  --interactive-normal: var(--muted-foreground);
+  --interactive-hover: var(--foreground);
+  --interactive-active: var(--primary);
+  --interactive-muted: color-mix(
+    in oklch,
+    var(--muted-foreground) 65%,
+    transparent
+  );
+
+  --gradient-start-color: var(--background);
+  --gradient-end-color: var(--background);
+
+  --scrollbar-track-color: color-mix(
+    in oklch,
+    var(--foreground) 6%,
+    transparent
+  );
+  --scrollbar-thumb-color: color-mix(
+    in oklch,
+    var(--foreground) 24%,
+    transparent
+  );
+  --scrollbar-thumb-hover-color: color-mix(
+    in oklch,
+    var(--foreground) 36%,
+    transparent
+  );
+
+  --shadow-paper:
+    0 2px 8px -2px color-mix(in oklch, var(--border-dark) 38%, transparent),
+    0 4px 16px -4px color-mix(in oklch, var(--border-dark) 30%, transparent);
+
+  --construction-red: var(--destructive);
+  --construction-gold: var(--primary);
+  --construction-green: var(--status-positive);
+  --construction-blue: oklch(78% 0.065 300);
+  --construction-purple: oklch(78% 0.065 300);
+  --construction-yellow: var(--primary);
+  --construction-red-light: oklch(32% 0.045 28);
+  --construction-gold-light: oklch(31% 0.04 78);
+  --construction-green-light: oklch(30% 0.04 145);
+  --construction-blue-light: oklch(29% 0.04 300);
+  --construction-purple-light: oklch(29% 0.04 300);
+  --construction-blue-alpha: color-mix(
+    in oklch,
+    var(--construction-purple) 28%,
+    transparent
+  );
+  --construction-green-alpha: color-mix(
+    in oklch,
+    var(--status-positive) 28%,
+    transparent
+  );
+
+  --chart-1: var(--primary);
+  --chart-2: var(--construction-purple);
+  --chart-3: var(--status-positive);
+  --chart-4: var(--destructive);
+  --chart-5: oklch(74% 0.055 260);
+  --token-gold: var(--primary);
+  --token-gold-glow: color-mix(in oklch, var(--primary) 24%, transparent);
+  --token-button-gradient: var(--primary);
+  --token-button-hover-gradient: var(--primary-hover);
+  --font-size-selector-selected: var(--primary);
+  --font-size-selector-selected-text: var(--primary-foreground);
+  --font-size-selector-unselected: var(--muted);
+  --font-size-selector-unselected-text: var(--foreground);
+  --font-size-selector-unselected-hover: var(--accent);
+
+  --slider-thumb-background: var(--input);
+  --slider-thumb-shadow:
+    0 0 0 1px var(--border),
+    0 2px 8px color-mix(in oklch, var(--border-dark) 32%, transparent);
+  --slider-thumb-hover-shadow:
+    0 0 0 1px var(--border-strong),
+    0 4px 12px color-mix(in oklch, var(--border-dark) 38%, transparent),
+    0 0 0 4px color-mix(in oklch, var(--primary) 22%, transparent);
+  --slider-thumb-active-shadow:
+    0 0 0 2px var(--border-strong),
+    0 4px 16px color-mix(in oklch, var(--border-dark) 44%, transparent),
+    0 0 0 6px color-mix(in oklch, var(--primary) 30%, transparent);
 }
 
 @theme inline {
@@ -146,6 +372,7 @@
   --radius-lg: var(--radius-lg);
   --radius-xl: var(--radius-xl);
   --color-background: var(--background);
+  --color-background-darker: var(--background-tertiary);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -156,17 +383,38 @@
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
+  --color-more-muted: var(--more-muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-construction-red: var(--construction-red);
+  --color-construction-gold: var(--construction-gold);
+  --color-construction-green: var(--construction-green);
+  --color-construction-blue: var(--construction-blue);
+  --color-construction-purple: var(--construction-purple);
+  --color-construction-yellow: var(--construction-yellow);
+  --color-construction-red-light: var(--construction-red-light);
+  --color-construction-gold-light: var(--construction-gold-light);
+  --color-construction-green-light: var(--construction-green-light);
+  --color-construction-blue-light: var(--construction-blue-light);
+  --color-construction-purple-light: var(--construction-purple-light);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
   --shadow-paper: var(--shadow-paper);
 }

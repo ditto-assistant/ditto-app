@@ -365,7 +365,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               onInput={handleSeek}
               class="flex-1 h-2 rounded-full appearance-none cursor-pointer"
               style={{
-                background: `linear-gradient(to right, hsl(var(--primary)) 0%, hsl(var(--primary)) ${duration() ? (currentTime() / duration()) * 100 : 0}%, hsl(var(--muted)) ${duration() ? (currentTime() / duration()) * 100 : 0}%, hsl(var(--muted)) 100%)`,
+                background: `linear-gradient(to right, var(--primary) 0%, var(--primary) ${duration() ? (currentTime() / duration()) * 100 : 0}%, var(--muted) ${duration() ? (currentTime() / duration()) * 100 : 0}%, var(--muted) 100%)`,
               }}
               aria-label="Audio progress"
             />
@@ -1227,27 +1227,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           height: 12px;
           width: 12px;
           border-radius: 50%;
-          background: hsl(var(--primary));
+          background: var(--primary);
           cursor: pointer;
-          border: 2px solid hsl(var(--background));
-          box-shadow: 0 0 2px rgba(0, 0, 0, 0.1);
+          border: 2px solid var(--background);
+          box-shadow: var(--shadow-paper);
         }
         .slider::-moz-range-thumb {
           height: 12px;
           width: 12px;
           border-radius: 50%;
-          background: hsl(var(--primary));
+          background: var(--primary);
           cursor: pointer;
-          border: 2px solid hsl(var(--background));
-          box-shadow: 0 0 2px rgba(0, 0, 0, 0.1);
+          border: 2px solid var(--background);
+          box-shadow: var(--shadow-paper);
         }
         .slider::-webkit-slider-track {
-          background: hsl(var(--muted));
+          background: var(--muted);
           height: 4px;
           border-radius: 2px;
         }
         .slider::-moz-range-track {
-          background: hsl(var(--muted));
+          background: var(--muted);
           height: 4px;
           border-radius: 2px;
         }

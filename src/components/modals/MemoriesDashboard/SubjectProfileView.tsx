@@ -464,7 +464,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
               <Button
                 variant="ghost"
                 size="sm"
-                class="w-full bg-card shadow-paper border-none ring-1 ring-black/5 rounded-xl font-bold text-[var(--construction-blue)]"
+                class="w-full bg-card shadow-paper border-none ring-1 ring-border rounded-xl font-bold text-[var(--construction-blue)]"
                 onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
               >
                 <ChevronDown class="h-3.5 w-3.5 mr-1.5" />

@@ -800,7 +800,7 @@ export default function PersonalityAssessmentOverlay() {
                     <div class="text-center max-w-lg mx-auto">
                       <div class="mb-8">
                         <div class="w-24 h-24 bg-[var(--construction-purple)] rounded-full flex items-center justify-center mx-auto mb-6 shadow-paper">
-                          <Brain class="h-12 w-12 text-white" />
+                          <Brain class="h-12 w-12 text-primary-foreground" />
                         </div>
                         <h3 class="text-2xl font-bold text-foreground mb-2">
                           Help Ditto Understand You Better
@@ -923,7 +923,7 @@ export default function PersonalityAssessmentOverlay() {
                         class={cn(
                           "w-full h-14 text-lg font-semibold shadow-lg transition-all duration-200",
                           canSync()
-                            ? "bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shadow-purple-500/25"
+                            ? "bg-primary text-primary-foreground"
                             : "bg-muted text-muted-foreground cursor-not-allowed"
                         )}
                       >
@@ -938,12 +938,12 @@ export default function PersonalityAssessmentOverlay() {
                     <div class="space-y-6">
                       {/* Update Button for existing users */}
                       <Show when={hasEnoughMessages()}>
-                        <Card class="border-2 border-dashed border-border bg-linear-to-r from-purple-500/10 to-pink-500/10 hover:shadow-lg transition-shadow">
+                        <Card class="border-2 border-dashed border-border bg-muted hover:shadow-lg transition-shadow">
                           <CardContent class="p-4 sm:p-6">
                             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                               <div class="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                                <div class="p-2 sm:p-3 rounded-xl bg-linear-to-r from-purple-500 to-pink-500 shadow-lg shrink-0">
-                                  <Sparkles class="h-5 w-5 sm:h-6 sm:w-6 text-white" />
+                                <div class="p-2 sm:p-3 rounded-xl bg-primary shadow-lg shrink-0">
+                                  <Sparkles class="h-5 w-5 sm:h-6 sm:w-6 text-primary-foreground" />
                                 </div>
                                 <div class="min-w-0 flex-1">
                                   <h3 class="font-semibold text-base sm:text-lg text-foreground">
@@ -974,7 +974,7 @@ export default function PersonalityAssessmentOverlay() {
                                 >
                                   <Badge
                                     variant="outline"
-                                    class="text-orange-600 dark:text-orange-400 border-orange-300 dark:border-orange-700 text-xs"
+                                    class="text-primary border-primary/40 text-xs"
                                   >
                                     <Timer class="h-3 w-3 mr-1" />
                                     {lastSyncStatus()!.hoursUntilNextSync.toFixed(
@@ -990,7 +990,7 @@ export default function PersonalityAssessmentOverlay() {
                                   class={cn(
                                     "shadow-lg transition-all duration-200",
                                     canSync()
-                                      ? "bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
+                                      ? "bg-primary text-primary-foreground"
                                       : "bg-muted text-muted-foreground cursor-not-allowed"
                                   )}
                                 >
@@ -1017,7 +1017,7 @@ export default function PersonalityAssessmentOverlay() {
                       <div class="grid gap-4">
                         <For each={sortedAssessments()}>
                           {(assessment, index) => (
-                            <Card class="border-0 shadow-paper bg-card pt-0 min-w-0 overflow-hidden ring-1 ring-black/5 transition-all duration-200">
+                            <Card class="border-0 shadow-paper bg-card pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200">
                               <div
                                 class={cn(
                                   "h-2 w-full bg-linear-to-r",
@@ -1044,7 +1044,7 @@ export default function PersonalityAssessmentOverlay() {
                                 <div class="flex items-start gap-2 sm:gap-3 p-3 sm:p-4 hover:bg-muted/10 transition-colors">
                                   <div
                                     class={cn(
-                                      "p-2.5 rounded-xl text-white shadow-sm shrink-0 mt-0.5",
+                                      "p-2.5 rounded-xl text-primary-foreground shadow-sm shrink-0 mt-0.5",
                                       "bg-[var(--construction-purple)]", // Solid purple for MBTI, etc.
                                       assessment.assessment_id === "big-five" &&
                                         "bg-[var(--construction-blue)]",
@@ -1135,7 +1135,7 @@ export default function PersonalityAssessmentOverlay() {
                                       <Button
                                         variant="default"
                                         size="sm"
-                                        class="bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shrink-0 self-start sm:self-center"
+                                        class="shrink-0 self-start sm:self-center"
                                         onClick={(e) => {
                                           e.stopPropagation()
                                           track("personality", {

@@ -74,10 +74,10 @@ export function ThemeProvider(props: ThemeProviderProps) {
     root.classList.remove("light", "dark")
     root.classList.add(resolved)
 
-    // Update theme-color meta tag for PWA/Mobile status bars
+    // Update theme-color meta tag for PWA/Mobile status bars.
     const meta = document.querySelector('meta[name="theme-color"]')
     if (meta) {
-      const themeColor = resolved === "dark" ? "#f3efe6" : "#ffffff"
+      const themeColor = resolved === "dark" ? "#1d2233" : "#f7f2e6"
       meta.setAttribute("content", themeColor)
     }
   })

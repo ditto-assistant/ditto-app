@@ -35,7 +35,7 @@ export function ThreadItem(props: ThreadItemProps) {
       class={cn(
         "group relative flex items-center gap-2 px-3 py-2.5 cursor-pointer transition-colors rounded-md",
         "hover:bg-muted/60",
-        props.isActive && "bg-muted border-l-2 border-primary pl-[10px]"
+        props.isActive && "bg-muted ring-1 ring-border"
       )}
       onClick={props.onSwitch}
       role="button"

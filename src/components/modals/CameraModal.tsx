@@ -268,7 +268,7 @@ export default function CameraModal(props: CameraModalProps) {
           }}
           data-modal-root="true"
           data-modal-z-index="300"
-          class="fixed inset-0 z-[300] bg-black flex flex-col"
+          class="fixed inset-0 z-[300] bg-[var(--overlay-background-strong)] flex flex-col"
           role="dialog"
           aria-modal="true"
           aria-labelledby="camera-modal-title"
@@ -304,8 +304,8 @@ export default function CameraModal(props: CameraModalProps) {
             />
 
             <Show when={showZoomIndicator() && zoomLevel() > 1}>
-              <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-black/60 backdrop-blur-sm px-4 py-2 rounded-full">
-                <span class="text-white text-lg font-semibold">
+              <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-[var(--overlay-background)] px-4 py-2 rounded-full">
+                <span class="text-[var(--overlay-foreground)] text-lg font-semibold">
                   {zoomLevel().toFixed(1)}x
                 </span>
               </div>
@@ -313,17 +313,21 @@ export default function CameraModal(props: CameraModalProps) {
           </div>
 
           <Show when={error()}>
-            <div class="absolute inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm z-10 p-6">
+            <div class="absolute inset-0 flex items-center justify-center bg-[var(--overlay-background-strong)] z-10 p-6">
               <div class="flex flex-col items-center gap-4 max-w-sm text-center">
-                <AlertCircle class="h-16 w-16 text-red-500" />
-                <p class="text-white text-lg font-semibold">Camera Error</p>
-                <p class="text-white/80 text-sm">{error()}</p>
+                <AlertCircle class="h-16 w-16 text-destructive" />
+                <p class="text-[var(--overlay-foreground)] text-lg font-semibold">
+                  Camera Error
+                </p>
+                <p class="text-[var(--overlay-foreground)] text-sm opacity-80">
+                  {error()}
+                </p>
                 <button
                   onClick={() => {
                     triggerHaptic(HapticPattern.Light)
                     handleClose()
                   }}
-                  class="mt-2 px-6 py-2 rounded-full bg-white/20 backdrop-blur-sm text-white hover:bg-white/30 transition-colors"
+                  class="mt-2 px-6 py-2 rounded-full bg-primary/20 text-[var(--overlay-foreground)] hover:bg-primary/30 transition-colors"
                 >
                   Close
                 </button>
@@ -340,7 +344,7 @@ export default function CameraModal(props: CameraModalProps) {
                 triggerHaptic(HapticPattern.Light)
                 handleClose()
               }}
-              class="p-3 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
+              class="p-3 rounded-full bg-[var(--overlay-background)] text-[var(--overlay-foreground)] hover:bg-[var(--overlay-background-strong)] transition-colors"
               aria-label="Close camera"
             >
               <X class="h-6 w-6" />
@@ -348,7 +352,7 @@ export default function CameraModal(props: CameraModalProps) {
           </div>
 
           <div
-            class="absolute bottom-0 left-0 right-0 flex flex-col items-center gap-4 p-6 z-10 bg-linear-to-t from-black/80 via-black/40 to-transparent"
+            class="absolute bottom-0 left-0 right-0 flex flex-col items-center gap-4 p-6 z-10 bg-[var(--overlay-background)]"
             style={{
               "padding-bottom": `calc(1.5rem + env(safe-area-inset-bottom, 0px))`,
             }}
@@ -360,7 +364,7 @@ export default function CameraModal(props: CameraModalProps) {
                     e.stopPropagation()
                     flipCamera()
                   }}
-                  class="p-4 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
+                  class="p-4 rounded-full bg-[var(--overlay-background)] text-[var(--overlay-foreground)] hover:bg-[var(--overlay-background-strong)] transition-colors"
                   aria-label={
                     isFrontCamera()
                       ? "Switch to back camera"
@@ -377,10 +381,10 @@ export default function CameraModal(props: CameraModalProps) {
                   triggerHaptic(VibrationPatterns.Success)
                   handleSnap()
                 }}
-                class="w-20 h-20 rounded-full bg-white border-4 border-white/20 shadow-lg hover:scale-105 transition-transform"
+                class="w-20 h-20 rounded-full bg-[var(--overlay-foreground)] border-4 border-primary/30 shadow-lg hover:scale-105 transition-transform"
                 aria-label="Take photo"
               >
-                <div class="w-full h-full rounded-full bg-white" />
+                <div class="w-full h-full rounded-full bg-[var(--overlay-foreground)]" />
               </button>
 
               <Show when={hasMultipleCameras()} fallback={<div class="w-16" />}>

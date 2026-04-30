@@ -19,7 +19,7 @@ const SubjectChip: Component<SubjectChipProps> = (props) => {
         e.stopPropagation()
         props.onClick?.()
       }}
-      class={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border-none bg-card shadow-paper ring-1 ring-black/10 hover:-translate-y-0.5 hover:shadow-lg text-[var(--construction-blue)] cursor-pointer ${props.class ?? ""}`}
+      class={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border-none bg-card shadow-paper ring-1 ring-border hover:-translate-y-0.5 hover:shadow-lg text-[var(--construction-blue)] cursor-pointer ${props.class ?? ""}`}
       aria-label={`View subject: ${props.name}`}
     >
       <span class="truncate max-w-[160px]">{props.name}</span>

@@ -74,7 +74,7 @@ const ASSESSMENT_CONFIG: Record<
     gradient: "from-[var(--construction-blue)] to-[var(--construction-blue)]",
     bgColor: "bg-card", // Solid light paper sheet
     iconBg: "bg-[var(--construction-blue)]",
-    textColor: "text-white",
+    textColor: "text-primary-foreground",
   },
   disc: {
     label: "DISC",
@@ -82,7 +82,7 @@ const ASSESSMENT_CONFIG: Record<
     gradient: "from-[var(--construction-green)] to-[var(--construction-green)]",
     bgColor: "bg-card",
     iconBg: "bg-[var(--construction-green)]",
-    textColor: "text-white",
+    textColor: "text-primary-foreground",
   },
   mbti: {
     label: "MBTI",
@@ -91,7 +91,7 @@ const ASSESSMENT_CONFIG: Record<
       "from-[var(--construction-purple)] to-[var(--construction-purple)]",
     bgColor: "bg-card",
     iconBg: "bg-[var(--construction-purple)]",
-    textColor: "text-white",
+    textColor: "text-primary-foreground",
   },
 }
 
@@ -311,12 +311,12 @@ export default function PersonalitySidebarContent() {
             {/* Syncing indicator */}
             <Show when={isSyncing()}>
               <div class="mb-6">
-                <Card class="border-0 shadow-paper bg-card ring-1 ring-black/5 overflow-hidden">
+                <Card class="border-0 shadow-paper bg-card ring-1 ring-border overflow-hidden">
                   <div class="h-1 w-full bg-[var(--construction-purple)] animate-pulse" />
                   <CardContent class="p-4">
                     <div class="flex items-center gap-4">
                       <div class="relative shrink-0">
-                        <div class="h-12 w-12 rounded-xl bg-[var(--construction-purple)] flex items-center justify-center text-white shadow-sm">
+                        <div class="h-12 w-12 rounded-xl bg-[var(--construction-purple)] flex items-center justify-center text-primary-foreground shadow-sm">
                           <Brain class="h-6 w-6" />
                         </div>
                         <div class="absolute -top-1 -right-1">
@@ -342,8 +342,8 @@ export default function PersonalitySidebarContent() {
             <Switch
               fallback={
                 <div class="text-center py-8">
-                  <div class="w-16 h-16 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Brain class="h-8 w-8 text-white" />
+                  <div class="w-16 h-16 bg-primary rounded-full flex items-center justify-center mx-auto mb-4">
+                    <Brain class="h-8 w-8 text-primary-foreground" />
                   </div>
                   <h3 class="font-bold text-foreground mb-2">
                     Help Ditto Know You
@@ -357,7 +357,6 @@ export default function PersonalitySidebarContent() {
                     <Button
                       onClick={handleStartAssessment}
                       disabled={!lastSyncStatus()?.canSync}
-                      class="bg-linear-to-r from-purple-500 to-pink-500 text-white"
                     >
                       <Sparkles class="h-4 w-4 mr-2" />
                       Start Analysis
@@ -411,7 +410,7 @@ export default function PersonalitySidebarContent() {
                       return (
                         <Card
                           class={cn(
-                            "border-0 shadow-paper pt-0 min-w-0 overflow-hidden ring-1 ring-black/5 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
+                            "border-0 shadow-paper pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
                             config?.bgColor
                           )}
                           onClick={() => setSelectedAssessment(assessment)}
@@ -428,7 +427,7 @@ export default function PersonalitySidebarContent() {
                               {/* Icon */}
                               <div
                                 class={cn(
-                                  "p-2.5 rounded-xl text-white shadow-sm shrink-0 mt-0.5",
+                                  "p-2.5 rounded-xl text-primary-foreground shadow-sm shrink-0 mt-0.5",
                                   config?.iconBg
                                 )}
                               >

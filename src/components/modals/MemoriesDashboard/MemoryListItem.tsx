@@ -41,7 +41,7 @@ const MemoryListItem: Component<MemoryListItemProps> = (props) => {
   return (
     <button
       onClick={() => props.onClick(props.memory)}
-      class={`w-full text-left bg-card border-none rounded-xl p-4 shadow-paper ring-1 ring-black/5 hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer group ${props.class ?? ""}`}
+      class={`w-full text-left bg-card border-none rounded-xl p-4 shadow-paper ring-1 ring-border hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer group ${props.class ?? ""}`}
       aria-label={`View memory: ${truncatedPrompt()}`}
     >
       {/* Prompt */}

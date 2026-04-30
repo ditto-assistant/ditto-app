@@ -151,7 +151,7 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
             }
             fallback={
               <div class="flex flex-col items-center justify-center py-10 text-center gap-3">
-                <div class="flex items-center justify-center h-14 w-14 rounded-xl bg-[var(--construction-blue)] text-white shadow-sm">
+                <div class="flex items-center justify-center h-14 w-14 rounded-xl bg-[var(--construction-blue)] text-primary-foreground shadow-sm">
                   <Brain class="h-7 w-7" />
                 </div>
                 <div>
@@ -194,7 +194,7 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
                 <Button
                   variant="ghost"
                   size="sm"
-                  class="w-full bg-card shadow-paper border-none ring-1 ring-black/5 rounded-xl font-bold text-[var(--construction-blue)]"
+                  class="w-full bg-card shadow-paper border-none ring-1 ring-border rounded-xl font-bold text-[var(--construction-blue)]"
                   onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
                 >
                   <ChevronDown class="h-3.5 w-3.5 mr-1.5" />
