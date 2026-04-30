@@ -1,8 +1,12 @@
 import { AlertCircle, ExternalLink, Loader2 } from "lucide-solid"
+import * as pdfjs from "pdfjs-dist"
+// oxlint-disable-next-line import/default -- Vite ?url imports resolve to a URL string at build time.
+import pdfWorkerURL from "pdfjs-dist/build/pdf.worker.mjs?url"
 import {
   type Component,
   createEffect,
   createSignal,
+  For,
   onCleanup,
   Show,
 } from "solid-js"
@@ -10,47 +14,137 @@ import { Button } from "@/components/ui/button"
 import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
 import { cn } from "@/lib/utils"
 
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerURL
+
+type PdfPagePreview = {
+  pageNumber: number
+  url: string
+  width: number
+  height: number
+}
+
+const PDF_RENDER_SCALE = 1.5
+const MAX_RENDER_WIDTH = 1400
+
 const PdfPreview: Component<{
   url: string
   filename: string
   class?: string
 }> = (props) => {
-  const [previewURL, setPreviewURL] = createSignal("")
+  const [pages, setPages] = createSignal<PdfPagePreview[]>([])
+  const [pageCount, setPageCount] = createSignal(0)
+  const [renderedCount, setRenderedCount] = createSignal(0)
   const [error, setError] = createSignal<Error | null>(null)
+  const [isLoading, setIsLoading] = createSignal(false)
+  const [containerWidth, setContainerWidth] = createSignal(0)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX.
+  let containerRef: HTMLDivElement | undefined
+
+  createEffect(() => {
+    const target = containerRef
+    if (!target || typeof ResizeObserver === "undefined") return
+
+    const updateWidth = () => {
+      const width = Math.floor(target.clientWidth)
+      if (width > 0) setContainerWidth(width)
+    }
+    updateWidth()
+
+    const observer = new ResizeObserver(updateWidth)
+    observer.observe(target)
+    onCleanup(() => observer.disconnect())
+  })
 
   createEffect(() => {
     const sourceURL = props.url
-    if (!sourceURL || typeof URL === "undefined") return
+    const width = containerWidth()
+    if (!sourceURL || width <= 0) return
 
     let disposed = false
-    let objectURL = ""
+    let loadingTask: pdfjs.PDFDocumentLoadingTask | undefined
+    const objectURLs: string[] = []
 
-    setPreviewURL("")
+    setPages([])
+    setPageCount(0)
+    setRenderedCount(0)
     setError(null)
+    setIsLoading(true)
 
-    void fetchPdfPreviewBlob(sourceURL)
-      .then((blob) => {
-        const nextObjectURL = URL.createObjectURL(blob)
-        if (disposed) {
-          URL.revokeObjectURL(nextObjectURL)
-          return
-        }
-        objectURL = nextObjectURL
-        setPreviewURL(nextObjectURL)
-      })
-      .catch((fetchError: unknown) => {
+    const render = async () => {
+      const blob = await fetchPdfPreviewBlob(sourceURL)
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      loadingTask = pdfjs.getDocument({ data: bytes })
+      const pdf = await loadingTask.promise
+      if (disposed) return
+
+      setPageCount(pdf.numPages)
+      const renderWidth = Math.min(width, MAX_RENDER_WIDTH)
+
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        if (disposed) return
+
+        const page = await pdf.getPage(pageNumber)
+        const baseViewport = page.getViewport({ scale: 1 })
+        const cssScale = renderWidth / baseViewport.width
+        const outputScale = Math.min(
+          window.devicePixelRatio || 1,
+          PDF_RENDER_SCALE
+        )
+        const viewport = page.getViewport({ scale: cssScale * outputScale })
+
+        const canvas = document.createElement("canvas")
+        canvas.width = Math.floor(viewport.width)
+        canvas.height = Math.floor(viewport.height)
+        canvas.style.width = `${Math.floor(baseViewport.width * cssScale)}px`
+        canvas.style.height = `${Math.floor(baseViewport.height * cssScale)}px`
+
+        const context = canvas.getContext("2d", { alpha: false })
+        if (!context) throw new Error("Canvas rendering is unavailable")
+
+        await page.render({ canvas, canvasContext: context, viewport }).promise
+        if (disposed) return
+
+        const pageBlob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, "image/png")
+        )
+        if (!pageBlob) throw new Error("PDF page rendering failed")
+
+        const pageURL = URL.createObjectURL(pageBlob)
+        objectURLs.push(pageURL)
+        setPages((current) => [
+          ...current,
+          {
+            pageNumber,
+            url: pageURL,
+            width: Math.floor(baseViewport.width * cssScale),
+            height: Math.floor(baseViewport.height * cssScale),
+          },
+        ])
+        setRenderedCount(pageNumber)
+        page.cleanup()
+      }
+    }
+
+    void render()
+      .catch((renderError: unknown) => {
         if (disposed) return
         const nextError =
-          fetchError instanceof Error
-            ? fetchError
+          renderError instanceof Error
+            ? renderError
             : new Error("PDF preview failed")
-        console.error("Failed to prepare PDF preview:", nextError)
+        console.error("Failed to render PDF preview:", nextError)
         setError(nextError)
+      })
+      .finally(() => {
+        if (!disposed) setIsLoading(false)
       })
 
     onCleanup(() => {
       disposed = true
-      if (objectURL) URL.revokeObjectURL(objectURL)
+      void loadingTask?.destroy()
+      for (const objectURL of objectURLs) {
+        URL.revokeObjectURL(objectURL)
+      }
     })
   })
 
@@ -59,9 +153,9 @@ const PdfPreview: Component<{
   }
 
   return (
-    <div class={cn("h-full min-h-0", props.class)}>
+    <div ref={containerRef} class={cn("h-full min-h-0", props.class)}>
       <Show
-        when={previewURL()}
+        when={pages().length > 0}
         fallback={
           <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
             <Show
@@ -77,7 +171,7 @@ const PdfPreview: Component<{
               <div>
                 <p class="text-sm font-medium">PDF preview unavailable</p>
                 <p class="mt-1 max-w-sm text-xs text-muted-foreground">
-                  Ditto could not load this PDF inline. You can still open the
+                  Ditto could not render this PDF inline. You can still open the
                   file directly.
                 </p>
               </div>
@@ -89,13 +183,34 @@ const PdfPreview: Component<{
           </div>
         }
       >
-        {(url) => (
-          <iframe
-            src={url()}
-            title={`${props.filename} preview`}
-            class="h-full w-full border-0"
-          />
-        )}
+        <div class="h-full min-h-0 overflow-auto bg-muted/30 p-3 sm:p-5">
+          <Show when={isLoading() && renderedCount() < pageCount()}>
+            <div class="sticky top-2 z-10 mx-auto mb-3 flex w-fit items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
+              <Loader2 class="h-3.5 w-3.5 animate-spin" />
+              Rendering {renderedCount()} of {pageCount()} pages
+            </div>
+          </Show>
+          <div class="mx-auto flex max-w-5xl flex-col items-center gap-4">
+            <For each={pages()}>
+              {(page) => (
+                <figure
+                  class="w-full overflow-hidden rounded-md border border-border bg-card shadow-sm"
+                  style={{
+                    "max-width": `${page.width}px`,
+                    "aspect-ratio": `${page.width} / ${page.height}`,
+                  }}
+                >
+                  <img
+                    src={page.url}
+                    alt={`${props.filename}, page ${page.pageNumber}`}
+                    class="h-full w-full object-contain"
+                    draggable={false}
+                  />
+                </figure>
+              )}
+            </For>
+          </div>
+        </div>
       </Show>
     </div>
   )
