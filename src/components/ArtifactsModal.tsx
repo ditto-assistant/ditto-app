@@ -1415,18 +1415,11 @@ const SavedItemListItem: Component<{
           )}
         </Show>
         <div class="min-w-0 flex-1">
-          <div class="flex items-center justify-between gap-2">
-            <p class="truncate text-sm font-medium">
-              <Show when={isBookmark()} fallback={artifact().title}>
-                {getBookmarkTitle(artifact())}
-              </Show>
-            </p>
-            <span class="shrink-0 text-[10px] text-muted-foreground">
-              <Show when={!isBookmark()} fallback="saved">
-                r{artifact().revision}
-              </Show>
-            </span>
-          </div>
+          <p class="truncate text-sm font-medium">
+            <Show when={isBookmark()} fallback={artifact().title}>
+              {getBookmarkTitle(artifact())}
+            </Show>
+          </p>
           <div class="mt-1.5 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
             <span>{getArtifactKindLabel(artifact())}</span>
             <Show when={shouldShowLineCount(artifact())}>
