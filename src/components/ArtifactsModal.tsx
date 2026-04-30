@@ -13,6 +13,7 @@ import {
   Folder,
   FolderInput,
   FolderOpen,
+  GripHorizontal,
   Loader2,
   Plus,
   RefreshCw,
@@ -30,6 +31,7 @@ import {
   For,
   lazy,
   Match,
+  on,
   onCleanup,
   Show,
   Suspense,
@@ -186,6 +188,8 @@ const safePathForCreate = (path: string) => {
 
 export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
+  variant?: "workspace" | "reader"
+  onOpenWorkspace?: () => void
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
   const modal = useModal()
@@ -236,6 +240,11 @@ export const ArtifactsWorkspace: Component<{
       ? true
       : window.matchMedia("(min-width: 768px)").matches
   )
+  const [mobileListHeight, setMobileListHeight] = createSignal(300)
+  const [mobileDetailExpanded, setMobileDetailExpanded] = createSignal(false)
+  const [mobileResizeDragged, setMobileResizeDragged] = createSignal(false)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let workspaceRootRef: HTMLDivElement | undefined
 
   const artifactsQuery = useAgentArtifacts(agentId)
   const collectionsQuery = useCollections()
@@ -256,6 +265,12 @@ export const ArtifactsWorkspace: Component<{
   const shouldAutoSelectFirstItem = createMemo(
     () => props.context === "sidebar" || isWideViewport()
   )
+  const isReaderMode = () => props.variant === "reader"
+  const isMobileSplitWorkspace = () =>
+    props.context !== "sidebar" &&
+    !isReaderMode() &&
+    !isWideViewport() &&
+    hasSelectedItem()
   const collectionTitles = createMemo(() => {
     const titles = new Map<string, string>()
     for (const collection of collectionsQuery.data ?? []) {
@@ -782,8 +797,87 @@ export const ArtifactsWorkspace: Component<{
     track("artifacts", { action: "open_download", type: artifact.artifactType })
   }
 
+  const clampMobileListHeight = (height: number) => {
+    const rootHeight =
+      workspaceRootRef?.getBoundingClientRect().height ??
+      (typeof window === "undefined" ? 640 : window.innerHeight)
+    const minListHeight = 0
+    const minViewerHeight = 180
+    return Math.max(
+      minListHeight,
+      Math.min(height, Math.max(minListHeight, rootHeight - minViewerHeight))
+    )
+  }
+
+  const setClampedMobileListHeight = (height: number) => {
+    setMobileListHeight(clampMobileListHeight(height))
+  }
+
+  createEffect(
+    on(isMobileSplitWorkspace, (enabled) => {
+      if (!enabled) return
+      setClampedMobileListHeight(mobileListHeight())
+    })
+  )
+
+  const toggleMobileDetailSize = () => {
+    const rootHeight =
+      workspaceRootRef?.getBoundingClientRect().height ??
+      (typeof window === "undefined" ? 640 : window.innerHeight)
+
+    if (mobileDetailExpanded()) {
+      setClampedMobileListHeight(Math.min(300, rootHeight * 0.45))
+      setMobileDetailExpanded(false)
+      return
+    }
+
+    setClampedMobileListHeight(0)
+    setMobileDetailExpanded(true)
+  }
+
+  const handleMobileDividerPointerDown = (event: PointerEvent) => {
+    if (!isMobileSplitWorkspace()) return
+
+    const startY = event.clientY
+    const rootTop = workspaceRootRef?.getBoundingClientRect().top ?? 0
+    const target = event.currentTarget as HTMLElement
+    setMobileResizeDragged(false)
+    target.setPointerCapture?.(event.pointerId)
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const delta = Math.abs(moveEvent.clientY - startY)
+      if (delta > 4) {
+        setMobileResizeDragged(true)
+      }
+      setMobileDetailExpanded(false)
+      setClampedMobileListHeight(moveEvent.clientY - rootTop)
+      moveEvent.preventDefault()
+    }
+
+    const handleEnd = () => {
+      window.removeEventListener("pointermove", handleMove)
+      window.removeEventListener("pointerup", handleEnd)
+      window.removeEventListener("pointercancel", handleEnd)
+      window.setTimeout(() => setMobileResizeDragged(false), 0)
+    }
+
+    window.addEventListener("pointermove", handleMove, { passive: false })
+    window.addEventListener("pointerup", handleEnd)
+    window.addEventListener("pointercancel", handleEnd)
+  }
+
+  const mobileListPaneStyle = () =>
+    isMobileSplitWorkspace()
+      ? {
+          height: `${mobileListHeight()}px`,
+        }
+      : undefined
+
   return (
     <div
+      ref={(el) => {
+        workspaceRootRef = el
+      }}
       class={cn(
         "flex h-full min-h-0 flex-col overflow-hidden bg-background",
         props.context === "sidebar" && "border-t border-border"
@@ -795,217 +889,256 @@ export const ArtifactsWorkspace: Component<{
           props.context !== "sidebar" && "md:flex-row"
         )}
       >
-        <aside
-          class={cn(
-            "flex min-h-0 flex-col border-border",
-            props.context === "sidebar"
-              ? "h-[300px] shrink-0 border-b"
-              : hasSelectedItem()
-                ? "h-[300px] shrink-0 border-b md:h-auto md:w-[340px] md:shrink-0 md:border-b-0 md:border-r"
-                : "flex-1 border-b md:h-auto md:w-[340px] md:flex-none md:shrink-0 md:border-b-0 md:border-r"
-          )}
-        >
-          <div class="space-y-3 border-b border-border p-3">
-            <div class="flex items-center justify-between gap-3">
-              <div class="min-w-0">
-                <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Workspace
-                </p>
-                <p class="truncate text-sm font-semibold">{threadTitle()}</p>
-              </div>
-              <Button
-                size="sm"
-                onClick={() => setShowCreateForm((open) => !open)}
-                class="h-8 px-2.5"
-              >
-                <Plus class="h-4 w-4" />
-                <span>New</span>
-              </Button>
-            </div>
-
-            <div class="relative">
-              <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={searchQuery()}
-                onInput={(event) => setSearchQuery(event.currentTarget.value)}
-                placeholder="Search artifacts and bookmarks..."
-                class="h-9 pl-9"
-              />
-            </div>
-
-            <div class="flex flex-wrap gap-1.5">
-              <For each={filterOptions}>
-                {(option) => (
-                  <button
-                    type="button"
-                    onClick={() => setFilter(option.id)}
-                    class={cn(
-                      "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
-                      filter() === option.id
-                        ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
-                        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                )}
-              </For>
-            </div>
-
-            <Show
-              when={
-                filter() === "bookmark" && (collectionsQuery.data?.length ?? 0)
-              }
-            >
-              <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                <span class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-muted/20 px-2 text-[11px] font-medium text-muted-foreground">
-                  <Folder class="h-3.5 w-3.5" />
-                  Folders
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setBookmarkCollectionFilterId(null)}
-                  class={cn(
-                    "h-7 shrink-0 rounded-md border px-2 text-[11px] font-medium transition-colors",
-                    !bookmarkCollectionFilterId()
-                      ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
-                      : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                  )}
+        <Show when={!isReaderMode()}>
+          <aside
+            style={mobileListPaneStyle()}
+            class={cn(
+              "flex min-h-0 flex-col overflow-hidden border-border",
+              props.context === "sidebar"
+                ? "h-[300px] shrink-0 border-b"
+                : isMobileSplitWorkspace()
+                  ? "shrink-0 border-b"
+                  : hasSelectedItem()
+                    ? "h-[300px] shrink-0 border-b md:h-auto md:w-[340px] md:shrink-0 md:border-b-0 md:border-r"
+                    : "flex-1 border-b md:h-auto md:w-[340px] md:flex-none md:shrink-0 md:border-b-0 md:border-r"
+            )}
+          >
+            <div class="space-y-3 border-b border-border p-3">
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Workspace
+                  </p>
+                  <p class="truncate text-sm font-semibold">{threadTitle()}</p>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => setShowCreateForm((open) => !open)}
+                  class="h-8 px-2.5"
                 >
-                  All
-                </button>
-                <For each={collectionsQuery.data ?? []}>
-                  {(collection) => (
+                  <Plus class="h-4 w-4" />
+                  <span>New</span>
+                </Button>
+              </div>
+
+              <div class="relative">
+                <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={searchQuery()}
+                  onInput={(event) => setSearchQuery(event.currentTarget.value)}
+                  placeholder="Search artifacts and bookmarks..."
+                  class="h-9 pl-9"
+                />
+              </div>
+
+              <div class="flex flex-wrap gap-1.5">
+                <For each={filterOptions}>
+                  {(option) => (
                     <button
                       type="button"
-                      onClick={() =>
-                        setBookmarkCollectionFilterId(collection.id)
-                      }
+                      onClick={() => setFilter(option.id)}
                       class={cn(
-                        "h-7 max-w-[150px] shrink-0 truncate rounded-md border px-2 text-[11px] font-medium transition-colors",
-                        bookmarkCollectionFilterId() === collection.id
+                        "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                        filter() === option.id
                           ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
                           : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                       )}
                     >
-                      {collection.title}
+                      {option.label}
                     </button>
                   )}
                 </For>
               </div>
-            </Show>
-          </div>
 
-          <Show when={showCreateForm()}>
-            <div class="space-y-2 border-b border-border bg-muted/20 p-3">
-              <Input
-                value={createPath()}
-                onInput={(event) => setCreatePath(event.currentTarget.value)}
-                placeholder="notes/project-plan.md"
-                class="h-8"
-              />
-              <Input
-                value={createTitle()}
-                onInput={(event) => setCreateTitle(event.currentTarget.value)}
-                placeholder="Optional title"
-                class="h-8"
-              />
-              <Textarea
-                value={createContent()}
-                onInput={(event) => setCreateContent(event.currentTarget.value)}
-                placeholder="# New artifact"
-                class="max-h-28 min-h-20 resize-none text-sm"
-              />
-              <div class="flex justify-end gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setShowCreateForm(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={handleCreateArtifact}
-                  disabled={createArtifact.isPending}
-                >
-                  <Show
-                    when={createArtifact.isPending}
-                    fallback={<Check class="h-4 w-4" />}
-                  >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                  </Show>
-                  Create
-                </Button>
-              </div>
-            </div>
-          </Show>
-
-          <div class="min-h-0 flex-1 overflow-auto p-2">
-            <Show when={listHasError()}>
-              <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
-                <div class="flex items-center justify-between gap-2">
-                  <span>Some saved items did not load.</span>
+              <Show
+                when={
+                  filter() === "bookmark" &&
+                  (collectionsQuery.data?.length ?? 0)
+                }
+              >
+                <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  <span class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-muted/20 px-2 text-[11px] font-medium text-muted-foreground">
+                    <Folder class="h-3.5 w-3.5" />
+                    Folders
+                  </span>
                   <button
                     type="button"
-                    class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
-                    onClick={() => {
-                      artifactsQuery.refetch()
-                      bookmarksQuery.refetch()
-                      collectionsQuery.refetch()
-                    }}
+                    onClick={() => setBookmarkCollectionFilterId(null)}
+                    class={cn(
+                      "h-7 shrink-0 rounded-md border px-2 text-[11px] font-medium transition-colors",
+                      !bookmarkCollectionFilterId()
+                        ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
+                        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                    )}
                   >
-                    <RefreshCw class="h-3 w-3" />
-                    Retry
+                    All
                   </button>
-                </div>
-              </div>
-            </Show>
-            <Switch>
-              <Match when={listIsLoading()}>
-                <ArtifactListSkeleton />
-              </Match>
-              <Match when={filteredItems().length === 0}>
-                <div class="flex h-full flex-col items-center justify-center px-6 text-center">
-                  <Briefcase class="h-10 w-10 text-muted-foreground/50" />
-                  <p class="mt-3 text-sm font-medium">No saved items yet</p>
-                  <p class="mt-1 text-xs text-muted-foreground">
-                    Ask Ditto to create a markdown artifact, or bookmark a
-                    useful exchange.
-                  </p>
-                </div>
-              </Match>
-              <Match when={true}>
-                <div class="space-y-1">
-                  <For each={filteredItems()}>
-                    {(item) => (
-                      <SavedItemListItem
-                        item={item}
-                        collectionTitle={
-                          item.kind === "bookmark"
-                            ? collectionTitleFor(item.bookmark.collection_id)
-                            : undefined
+                  <For each={collectionsQuery.data ?? []}>
+                    {(collection) => (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBookmarkCollectionFilterId(collection.id)
                         }
-                        selected={
-                          item.kind === "artifact"
-                            ? selectedArtifactId() === item.id
-                            : selectedBookmarkId() === item.id
-                        }
-                        onSelect={() => selectSavedItem(item)}
-                      />
+                        class={cn(
+                          "h-7 max-w-[150px] shrink-0 truncate rounded-md border px-2 text-[11px] font-medium transition-colors",
+                          bookmarkCollectionFilterId() === collection.id
+                            ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
+                            : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                        )}
+                      >
+                        {collection.title}
+                      </button>
                     )}
                   </For>
                 </div>
-              </Match>
-            </Switch>
+              </Show>
+            </div>
+
+            <Show when={showCreateForm()}>
+              <div class="space-y-2 border-b border-border bg-muted/20 p-3">
+                <Input
+                  value={createPath()}
+                  onInput={(event) => setCreatePath(event.currentTarget.value)}
+                  placeholder="notes/project-plan.md"
+                  class="h-8"
+                />
+                <Input
+                  value={createTitle()}
+                  onInput={(event) => setCreateTitle(event.currentTarget.value)}
+                  placeholder="Optional title"
+                  class="h-8"
+                />
+                <Textarea
+                  value={createContent()}
+                  onInput={(event) =>
+                    setCreateContent(event.currentTarget.value)
+                  }
+                  placeholder="# New artifact"
+                  class="max-h-28 min-h-20 resize-none text-sm"
+                />
+                <div class="flex justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setShowCreateForm(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={handleCreateArtifact}
+                    disabled={createArtifact.isPending}
+                  >
+                    <Show
+                      when={createArtifact.isPending}
+                      fallback={<Check class="h-4 w-4" />}
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                    </Show>
+                    Create
+                  </Button>
+                </div>
+              </div>
+            </Show>
+
+            <div class="min-h-0 flex-1 overflow-auto p-2">
+              <Show when={listHasError()}>
+                <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
+                  <div class="flex items-center justify-between gap-2">
+                    <span>Some saved items did not load.</span>
+                    <button
+                      type="button"
+                      class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
+                      onClick={() => {
+                        artifactsQuery.refetch()
+                        bookmarksQuery.refetch()
+                        collectionsQuery.refetch()
+                      }}
+                    >
+                      <RefreshCw class="h-3 w-3" />
+                      Retry
+                    </button>
+                  </div>
+                </div>
+              </Show>
+              <Switch>
+                <Match when={listIsLoading()}>
+                  <ArtifactListSkeleton />
+                </Match>
+                <Match when={filteredItems().length === 0}>
+                  <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                    <Briefcase class="h-10 w-10 text-muted-foreground/50" />
+                    <p class="mt-3 text-sm font-medium">No saved items yet</p>
+                    <p class="mt-1 text-xs text-muted-foreground">
+                      Ask Ditto to create a markdown artifact, or bookmark a
+                      useful exchange.
+                    </p>
+                  </div>
+                </Match>
+                <Match when={true}>
+                  <div class="space-y-1">
+                    <For each={filteredItems()}>
+                      {(item) => (
+                        <SavedItemListItem
+                          item={item}
+                          collectionTitle={
+                            item.kind === "bookmark"
+                              ? collectionTitleFor(item.bookmark.collection_id)
+                              : undefined
+                          }
+                          selected={
+                            item.kind === "artifact"
+                              ? selectedArtifactId() === item.id
+                              : selectedBookmarkId() === item.id
+                          }
+                          onSelect={() => selectSavedItem(item)}
+                        />
+                      )}
+                    </For>
+                  </div>
+                </Match>
+              </Switch>
+            </div>
+          </aside>
+        </Show>
+
+        <Show when={isMobileSplitWorkspace()}>
+          <div
+            class="relative z-10 flex h-9 shrink-0 cursor-row-resize items-center justify-center border-y border-border bg-background/95 shadow-[0_8px_18px_rgba(0,0,0,0.28)]"
+            style={{ "touch-action": "none" }}
+            onPointerDown={handleMobileDividerPointerDown}
+          >
+            <button
+              type="button"
+              class="inline-flex h-7 min-w-32 items-center justify-center gap-2 rounded-full border border-blue-400/50 bg-blue-500/15 px-4 text-blue-100 shadow-sm active:scale-95"
+              onClick={() => {
+                if (mobileResizeDragged()) return
+                toggleMobileDetailSize()
+              }}
+              aria-label={
+                mobileDetailExpanded()
+                  ? "Restore artifact split view"
+                  : "Expand artifact viewer"
+              }
+            >
+              <GripHorizontal class="h-4 w-4" />
+              <ChevronDown
+                class={cn(
+                  "h-4 w-4 transition-transform",
+                  mobileDetailExpanded() && "rotate-180"
+                )}
+              />
+            </button>
           </div>
-        </aside>
+        </Show>
 
         <section
           class={cn(
             "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
             props.context !== "sidebar" &&
               !hasSelectedItem() &&
+              !isReaderMode() &&
               "hidden md:flex"
           )}
         >
@@ -1064,150 +1197,173 @@ export const ArtifactsWorkspace: Component<{
                           <span>{getArtifactKindLabel(artifact)}</span>
                           <span>rev {artifact.revision}</span>
                         </div>
-                        <div
-                          class={cn(
-                            "mt-2 grid gap-2",
-                            props.context !== "sidebar" &&
-                              "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
-                          )}
+                        <Show
+                          when={isReaderMode()}
+                          fallback={
+                            <div
+                              class={cn(
+                                "mt-2 grid gap-2",
+                                props.context !== "sidebar" &&
+                                  "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
+                              )}
+                            >
+                              <Input
+                                value={draftTitle()}
+                                onInput={(event) =>
+                                  setDraftTitle(event.currentTarget.value)
+                                }
+                                class="h-9 font-medium"
+                                aria-label="Artifact title"
+                                disabled={!artifact.editable}
+                              />
+                              <Show
+                                when={
+                                  props.context !== "sidebar" &&
+                                  isWideViewport()
+                                }
+                              >
+                                <Input
+                                  value={draftPath()}
+                                  onInput={(event) =>
+                                    setDraftPath(event.currentTarget.value)
+                                  }
+                                  class="h-9 font-mono text-xs"
+                                  aria-label="Artifact path"
+                                  disabled={!artifact.editable}
+                                />
+                              </Show>
+                            </div>
+                          }
                         >
-                          <Input
-                            value={draftTitle()}
-                            onInput={(event) =>
-                              setDraftTitle(event.currentTarget.value)
-                            }
-                            class="h-9 font-medium"
-                            aria-label="Artifact title"
-                            disabled={!artifact.editable}
-                          />
-                          <Show
-                            when={
-                              props.context !== "sidebar" && isWideViewport()
-                            }
-                          >
-                            <Input
-                              value={draftPath()}
-                              onInput={(event) =>
-                                setDraftPath(event.currentTarget.value)
-                              }
-                              class="h-9 font-mono text-xs"
-                              aria-label="Artifact path"
-                              disabled={!artifact.editable}
-                            />
-                          </Show>
-                        </div>
+                          <h3 class="mt-1 truncate text-sm font-semibold">
+                            {artifact.title || artifact.path}
+                          </h3>
+                        </Show>
                       </div>
 
-                      <div class="flex flex-wrap items-center gap-2">
-                        <Show when={props.context !== "sidebar"}>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            class="h-8 w-8 md:hidden"
-                            onClick={clearSelection}
-                            aria-label="Close artifact detail"
-                          >
-                            <X class="h-4 w-4" />
-                          </Button>
-                        </Show>
-                        <Show when={artifact.editable}>
-                          <div class="inline-flex rounded-md border border-border bg-muted/20 p-0.5">
-                            <button
-                              type="button"
-                              onClick={() => setViewMode("preview")}
-                              class={cn(
-                                "rounded px-2.5 py-1 text-xs font-medium transition-colors",
-                                viewMode() === "preview"
-                                  ? "bg-background text-foreground shadow-sm"
-                                  : "text-muted-foreground hover:text-foreground"
-                              )}
+                      <Show
+                        when={isReaderMode()}
+                        fallback={
+                          <div class="flex flex-wrap items-center gap-2">
+                            <Show when={artifact.editable}>
+                              <div class="inline-flex rounded-md border border-border bg-muted/20 p-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewMode("preview")}
+                                  class={cn(
+                                    "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                                    viewMode() === "preview"
+                                      ? "bg-background text-foreground shadow-sm"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  )}
+                                >
+                                  Preview
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setViewMode("edit")}
+                                  class={cn(
+                                    "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                                    viewMode() === "edit"
+                                      ? "bg-background text-foreground shadow-sm"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  )}
+                                >
+                                  Edit
+                                </button>
+                              </div>
+                              <Button
+                                size="sm"
+                                onClick={() => {
+                                  void handleSave()
+                                }}
+                                disabled={
+                                  !isDirty() ||
+                                  isSaving() ||
+                                  selectedIsTruncated()
+                                }
+                              >
+                                <Show
+                                  when={isSaving()}
+                                  fallback={<Save class="h-4 w-4" />}
+                                >
+                                  <Loader2 class="h-4 w-4 animate-spin" />
+                                </Show>
+                                Save
+                              </Button>
+                            </Show>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              class="h-8 w-8"
+                              onClick={() => handleCopy(artifact.path, "Path")}
+                              aria-label="Copy artifact path"
                             >
-                              Preview
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setViewMode("edit")}
-                              class={cn(
-                                "rounded px-2.5 py-1 text-xs font-medium transition-colors",
-                                viewMode() === "edit"
-                                  ? "bg-background text-foreground shadow-sm"
-                                  : "text-muted-foreground hover:text-foreground"
-                              )}
+                              <Copy class="h-4 w-4" />
+                            </Button>
+                            <Show when={artifact.downloadURL}>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                class="h-8 w-8"
+                                onClick={() => openDownload(artifact)}
+                                aria-label="Open artifact file"
+                              >
+                                <ExternalLink class="h-4 w-4" />
+                              </Button>
+                            </Show>
+                            <Button
+                              size="sm"
+                              variant={
+                                confirmDeleteId() === artifact.id
+                                  ? "destructive"
+                                  : "ghost"
+                              }
+                              class="h-8"
+                              onClick={() => handleDelete(artifact)}
+                              disabled={deleteArtifact.isPending}
                             >
-                              Edit
-                            </button>
+                              <Trash2 class="h-4 w-4" />
+                              <span>
+                                {confirmDeleteId() === artifact.id
+                                  ? "Confirm"
+                                  : "Delete"}
+                              </span>
+                            </Button>
+                            <Show when={confirmDeleteId() === artifact.id}>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                class="h-8 w-8"
+                                onClick={() => setConfirmDeleteId(null)}
+                                aria-label="Cancel delete"
+                              >
+                                <X class="h-4 w-4" />
+                              </Button>
+                            </Show>
                           </div>
+                        }
+                      >
+                        <Show when={props.onOpenWorkspace}>
                           <Button
                             size="sm"
-                            onClick={() => {
-                              void handleSave()
-                            }}
-                            disabled={
-                              !isDirty() || isSaving() || selectedIsTruncated()
-                            }
+                            variant="outline"
+                            class="h-8 shrink-0"
+                            onClick={props.onOpenWorkspace}
                           >
-                            <Show
-                              when={isSaving()}
-                              fallback={<Save class="h-4 w-4" />}
-                            >
-                              <Loader2 class="h-4 w-4 animate-spin" />
-                            </Show>
-                            Save
+                            <FolderOpen class="h-4 w-4" />
+                            Workspace
                           </Button>
                         </Show>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          class="h-8 w-8"
-                          onClick={() => handleCopy(artifact.path, "Path")}
-                          aria-label="Copy artifact path"
-                        >
-                          <Copy class="h-4 w-4" />
-                        </Button>
-                        <Show when={artifact.downloadURL}>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            class="h-8 w-8"
-                            onClick={() => openDownload(artifact)}
-                            aria-label="Open artifact file"
-                          >
-                            <ExternalLink class="h-4 w-4" />
-                          </Button>
-                        </Show>
-                        <Button
-                          size="sm"
-                          variant={
-                            confirmDeleteId() === artifact.id
-                              ? "destructive"
-                              : "ghost"
-                          }
-                          class="h-8"
-                          onClick={() => handleDelete(artifact)}
-                          disabled={deleteArtifact.isPending}
-                        >
-                          <Trash2 class="h-4 w-4" />
-                          <span>
-                            {confirmDeleteId() === artifact.id
-                              ? "Confirm"
-                              : "Delete"}
-                          </span>
-                        </Button>
-                        <Show when={confirmDeleteId() === artifact.id}>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            class="h-8 w-8"
-                            onClick={() => setConfirmDeleteId(null)}
-                            aria-label="Cancel delete"
-                          >
-                            <X class="h-4 w-4" />
-                          </Button>
-                        </Show>
-                      </div>
+                      </Show>
                     </div>
 
-                    <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <div
+                      class={cn(
+                        "mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground",
+                        isReaderMode() && "sr-only"
+                      )}
+                    >
                       <span class="inline-flex items-center gap-1">
                         <Clock class="h-3.5 w-3.5" />
                         Updated {formatTimestamp(artifact.updatedAt)}
@@ -1234,12 +1390,13 @@ export const ArtifactsWorkspace: Component<{
                       artifact={artifact}
                       readLoading={readQuery.isLoading || readQuery.isFetching}
                       readError={readQuery.error}
-                      viewMode={viewMode()}
+                      viewMode={isReaderMode() ? "preview" : viewMode()}
                       content={draftContent()}
                       setContent={setDraftContent}
                       onSave={handleSave}
-                      canEdit={!selectedIsTruncated()}
-                      twoPane={props.context !== "sidebar"}
+                      canEdit={!selectedIsTruncated() && !isReaderMode()}
+                      twoPane={props.context !== "sidebar" && !isReaderMode()}
+                      readerMode={isReaderMode()}
                     />
                   </div>
                 </>
@@ -1254,12 +1411,50 @@ export const ArtifactsWorkspace: Component<{
 
 const ArtifactsModal: Component = () => {
   const { activeThreadId, sessions } = useThreads()
+  const modal = useModal()
+  const [isSmallViewport, setIsSmallViewport] = createSignal(
+    typeof window === "undefined"
+      ? false
+      : window.matchMedia("(max-width: 767px)").matches
+  )
   const threadTitle = () => {
     const activeId = activeThreadId()
     if (!activeId) return "Main Thread"
     return (
       sessions().find((session) => session.id === activeId)?.title || "Thread"
     )
+  }
+  const initialTarget = () =>
+    modal.getModalState(ModalId.artifacts)?.initialTabId ?? ""
+  const isArtifactLaunch = () => initialTarget().startsWith("artifact:")
+  const [readerMode, setReaderMode] = createSignal(
+    isSmallViewport() && isArtifactLaunch()
+  )
+
+  createEffect(() => {
+    if (typeof window === "undefined") return
+    const mediaQuery = window.matchMedia("(max-width: 767px)")
+    const handleChange = () => setIsSmallViewport(mediaQuery.matches)
+    handleChange()
+    mediaQuery.addEventListener("change", handleChange)
+    onCleanup(() => mediaQuery.removeEventListener("change", handleChange))
+  })
+
+  createEffect(
+    on(
+      () => initialTarget(),
+      (target) => {
+        setReaderMode(isSmallViewport() && target.startsWith("artifact:"))
+      }
+    )
+  )
+
+  const openFullWorkspace = () => {
+    setReaderMode(false)
+    modal.createCloseHandler(ModalId.artifacts)()
+    window.setTimeout(() => {
+      modal.createOpenHandler(ModalId.artifacts, "artifacts")()
+    }, 0)
   }
 
   const headerRight = (
@@ -1272,13 +1467,20 @@ const ArtifactsModal: Component = () => {
   return (
     <Modal
       id={ModalId.artifacts}
-      title="Artifacts"
+      title={readerMode() ? "Artifact" : "Artifacts"}
       icon={<Briefcase class="h-5 w-5 text-blue-400" />}
       headerRightContent={headerRight}
       initialSize={{ width: 1120, height: 760 }}
+      fullScreen={!(isSmallViewport() && isArtifactLaunch())}
+      mobileDock={isSmallViewport() && isArtifactLaunch() ? "top" : undefined}
+      mobileDockSize="52dvh"
       useGradientTitle={false}
     >
-      <ArtifactsWorkspace context="modal" />
+      <ArtifactsWorkspace
+        context="modal"
+        variant={readerMode() ? "reader" : "workspace"}
+        onOpenWorkspace={openFullWorkspace}
+      />
     </Modal>
   )
 }
@@ -1543,6 +1745,7 @@ const ArtifactBody: Component<{
   onSave: () => void | Promise<void>
   canEdit: boolean
   twoPane: boolean
+  readerMode?: boolean
 }> = (props) => {
   return (
     <Switch>
@@ -1568,8 +1771,24 @@ const ArtifactBody: Component<{
         <Show
           when={props.viewMode === "edit"}
           fallback={
-            <div class="mx-auto max-w-3xl p-5">
-              <div class="rounded-md border border-border bg-card p-5">
+            <div
+              class={cn(
+                "h-full min-h-0 overflow-auto overscroll-contain bg-muted/10",
+                props.readerMode ? "p-3" : "p-5"
+              )}
+              style={{
+                "touch-action": "pan-y",
+                "-webkit-overflow-scrolling": "touch",
+              }}
+            >
+              <div
+                class={cn(
+                  "mx-auto max-w-3xl",
+                  props.readerMode
+                    ? "px-1 pb-6 pt-1"
+                    : "rounded-md border border-border bg-card p-5 lg:max-w-none"
+                )}
+              >
                 <MarkdownRenderer class="artifact-markdown-preview">
                   {props.content}
                 </MarkdownRenderer>

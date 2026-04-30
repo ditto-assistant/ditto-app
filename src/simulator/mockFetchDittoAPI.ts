@@ -16,11 +16,460 @@ import {
   ResponseValidationError,
 } from "@/types/errors"
 import { fetchWithDittoHeaders } from "./mockFetch"
+import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
   body?: unknown
   headers?: Record<string, string>
+}
+
+type SimulatorArtifact = {
+  id: string
+  userId: string
+  agentId: string
+  path: string
+  title: string
+  artifactType: string
+  fileType: string
+  contentType: string
+  content: string
+  downloadURL: string
+  storageKey: string
+  fileID: string
+  originalFilename: string
+  sourcePairID: string
+  messageRole: string
+  contentIndex: number | null
+  metadata: Record<string, unknown>
+  revision: number
+  editable: boolean
+  sizeBytes: number
+  totalLines: number
+  createdAt: string
+  updatedAt: string
+}
+
+type SimulatorResponse =
+  | { handled: true; status: number; body?: unknown }
+  | { handled: false }
+
+const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
+const simulatorArtifactContent = `# Simulator Artifact QA
+
+This markdown file exists so the local simulator can exercise the artifacts workspace without a backend service.
+
+## Goals
+
+- Verify the markdown preview has its own scroll container.
+- Verify mobile workspace split panes can be resized.
+- Verify presented artifacts can open as reader-first sheets.
+
+## Long Markdown Body
+
+1. The first section should be immediately visible.
+2. Scrolling should reveal this numbered list.
+3. The preview should not move the whole modal.
+4. The artifact list should stay independently usable.
+5. A visible divider should sit between the list and preview.
+6. Dragging the divider should resize the panes.
+7. Tapping the divider should expand the preview.
+8. Tapping again should restore the split layout.
+9. Desktop sidebars should scroll the same preview body.
+10. Reader mode should hide editing controls.
+11. Reader mode should leave room for the chat underneath.
+12. The modal should not randomly occupy the full viewport.
+13. Markdown headings should remain readable.
+14. Lists should have comfortable line spacing.
+15. Tables should stay inside the preview.
+16. The final rows should be reachable by scrolling.
+
+## Table
+
+| Surface | Expected behavior |
+| --- | --- |
+| Mobile workspace | List above, preview below |
+| Mobile reader | Half-height document preview |
+| Desktop sidebar | Scrollable preview in the right panel |
+
+## Final Notes
+
+If you can read this paragraph after scrolling, the preview region is correctly scrollable.`
+
+const lineCount = (content: string) => content.split(/\r?\n/).length
+
+const makeArtifact = (
+  id: string,
+  path: string,
+  title: string,
+  content: string,
+  overrides: Partial<SimulatorArtifact> = {}
+): SimulatorArtifact => ({
+  id,
+  userId: SIMULATOR_USER_ID,
+  agentId: "main",
+  path,
+  title,
+  artifactType: "markdown",
+  fileType: "markdown",
+  contentType: "text/markdown; charset=utf-8",
+  content,
+  downloadURL: "",
+  storageKey: "",
+  fileID: "",
+  originalFilename: path,
+  sourcePairID: "simulator-pair-1",
+  messageRole: "assistant",
+  contentIndex: 0,
+  metadata: { source: "simulator" },
+  revision: 1,
+  editable: true,
+  sizeBytes: new TextEncoder().encode(content).length,
+  totalLines: lineCount(content),
+  createdAt: simulatorTimestamp,
+  updatedAt: simulatorTimestamp,
+  ...overrides,
+})
+
+let simulatorArtifacts = [
+  makeArtifact(
+    "sim-artifact-markdown",
+    "simulator_artifact_qa.md",
+    "Simulator Artifact QA",
+    simulatorArtifactContent
+  ),
+  makeArtifact(
+    "sim-artifact-short",
+    "quick_notes.md",
+    "Quick Notes",
+    "# Quick Notes\n\nA shorter simulator artifact."
+  ),
+]
+
+let simulatorBookmarks = [
+  {
+    id: "sim-bookmark-1",
+    user_id: SIMULATOR_USER_ID,
+    collection_id: "sim-collection-1",
+    conversation_id: "sim-pair-1",
+    bookmarked_at: simulatorTimestamp,
+    user_message: "Can you summarize the artifact workflow?",
+    assistant_message:
+      "Artifacts and bookmarks appear together so the workspace search can find saved files and conversations.",
+  },
+]
+
+const simulatorCollections = [
+  {
+    id: "sim-collection-1",
+    user_id: SIMULATOR_USER_ID,
+    title: "Bookmarked",
+    description: "Simulator bookmarks",
+    created_at: simulatorTimestamp,
+    updated_at: simulatorTimestamp,
+  },
+]
+
+const simulatorUser = {
+  balance: 2500,
+  email: "alex.demo@university.edu",
+  firstName: "Alex",
+  lastName: "Chen",
+  subscriptionStatus: "active",
+  cancelAtPeriodEnd: false,
+  planTier: 2,
+  preferences: {
+    preferredModels: {
+      mainModel: "gpt-5.4-mini",
+      programmerModel: "gpt-5.4-mini",
+      imageModel: "gpt-image-1",
+      imageModelSize: "1024x1024",
+    },
+    theme: "dark",
+    tools: {
+      imageGeneration: true,
+      googleSearch: true,
+      readLinks: true,
+    },
+    memory: {
+      shortTermMemoryCount: 20,
+      longTermMemoryChain: [],
+    },
+    enterKeyBehavior: "send",
+    reasoningEffort: "",
+  },
+}
+
+const requestPathFor = (url: string | ((userId: string) => string)) => {
+  const rawURL = typeof url === "function" ? url(SIMULATOR_USER_ID) : url
+  if (rawURL.startsWith("http")) {
+    return new URL(rawURL).pathname + new URL(rawURL).search
+  }
+  return rawURL
+}
+
+const getArtifactIdFromPath = (path: string) => {
+  const match = path.match(/^\/api\/v5\/agents\/[^/]+\/artifacts\/([^?]+)/)
+  return match ? decodeURIComponent(match[1]) : ""
+}
+
+const handleSimulatorRequest = (
+  path: string,
+  options: FetchDittoAPIOptions
+): SimulatorResponse => {
+  const method = options.method ?? "GET"
+
+  if (path === "/api/v4/models") {
+    return {
+      handled: true,
+      status: 200,
+      body: { families: [] },
+    }
+  }
+
+  if (path === "/api/v3/voices") {
+    return {
+      handled: true,
+      status: 200,
+      body: { voices: [] },
+    }
+  }
+
+  if (path === "/api/v2/subscriptions") {
+    return {
+      handled: true,
+      status: 200,
+      body: { tiers: [] },
+    }
+  }
+
+  if (path === "/api/v2/mcp/keys") {
+    return {
+      handled: true,
+      status: 200,
+      body: { keys: [] },
+    }
+  }
+
+  if (path === "/api/v2/terms-of-service") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        id: 1,
+        content: "Simulator terms of service.",
+        version: "simulator",
+        published_at: simulatorTimestamp,
+      },
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorUser,
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/tos-status/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        has_accepted: true,
+        tos_version: "simulator",
+        accepted_at: simulatorTimestamp,
+      },
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/conversation-count/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { count: 0 },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/prompt-stats/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        medianInputTokens: 0,
+        medianOutputTokens: 0,
+        source: "global",
+      },
+    }
+  }
+
+  if (/^\/api\/v3\/users\/[^/]+\/drafts/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { prompt: "" },
+    }
+  }
+
+  if (/^\/api\/v3\/users\/[^/]+\/app-preferences\/whats-new/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { dismissedVersions: [] },
+    }
+  }
+
+  if (/^\/api\/v3\/users\/[^/]+\/sessions/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        items: [
+          {
+            id: "main",
+            type: "chat",
+            title: "Main Thread",
+            status: "active",
+            metadata: null,
+            createdAt: simulatorTimestamp,
+            updatedAt: simulatorTimestamp,
+          },
+        ],
+        nextCursor: "",
+      },
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/prompt\/status/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { isStreaming: false },
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/conversations(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { items: [], nextCursor: "" },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/collections/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { collections: simulatorCollections },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/bookmarks/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { bookmarks: simulatorBookmarks },
+    }
+  }
+
+  if (/^\/api\/v5\/agents\/[^/]+\/artifacts(?:\?|$)/.test(path)) {
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        path?: string
+        title?: string
+        content?: string
+        metadata?: Record<string, unknown>
+      }
+      const content = body.content ?? ""
+      const artifact = makeArtifact(
+        `sim-artifact-${Date.now()}`,
+        body.path || "untitled.md",
+        body.title || body.path || "Untitled",
+        content,
+        { metadata: body.metadata ?? { source: "simulator" } }
+      )
+      simulatorArtifacts = [artifact, ...simulatorArtifacts]
+      return { handled: true, status: 200, body: artifact }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        artifacts: simulatorArtifacts.map(({ content: _content, ...rest }) => ({
+          ...rest,
+          content: "",
+        })),
+        limit: 100,
+        total: simulatorArtifacts.length,
+        truncated: false,
+        hint: "",
+      },
+    }
+  }
+
+  if (/^\/api\/v5\/agents\/[^/]+\/artifacts\/[^?]+/.test(path)) {
+    const artifactId = getArtifactIdFromPath(path)
+    const artifact = simulatorArtifacts.find((item) => item.id === artifactId)
+    if (!artifact) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "artifact not found" },
+      }
+    }
+
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        path?: string
+        title?: string
+        content?: string
+      }
+      const nextContent = body.content ?? artifact.content
+      const updated = {
+        ...artifact,
+        path: body.path ?? artifact.path,
+        title: body.title || artifact.title,
+        content: nextContent,
+        revision: artifact.revision + 1,
+        sizeBytes: new TextEncoder().encode(nextContent).length,
+        totalLines: lineCount(nextContent),
+        updatedAt: new Date().toISOString(),
+      }
+      simulatorArtifacts = simulatorArtifacts.map((item) =>
+        item.id === artifact.id ? updated : item
+      )
+      return { handled: true, status: 200, body: updated }
+    }
+
+    if (method === "DELETE") {
+      simulatorArtifacts = simulatorArtifacts.filter(
+        (item) => item.id !== artifact.id
+      )
+      return { handled: true, status: 204 }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        artifact: { ...artifact, content: "" },
+        startLine: 1,
+        endLine: artifact.totalLines,
+        totalLines: artifact.totalLines,
+        totalBytes: artifact.sizeBytes,
+        revision: artifact.revision,
+        truncated: false,
+        logicalLineWrapping: false,
+        maxDisplayLineBytes: 0,
+        content: artifact.content,
+        hint: "",
+      },
+    }
+  }
+
+  return { handled: false }
 }
 
 export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
@@ -29,6 +478,41 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
   options: FetchDittoAPIOptions = {}
 ): Promise<Result<z.infer<TSchema>>> {
   try {
+    const requestPath = requestPathFor(url)
+    const simulatorResponse = handleSimulatorRequest(requestPath, options)
+
+    if (simulatorResponse.handled) {
+      if (simulatorResponse.status >= 400) {
+        return {
+          err: new DittoHTTPError(
+            simulatorResponse.status,
+            `HTTP ${simulatorResponse.status}: Simulator request failed`,
+            { payload: simulatorResponse.body }
+          ),
+        }
+      }
+
+      if (simulatorResponse.status === 204) {
+        return { ok: undefined as z.infer<TSchema> }
+      }
+
+      const parseResult = schema.safeParse(simulatorResponse.body)
+      if (!parseResult.success) {
+        console.error(
+          `"[fetchDittoAPI] Zod validation failed: for simulator path ${requestPath}`,
+          z.treeifyError(parseResult.error)
+        )
+        return {
+          err: new ResponseValidationError(
+            `Invalid response: ${parseResult.error.message}`,
+            { cause: parseResult.error }
+          ),
+        }
+      }
+
+      return { ok: parseResult.data }
+    }
+
     const response = await fetchWithDittoHeaders(url, {
       method: options.method ?? "GET",
       headers: {

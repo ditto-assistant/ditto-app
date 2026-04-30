@@ -39,6 +39,9 @@ interface ModalProps {
   fixedCentered?: boolean
   /** Initial/fixed size for the modal when not fullscreen */
   initialSize?: { width: number; height: number }
+  /** Dock non-fullscreen modals on small screens instead of using desktop coordinates. */
+  mobileDock?: "top" | "bottom"
+  mobileDockSize?: string
 }
 
 const MIN_WIDTH = 280
@@ -79,6 +82,8 @@ export default function Modal({
   persistTabKey,
   fixedCentered = false,
   initialSize,
+  mobileDock,
+  mobileDockSize = "56dvh",
 }: ModalProps) {
   const {
     createBringToFrontHandler,
@@ -109,6 +114,11 @@ export default function Modal({
   const [activeTabId, setActiveTabId] = createSignal<string | undefined>(
     getPersistedTab(persistTabKey, tabs, defaultTabId)
   )
+  const [isSmallViewport, setIsSmallViewport] = createSignal(
+    typeof window === "undefined"
+      ? false
+      : window.matchMedia("(max-width: 767px)").matches
+  )
   const [prevInitialTabId, setPrevInitialTabId] = createSignal<
     string | undefined
   >(undefined)
@@ -118,6 +128,15 @@ export default function Modal({
   const modalState = getModalState(id)
   const zIndex = modalState?.zIndex ?? DEFAULT_MODAL_STATE.zIndex
   const titleId = `modal-title-${id}`
+
+  createEffect(() => {
+    if (typeof window === "undefined") return
+    const mediaQuery = window.matchMedia("(max-width: 767px)")
+    const handleChange = () => setIsSmallViewport(mediaQuery.matches)
+    handleChange()
+    mediaQuery.addEventListener("change", handleChange)
+    onCleanup(() => mediaQuery.removeEventListener("change", handleChange))
+  })
 
   // Update activeTabId when modal opens with an initialTabId
   if (
@@ -359,6 +378,27 @@ export default function Modal({
       }
     }
 
+    if (mobileDock && isSmallViewport()) {
+      const dockStyle = {
+        "z-index": zIndex,
+        position: "fixed" as const,
+        left: "0",
+        right: "0",
+        width: "100%",
+        height: mobileDockSize,
+        "max-height":
+          "calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom))",
+        "padding-bottom": "env(safe-area-inset-bottom)",
+        "padding-top": "env(safe-area-inset-top)",
+        "padding-left": "env(safe-area-inset-left)",
+        "padding-right": "env(safe-area-inset-right)",
+      }
+
+      return mobileDock === "top"
+        ? { ...dockStyle, top: "0" }
+        : { ...dockStyle, bottom: "0" }
+    }
+
     // Draggable/resizable mode
     return {
       "z-index": zIndex,
@@ -390,6 +430,12 @@ export default function Modal({
         class={cn(
           "bg-background border shadow-lg flex flex-col rounded-lg overflow-hidden",
           isFullscreen() ? "fullscreen" : "",
+          mobileDock &&
+            isSmallViewport() &&
+            !isFullscreen() &&
+            (mobileDock === "top"
+              ? "rounded-t-none rounded-b-xl"
+              : "rounded-b-none rounded-t-xl"),
           fixedCentered && "shadow-2xl"
         )}
         style={modalStyle()}
