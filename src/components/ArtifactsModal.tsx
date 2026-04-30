@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Clock,
   Copy,
+  Download,
   ExternalLink,
   File,
   FileImage,
@@ -40,6 +41,12 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -60,6 +67,11 @@ import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
+import {
+  downloadBlob,
+  filenameWithExtension,
+  markdownToPdfBlob,
+} from "@/lib/artifactDownloads"
 import { cn } from "@/lib/utils"
 
 type ArtifactFilter =
@@ -575,6 +587,28 @@ export const ArtifactsWorkspace: Component<{
       console.error("Failed to copy artifact value:", error)
       toast.error(`Failed to copy ${label.toLowerCase()}`)
     }
+  }
+
+  const artifactDownloadName = (artifact: AgentArtifact) =>
+    artifact.originalFilename || artifact.path || artifact.title || "artifact"
+
+  const handleDownloadMarkdown = (artifact: AgentArtifact) => {
+    downloadBlob(
+      new Blob([draftContent()], { type: "text/markdown;charset=utf-8" }),
+      filenameWithExtension(artifactDownloadName(artifact), "md")
+    )
+    track("artifacts", {
+      action: "download_markdown",
+      type: artifact.artifactType,
+    })
+  }
+
+  const handleDownloadPdf = (artifact: AgentArtifact) => {
+    downloadBlob(
+      markdownToPdfBlob(draftContent(), artifact.title || artifact.path),
+      filenameWithExtension(artifactDownloadName(artifact), "pdf")
+    )
+    track("artifacts", { action: "download_pdf", type: artifact.artifactType })
   }
 
   const handleCreateArtifact = async () => {
@@ -1162,11 +1196,63 @@ export const ArtifactsWorkspace: Component<{
                               size="icon"
                               variant="ghost"
                               class="h-8 w-8"
-                              onClick={() => handleCopy(artifact.path, "Path")}
-                              aria-label="Copy artifact path"
+                              onClick={() =>
+                                handleCopy(
+                                  artifact.editable
+                                    ? draftContent()
+                                    : artifact.path,
+                                  artifact.editable ? "Markdown" : "Path"
+                                )
+                              }
+                              disabled={
+                                artifact.editable &&
+                                readQuery.isLoading &&
+                                !draftContent()
+                              }
+                              aria-label={
+                                artifact.editable
+                                  ? "Copy markdown text"
+                                  : "Copy artifact path"
+                              }
                             >
                               <Copy class="h-4 w-4" />
                             </Button>
+                            <Show when={artifact.editable}>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    class="h-8 w-8"
+                                    disabled={
+                                      readQuery.isLoading ||
+                                      selectedIsTruncated()
+                                    }
+                                    aria-label="Download artifact"
+                                  >
+                                    <Download class="h-4 w-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      handleDownloadMarkdown(artifact)
+                                    }
+                                    class="h-9"
+                                  >
+                                    <FileText class="h-4 w-4" />
+                                    <span>Markdown</span>
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onClick={() => handleDownloadPdf(artifact)}
+                                    class="h-9"
+                                  >
+                                    <File class="h-4 w-4" />
+                                    <span>PDF</span>
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </Show>
                             <Show when={getArtifactOpenURL(artifact)}>
                               <Button
                                 size="icon"
