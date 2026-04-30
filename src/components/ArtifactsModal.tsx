@@ -10,8 +10,6 @@ import {
   File,
   FileImage,
   FileText,
-  Folder,
-  FolderInput,
   FolderOpen,
   GripHorizontal,
   Loader2,
@@ -39,7 +37,6 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import type { AgentArtifact } from "@/api/agentArtifacts"
-import type { BookmarkedPair } from "@/api/bookmarks"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
@@ -53,12 +50,6 @@ import {
   useRenameAgentArtifact,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
-import {
-  useBookmarks,
-  useCollections,
-  useDeleteBookmark,
-  useMoveBookmark,
-} from "@/hooks/useBookmarks"
 import {
   clearArtifactViewerRequest,
   requestArtifactWorkspaceMode,
@@ -77,14 +68,7 @@ type ArtifactFilter =
   | "image_generation"
   | "bookmark"
 type ViewMode = "preview" | "edit"
-type SavedItem =
-  | { kind: "artifact"; id: string; artifact: AgentArtifact; timestamp: number }
-  | {
-      kind: "bookmark"
-      id: string
-      bookmark: BookmarkedPair
-      timestamp: number
-    }
+type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
 
 const MarkdownMonacoEditor = lazy(
   () => import("@/components/MarkdownMonacoEditor")
@@ -152,12 +136,16 @@ const draftSignatureFor = (
   })
 
 const getArtifactIcon = (artifact: AgentArtifact) => {
+  if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
+    return BookmarkCheck
   if (artifact.artifactType === "image_generation") return FileImage
   if (artifact.fileType === "markdown") return FileText
   return File
 }
 
 const getArtifactKindLabel = (artifact: AgentArtifact) => {
+  if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
+    return "Bookmark"
   if (artifact.artifactType === "image_generation") return "Image"
   if (artifact.artifactType === "attachment") {
     return artifact.fileType === "markdown"
@@ -173,12 +161,32 @@ const truncateText = (value: string | undefined, maxLength = 180) => {
   return `${value.slice(0, maxLength).trim()}...`
 }
 
-const getBookmarkTitle = (bookmark: BookmarkedPair) =>
-  truncateText(bookmark.user_message || bookmark.assistant_message, 64) ||
-  "Saved conversation"
+const metadataString = (
+  artifact: AgentArtifact,
+  key: string
+): string | undefined => {
+  const value = artifact.metadata?.[key]
+  return typeof value === "string" ? value : undefined
+}
 
-const getBookmarkPreview = (bookmark: BookmarkedPair) =>
-  truncateText(bookmark.assistant_message || bookmark.user_message, 180)
+const isBookmarkArtifact = (artifact: AgentArtifact) =>
+  artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
+
+const getBookmarkTitle = (artifact: AgentArtifact) =>
+  truncateText(
+    metadataString(artifact, "userMessage") ||
+      metadataString(artifact, "assistantMessage") ||
+      artifact.title,
+    64
+  ) || "Saved conversation"
+
+const getBookmarkPreview = (artifact: AgentArtifact) =>
+  truncateText(
+    metadataString(artifact, "assistantMessage") ||
+      metadataString(artifact, "userMessage") ||
+      artifact.path,
+    180
+  )
 
 const safePathForCreate = (path: string) => {
   const trimmed = path.trim()
@@ -205,13 +213,8 @@ export const ArtifactsWorkspace: Component<{
   const [selectedArtifactId, setSelectedArtifactId] = createSignal<
     string | null
   >(null)
-  const [selectedBookmarkId, setSelectedBookmarkId] = createSignal<
-    string | null
-  >(null)
   const [searchQuery, setSearchQuery] = createSignal("")
   const [filter, setFilter] = createSignal<ArtifactFilter>("all")
-  const [bookmarkCollectionFilterId, setBookmarkCollectionFilterId] =
-    createSignal<string | null>(null)
   const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
   const [showCreateForm, setShowCreateForm] = createSignal(false)
   const [createPath, setCreatePath] = createSignal("")
@@ -221,12 +224,6 @@ export const ArtifactsWorkspace: Component<{
   const [draftPath, setDraftPath] = createSignal("")
   const [draftContent, setDraftContent] = createSignal("")
   const [confirmDeleteId, setConfirmDeleteId] = createSignal<string | null>(
-    null
-  )
-  const [confirmDeleteBookmarkId, setConfirmDeleteBookmarkId] = createSignal<
-    string | null
-  >(null)
-  const [movingBookmarkId, setMovingBookmarkId] = createSignal<string | null>(
     null
   )
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
@@ -247,21 +244,12 @@ export const ArtifactsWorkspace: Component<{
   let workspaceRootRef: HTMLDivElement | undefined
 
   const artifactsQuery = useAgentArtifacts(agentId)
-  const collectionsQuery = useCollections()
-  const bookmarksQuery = useBookmarks()
   const selectedArtifact = createMemo(() => {
-    const artifacts = artifactsQuery.data?.artifacts ?? []
+    const artifacts = artifactsQuery.data?.items ?? []
     const id = selectedArtifactId()
     return artifacts.find((artifact) => artifact.id === id) ?? null
   })
-  const selectedBookmark = createMemo(() => {
-    const bookmarks = bookmarksQuery.data ?? []
-    const id = selectedBookmarkId()
-    return bookmarks.find((bookmark) => bookmark.id === id) ?? null
-  })
-  const hasSelectedItem = createMemo(
-    () => !!selectedArtifact() || !!selectedBookmark()
-  )
+  const hasSelectedItem = createMemo(() => !!selectedArtifact())
   const shouldAutoSelectFirstItem = createMemo(
     () => props.context === "sidebar" || isWideViewport()
   )
@@ -271,16 +259,6 @@ export const ArtifactsWorkspace: Component<{
     !isReaderMode() &&
     !isWideViewport() &&
     hasSelectedItem()
-  const collectionTitles = createMemo(() => {
-    const titles = new Map<string, string>()
-    for (const collection of collectionsQuery.data ?? []) {
-      titles.set(collection.id, collection.title)
-    }
-    return titles
-  })
-  const collectionTitleFor = (collectionId: string) =>
-    collectionTitles().get(collectionId) ?? "Bookmark"
-
   const readQuery = useAgentArtifactRead(
     agentId,
     selectedArtifactId,
@@ -290,8 +268,6 @@ export const ArtifactsWorkspace: Component<{
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
-  const deleteBookmark = useDeleteBookmark()
-  const moveBookmark = useMoveBookmark()
 
   const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
     if (shouldTrack) {
@@ -299,36 +275,12 @@ export const ArtifactsWorkspace: Component<{
       clearArtifactViewerRequest()
     }
     setSelectedArtifactId(artifact.id)
-    setSelectedBookmarkId(null)
     setConfirmDeleteId(null)
-    setConfirmDeleteBookmarkId(null)
     setViewMode("preview")
   }
 
-  const selectBookmark = (bookmark: BookmarkedPair, shouldTrack = true) => {
-    if (shouldTrack) {
-      track("library", { action: "view_bookmark" })
-    }
-    setSelectedBookmarkId(bookmark.id)
-    setSelectedArtifactId(null)
-    setConfirmDeleteId(null)
-    setConfirmDeleteBookmarkId(null)
-  }
-
   const selectSavedItem = (item: SavedItem, shouldTrack = true) => {
-    if (item.kind === "artifact") {
-      selectArtifact(item.artifact, shouldTrack)
-      return
-    }
-    selectBookmark(item.bookmark, shouldTrack)
-  }
-
-  const clearSelection = () => {
-    setSelectedArtifactId(null)
-    setSelectedBookmarkId(null)
-    setConfirmDeleteId(null)
-    setConfirmDeleteBookmarkId(null)
-    setMovingBookmarkId(null)
+    selectArtifact(item.artifact, shouldTrack)
   }
 
   const artifactMatchesFilter = (artifact: AgentArtifact) => {
@@ -341,74 +293,42 @@ export const ArtifactsWorkspace: Component<{
       case "image_generation":
         return artifact.artifactType === filter()
       case "bookmark":
-        return false
+        return isBookmarkArtifact(artifact)
     }
   }
 
   const filteredItems = createMemo<SavedItem[]>(() => {
     const query = searchQuery().trim().toLowerCase()
-    const selectedCollectionId = bookmarkCollectionFilterId()
     const items: SavedItem[] = []
 
-    if (filter() !== "bookmark") {
-      for (const artifact of artifactsQuery.data?.artifacts ?? []) {
-        if (!artifactMatchesFilter(artifact)) continue
-        if (
-          query &&
-          !artifact.title.toLowerCase().includes(query) &&
-          !artifact.path.toLowerCase().includes(query) &&
-          !artifact.fileType.toLowerCase().includes(query) &&
-          !getArtifactKindLabel(artifact).toLowerCase().includes(query)
-        ) {
-          continue
-        }
-        items.push({
-          kind: "artifact",
-          id: artifact.id,
-          artifact,
-          timestamp: new Date(
-            artifact.updatedAt || artifact.createdAt
-          ).getTime(),
-        })
+    for (const artifact of artifactsQuery.data?.items ?? []) {
+      if (!artifactMatchesFilter(artifact)) continue
+      const bookmarkPreview = isBookmarkArtifact(artifact)
+        ? getBookmarkPreview(artifact)
+        : ""
+      if (
+        query &&
+        !artifact.title.toLowerCase().includes(query) &&
+        !artifact.path.toLowerCase().includes(query) &&
+        !artifact.fileType.toLowerCase().includes(query) &&
+        !getArtifactKindLabel(artifact).toLowerCase().includes(query) &&
+        !bookmarkPreview.toLowerCase().includes(query)
+      ) {
+        continue
       }
-    }
-
-    if (filter() === "all" || filter() === "bookmark") {
-      for (const bookmark of bookmarksQuery.data ?? []) {
-        const collectionTitle = collectionTitleFor(bookmark.collection_id)
-        if (
-          selectedCollectionId &&
-          bookmark.collection_id !== selectedCollectionId
-        ) {
-          continue
-        }
-        if (
-          query &&
-          !collectionTitle.toLowerCase().includes(query) &&
-          !(bookmark.user_message ?? "").toLowerCase().includes(query) &&
-          !(bookmark.assistant_message ?? "").toLowerCase().includes(query)
-        ) {
-          continue
-        }
-        items.push({
-          kind: "bookmark",
-          id: bookmark.id,
-          bookmark,
-          timestamp: timestampValue(bookmark.bookmarked_at),
-        })
-      }
+      items.push({
+        id: artifact.id,
+        artifact,
+        timestamp: timestampValue(artifact.updatedAt || artifact.createdAt),
+      })
     }
 
     return items.sort((a, b) => b.timestamp - a.timestamp)
   })
 
   const listIsLoading = () =>
-    filteredItems().length === 0 &&
-    (artifactsQuery.isLoading ||
-      bookmarksQuery.isLoading ||
-      collectionsQuery.isLoading)
-  const listHasError = () =>
-    artifactsQuery.error || bookmarksQuery.error || collectionsQuery.error
+    filteredItems().length === 0 && artifactsQuery.isLoading
+  const listHasError = () => artifactsQuery.error
 
   createEffect(() => {
     if (typeof window === "undefined") return
@@ -436,7 +356,6 @@ export const ArtifactsWorkspace: Component<{
       setFilter("all")
       if (artifactId) {
         setSelectedArtifactId(artifactId)
-        setSelectedBookmarkId(null)
         setViewMode("preview")
       }
       return
@@ -458,34 +377,22 @@ export const ArtifactsWorkspace: Component<{
     if (!requestedId) return
     setFilter("all")
     setSelectedArtifactId(requestedId)
-    setSelectedBookmarkId(null)
     setViewMode("preview")
   })
 
   createEffect(() => {
-    if (filter() !== "bookmark" && bookmarkCollectionFilterId()) {
-      setBookmarkCollectionFilterId(null)
-    }
-  })
-
-  createEffect(() => {
     const items = filteredItems()
-    const selectedKey = selectedArtifactId()
-      ? `artifact:${selectedArtifactId()}`
-      : selectedBookmarkId()
-        ? `bookmark:${selectedBookmarkId()}`
-        : ""
+    const selectedKey = selectedArtifactId() ?? ""
     const requestedId = selectedArtifactViewerId()
     if (requestedId) {
       const requestedItemIsVisible = items.some(
-        (item) => item.kind === "artifact" && item.id === requestedId
+        (item) => item.id === requestedId
       )
       if (!requestedItemIsVisible) {
         return
       }
       if (selectedArtifactId() !== requestedId) {
         setSelectedArtifactId(requestedId)
-        setSelectedBookmarkId(null)
       }
       clearArtifactViewerRequest()
       return
@@ -494,20 +401,17 @@ export const ArtifactsWorkspace: Component<{
     if (items.length === 0) {
       if (!listIsLoading()) {
         setSelectedArtifactId(null)
-        setSelectedBookmarkId(null)
       }
       return
     }
 
     const selectionIsVisible =
-      !!selectedKey &&
-      items.some((item) => `${item.kind}:${item.id}` === selectedKey)
+      !!selectedKey && items.some((item) => item.id === selectedKey)
     if (selectionIsVisible) return
 
     if (!shouldAutoSelectFirstItem()) {
       if (selectedKey) {
         setSelectedArtifactId(null)
-        setSelectedBookmarkId(null)
       }
       return
     }
@@ -653,7 +557,6 @@ export const ArtifactsWorkspace: Component<{
     })
     track("artifacts", { action: "create" })
     setSelectedArtifactId(artifact.id)
-    setSelectedBookmarkId(null)
     setFilter("all")
     setShowCreateForm(false)
     setCreatePath("")
@@ -769,26 +672,6 @@ export const ArtifactsWorkspace: Component<{
     track("artifacts", { action: "delete", type: artifact.artifactType })
     setConfirmDeleteId(null)
     setSelectedArtifactId(null)
-  }
-
-  const handleMoveBookmark = async (
-    bookmark: BookmarkedPair,
-    targetCollectionId: string
-  ) => {
-    track("library", { action: "move_bookmark" })
-    setMovingBookmarkId(null)
-    await moveBookmark.mutateAsync({ bookmark, targetCollectionId })
-  }
-
-  const handleDeleteBookmark = async (bookmark: BookmarkedPair) => {
-    if (confirmDeleteBookmarkId() !== bookmark.id) {
-      setConfirmDeleteBookmarkId(bookmark.id)
-      return
-    }
-    track("library", { action: "delete_bookmark" })
-    await deleteBookmark.mutateAsync(bookmark.id)
-    setConfirmDeleteBookmarkId(null)
-    setSelectedBookmarkId(null)
   }
 
   const openDownload = (artifact: AgentArtifact) => {
@@ -926,7 +809,7 @@ export const ArtifactsWorkspace: Component<{
                 <Input
                   value={searchQuery()}
                   onInput={(event) => setSearchQuery(event.currentTarget.value)}
-                  placeholder="Search artifacts and bookmarks..."
+                  placeholder="Search artifacts..."
                   class="h-9 pl-9"
                 />
               </div>
@@ -949,50 +832,6 @@ export const ArtifactsWorkspace: Component<{
                   )}
                 </For>
               </div>
-
-              <Show
-                when={
-                  filter() === "bookmark" &&
-                  (collectionsQuery.data?.length ?? 0)
-                }
-              >
-                <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  <span class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border bg-muted/20 px-2 text-[11px] font-medium text-muted-foreground">
-                    <Folder class="h-3.5 w-3.5" />
-                    Folders
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setBookmarkCollectionFilterId(null)}
-                    class={cn(
-                      "h-7 shrink-0 rounded-md border px-2 text-[11px] font-medium transition-colors",
-                      !bookmarkCollectionFilterId()
-                        ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
-                        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                    )}
-                  >
-                    All
-                  </button>
-                  <For each={collectionsQuery.data ?? []}>
-                    {(collection) => (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setBookmarkCollectionFilterId(collection.id)
-                        }
-                        class={cn(
-                          "h-7 max-w-[150px] shrink-0 truncate rounded-md border px-2 text-[11px] font-medium transition-colors",
-                          bookmarkCollectionFilterId() === collection.id
-                            ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
-                            : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                        )}
-                      >
-                        {collection.title}
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
             </div>
 
             <Show when={showCreateForm()}>
@@ -1052,8 +891,6 @@ export const ArtifactsWorkspace: Component<{
                       class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
                       onClick={() => {
                         artifactsQuery.refetch()
-                        bookmarksQuery.refetch()
-                        collectionsQuery.refetch()
                       }}
                     >
                       <RefreshCw class="h-3 w-3" />
@@ -1071,8 +908,8 @@ export const ArtifactsWorkspace: Component<{
                     <Briefcase class="h-10 w-10 text-muted-foreground/50" />
                     <p class="mt-3 text-sm font-medium">No saved items yet</p>
                     <p class="mt-1 text-xs text-muted-foreground">
-                      Ask Ditto to create a markdown artifact, or bookmark a
-                      useful exchange.
+                      Ask Ditto to create an artifact, upload Markdown, or
+                      bookmark a useful exchange.
                     </p>
                   </div>
                 </Match>
@@ -1082,16 +919,7 @@ export const ArtifactsWorkspace: Component<{
                       {(item) => (
                         <SavedItemListItem
                           item={item}
-                          collectionTitle={
-                            item.kind === "bookmark"
-                              ? collectionTitleFor(item.bookmark.collection_id)
-                              : undefined
-                          }
-                          selected={
-                            item.kind === "artifact"
-                              ? selectedArtifactId() === item.id
-                              : selectedBookmarkId() === item.id
-                          }
+                          selected={selectedArtifactId() === item.id}
                           onSelect={() => selectSavedItem(item)}
                         />
                       )}
@@ -1146,43 +974,14 @@ export const ArtifactsWorkspace: Component<{
             keyed
             when={selectedArtifact()}
             fallback={
-              <Show
-                keyed
-                when={selectedBookmark()}
-                fallback={
-                  <div class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-                    <SplitSquareHorizontal class="h-10 w-10 text-muted-foreground/50" />
-                    <p class="text-sm font-medium">Select a saved item</p>
-                    <p class="max-w-sm text-xs text-muted-foreground">
-                      Artifacts and bookmarks live together here so search can
-                      span generated files and saved exchanges.
-                    </p>
-                  </div>
-                }
-              >
-                {(bookmark) => (
-                  <BookmarkDetailPane
-                    bookmark={bookmark}
-                    collectionTitle={collectionTitleFor(bookmark.collection_id)}
-                    collections={collectionsQuery.data ?? []}
-                    moving={movingBookmarkId() === bookmark.id}
-                    confirmDelete={confirmDeleteBookmarkId() === bookmark.id}
-                    isMoving={moveBookmark.isPending}
-                    isDeleting={deleteBookmark.isPending}
-                    onToggleMove={() =>
-                      setMovingBookmarkId((current) =>
-                        current === bookmark.id ? null : bookmark.id
-                      )
-                    }
-                    onMove={(collectionId) =>
-                      handleMoveBookmark(bookmark, collectionId)
-                    }
-                    onDelete={() => handleDeleteBookmark(bookmark)}
-                    onCancelDelete={() => setConfirmDeleteBookmarkId(null)}
-                    onClose={clearSelection}
-                  />
-                )}
-              </Show>
+              <div class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+                <SplitSquareHorizontal class="h-10 w-10 text-muted-foreground/50" />
+                <p class="text-sm font-medium">Select a saved item</p>
+                <p class="max-w-sm text-xs text-muted-foreground">
+                  Artifacts and bookmarks live together here so search can span
+                  generated files, attachments, and saved exchanges.
+                </p>
+              </div>
             }
           >
             {(artifact) => {
@@ -1200,39 +999,51 @@ export const ArtifactsWorkspace: Component<{
                         <Show
                           when={isReaderMode()}
                           fallback={
-                            <div
-                              class={cn(
-                                "mt-2 grid gap-2",
-                                props.context !== "sidebar" &&
-                                  "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
-                              )}
+                            <Show
+                              when={artifact.editable}
+                              fallback={
+                                <div class="mt-2 min-w-0">
+                                  <h3 class="truncate text-sm font-semibold">
+                                    {artifact.title || artifact.path}
+                                  </h3>
+                                  <p class="mt-1 truncate font-mono text-xs text-muted-foreground">
+                                    {artifact.path}
+                                  </p>
+                                </div>
+                              }
                             >
-                              <Input
-                                value={draftTitle()}
-                                onInput={(event) =>
-                                  setDraftTitle(event.currentTarget.value)
-                                }
-                                class="h-9 font-medium"
-                                aria-label="Artifact title"
-                                disabled={!artifact.editable}
-                              />
-                              <Show
-                                when={
+                              <div
+                                class={cn(
+                                  "mt-2 grid gap-2",
                                   props.context !== "sidebar" &&
-                                  isWideViewport()
-                                }
+                                    "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
+                                )}
                               >
                                 <Input
-                                  value={draftPath()}
+                                  value={draftTitle()}
                                   onInput={(event) =>
-                                    setDraftPath(event.currentTarget.value)
+                                    setDraftTitle(event.currentTarget.value)
                                   }
-                                  class="h-9 font-mono text-xs"
-                                  aria-label="Artifact path"
-                                  disabled={!artifact.editable}
+                                  class="h-9 font-medium"
+                                  aria-label="Artifact title"
                                 />
-                              </Show>
-                            </div>
+                                <Show
+                                  when={
+                                    props.context !== "sidebar" &&
+                                    isWideViewport()
+                                  }
+                                >
+                                  <Input
+                                    value={draftPath()}
+                                    onInput={(event) =>
+                                      setDraftPath(event.currentTarget.value)
+                                    }
+                                    class="h-9 font-mono text-xs"
+                                    aria-label="Artifact path"
+                                  />
+                                </Show>
+                              </div>
+                            </Show>
                           }
                         >
                           <h3 class="mt-1 truncate text-sm font-semibold">
@@ -1368,7 +1179,9 @@ export const ArtifactsWorkspace: Component<{
                         <Clock class="h-3.5 w-3.5" />
                         Updated {formatTimestamp(artifact.updatedAt)}
                       </span>
-                      <span>{artifact.totalLines} lines</span>
+                      <Show when={!isBookmarkArtifact(artifact)}>
+                        <span>{artifact.totalLines} lines</span>
+                      </Show>
                       <Show when={artifact.messageRole}>
                         <span>{artifact.messageRole} message artifact</span>
                       </Show>
@@ -1487,19 +1300,14 @@ const ArtifactsModal: Component = () => {
 
 const SavedItemListItem: Component<{
   item: SavedItem
-  collectionTitle?: string
   selected: boolean
   onSelect: () => void
 }> = (props) => {
-  const isArtifact = () => props.item.kind === "artifact"
-  const artifact = () =>
-    props.item.kind === "artifact" ? props.item.artifact : null
-  const bookmark = () =>
-    props.item.kind === "bookmark" ? props.item.bookmark : null
+  const artifact = () => props.item.artifact
   const ItemIcon = () => {
-    const itemArtifact = artifact()
-    return itemArtifact ? getArtifactIcon(itemArtifact) : BookmarkCheck
+    return getArtifactIcon(artifact())
   }
+  const isBookmark = () => isBookmarkArtifact(artifact())
 
   return (
     <button
@@ -1529,55 +1337,32 @@ const SavedItemListItem: Component<{
         <div class="min-w-0 flex-1">
           <div class="flex items-center justify-between gap-2">
             <p class="truncate text-sm font-medium">
-              <Show
-                when={artifact()}
-                fallback={bookmark() ? getBookmarkTitle(bookmark()!) : ""}
-              >
-                {(itemArtifact) => itemArtifact().title}
+              <Show when={isBookmark()} fallback={artifact().title}>
+                {getBookmarkTitle(artifact())}
               </Show>
             </p>
             <span class="shrink-0 text-[10px] text-muted-foreground">
-              <Show when={isArtifact()} fallback="saved">
-                r{artifact()?.revision}
+              <Show when={!isBookmark()} fallback="saved">
+                r{artifact().revision}
               </Show>
             </span>
           </div>
           <p
             class={cn(
               "mt-1 truncate text-[11px] text-muted-foreground",
-              isArtifact() && "font-mono"
+              !isBookmark() && "font-mono"
             )}
           >
-            <Show
-              when={artifact()}
-              fallback={bookmark() ? getBookmarkPreview(bookmark()!) : ""}
-            >
-              {(itemArtifact) => itemArtifact().path}
+            <Show when={isBookmark()} fallback={artifact().path}>
+              {getBookmarkPreview(artifact())}
             </Show>
           </p>
           <div class="mt-2 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-            <Show
-              when={artifact()}
-              fallback={
-                <>
-                  <span>Bookmark</span>
-                  <span>{props.collectionTitle ?? "Folder"}</span>
-                  <span>
-                    {bookmark()
-                      ? formatTimestamp(bookmark()!.bookmarked_at)
-                      : "Unknown"}
-                  </span>
-                </>
-              }
-            >
-              {(itemArtifact) => (
-                <>
-                  <span>{getArtifactKindLabel(itemArtifact())}</span>
-                  <span>{itemArtifact().totalLines} lines</span>
-                  <span>{formatTimestamp(itemArtifact().updatedAt)}</span>
-                </>
-              )}
+            <span>{getArtifactKindLabel(artifact())}</span>
+            <Show when={!isBookmark()}>
+              <span>{artifact().totalLines} lines</span>
             </Show>
+            <span>{formatTimestamp(artifact().updatedAt)}</span>
           </div>
         </div>
       </div>
@@ -1585,139 +1370,52 @@ const SavedItemListItem: Component<{
   )
 }
 
-const BookmarkDetailPane: Component<{
-  bookmark: BookmarkedPair
-  collectionTitle: string
-  collections: Array<{ id: string; title: string }>
-  moving: boolean
-  confirmDelete: boolean
-  isMoving: boolean
-  isDeleting: boolean
-  onToggleMove: () => void
-  onMove: (collectionId: string) => void
-  onDelete: () => void
-  onCancelDelete: () => void
-  onClose: () => void
-}> = (props) => {
-  const availableCollections = () =>
-    props.collections.filter(
-      (collection) => collection.id !== props.bookmark.collection_id
-    )
+const BookmarkArtifactBody: Component<{ artifact: AgentArtifact }> = (
+  props
+) => {
+  const userMessage = () => metadataString(props.artifact, "userMessage")
+  const assistantMessage = () =>
+    metadataString(props.artifact, "assistantMessage")
 
   return (
-    <>
-      <div class="shrink-0 border-b border-border p-3">
-        <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 text-xs text-muted-foreground">
-              <BookmarkCheck class="h-4 w-4 text-blue-400" />
-              <span>Bookmark</span>
-              <span>{props.collectionTitle}</span>
-              <span>Saved {formatTimestamp(props.bookmark.bookmarked_at)}</span>
+    <div class="h-full min-h-0 overflow-auto bg-muted/10 p-5">
+      <div class="mx-auto max-w-3xl space-y-4 lg:max-w-none">
+        <Show when={userMessage()}>
+          <section class="rounded-md border border-border bg-card p-5">
+            <div class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-300">
+              <div class="h-px w-8 bg-blue-400/50" />
+              You
             </div>
-            <h2 class="mt-2 truncate text-base font-semibold">
-              {getBookmarkTitle(props.bookmark)}
-            </h2>
+            <MarkdownRenderer class="artifact-markdown-preview">
+              {userMessage()!}
+            </MarkdownRenderer>
+          </section>
+        </Show>
+
+        <Show when={assistantMessage()}>
+          <section class="rounded-md border border-border bg-card p-5">
+            <div class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <div class="h-px w-8 bg-muted-foreground/40" />
+              Ditto
+            </div>
+            <MarkdownRenderer class="artifact-markdown-preview">
+              {assistantMessage()!}
+            </MarkdownRenderer>
+          </section>
+        </Show>
+
+        <Show when={!userMessage() && !assistantMessage()}>
+          <div class="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-md border border-border bg-card p-8 text-center">
+            <BookmarkCheck class="h-10 w-10 text-muted-foreground/50" />
+            <p class="text-sm font-medium">Bookmark metadata unavailable</p>
+            <p class="max-w-sm text-xs text-muted-foreground">
+              Ditto saved this exchange as a bookmark artifact, but the
+              conversation preview was not included in the artifact metadata.
+            </p>
           </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <Button
-              size="icon"
-              variant="ghost"
-              class="h-8 w-8 md:hidden"
-              onClick={props.onClose}
-              aria-label="Close bookmark detail"
-            >
-              <X class="h-4 w-4" />
-            </Button>
-            <Show when={availableCollections().length > 0}>
-              <div class="relative">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="h-8"
-                  onClick={props.onToggleMove}
-                  disabled={props.isMoving}
-                >
-                  <FolderInput class="h-4 w-4" />
-                  Move
-                  <ChevronDown class="h-4 w-4" />
-                </Button>
-                <Show when={props.moving}>
-                  <div class="absolute right-0 top-9 z-20 min-w-[180px] rounded-md border border-border bg-popover py-1 shadow-lg">
-                    <p class="px-3 py-1.5 text-xs font-medium text-muted-foreground">
-                      Move to folder
-                    </p>
-                    <For each={availableCollections()}>
-                      {(collection) => (
-                        <button
-                          type="button"
-                          class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-muted/60"
-                          onClick={() => props.onMove(collection.id)}
-                        >
-                          <Folder class="h-3.5 w-3.5 text-muted-foreground" />
-                          <span class="truncate">{collection.title}</span>
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-            </Show>
-
-            <Button
-              size="sm"
-              variant={props.confirmDelete ? "destructive" : "ghost"}
-              class="h-8"
-              onClick={props.onDelete}
-              disabled={props.isDeleting}
-            >
-              <Trash2 class="h-4 w-4" />
-              <span>{props.confirmDelete ? "Confirm" : "Delete"}</span>
-            </Button>
-            <Show when={props.confirmDelete}>
-              <Button
-                size="icon"
-                variant="ghost"
-                class="h-8 w-8"
-                onClick={props.onCancelDelete}
-                aria-label="Cancel bookmark delete"
-              >
-                <X class="h-4 w-4" />
-              </Button>
-            </Show>
-          </div>
-        </div>
+        </Show>
       </div>
-
-      <div class="min-h-0 flex-1 overflow-auto bg-muted/10 p-5">
-        <div class="mx-auto max-w-3xl space-y-4 lg:max-w-none">
-          <Show when={props.bookmark.user_message}>
-            <section class="rounded-md border border-border bg-card p-5">
-              <div class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-300">
-                <div class="h-px w-8 bg-blue-400/50" />
-                You
-              </div>
-              <MarkdownRenderer class="artifact-markdown-preview">
-                {props.bookmark.user_message!}
-              </MarkdownRenderer>
-            </section>
-          </Show>
-
-          <Show when={props.bookmark.assistant_message}>
-            <section class="rounded-md border border-border bg-card p-5">
-              <div class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <div class="h-px w-8 bg-muted-foreground/40" />
-                Ditto
-              </div>
-              <MarkdownRenderer class="artifact-markdown-preview">
-                {props.bookmark.assistant_message!}
-              </MarkdownRenderer>
-            </section>
-          </Show>
-        </div>
-      </div>
-    </>
+    </div>
   )
 }
 
@@ -1749,6 +1447,9 @@ const ArtifactBody: Component<{
 }> = (props) => {
   return (
     <Switch>
+      <Match when={isBookmarkArtifact(props.artifact)}>
+        <BookmarkArtifactBody artifact={props.artifact} />
+      </Match>
       <Match when={props.artifact.editable && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />

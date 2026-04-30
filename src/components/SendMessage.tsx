@@ -379,17 +379,18 @@ export default function SendMessage(props: SendMessageProps) {
     const listKey = agentArtifactKeys.list(agentId)
     if (artifact) {
       queryClient.setQueryData<AgentArtifactListResult>(listKey, (current) => {
-        const existing = current?.artifacts ?? []
+        const existing = current?.items ?? []
         const alreadyPresent = existing.some((item) => item.id === artifact.id)
-        const artifacts = existing.filter((item) => item.id !== artifact.id)
+        const items = existing.filter((item) => item.id !== artifact.id)
         return {
-          artifacts: [artifact, ...artifacts],
-          limit: current?.limit ?? 100,
+          items: [artifact, ...items],
+          page: current?.page ?? 1,
+          pageSize: current?.pageSize ?? 100,
           total: current
             ? current.total + (alreadyPresent ? 0 : 1)
-            : artifacts.length + 1,
-          truncated: current?.truncated ?? false,
-          hint: current?.hint ?? "",
+            : items.length + 1,
+          nextPage: current?.nextPage,
+          prevPage: current?.prevPage,
         }
       })
     }

@@ -110,6 +110,16 @@ const ARTIFACT_OPERATION_META: Record<
     doneLabel: "Updated artifact",
     fallbackTitle: "Updated artifact",
   },
+  replace_text: {
+    activeLabel: "Editing artifact...",
+    doneLabel: "Edited artifact",
+    fallbackTitle: "Edited artifact",
+  },
+  append: {
+    activeLabel: "Appending artifact...",
+    doneLabel: "Appended artifact",
+    fallbackTitle: "Appended artifact",
+  },
   present: {
     activeLabel: "Opening artifact...",
     doneLabel: "Presented artifact",
@@ -129,6 +139,11 @@ const ARTIFACT_OPERATION_META: Record<
     activeLabel: "Renaming artifact...",
     doneLabel: "Renamed artifact",
     fallbackTitle: "Renamed artifact",
+  },
+  move: {
+    activeLabel: "Moving artifact...",
+    doneLabel: "Moved artifact",
+    fallbackTitle: "Moved artifact",
   },
   delete: {
     activeLabel: "Deleting artifact...",
@@ -223,6 +238,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     for (const p of props.parts) {
       if (p.type === "tool_call" && p.toolCall?.id && p.toolCall?.name) {
         map.set(p.toolCall.id, p.toolCall.name)
+      }
+    }
+    return map
+  })
+
+  const toolCallArgsById = createMemo(() => {
+    const map = new Map<string, unknown>()
+    for (const p of props.parts) {
+      if (p.type === "tool_call" && p.toolCall?.id) {
+        map.set(p.toolCall.id, p.toolCall.rawArguments || p.toolCall.args)
       }
     }
     return map
@@ -586,11 +611,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const getArtifactsOpen = () =>
             collapsedStates()[artifactsResultKey] ?? false
           const artifact = parsedOutput.artifact ?? parsedOutput
-          const artifactCount = Array.isArray(parsedOutput.artifacts)
-            ? parsedOutput.artifacts.length
-            : 0
+          const listedArtifacts = Array.isArray(parsedOutput.artifacts)
+            ? parsedOutput.artifacts
+            : Array.isArray(parsedOutput.items)
+              ? parsedOutput.items
+              : []
+          const artifactCount = listedArtifacts.length
           const primaryArtifact =
-            artifactCount > 0 ? parsedOutput.artifacts[0] : artifact
+            artifactCount > 0 ? listedArtifacts[0] : artifact
+          const toolArgs = part.toolCallResponse?.id
+            ? toolCallArgsById().get(part.toolCallResponse.id)
+            : undefined
           const openArtifact = (item: any) => {
             const artifactId =
               typeof item?.id === "string"
@@ -603,7 +634,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             if (artifactId) viewArtifact(artifactId)
           }
           const resultOperationMeta = getArtifactOperationMeta(
-            getArtifactOperation(parsedOutput, artifact)
+            getArtifactOperation(parsedOutput, artifact, toolArgs)
           )
           const primaryArtifactId =
             typeof primaryArtifact?.id === "string"
@@ -730,7 +761,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     }
                   >
                     <div class="space-y-2">
-                      <For each={parsedOutput.artifacts.slice(0, 8)}>
+                      <For each={listedArtifacts.slice(0, 8)}>
                         {(item: any) => (
                           <button
                             type="button"

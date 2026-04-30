@@ -12,11 +12,13 @@ export const AgentArtifactSchema = z.object({
   contentType: z.string(),
   content: z.string().optional().default(""),
   downloadURL: z.string().optional().default(""),
+  fileURL: z.string().optional().default(""),
+  previewURL: z.string().optional().default(""),
   storageKey: z.string().optional().default(""),
   fileID: z.string().optional().default(""),
   originalFilename: z.string().optional().default(""),
   sourcePairID: z.string().optional().default(""),
-  sourceUserContentID: z.number().optional(),
+  sourceUserContentID: z.number().optional().nullable(),
   messageRole: z.string().optional().default(""),
   contentIndex: z.number().optional().nullable(),
   metadata: z.record(z.string(), z.unknown()).optional(),
@@ -29,10 +31,23 @@ export const AgentArtifactSchema = z.object({
 })
 
 export const AgentArtifactListResultSchema = z.object({
-  artifacts: z.array(AgentArtifactSchema),
-  limit: z.number(),
+  items: z.array(AgentArtifactSchema),
+  page: z.number(),
+  nextPage: z.number().optional(),
+  prevPage: z.number().optional(),
+  pageSize: z.number(),
   total: z.number(),
-  truncated: z.boolean(),
+})
+
+export const AgentArtifactAttachmentSchema = z.object({
+  kind: z.string(),
+  url: z.string().optional().default(""),
+  previewURL: z.string().optional().default(""),
+  fileURL: z.string().optional().default(""),
+  contentType: z.string(),
+  fileType: z.string(),
+  filename: z.string().optional().default(""),
+  modelReadable: z.boolean(),
   hint: z.string().optional().default(""),
 })
 
@@ -47,6 +62,7 @@ export const AgentArtifactReadResultSchema = z.object({
   logicalLineWrapping: z.boolean(),
   maxDisplayLineBytes: z.number(),
   content: z.string(),
+  attachment: AgentArtifactAttachmentSchema.optional(),
   hint: z.string().optional().default(""),
 })
 
@@ -57,9 +73,13 @@ export type AgentArtifactListResult = z.infer<
 
 export interface CreateAgentArtifactInput {
   agentId: string
-  path: string
+  path?: string
   title?: string
-  content: string
+  artifactType?: string
+  content?: string
+  conversationId?: string
+  userMessage?: string
+  assistantMessage?: string
   metadata?: Record<string, unknown>
 }
 
@@ -96,9 +116,13 @@ export function createAgentArtifact(input: CreateAgentArtifactInput) {
     {
       method: "POST",
       body: {
-        path: input.path,
+        path: input.path ?? "",
         title: input.title ?? "",
-        content: input.content,
+        artifactType: input.artifactType ?? "",
+        content: input.content ?? "",
+        conversationId: input.conversationId ?? "",
+        userMessage: input.userMessage ?? "",
+        assistantMessage: input.assistantMessage ?? "",
         metadata: input.metadata ?? {},
       },
     }

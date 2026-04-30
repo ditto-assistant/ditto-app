@@ -144,6 +144,27 @@ let simulatorArtifacts = [
     "Quick Notes",
     "# Quick Notes\n\nA shorter simulator artifact."
   ),
+  makeArtifact(
+    "sim-bookmark-1",
+    "bookmarks/sim-pair-1-artifact-workflow.bookmark",
+    "Can you summarize the artifact workflow?",
+    "",
+    {
+      artifactType: "bookmark",
+      fileType: "bookmark",
+      contentType: "application/vnd.ditto.bookmark+json",
+      editable: false,
+      totalLines: 0,
+      sizeBytes: 0,
+      metadata: {
+        conversationId: "sim-pair-1",
+        userMessage: "Can you summarize the artifact workflow?",
+        assistantMessage:
+          "Artifacts and bookmarks appear together so the workspace search can find saved files and conversations.",
+        source: "simulator",
+      },
+    }
+  ),
 ]
 
 let simulatorBookmarks = [
@@ -376,35 +397,61 @@ const handleSimulatorRequest = (
   if (/^\/api\/v5\/agents\/[^/]+\/artifacts(?:\?|$)/.test(path)) {
     if (method === "POST") {
       const body = (options.body ?? {}) as {
+        artifactType?: string
         path?: string
         title?: string
         content?: string
+        conversationId?: string
+        userMessage?: string
+        assistantMessage?: string
         metadata?: Record<string, unknown>
       }
       const content = body.content ?? ""
+      const isBookmark = body.artifactType === "bookmark"
       const artifact = makeArtifact(
         `sim-artifact-${Date.now()}`,
-        body.path || "untitled.md",
+        body.path ||
+          (isBookmark
+            ? `bookmarks/${body.conversationId || Date.now()}.bookmark`
+            : "untitled.md"),
         body.title || body.path || "Untitled",
         content,
-        { metadata: body.metadata ?? { source: "simulator" } }
+        {
+          artifactType: isBookmark ? "bookmark" : "markdown",
+          fileType: isBookmark ? "bookmark" : "markdown",
+          contentType: isBookmark
+            ? "application/vnd.ditto.bookmark+json"
+            : "text/markdown; charset=utf-8",
+          editable: !isBookmark,
+          totalLines: isBookmark ? 0 : lineCount(content),
+          sizeBytes: isBookmark ? 0 : new TextEncoder().encode(content).length,
+          metadata: {
+            ...(body.metadata ?? { source: "simulator" }),
+            ...(body.conversationId
+              ? { conversationId: body.conversationId }
+              : {}),
+            ...(body.userMessage ? { userMessage: body.userMessage } : {}),
+            ...(body.assistantMessage
+              ? { assistantMessage: body.assistantMessage }
+              : {}),
+          },
+        }
       )
       simulatorArtifacts = [artifact, ...simulatorArtifacts]
-      return { handled: true, status: 200, body: artifact }
+      return { handled: true, status: 201, body: artifact }
     }
 
     return {
       handled: true,
       status: 200,
       body: {
-        artifacts: simulatorArtifacts.map(({ content: _content, ...rest }) => ({
+        items: simulatorArtifacts.map(({ content: _content, ...rest }) => ({
           ...rest,
           content: "",
         })),
-        limit: 100,
+        page: 1,
+        pageSize: 100,
         total: simulatorArtifacts.length,
-        truncated: false,
-        hint: "",
       },
     }
   }

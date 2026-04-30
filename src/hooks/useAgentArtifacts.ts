@@ -33,7 +33,7 @@ export function useAgentArtifacts(agentId: Accessor<string>) {
     url: () =>
       `/api/v5/agents/${encodeURIComponent(
         normalizedAgentId(agentId())
-      )}/artifacts?maxItems=100`,
+      )}/artifacts?page=1&pageSize=100`,
     schema: AgentArtifactListResultSchema,
     staleTime: 30 * 1000,
   })
@@ -71,15 +71,13 @@ export function useCreateAgentArtifact() {
         { queryKey: agentArtifactKeys.list(artifact.agentId) },
         (current) => {
           if (!current) return current
-          const alreadyPresent = current.artifacts.some(
+          const alreadyPresent = current.items.some(
             (item) => item.id === artifact.id
           )
-          const artifacts = current.artifacts.filter(
-            (item) => item.id !== artifact.id
-          )
+          const items = current.items.filter((item) => item.id !== artifact.id)
           return {
             ...current,
-            artifacts: [artifact, ...artifacts],
+            items: [artifact, ...items],
             total: alreadyPresent ? current.total : current.total + 1,
           }
         }

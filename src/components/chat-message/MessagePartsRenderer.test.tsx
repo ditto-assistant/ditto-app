@@ -24,14 +24,14 @@ afterEach(() => {
 
 const artifactResult = (
   id: string,
-  operation: string,
-  artifact: Record<string, unknown>
+  artifact: Record<string, unknown>,
+  operation?: string
 ): ContentV2 => ({
   type: "tool_result",
   content: "",
   toolCallResponse: {
     id,
-    output: JSON.stringify({ operation, artifact }),
+    output: JSON.stringify(operation ? { operation, artifact } : { artifact }),
   },
 })
 
@@ -47,7 +47,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
           args: { operation: "create", path: "test_artifact.md" },
         },
       },
-      artifactResult("call-create", "create", {
+      artifactResult("call-create", {
         id: "artifact-1",
         title: "test_artifact.md",
         path: "test_artifact.md",
@@ -62,7 +62,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
           args: { artifact_id: "artifact-1", operation: "present" },
         },
       },
-      artifactResult("call-present", "present", {
+      artifactResult("call-present", {
         id: "artifact-1",
         title: "test_artifact.md",
         path: "test_artifact.md",
