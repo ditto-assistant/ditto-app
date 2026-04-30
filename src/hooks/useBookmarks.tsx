@@ -6,7 +6,6 @@ import {
   createBookmark as apiCreateBookmark,
   createCollection as apiCreateCollection,
   deleteBookmark as apiDeleteBookmark,
-  deleteCollection as apiDeleteCollection,
   moveBookmark as apiMoveBookmark,
   type BookmarkedPair,
   BookmarkedPairSchema,
@@ -41,7 +40,7 @@ export function useCollections() {
 /**
  * Create a new collection
  */
-export function useCreateCollection() {
+function useCreateCollection() {
   const queryClient = useQueryClient()
 
   return createMutation(() => ({
@@ -54,26 +53,6 @@ export function useCreateCollection() {
     onError: (error) => {
       console.error("Failed to create collection:", error)
       toast.error("Failed to create collection")
-    },
-  }))
-}
-
-/**
- * Delete a collection
- */
-export function useDeleteCollection() {
-  const queryClient = useQueryClient()
-
-  return createMutation(() => ({
-    mutationFn: (collectionId: string) => apiDeleteCollection(collectionId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["collections"] })
-      queryClient.invalidateQueries({ queryKey: ["bookmarks"] })
-      toast.success("Collection deleted")
-    },
-    onError: (error) => {
-      console.error("Failed to delete collection:", error)
-      toast.error("Failed to remove collection")
     },
   }))
 }

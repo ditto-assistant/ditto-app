@@ -24,6 +24,15 @@ export interface ToolCallInfo {
   args: Record<string, unknown>
 }
 
+export interface ArtifactPresentedEventData {
+  toolCallID?: string
+  artifact?: unknown
+  uri?: string
+  markdownLink?: string
+  presented?: boolean
+  message?: string
+}
+
 // Cancel an active prompt streaming request
 export async function cancelPrompt() {
   try {
@@ -60,6 +69,7 @@ export async function prompt(opts: {
   onToolCallProgress?: (toolCallData: any) => void
   onToolCallCompleted?: (id: string, name: string) => void
   onToolResult?: (toolResult: { id: string; output: string }) => void
+  onArtifactPresented?: (data: ArtifactPresentedEventData) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
   onSeedMemories?: (seedMemories: {
@@ -184,6 +194,19 @@ export async function prompt(opts: {
               }
               break
 
+            case "artifact.present":
+              // Backend sends: EventContent{Data: {artifact, uri, markdownLink, presented}}
+              const artifactPresentData = eventData?.data
+              if (artifactPresentData && opts.onArtifactPresented) {
+                devLog("✅ [LLM] Artifact presented", {
+                  uri: artifactPresentData.uri,
+                })
+                opts.onArtifactPresented(
+                  artifactPresentData as ArtifactPresentedEventData
+                )
+              }
+              break
+
             case "pair.created":
               // Backend sends: EventContent{ID: pairID} -> {"id": "pair-id"}
               const pairId: string = String(eventData?.id || "")
@@ -228,6 +251,9 @@ export async function prompt(opts: {
               // Backend sends: EventContent{Data: [ToolCallInfo]} -> {"data": [{"id": "...", "name": "...", "args": {...}}]}
               const toolCalls: ToolCallInfo[] = eventData?.data ?? []
               if (toolCalls.length > 0) opts.onToolCalls?.(toolCalls)
+              break
+
+            case "chat.done":
               break
 
             case "error":

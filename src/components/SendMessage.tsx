@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   AudioLines,
   Bot,
@@ -30,6 +30,11 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
+  type AgentArtifactListResult,
+  AgentArtifactSchema,
+} from "@/api/agentArtifacts"
+import {
+  type ArtifactPresentedEventData,
   cancelPrompt,
   getStreamStatus,
   prompt,
@@ -65,6 +70,7 @@ import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
@@ -74,7 +80,9 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
+import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
+import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
@@ -230,6 +238,7 @@ interface SendMessageProps {
 }
 
 export default function SendMessage(props: SendMessageProps) {
+  const queryClient = useQueryClient()
   const [images, setImages] = createSignal<Array<string | File>>([])
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
@@ -272,6 +281,7 @@ export default function SendMessage(props: SendMessageProps) {
     addSeedMemories,
   } = useConversationHistory()
   const { activeThreadId } = useThreads()
+  const { viewArtifact } = useArtifactViewer()
   const {
     message,
     setMessage,
@@ -301,6 +311,55 @@ export default function SendMessage(props: SendMessageProps) {
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
   )
   const pendingFocusTimeouts = new Set<number>()
+
+  const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
+    const rawArtifact =
+      data.artifact && typeof data.artifact === "object"
+        ? (data.artifact as Record<string, unknown>)
+        : null
+    const parsedArtifact = AgentArtifactSchema.safeParse(data.artifact)
+    const artifact = parsedArtifact.success ? parsedArtifact.data : null
+    const parsedUri = parseDittoLink(
+      typeof data.uri === "string" ? data.uri : ""
+    )
+    const artifactId =
+      artifact?.id ||
+      (typeof rawArtifact?.id === "string" ? rawArtifact.id : "") ||
+      (parsedUri?.kind === "artifact" ? parsedUri.id : "")
+
+    if (!artifactId) return
+
+    const agentId =
+      artifact?.agentId ||
+      (typeof rawArtifact?.agentId === "string" ? rawArtifact.agentId : "") ||
+      (parsedUri?.kind === "artifact" ? parsedUri.agentId : undefined) ||
+      activeThreadId() ||
+      "main"
+
+    const listKey = agentArtifactKeys.list(agentId)
+    if (artifact) {
+      queryClient.setQueryData<AgentArtifactListResult>(listKey, (current) => {
+        const existing = current?.artifacts ?? []
+        const alreadyPresent = existing.some((item) => item.id === artifact.id)
+        const artifacts = existing.filter((item) => item.id !== artifact.id)
+        return {
+          artifacts: [artifact, ...artifacts],
+          limit: current?.limit ?? 100,
+          total: current
+            ? current.total + (alreadyPresent ? 0 : 1)
+            : artifacts.length + 1,
+          truncated: current?.truncated ?? false,
+          hint: current?.hint ?? "",
+        }
+      })
+    }
+
+    queryClient.invalidateQueries({ queryKey: listKey })
+    queryClient.invalidateQueries({
+      queryKey: agentArtifactKeys.detail(agentId, artifactId),
+    })
+    viewArtifact(artifactId)
+  }
 
   // Track if THIS device has an active SSE stream
   // Different from isWaitingForResponse which is UI state (loading indicator)
@@ -699,6 +758,7 @@ export default function SendMessage(props: SendMessageProps) {
         onToolResult: (toolResult) => {
           addToolResult(toolResult)
         },
+        onArtifactPresented: handleArtifactPresented,
         onReasoningContent: (content) => {
           addReasoningContent(content)
         },

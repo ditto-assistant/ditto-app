@@ -5,12 +5,8 @@
 
 import { SIMULATOR_TOKEN, SIMULATOR_USER_ID } from "./simulatorConfig"
 
-// Use same-origin for SW interception in iframe mode,
-// or localhost:4100 for standalone simulator dev mode
 const BASE_URL =
-  typeof window !== "undefined" && window.location.origin !== "null"
-    ? window.location.origin
-    : "http://localhost:4100"
+  import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
 
 /** No-op — auth is always "ready" in simulator mode */
 export function waitForAuthReady(): Promise<any> {

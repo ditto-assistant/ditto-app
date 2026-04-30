@@ -1,89 +1,146 @@
 import { route } from "../lib/router"
 
+type SimulatorModelOptions = {
+  name: string
+  displayName: string
+  provider: string
+  family: string
+  flavor: string
+  speed: number
+  intelligence: number
+  creativity: number
+  stamina: number
+  inputCost: number
+  outputCost: number
+  supportsTools?: boolean
+  attachableImageCount?: number
+  maxReasoningLevel?: number
+}
+
+const makeModel = (options: SimulatorModelOptions) => ({
+  id: options.name,
+  name: options.name,
+  displayName: options.displayName,
+  description: `${options.displayName} simulator model.`,
+  version: "simulator",
+  provider: options.provider,
+  modelFamily: options.family.toLowerCase().replaceAll(" ", "-"),
+  modelFamilyDisplayName: options.family,
+  modelFlavor: options.flavor,
+  speedLevel: options.speed,
+  intelligenceLevel: options.intelligence,
+  creativityLevel: options.creativity,
+  staminaLevel: options.stamina,
+  characterClass: "Generalist",
+  personality: "Reliable and concise",
+  specialAbility: "Simulator responses",
+  strengths: "Fast local development",
+  weaknesses: "Not connected to live model providers",
+  avatarStyle: "default",
+  minimumTier: 0,
+  supportsTools: options.supportsTools ?? true,
+  isDateTagged: false,
+  isDisabled: false,
+  attachableImageCount: options.attachableImageCount ?? 4,
+  costPerMillionInputTokens: options.inputCost,
+  costPerMillionOutputTokens: options.outputCost,
+  maxReasoningLevel: options.maxReasoningLevel ?? 0,
+})
+
 const MODELS = {
   families: [
     {
-      name: "Anthropic",
-      models: [
-        {
-          id: "claude-3-5-sonnet-v2",
-          name: "Claude 3.5 Sonnet",
-          capabilities: ["chat", "code", "analysis"],
-        },
-        {
-          id: "claude-3-5-haiku",
-          name: "Claude 3.5 Haiku",
-          capabilities: ["chat", "code"],
-        },
+      name: "Claude 3.5",
+      provider: "anthropic",
+      flavors: [
+        makeModel({
+          name: "claude-3-5-sonnet-v2",
+          displayName: "Claude 3.5 Sonnet",
+          provider: "Anthropic",
+          family: "Claude 3.5",
+          flavor: "Sonnet",
+          speed: 7,
+          intelligence: 9,
+          creativity: 8,
+          stamina: 8,
+          inputCost: 3,
+          outputCost: 15,
+        }),
+        makeModel({
+          name: "claude-3-5-haiku",
+          displayName: "Claude 3.5 Haiku",
+          provider: "Anthropic",
+          family: "Claude 3.5",
+          flavor: "Haiku",
+          speed: 10,
+          intelligence: 7,
+          creativity: 7,
+          stamina: 7,
+          inputCost: 0.8,
+          outputCost: 4,
+        }),
       ],
     },
     {
-      name: "Google",
-      models: [
-        {
-          id: "gemini-2.5-flash",
-          name: "Gemini 2.5 Flash",
-          capabilities: ["chat", "code", "analysis"],
-        },
-        {
-          id: "gemini-1.5-pro",
-          name: "Gemini 1.5 Pro",
-          capabilities: ["chat", "code", "analysis"],
-        },
+      name: "Gemini 2.5",
+      provider: "google",
+      flavors: [
+        makeModel({
+          name: "gemini-2.5-flash",
+          displayName: "Gemini 2.5 Flash",
+          provider: "Google",
+          family: "Gemini 2.5",
+          flavor: "Flash",
+          speed: 10,
+          intelligence: 8,
+          creativity: 7,
+          stamina: 9,
+          inputCost: 0.3,
+          outputCost: 2.5,
+        }),
       ],
     },
     {
-      name: "OpenAI",
-      models: [
-        {
-          id: "gpt-4o",
-          name: "GPT-4o",
-          capabilities: ["chat", "code", "analysis"],
-        },
-        { id: "gpt-4o-mini", name: "GPT-4o Mini", capabilities: ["chat"] },
-        {
-          id: "o3-mini",
-          name: "o3-mini",
-          capabilities: ["chat", "code", "reasoning"],
-        },
-      ],
-    },
-    {
-      name: "Meta",
-      models: [
-        {
-          id: "llama-4-scout",
-          name: "Llama 4 Scout",
-          capabilities: ["chat", "code"],
-        },
-        {
-          id: "llama-4-maverick",
-          name: "Llama 4 Maverick",
-          capabilities: ["chat", "code"],
-        },
-      ],
-    },
-    {
-      name: "Mistral",
-      models: [
-        {
-          id: "mistral-large",
-          name: "Mistral Large",
-          capabilities: ["chat", "code"],
-        },
-        {
-          id: "mistral-small-3.1",
-          name: "Mistral Small 3.1",
-          capabilities: ["chat"],
-        },
+      name: "GPT-4o",
+      provider: "openai",
+      flavors: [
+        makeModel({
+          name: "gpt-4o",
+          displayName: "GPT-4o",
+          provider: "OpenAI",
+          family: "GPT-4o",
+          flavor: "Standard",
+          speed: 8,
+          intelligence: 8,
+          creativity: 8,
+          stamina: 8,
+          inputCost: 2.5,
+          outputCost: 10,
+        }),
+        makeModel({
+          name: "gpt-4o-mini",
+          displayName: "GPT-4o Mini",
+          provider: "OpenAI",
+          family: "GPT-4o",
+          flavor: "Mini",
+          speed: 10,
+          intelligence: 6,
+          creativity: 7,
+          stamina: 7,
+          inputCost: 0.15,
+          outputCost: 0.6,
+        }),
       ],
     },
   ],
 }
 
 const AVAILABLE_MODELS = {
-  models: MODELS.families.flatMap((f) =>
-    f.models.map((m) => ({ ...m, family: f.name }))
+  models: MODELS.families.flatMap((family) =>
+    family.flavors.map((model) => ({
+      ...model,
+      family: family.name,
+    }))
   ),
 }
 
@@ -98,11 +155,11 @@ export function registerModelRoutes() {
 
   route("GET", "/api/v2/services/prompt", () => {
     return Response.json({
-      services: MODELS.families.flatMap((f) =>
-        f.models.map((m) => ({
-          id: m.id,
-          name: m.name,
-          family: f.name,
+      services: MODELS.families.flatMap((family) =>
+        family.flavors.map((model) => ({
+          id: model.name,
+          name: model.displayName,
+          family: family.name,
           type: "prompt",
         }))
       ),

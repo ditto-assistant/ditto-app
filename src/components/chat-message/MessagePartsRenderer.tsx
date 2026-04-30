@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-solid"
 import {
   BookOpen,
   Brain,
+  Briefcase,
   ChevronDown,
   ChevronRight,
   Database,
@@ -34,7 +35,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import MarkdownRenderer from "../MarkdownRenderer"
 import { ImageCarousel } from "./ImageCarousel"
@@ -86,6 +89,11 @@ const TOOL_META: Record<
     activeLabel: "Creating image...",
     doneLabel: "Created image",
   },
+  artifacts: {
+    icon: Briefcase,
+    activeLabel: "Working on artifacts...",
+    doneLabel: "Updated artifacts",
+  },
 }
 
 /** Format a snake_case tool name into a human-readable label.
@@ -124,6 +132,7 @@ interface MessagePartsRendererProps {
 
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
+  const { viewArtifact } = useArtifactViewer()
   const [collapsedStates, setCollapsedStates] = createSignal<
     Record<string, boolean>
   >({})
@@ -368,6 +377,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         } catch {
           // If parsing fails, use defaults
         }
+        const imageArtifactLink = parseDittoLink(metadata?.artifactURI)
+        const imageArtifactId =
+          metadata?.artifactId ||
+          (imageArtifactLink?.kind === "artifact" ? imageArtifactLink.id : "")
 
         // Image blocks should default to open (expanded)
         // Use getter function to maintain reactivity when accessing signal
@@ -397,6 +410,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         : "Generating image..."}
                     </div>
                   </div>
+                  <Show when={imageArtifactId}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      class="h-7 px-2 text-xs text-green-700 hover:bg-green-100 dark:text-green-300 dark:hover:bg-green-950/50"
+                      onClick={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        viewArtifact(imageArtifactId)
+                      }}
+                    >
+                      Open artifact
+                    </Button>
+                  </Show>
                   <Show
                     when={getImageOpen()}
                     fallback={
@@ -468,6 +496,163 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         } catch {
           parsedOutput = output
           isStringFallback = true
+        }
+        const originToolName = part.toolCallResponse?.id
+          ? toolCallNames().get(part.toolCallResponse.id)
+          : undefined
+
+        if (originToolName === "artifacts" && !isStringFallback) {
+          const artifactsResultKey = `${toolResultKey}-artifacts`
+          const getArtifactsOpen = () =>
+            collapsedStates()[artifactsResultKey] ?? false
+          const artifact = parsedOutput.artifact ?? parsedOutput
+          const artifactCount = Array.isArray(parsedOutput.artifacts)
+            ? parsedOutput.artifacts.length
+            : 0
+          const primaryArtifact =
+            artifactCount > 0 ? parsedOutput.artifacts[0] : artifact
+          const openArtifact = (item: any) => {
+            const artifactId = typeof item?.id === "string" ? item.id : ""
+            if (artifactId) viewArtifact(artifactId)
+          }
+          const primaryArtifactId =
+            typeof primaryArtifact?.id === "string" ? primaryArtifact.id : ""
+          const title =
+            artifact?.title ||
+            artifact?.path ||
+            (artifactCount > 0 ? "Artifacts listed" : "Artifact updated")
+          const subtitle =
+            artifactCount > 0
+              ? `${artifactCount} ${artifactCount === 1 ? "artifact" : "artifacts"} in this thread`
+              : [
+                  artifact?.path,
+                  artifact?.revision ? `rev ${artifact.revision}` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+
+          return (
+            <Collapsible
+              open={getArtifactsOpen()}
+              onOpenChange={(isOpen) =>
+                setOpenState(artifactsResultKey, isOpen)
+              }
+            >
+              <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">
+                <div class="flex items-center gap-2 p-2 transition-colors hover:bg-blue-100 dark:hover:bg-blue-950/30">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (primaryArtifactId) {
+                        openArtifact(primaryArtifact)
+                      } else {
+                        setOpenState(artifactsResultKey, !getArtifactsOpen())
+                      }
+                    }}
+                    class="flex min-w-0 flex-1 items-center gap-2 rounded p-1 text-left"
+                    aria-label={
+                      primaryArtifactId
+                        ? `Open artifact ${title}`
+                        : "Toggle artifact result details"
+                    }
+                  >
+                    <Briefcase
+                      size={16}
+                      class="text-blue-600 dark:text-blue-400"
+                    />
+                    <div class="min-w-0 flex-1 text-left">
+                      <div class="truncate text-sm font-medium text-blue-700 dark:text-blue-300">
+                        {title}
+                      </div>
+                      <div class="truncate text-xs text-muted-foreground">
+                        {subtitle || "Artifact operation completed"}
+                      </div>
+                    </div>
+                  </button>
+                  <Show when={primaryArtifactId}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      class="h-7 px-2 text-xs text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-950/50"
+                      onClick={() => openArtifact(primaryArtifact)}
+                    >
+                      Open
+                    </Button>
+                  </Show>
+                  <CollapsibleTrigger asChild>
+                    <button
+                      type="button"
+                      class="rounded p-1 text-blue-600 hover:bg-blue-100 dark:text-blue-400 dark:hover:bg-blue-950/50"
+                      aria-label="Toggle artifact result details"
+                    >
+                      <Show
+                        when={getArtifactsOpen()}
+                        fallback={
+                          <ChevronRight
+                            size={16}
+                            class="text-blue-600 dark:text-blue-400"
+                          />
+                        }
+                      >
+                        <ChevronDown
+                          size={16}
+                          class="text-blue-600 dark:text-blue-400"
+                        />
+                      </Show>
+                    </button>
+                  </CollapsibleTrigger>
+                </div>
+                <CollapsibleContent class="px-3 pb-3">
+                  <Show
+                    when={artifactCount > 0}
+                    fallback={
+                      <div class="space-y-2 text-xs text-blue-900 dark:text-blue-100">
+                        <button
+                          type="button"
+                          onClick={() => openArtifact(artifact)}
+                          disabled={!artifact?.id}
+                          class="w-full rounded border border-blue-200/70 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-blue-100/60 disabled:cursor-default dark:border-blue-800/70 dark:enabled:hover:bg-blue-950/40"
+                        >
+                          <div class="font-medium">
+                            {artifact?.title || "Artifact"}
+                          </div>
+                          <div class="mt-1 font-mono text-muted-foreground">
+                            {artifact?.path || "No path returned"}
+                          </div>
+                        </button>
+                        <Show when={parsedOutput.content}>
+                          <pre class="max-h-48 overflow-auto whitespace-pre-wrap rounded border border-blue-200/70 bg-background/60 p-2 font-mono dark:border-blue-800/70">
+                            {parsedOutput.content}
+                          </pre>
+                        </Show>
+                      </div>
+                    }
+                  >
+                    <div class="space-y-2">
+                      <For each={parsedOutput.artifacts.slice(0, 8)}>
+                        {(item: any) => (
+                          <button
+                            type="button"
+                            onClick={() => openArtifact(item)}
+                            disabled={!item.id}
+                            class="w-full rounded border border-blue-200/70 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-blue-100/60 disabled:cursor-default dark:border-blue-800/70 dark:enabled:hover:bg-blue-950/40"
+                          >
+                            <div class="truncate text-xs font-medium text-blue-900 dark:text-blue-100">
+                              {item.title || item.path}
+                            </div>
+                            <div class="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+                              {item.path}
+                            </div>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </CollapsibleContent>
+              </div>
+            </Collapsible>
+          )
         }
 
         // Handle 2D query structure for search_web and search_memories: {queries: [{query, rationale, reasoning, results: [...]}]}
@@ -683,10 +868,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
         // Fallback for old formats, plain text, or MCP tool results
         const isXML = isStringFallback && output.trim().startsWith("<")
-        // Look up the original tool name from the matching tool_call
-        const originToolName = part.toolCallResponse?.id
-          ? toolCallNames().get(part.toolCallResponse.id)
-          : undefined
         const isMCPTool = originToolName && !(originToolName in TOOL_META)
         const toolName = isMCPTool
           ? formatToolName(originToolName)

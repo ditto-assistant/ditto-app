@@ -1,0 +1,41 @@
+import { createSignal } from "solid-js"
+import { ModalId, useModal } from "@/hooks/useModal"
+
+const [requestedArtifactId, setRequestedArtifactId] = createSignal<
+  string | null
+>(null)
+const [requestedArtifactWorkspaceMode, setRequestedArtifactWorkspaceMode] =
+  createSignal<"artifacts" | "bookmarks" | null>(null)
+
+export const selectedArtifactViewerId = requestedArtifactId
+export const selectedArtifactWorkspaceMode = requestedArtifactWorkspaceMode
+
+export function requestArtifactViewer(artifactId?: string | null) {
+  setRequestedArtifactId(artifactId?.trim() || null)
+  setRequestedArtifactWorkspaceMode("artifacts")
+}
+
+export function clearArtifactViewerRequest() {
+  setRequestedArtifactId(null)
+}
+
+export function requestArtifactWorkspaceMode(
+  mode: "artifacts" | "bookmarks" | null
+) {
+  setRequestedArtifactWorkspaceMode(mode)
+}
+
+export function useArtifactViewer() {
+  const modal = useModal()
+
+  const viewArtifact = (artifactId?: string | null) => {
+    const id = artifactId?.trim() || null
+    requestArtifactViewer(id)
+    modal.createOpenHandler(
+      ModalId.artifacts,
+      id ? `artifact:${id}` : "artifacts"
+    )()
+  }
+
+  return { viewArtifact }
+}

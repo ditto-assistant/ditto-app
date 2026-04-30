@@ -183,6 +183,15 @@ export default defineConfig({
               __dirname,
               "src/simulator/SimulatorAuthProvider.tsx"
             ),
+            "./useAuth": resolve(
+              __dirname,
+              "src/simulator/SimulatorAuthProvider.tsx"
+            ),
+            "./firebase": resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            "./lib/firebase": resolve(
+              __dirname,
+              "src/simulator/mockFirebase.ts"
+            ),
             "firebase/auth": resolve(
               __dirname,
               "src/simulator/mockFirebaseAuth.ts"
@@ -190,6 +199,10 @@ export default defineConfig({
             "firebase/app": resolve(
               __dirname,
               "src/simulator/mockFirebaseApp.ts"
+            ),
+            "virtual:pwa-register": resolve(
+              __dirname,
+              "src/simulator/mockPwaRegister.ts"
             ),
           }
         : {}),

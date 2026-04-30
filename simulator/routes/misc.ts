@@ -1,5 +1,47 @@
 import { route } from "../lib/router"
 
+const demoCollections = [
+  {
+    id: "col-bookmarked",
+    user_id: "sim-user",
+    title: "Bookmarked",
+    description: "Quick saves from conversations",
+    created_at: "2026-04-20T14:00:00.000Z",
+    updated_at: "2026-04-20T14:00:00.000Z",
+  },
+  {
+    id: "col-research",
+    user_id: "sim-user",
+    title: "Research",
+    description: "References and follow-up ideas",
+    created_at: "2026-04-21T14:00:00.000Z",
+    updated_at: "2026-04-21T14:00:00.000Z",
+  },
+]
+
+let demoBookmarks = [
+  {
+    id: "bookmark-browser-check",
+    user_id: "sim-user",
+    collection_id: "col-bookmarked",
+    conversation_id: "pair-browser-check",
+    bookmarked_at: "2026-04-29T16:35:00.000Z",
+    user_message: "Can you check the browser artifact layout on mobile?",
+    assistant_message:
+      "The artifact panel should keep documents and saved exchanges in one searchable workspace, with bookmarks available as a filter instead of a separate tab.",
+  },
+  {
+    id: "bookmark-research-note",
+    user_id: "sim-user",
+    collection_id: "col-research",
+    conversation_id: "pair-research-note",
+    bookmarked_at: "2026-04-28T11:20:00.000Z",
+    user_message: "Save the outline for the launch research notes.",
+    assistant_message:
+      "Use the research folder for synthesis links, source notes, and the final markdown artifact so follow-up work stays grouped.",
+  },
+]
+
 export function registerMiscRoutes() {
   // Health check
   route("GET", "/api/v4/health", () => {
@@ -21,20 +63,25 @@ export function registerMiscRoutes() {
 
   // Terms of service
   route("GET", "/api/v2/terms-of-service", () => {
-    return Response.json({ version: "1.0", content: "Demo terms of service." })
+    return Response.json({
+      id: 1,
+      version: "1.0",
+      content: "Demo terms of service.",
+      published_at: "2026-01-01T00:00:00.000Z",
+    })
   })
 
   route("POST", "/api/v2/terms-of-service/accept", () => {
-    return new Response(null, { status: 204 })
+    return Response.json({ success: true })
   })
 
   // Drafts (v2 + v3)
   route("GET", "/api/v2/users/:user_id/drafts", () => {
-    return Response.json({ draft: null })
+    return Response.json({ prompt: "" })
   })
 
   route("GET", "/api/v3/users/:user_id/drafts", () => {
-    return Response.json({ draft: null })
+    return Response.json({ prompt: "" })
   })
 
   route("PATCH", "/api/v3/users/:user_id/drafts", () => {
@@ -48,7 +95,7 @@ export function registerMiscRoutes() {
 
   // What's new
   route("GET", "/api/v3/users/:user_id/app-preferences/whats-new", () => {
-    return Response.json({ lastSeen: new Date().toISOString() })
+    return Response.json({ dismissedVersions: [] })
   })
 
   route("POST", "/api/v3/users/:user_id/app-preferences/whats-new", () => {
@@ -56,13 +103,81 @@ export function registerMiscRoutes() {
   })
 
   // Bookmarks
-  route("GET", "/api/v4/users/:user_id/bookmarks", () => {
-    return Response.json({ items: [], nextCursor: "" })
+  route("GET", "/api/v4/users/:user_id/bookmarks", (_req, url) => {
+    const collectionId = url.searchParams.get("collection_id")
+    const bookmarks = collectionId
+      ? demoBookmarks.filter(
+          (bookmark) => bookmark.collection_id === collectionId
+        )
+      : demoBookmarks
+
+    return Response.json({ bookmarks })
+  })
+
+  route(
+    "PATCH",
+    "/api/v4/users/:user_id/bookmarks/:bookmark_id",
+    async (req, _url, params) => {
+      const body = await req.json().catch(() => ({}))
+      const bookmark = demoBookmarks.find(
+        (item) => item.id === params.bookmark_id
+      )
+      if (!bookmark) {
+        return Response.json({ error: "Bookmark not found" }, { status: 404 })
+      }
+
+      if (
+        typeof body === "object" &&
+        body !== null &&
+        "collection_id" in body &&
+        typeof body.collection_id === "string"
+      ) {
+        bookmark.collection_id = body.collection_id
+      }
+
+      return Response.json(bookmark)
+    }
+  )
+
+  route(
+    "DELETE",
+    "/api/v4/users/:user_id/bookmarks/:bookmark_id",
+    (_req, _url, params) => {
+      demoBookmarks = demoBookmarks.filter(
+        (bookmark) => bookmark.id !== params.bookmark_id
+      )
+      return new Response(null, { status: 204 })
+    }
+  )
+
+  route("POST", "/api/v4/users/:user_id/bookmarks", async (req) => {
+    const body = await req.json().catch(() => ({}))
+    const bookmark = {
+      id: `bookmark-${Date.now()}`,
+      user_id: "sim-user",
+      collection_id:
+        typeof body.collection_id === "string"
+          ? body.collection_id
+          : "col-bookmarked",
+      conversation_id:
+        typeof body.conversation_id === "string"
+          ? body.conversation_id
+          : `pair-${Date.now()}`,
+      bookmarked_at: new Date().toISOString(),
+      user_message:
+        typeof body.user_message === "string" ? body.user_message : "",
+      assistant_message:
+        typeof body.assistant_message === "string"
+          ? body.assistant_message
+          : "",
+    }
+    demoBookmarks = [bookmark, ...demoBookmarks]
+    return Response.json(bookmark)
   })
 
   // Collections
   route("GET", "/api/v4/users/:user_id/collections", () => {
-    return Response.json({ items: [], nextCursor: "" })
+    return Response.json({ collections: demoCollections })
   })
 
   // Goals
@@ -81,7 +196,7 @@ export function registerMiscRoutes() {
 
   // Personality assessments
   route("GET", "/api/v4/users/:user_id/personality/assessments", () => {
-    return Response.json({ assessments: [] })
+    return Response.json({ results: [] })
   })
 
   // Friends
