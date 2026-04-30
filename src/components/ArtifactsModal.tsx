@@ -1425,17 +1425,7 @@ const SavedItemListItem: Component<{
               </Show>
             </span>
           </div>
-          <p
-            class={cn(
-              "mt-1 truncate text-[11px] text-muted-foreground",
-              !isBookmark() && "font-mono"
-            )}
-          >
-            <Show when={isBookmark()} fallback={artifact().path}>
-              {getBookmarkPreview(artifact())}
-            </Show>
-          </p>
-          <div class="mt-2 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+          <div class="mt-1.5 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
             <span>{getArtifactKindLabel(artifact())}</span>
             <Show when={shouldShowLineCount(artifact())}>
               <span>{artifact().totalLines} lines</span>
