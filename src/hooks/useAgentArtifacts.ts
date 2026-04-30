@@ -1,10 +1,16 @@
-import { createMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import {
+  createMutation,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   createAgentArtifact,
   type CreateAgentArtifactInput,
   deleteAgentArtifact,
+  type ListAgentArtifactsOptions,
   listAgentArtifactsPage,
   renameAgentArtifact,
   type RenameAgentArtifactInput,
@@ -20,57 +26,117 @@ import {
 
 export const agentArtifactKeys = {
   list: (agentId: string) => ["agent-artifacts", agentId] as const,
+  infiniteList: (
+    agentId: string,
+    userId: string | undefined,
+    filters: AgentArtifactListFilters,
+    pageSize: number
+  ) =>
+    [
+      "agent-artifacts",
+      agentId,
+      "infinite",
+      userId ?? "",
+      filters.artifactType ?? "",
+      filters.fileType ?? "",
+      filters.contentType ?? "",
+      filters.path ?? "",
+      pageSize,
+    ] as const,
   detail: (agentId: string, artifactId: string | null) =>
     ["agent-artifact", agentId, artifactId] as const,
 }
 
 const normalizedAgentId = (agentId: string) => agentId.trim() || "main"
 
-export function useAgentArtifacts(agentId: Accessor<string>) {
+export type AgentArtifactListFilters = Pick<
+  ListAgentArtifactsOptions,
+  "artifactType" | "fileType" | "contentType" | "path"
+>
+
+export function useAgentArtifacts(
+  agentId: Accessor<string>,
+  filters: Accessor<AgentArtifactListFilters> = () => ({}),
+  pageSize: Accessor<number> = () => 10
+) {
   const { user: authUser } = useAuth()
 
   return useQuery<AgentArtifactListResult, Error>(() => {
     const normalized = normalizedAgentId(agentId())
     const userId = authUser()?.uid
+    const currentFilters = filters()
+    const currentPageSize = pageSize()
 
     return {
-      queryKey: [...agentArtifactKeys.list(normalized), userId],
-      queryFn: async () => {
-        const pageSize = 100
-        const items: AgentArtifactListResult["items"] = []
-        let page = 1
-        let total = 0
-        let nextPage: number | undefined = 1
-        let pagesRead = 0
-
-        while (nextPage && pagesRead < 100) {
-          page = nextPage
-          const result = await listAgentArtifactsPage(normalized, {
-            page,
-            pageSize,
-          })
-          pagesRead += 1
-          items.push(...result.items)
-          total = result.total
-
-          const inferredNextPage =
-            !result.nextPage && result.items.length > 0 && total > items.length
-              ? page + 1
-              : undefined
-          nextPage = result.nextPage ?? inferredNextPage
-
-          if (nextPage && nextPage <= page) break
-        }
-
-        return {
-          items,
+      queryKey: [
+        ...agentArtifactKeys.list(normalized),
+        userId,
+        currentFilters.artifactType ?? "",
+        currentFilters.fileType ?? "",
+        currentFilters.contentType ?? "",
+        currentFilters.path ?? "",
+        currentPageSize,
+      ],
+      queryFn: () =>
+        listAgentArtifactsPage(normalized, {
+          ...currentFilters,
           page: 1,
-          pageSize,
-          total: total || items.length,
-        }
-      },
+          pageSize: currentPageSize,
+        }),
       enabled: !!userId,
       staleTime: 30 * 1000,
+    }
+  })
+}
+
+export function useAgentArtifactsInfinite(
+  agentId: Accessor<string>,
+  filters: Accessor<AgentArtifactListFilters> = () => ({}),
+  pageSize: Accessor<number> = () => 10,
+  options: { enabled?: Accessor<boolean> } = {}
+) {
+  const { user: authUser } = useAuth()
+
+  return useInfiniteQuery<AgentArtifactListResult, Error>(() => {
+    const normalized = normalizedAgentId(agentId())
+    const userId = authUser()?.uid
+    const currentFilters = filters()
+    const currentPageSize = pageSize()
+
+    return {
+      queryKey: agentArtifactKeys.infiniteList(
+        normalized,
+        userId,
+        currentFilters,
+        currentPageSize
+      ),
+      queryFn: async ({ pageParam = 1 }) =>
+        listAgentArtifactsPage(normalized, {
+          ...currentFilters,
+          page: Number(pageParam) || 1,
+          pageSize: currentPageSize,
+        }),
+      initialPageParam: 1,
+      getNextPageParam: (
+        lastPage: AgentArtifactListResult,
+        allPages: AgentArtifactListResult[]
+      ) => {
+        if (lastPage.nextPage && lastPage.nextPage > lastPage.page) {
+          return lastPage.nextPage
+        }
+
+        const loadedCount = allPages.reduce(
+          (count, page) => count + page.items.length,
+          0
+        )
+        if (lastPage.items.length > 0 && loadedCount < lastPage.total) {
+          return lastPage.page + 1
+        }
+        return undefined
+      },
+      enabled: !!userId && (options.enabled?.() ?? true),
+      staleTime: 30 * 1000,
+      refetchOnWindowFocus: false,
     }
   })
 }
@@ -103,21 +169,6 @@ export function useCreateAgentArtifact() {
   return createMutation(() => ({
     mutationFn: (input: CreateAgentArtifactInput) => createAgentArtifact(input),
     onSuccess: (artifact) => {
-      queryClient.setQueriesData<AgentArtifactListResult>(
-        { queryKey: agentArtifactKeys.list(artifact.agentId) },
-        (current) => {
-          if (!current) return current
-          const alreadyPresent = current.items.some(
-            (item) => item.id === artifact.id
-          )
-          const items = current.items.filter((item) => item.id !== artifact.id)
-          return {
-            ...current,
-            items: [artifact, ...items],
-            total: alreadyPresent ? current.total : current.total + 1,
-          }
-        }
-      )
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.list(artifact.agentId),
       })

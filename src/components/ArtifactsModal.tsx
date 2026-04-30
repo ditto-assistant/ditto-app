@@ -43,8 +43,9 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
+  type AgentArtifactListFilters,
   useAgentArtifactRead,
-  useAgentArtifacts,
+  useAgentArtifactsInfinite,
   useCreateAgentArtifact,
   useDeleteAgentArtifact,
   useRenameAgentArtifact,
@@ -94,6 +95,12 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "image_generation", label: "Images" },
   { id: "bookmark", label: "Bookmarks" },
 ]
+
+const flatArtifactFilters = new Set<ArtifactFilter>([
+  "all",
+  "attachment",
+  "image_generation",
+])
 
 const formatTimestamp = (value: string | Date) => {
   if (!value) return "Unknown"
@@ -372,9 +379,34 @@ export const ArtifactsWorkspace: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let listScrollRef: HTMLDivElement | undefined
 
-  const artifactsQuery = useAgentArtifacts(agentId)
+  const usesTreeView = () => !flatArtifactFilters.has(filter())
+  const artifactListFilters = (): AgentArtifactListFilters => {
+    switch (filter()) {
+      case "markdown":
+        return { fileType: "markdown" }
+      case "attachment":
+        return { artifactType: "attachment" }
+      case "image_generation":
+        return { artifactType: "image_generation" }
+      case "bookmark":
+        return { artifactType: "bookmark" }
+      case "all":
+        return {}
+    }
+  }
+  const artifactPageSize = () => (usesTreeView() ? 100 : 10)
+  const artifactsQuery = useAgentArtifactsInfinite(
+    agentId,
+    artifactListFilters,
+    artifactPageSize
+  )
+  const loadedArtifacts = createMemo(() =>
+    artifactsQuery.isPending
+      ? []
+      : (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? [])
+  )
   const selectedArtifactFromList = createMemo(() => {
-    const artifacts = artifactsQuery.data?.items ?? []
+    const artifacts = loadedArtifacts()
     const id = selectedArtifactId()
     return artifacts.find((artifact) => artifact.id === id) ?? null
   })
@@ -457,7 +489,7 @@ export const ArtifactsWorkspace: Component<{
     const query = searchQuery().trim().toLowerCase()
     const items: SavedItem[] = []
 
-    for (const artifact of artifactsQuery.data?.items ?? []) {
+    for (const artifact of loadedArtifacts()) {
       if (!artifactMatchesFilter(artifact)) continue
       const bookmarkPreview = isBookmarkArtifact(artifact)
         ? getBookmarkPreview(artifact)
@@ -486,6 +518,8 @@ export const ArtifactsWorkspace: Component<{
   const listIsLoading = () =>
     filteredItems().length === 0 && artifactsQuery.isLoading
   const listHasError = () => artifactsQuery.error
+  const listIsFetchingMore = () => artifactsQuery.isFetchingNextPage
+  const listHasNextPage = () => !!artifactsQuery.hasNextPage
   const folderIsExpanded = (path: string) =>
     !!searchQuery().trim() || expandedFolders()[path] === true
   const toggleFolder = (path: string) => {
@@ -493,6 +527,18 @@ export const ArtifactsWorkspace: Component<{
       ...current,
       [path]: !current[path],
     }))
+  }
+  const fetchNextArtifactsPage = () => {
+    if (!listHasNextPage() || artifactsQuery.isFetchingNextPage) return
+    void artifactsQuery.fetchNextPage()
+  }
+  const handleListScroll = () => {
+    if (usesTreeView()) return
+    const element = listScrollRef
+    if (!element) return
+    const distanceFromBottom =
+      element.scrollHeight - element.scrollTop - element.clientHeight
+    if (distanceFromBottom < 240) fetchNextArtifactsPage()
   }
 
   createEffect(() => {
@@ -502,6 +548,19 @@ export const ArtifactsWorkspace: Component<{
     handleChange()
     mediaQuery.addEventListener("change", handleChange)
     onCleanup(() => mediaQuery.removeEventListener("change", handleChange))
+  })
+
+  createEffect(() => {
+    if (usesTreeView()) {
+      fetchNextArtifactsPage()
+      return
+    }
+
+    const element = listScrollRef
+    if (!element || filteredItems().length === 0) return
+    if (element.scrollHeight <= element.clientHeight + 80) {
+      fetchNextArtifactsPage()
+    }
   })
 
   createEffect(() => {
@@ -1000,6 +1059,7 @@ export const ArtifactsWorkspace: Component<{
         ref={(el) => {
           listScrollRef = el
         }}
+        onScroll={handleListScroll}
         class="min-h-0 flex-1 overflow-auto p-2"
       >
         <Show when={listHasError()}>
@@ -1034,13 +1094,32 @@ export const ArtifactsWorkspace: Component<{
             </div>
           </Match>
           <Match when={true}>
-            <ArtifactTreeList
-              nodes={artifactTree()}
-              selectedId={selectedArtifactId()}
-              isExpanded={folderIsExpanded}
-              onToggle={toggleFolder}
-              onSelect={selectSavedItem}
-            />
+            <>
+              <Show
+                when={usesTreeView()}
+                fallback={
+                  <SavedItemFlatList
+                    items={filteredItems()}
+                    selectedId={selectedArtifactId()}
+                    onSelect={selectSavedItem}
+                  />
+                }
+              >
+                <ArtifactTreeList
+                  nodes={artifactTree()}
+                  selectedId={selectedArtifactId()}
+                  isExpanded={folderIsExpanded}
+                  onToggle={toggleFolder}
+                  onSelect={selectSavedItem}
+                />
+              </Show>
+              <Show when={listIsFetchingMore()}>
+                <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                  Loading more artifacts
+                </div>
+              </Show>
+            </>
           </Match>
         </Switch>
       </div>
@@ -1506,6 +1585,24 @@ const ArtifactsModal: Component = () => {
     </Modal>
   )
 }
+
+const SavedItemFlatList: Component<{
+  items: SavedItem[]
+  selectedId: string | null
+  onSelect: (item: SavedItem) => void
+}> = (props) => (
+  <div class="space-y-1">
+    <For each={props.items}>
+      {(item) => (
+        <SavedItemListItem
+          item={item}
+          selected={props.selectedId === item.id}
+          onSelect={() => props.onSelect(item)}
+        />
+      )}
+    </For>
+  </div>
+)
 
 const ArtifactTreeList: Component<{
   nodes: ArtifactTreeNode[]

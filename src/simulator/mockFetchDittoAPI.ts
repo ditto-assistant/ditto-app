@@ -477,17 +477,43 @@ const handleSimulatorRequest = (
       return { handled: true, status: 201, body: artifact }
     }
 
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const page = Math.max(Number(params.get("page") ?? "1") || 1, 1)
+    const pageSize = Math.min(
+      Math.max(
+        Number(params.get("pageSize") ?? params.get("maxItems") ?? "10") || 10,
+        1
+      ),
+      100
+    )
+    const artifactType = params.get("artifactType") ?? ""
+    const fileType = params.get("fileType") ?? ""
+    const contentType = params.get("contentType") ?? ""
+    const exactPath = params.get("path") ?? ""
+    const filteredArtifacts = simulatorArtifacts.filter((artifact) => {
+      if (artifactType && artifact.artifactType !== artifactType) return false
+      if (fileType && artifact.fileType !== fileType) return false
+      if (contentType && artifact.contentType !== contentType) return false
+      if (exactPath && artifact.path !== exactPath) return false
+      return true
+    })
+    const pageStart = (page - 1) * pageSize
+    const items = filteredArtifacts.slice(pageStart, pageStart + pageSize)
+    const nextPage =
+      pageStart + items.length < filteredArtifacts.length ? page + 1 : undefined
+
     return {
       handled: true,
       status: 200,
       body: {
-        items: simulatorArtifacts.map(({ content: _content, ...rest }) => ({
+        items: items.map(({ content: _content, ...rest }) => ({
           ...rest,
           content: "",
         })),
-        page: 1,
-        pageSize: 100,
-        total: simulatorArtifacts.length,
+        page,
+        ...(nextPage ? { nextPage } : {}),
+        pageSize,
+        total: filteredArtifacts.length,
       },
     }
   }

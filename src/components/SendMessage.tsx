@@ -29,10 +29,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
-import {
-  type AgentArtifactListResult,
-  AgentArtifactSchema,
-} from "@/api/agentArtifacts"
+import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type ArtifactPresentedEventData,
   cancelPrompt,
@@ -377,24 +374,6 @@ export default function SendMessage(props: SendMessageProps) {
       "main"
 
     const listKey = agentArtifactKeys.list(agentId)
-    if (artifact) {
-      queryClient.setQueryData<AgentArtifactListResult>(listKey, (current) => {
-        const existing = current?.items ?? []
-        const alreadyPresent = existing.some((item) => item.id === artifact.id)
-        const items = existing.filter((item) => item.id !== artifact.id)
-        return {
-          items: [artifact, ...items],
-          page: current?.page ?? 1,
-          pageSize: current?.pageSize ?? 100,
-          total: current
-            ? current.total + (alreadyPresent ? 0 : 1)
-            : items.length + 1,
-          nextPage: current?.nextPage,
-          prevPage: current?.prevPage,
-        }
-      })
-    }
-
     queryClient.invalidateQueries({ queryKey: listKey })
     queryClient.invalidateQueries({
       queryKey: agentArtifactKeys.detail(agentId, artifactId),

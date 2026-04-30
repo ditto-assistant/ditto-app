@@ -1,8 +1,8 @@
-import { createContext, type JSX, useContext } from "solid-js"
+import { createContext, createEffect, type JSX, useContext } from "solid-js"
 import { toast } from "sonner-solid"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import {
-  useAgentArtifacts,
+  useAgentArtifactsInfinite,
   useCreateAgentArtifact,
   useDeleteAgentArtifact,
 } from "@/hooks/useAgentArtifacts"
@@ -28,16 +28,25 @@ const BookmarkContext = createContext<BookmarkContextType>()
 export function BookmarkProvider(props: { children: JSX.Element }) {
   const { activeThreadId } = useThreads()
   const agentId = () => activeThreadId() ?? "main"
-  const artifactsQuery = useAgentArtifacts(agentId)
+  const artifactsQuery = useAgentArtifactsInfinite(
+    agentId,
+    () => ({ artifactType: "bookmark" }),
+    () => 100
+  )
   const createArtifact = useCreateAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
   const modal = useModal()
 
   const bookmarkArtifacts = () =>
-    (artifactsQuery.data?.items ?? []).filter(
+    (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? []).filter(
       (artifact) =>
         artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
     )
+
+  createEffect(() => {
+    if (!artifactsQuery.hasNextPage || artifactsQuery.isFetchingNextPage) return
+    void artifactsQuery.fetchNextPage()
+  })
 
   const bookmarkConversationId = (artifact: {
     metadata?: Record<string, unknown>

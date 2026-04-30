@@ -101,6 +101,15 @@ export interface RenameAgentArtifactInput {
   silent?: boolean
 }
 
+export interface ListAgentArtifactsOptions {
+  page?: number
+  pageSize?: number
+  artifactType?: string
+  fileType?: string
+  contentType?: string
+  path?: string
+}
+
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
 
 const artifactsPath = (agentId: string) =>
@@ -111,12 +120,21 @@ const artifactPath = (agentId: string, artifactId: string) =>
 
 export function listAgentArtifactsPage(
   agentId: string,
-  options: { page?: number; pageSize?: number } = {}
+  options: ListAgentArtifactsOptions = {}
 ) {
   const page = options.page ?? 1
-  const pageSize = options.pageSize ?? 100
+  const pageSize = options.pageSize ?? 10
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  })
+  if (options.artifactType) params.set("artifactType", options.artifactType)
+  if (options.fileType) params.set("fileType", options.fileType)
+  if (options.contentType) params.set("contentType", options.contentType)
+  if (options.path) params.set("path", options.path)
+
   return fetchDittoAPIOrThrow(
-    () => `${artifactsPath(agentId)}?page=${page}&pageSize=${pageSize}`,
+    () => `${artifactsPath(agentId)}?${params.toString()}`,
     AgentArtifactListResultSchema
   )
 }
