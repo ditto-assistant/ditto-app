@@ -261,7 +261,11 @@ const safePathForCreate = (path: string) => {
 const artifactDisplayPath = (artifact: AgentArtifact) =>
   artifact.path || artifact.originalFilename || artifact.title || "Untitled"
 
-const buildArtifactTree = (items: SavedItem[]): ArtifactTreeNode[] => {
+const buildArtifactTree = (
+  items: SavedItem[],
+  hiddenRootSegment = ""
+): ArtifactTreeNode[] => {
+  const normalizedHiddenRootSegment = hiddenRootSegment.toLowerCase()
   const root: ArtifactTreeNode & { type: "folder" } = {
     type: "folder",
     id: "root",
@@ -301,6 +305,12 @@ const buildArtifactTree = (items: SavedItem[]): ArtifactTreeNode[] => {
       .split("/")
       .map((part) => part.trim())
       .filter(Boolean)
+    if (
+      normalizedHiddenRootSegment &&
+      parts[0]?.toLowerCase() === normalizedHiddenRootSegment
+    ) {
+      parts.shift()
+    }
     let parent = root
     for (const folderName of parts.slice(0, -1)) {
       parent = ensureFolder(parent, folderName)
@@ -541,7 +551,19 @@ export const ArtifactsWorkspace: Component<{
 
     return items.sort((a, b) => b.timestamp - a.timestamp)
   })
-  const artifactTree = createMemo(() => buildArtifactTree(filteredItems()))
+  const hiddenTreeRootSegment = () => {
+    switch (filter()) {
+      case "markdown":
+        return "docs"
+      case "bookmark":
+        return "bookmarks"
+      default:
+        return ""
+    }
+  }
+  const artifactTree = createMemo(() =>
+    buildArtifactTree(filteredItems(), hiddenTreeRootSegment())
+  )
 
   const listIsLoading = () =>
     filteredItems().length === 0 && artifactsQuery.isLoading
