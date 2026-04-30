@@ -373,6 +373,53 @@ export default function SendMessage(props: SendMessageProps) {
       activeThreadId() ||
       "main"
 
+    const toolCallId =
+      typeof data.toolCallID === "string"
+        ? data.toolCallID
+        : typeof data.toolCallId === "string"
+          ? data.toolCallId
+          : ""
+    const imageURL =
+      artifact?.previewURL ||
+      artifact?.downloadURL ||
+      artifact?.fileURL ||
+      (typeof rawArtifact?.previewURL === "string"
+        ? rawArtifact.previewURL
+        : "") ||
+      (typeof rawArtifact?.downloadURL === "string"
+        ? rawArtifact.downloadURL
+        : "") ||
+      (typeof rawArtifact?.fileURL === "string" ? rawArtifact.fileURL : "")
+    const isImageArtifact =
+      artifact?.artifactType === "image_generation" ||
+      artifact?.contentType.startsWith("image/") ||
+      (typeof rawArtifact?.artifactType === "string" &&
+        rawArtifact.artifactType === "image_generation") ||
+      (typeof rawArtifact?.contentType === "string" &&
+        rawArtifact.contentType.startsWith("image/"))
+
+    if (toolCallId && imageURL && isImageArtifact) {
+      setImageCompleted(
+        toolCallId,
+        imageURL,
+        artifact?.title ||
+          (typeof rawArtifact?.title === "string" ? rawArtifact.title : ""),
+        {
+          displayed: true,
+          presented: data.presented ?? true,
+          artifactId,
+          agentId,
+          artifactURI: typeof data.uri === "string" ? data.uri : undefined,
+          markdownLink:
+            typeof data.markdownLink === "string"
+              ? data.markdownLink
+              : undefined,
+          instruction:
+            typeof data.message === "string" ? data.message : undefined,
+        }
+      )
+    }
+
     const listKey = agentArtifactKeys.list(agentId)
     queryClient.invalidateQueries({ queryKey: listKey })
     queryClient.invalidateQueries({

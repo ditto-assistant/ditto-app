@@ -27,11 +27,54 @@ export interface ToolCallInfo {
 
 export interface ArtifactPresentedEventData {
   toolCallID?: string
+  toolCallId?: string
   artifact?: unknown
   uri?: string
   markdownLink?: string
   presented?: boolean
   message?: string
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+
+const firstString = (...values: unknown[]) => {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value
+  }
+  return ""
+}
+
+const getImageCompletionData = (value: unknown) => {
+  const data = asRecord(value)
+  const artifact = asRecord(data?.artifact)
+  return {
+    toolCallId: firstString(data?.id, data?.toolCallID, data?.toolCallId),
+    url: firstString(
+      data?.url,
+      data?.previewURL,
+      data?.downloadURL,
+      data?.fileURL,
+      data?.previewUrl,
+      data?.downloadUrl,
+      data?.fileUrl,
+      artifact?.previewURL,
+      artifact?.downloadURL,
+      artifact?.fileURL,
+      artifact?.previewUrl,
+      artifact?.downloadUrl,
+      artifact?.fileUrl
+    ),
+    title: firstString(
+      data?.alt,
+      data?.title,
+      artifact?.title,
+      artifact?.path,
+      artifact?.originalFilename
+    ),
+  }
 }
 
 // Cancel an active prompt streaming request
@@ -227,10 +270,11 @@ export async function prompt(opts: {
               break
 
             case "image.completed":
-              // Backend sends: EventContent{Data: {"id": "...", "url": "...", "alt": "..."}} -> {"data": {"id": "...", "url": "...", "alt": "..."}}
-              const toolCallId = String(eventData?.data?.id || "")
-              const url = String(eventData?.data?.url || "")
-              const title = String(eventData?.data?.alt || "")
+              // Legacy image event sends {id, url, alt}; tolerate artifact-backed
+              // shapes from newer streams and fallback paths.
+              const { toolCallId, url, title } = getImageCompletionData(
+                eventData?.data
+              )
               if (url && toolCallId) {
                 devLog("✅ [LLM] Image completed", { toolCallId, title })
                 opts.onImageCompleted?.(toolCallId, url, title)
