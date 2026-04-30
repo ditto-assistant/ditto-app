@@ -1382,7 +1382,9 @@ const SavedItemListItem: Component<{
           : "border-transparent hover:border-border hover:bg-muted/40"
       )}
     >
-      <div class="flex items-start gap-3">
+      <div
+        class={cn("flex items-start gap-3", imagePreviewURL() && "min-h-20")}
+      >
         <Show
           when={imagePreviewURL()}
           fallback={
@@ -1402,7 +1404,7 @@ const SavedItemListItem: Component<{
           }
         >
           {(url) => (
-            <div class="h-14 w-16 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
+            <div class="h-20 w-24 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
               <img
                 src={url()}
                 alt=""
