@@ -59,6 +59,7 @@ import {
   selectedArtifactWorkspaceMode,
 } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
@@ -177,6 +178,10 @@ const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.contentType.toLowerCase().includes("application/pdf") ||
   artifact.fileType.toLowerCase() === "pdf" ||
   artifactExtension(artifact) === "pdf"
+
+const canOpenSourceMemory = (artifact: AgentArtifact) =>
+  !!artifact.sourcePairID &&
+  (artifact.artifactType === "attachment" || isImageArtifact(artifact))
 
 const getArtifactPreviewURL = (artifact: AgentArtifact) =>
   artifact.previewURL || artifact.downloadURL || artifact.fileURL
@@ -333,6 +338,7 @@ export const ArtifactsWorkspace: Component<{
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
   const modal = useModal()
+  const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
   const agentId = () => activeThreadId() ?? "main"
   const threadTitle = () => {
     const activeId = activeThreadId()
@@ -979,6 +985,15 @@ export const ArtifactsWorkspace: Component<{
     })
   }
 
+  const openSourceMemory = (artifact: AgentArtifact) => {
+    if (!canOpenSourceMemory(artifact)) return
+    track("artifacts", {
+      action: "open_source_memory",
+      type: artifact.artifactType,
+    })
+    void viewMemoryBySourcePairID(artifact.sourcePairID)
+  }
+
   const browserPane = (className = "") => (
     <aside
       class={cn(
@@ -1390,6 +1405,23 @@ export const ArtifactsWorkspace: Component<{
                         aria-label="Open artifact file"
                       >
                         <ExternalLink class="h-4 w-4" />
+                      </Button>
+                    </Show>
+                    <Show when={canOpenSourceMemory(artifact)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        class="h-8 shrink-0"
+                        onClick={() => openSourceMemory(artifact)}
+                        disabled={isSourcePairLoading(artifact.sourcePairID)}
+                      >
+                        <Show
+                          when={isSourcePairLoading(artifact.sourcePairID)}
+                          fallback={<FileText class="h-4 w-4" />}
+                        >
+                          <Loader2 class="h-4 w-4 animate-spin" />
+                        </Show>
+                        <span>Source</span>
                       </Button>
                     </Show>
                     <Show when={!isReaderMode()}>

@@ -37,3 +37,10 @@ export function fetchSingleMemory(pairID: string) {
     SingleMemorySchema
   )
 }
+
+export function fetchMemoryBySourcePairID(sourcePairID: string) {
+  return fetchDittoAPIOrThrow(
+    () => `/api/v5/memories/${encodeURIComponent(sourcePairID)}`,
+    SingleMemorySchema
+  )
+}

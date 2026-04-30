@@ -258,6 +258,29 @@ const getArtifactIdFromPath = (path: string) => {
   return match ? decodeURIComponent(match[1]) : ""
 }
 
+const getSourcePairIdFromPath = (path: string) => {
+  const match = path.match(/^\/api\/v5\/memories\/([^?]+)/)
+  return match ? decodeURIComponent(match[1]) : ""
+}
+
+const simulatorMemoryForSourcePairID = (sourcePairID: string) => ({
+  id: sourcePairID,
+  timestamp: simulatorTimestamp,
+  input: [
+    {
+      type: "text",
+      content: "Please create an artifact I can use to test the workspace.",
+    },
+  ],
+  output: [
+    {
+      type: "text",
+      content:
+        "Here is a simulator artifact. Use the Source button to open this originating memory.",
+    },
+  ],
+})
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -411,6 +434,22 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { items: [], nextCursor: "" },
+    }
+  }
+
+  if (/^\/api\/v5\/memories\/[^?]+/.test(path)) {
+    const sourcePairID = getSourcePairIdFromPath(path)
+    if (!sourcePairID) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "memory not found" },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorMemoryForSourcePairID(sourcePairID),
     }
   }
 
