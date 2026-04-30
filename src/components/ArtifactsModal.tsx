@@ -39,12 +39,6 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -272,6 +266,9 @@ export const ArtifactsWorkspace: Component<{
   >(null)
   const [draftSourceSignature, setDraftSourceSignature] = createSignal("")
   const [lastSavedDraftSignature, setLastSavedDraftSignature] = createSignal("")
+  const [downloadMenuArtifactId, setDownloadMenuArtifactId] = createSignal<
+    string | null
+  >(null)
   const [isWideViewport, setIsWideViewport] = createSignal(
     typeof window === "undefined"
       ? true
@@ -1219,8 +1216,9 @@ export const ArtifactsWorkspace: Component<{
                               <Copy class="h-4 w-4" />
                             </Button>
                             <Show when={artifact.editable}>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger
+                              <div class="relative">
+                                <button
+                                  type="button"
                                   class={cn(
                                     buttonVariants({
                                       size: "icon",
@@ -1232,28 +1230,50 @@ export const ArtifactsWorkspace: Component<{
                                     readQuery.isLoading || selectedIsTruncated()
                                   }
                                   aria-label="Download artifact"
+                                  aria-expanded={
+                                    downloadMenuArtifactId() === artifact.id
+                                  }
+                                  onClick={() => {
+                                    setDownloadMenuArtifactId((current) =>
+                                      current === artifact.id
+                                        ? null
+                                        : artifact.id
+                                    )
+                                  }}
                                 >
                                   <Download class="h-4 w-4" />
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  <DropdownMenuItem
-                                    onSelect={() =>
-                                      handleDownloadMarkdown(artifact)
-                                    }
-                                    class="h-9"
-                                  >
-                                    <FileText class="h-4 w-4" />
-                                    <span>Markdown</span>
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onSelect={() => handleDownloadPdf(artifact)}
-                                    class="h-9"
-                                  >
-                                    <File class="h-4 w-4" />
-                                    <span>PDF</span>
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
+                                </button>
+                                <Show
+                                  when={
+                                    downloadMenuArtifactId() === artifact.id
+                                  }
+                                >
+                                  <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+                                    <button
+                                      type="button"
+                                      class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                      onClick={() => {
+                                        handleDownloadMarkdown(artifact)
+                                        setDownloadMenuArtifactId(null)
+                                      }}
+                                    >
+                                      <FileText class="h-4 w-4 text-muted-foreground" />
+                                      <span>Markdown</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                      onClick={() => {
+                                        handleDownloadPdf(artifact)
+                                        setDownloadMenuArtifactId(null)
+                                      }}
+                                    >
+                                      <File class="h-4 w-4 text-muted-foreground" />
+                                      <span>PDF</span>
+                                    </button>
+                                  </div>
+                                </Show>
+                              </div>
                             </Show>
                             <Show when={getArtifactOpenURL(artifact)}>
                               <Button
@@ -1390,6 +1410,7 @@ const ArtifactsModal: Component = () => {
   const [readerMode, setReaderMode] = createSignal(
     isSmallViewport() && isArtifactLaunch()
   )
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = createSignal(false)
 
   createEffect(() => {
     if (typeof window === "undefined") return
@@ -1419,57 +1440,72 @@ const ArtifactsModal: Component = () => {
 
   const switchWorkspace = (threadId: string | null) => {
     setActiveThreadId(threadId)
+    setWorkspaceMenuOpen(false)
     track("artifacts", { action: "switch_workspace" })
   }
 
   const headerRight = (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        class="hidden max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex"
+    <div class="relative hidden sm:block">
+      <button
+        type="button"
+        class="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label="Switch artifact workspace"
+        aria-expanded={workspaceMenuOpen()}
+        onClick={() => setWorkspaceMenuOpen((open) => !open)}
       >
         <FolderOpen class="h-4 w-4 shrink-0 text-blue-400" />
         <span class="min-w-0 truncate">{threadTitle()}</span>
         <ChevronDown class="h-3.5 w-3.5 shrink-0" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" class="w-72">
-        <DropdownMenuItem onSelect={() => switchWorkspace(null)} class="h-10">
-          <Check
-            class={cn(
-              "h-4 w-4",
-              activeThreadId() === null ? "opacity-100" : "opacity-0"
+      </button>
+      <Show when={workspaceMenuOpen()}>
+        <div class="absolute right-0 top-full z-[80] mt-2 max-h-[min(70vh,34rem)] w-72 overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+          <button
+            type="button"
+            onClick={() => switchWorkspace(null)}
+            class="flex h-10 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+          >
+            <Check
+              class={cn(
+                "h-4 w-4",
+                activeThreadId() === null ? "opacity-100" : "opacity-0"
+              )}
+            />
+            <span class="min-w-0">
+              <span class="block truncate text-sm">All conversations</span>
+              <span class="block truncate text-xs text-muted-foreground">
+                Main Thread workspace
+              </span>
+            </span>
+          </button>
+          <For each={sessions()}>
+            {(session) => (
+              <button
+                type="button"
+                onClick={() => switchWorkspace(session.id)}
+                class="flex h-10 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+              >
+                <Check
+                  class={cn(
+                    "h-4 w-4",
+                    activeThreadId() === session.id
+                      ? "opacity-100"
+                      : "opacity-0"
+                  )}
+                />
+                <span class="min-w-0">
+                  <span class="block truncate text-sm">
+                    {session.title || "Thread"}
+                  </span>
+                  <span class="block truncate text-xs text-muted-foreground">
+                    Agent workspace
+                  </span>
+                </span>
+              </button>
             )}
-          />
-          <div class="min-w-0">
-            <p class="truncate text-sm">All conversations</p>
-            <p class="truncate text-xs text-muted-foreground">
-              Main Thread workspace
-            </p>
-          </div>
-        </DropdownMenuItem>
-        <For each={sessions()}>
-          {(session) => (
-            <DropdownMenuItem
-              onSelect={() => switchWorkspace(session.id)}
-              class="h-10"
-            >
-              <Check
-                class={cn(
-                  "h-4 w-4",
-                  activeThreadId() === session.id ? "opacity-100" : "opacity-0"
-                )}
-              />
-              <div class="min-w-0">
-                <p class="truncate text-sm">{session.title || "Thread"}</p>
-                <p class="truncate text-xs text-muted-foreground">
-                  Agent workspace
-                </p>
-              </div>
-            </DropdownMenuItem>
-          )}
-        </For>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          </For>
+        </div>
+      </Show>
+    </div>
   )
 
   return (
