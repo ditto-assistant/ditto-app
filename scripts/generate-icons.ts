@@ -19,6 +19,8 @@ const iosSplashDir = "ios/App/App/Assets.xcassets/Splash.imageset"
 // Source files
 const paperDittoSource = `${originalsDir}/paperditto.svg`
 const originalUserAvatar = `${originalsDir}/user-avatar.png`
+const notFoundSource = `${originalsDir}/not-found.png`
+const imageLoadingSource = `${originalsDir}/image-loading.png`
 
 // Ensure all directories exist
 await $`mkdir -p ${roundIconsDir} ${squareIconsDir} ${clearIconsDir} ${placeholdersDir}`.quiet()
@@ -136,12 +138,16 @@ await Promise.all([
 
   // Placeholders
   ffmpegSimple(
-    paperDittoRaster,
+    (await Bun.file(notFoundSource).exists())
+      ? notFoundSource
+      : paperDittoRaster,
     "192:192",
     `${placeholdersDir}/not-found-192.png`
   ),
   ffmpegSimple(
-    paperDittoRaster,
+    (await Bun.file(imageLoadingSource).exists())
+      ? imageLoadingSource
+      : paperDittoRaster,
     "192:192",
     `${placeholdersDir}/image-loading-192.png`
   ),
