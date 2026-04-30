@@ -112,3 +112,25 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     expect(mockViewArtifact).toHaveBeenCalledWith("artifact-1")
   })
 })
+
+describe("MessagePartsRenderer attachments", () => {
+  it("renders Markdown attachments as documents", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "text/markdown",
+        content: "https://example.com/notes.md",
+        originalFilename: "notes.md",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="markdown-attachment" />
+    ))
+
+    expect(screen.getByText("Markdown File")).toBeInTheDocument()
+    expect(screen.getByText("notes.md")).toBeInTheDocument()
+    expect(
+      screen.getByLabelText("Open Markdown file: notes.md")
+    ).toBeInTheDocument()
+  })
+})

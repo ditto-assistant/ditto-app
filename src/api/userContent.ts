@@ -99,8 +99,16 @@ export async function uploadFile(
   subfolder?: string
 ): Promise<UploadFileResponse | Error> {
   try {
+    const effectiveType = getEffectiveFileType(fileData)
+    const uploadData =
+      effectiveType && effectiveType !== fileData.type
+        ? new File([fileData], fileData.name, {
+            type: effectiveType,
+            lastModified: fileData.lastModified,
+          })
+        : fileData
     const formData = new FormData()
-    formData.append("file", fileData)
+    formData.append("file", uploadData)
     if (subfolder) {
       formData.append("subfolder", subfolder)
     }

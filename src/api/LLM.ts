@@ -15,6 +15,7 @@ type TextCallback = (text: string) => void
 export interface PromptV2Content {
   type: PromptContentType
   content: string
+  originalFilename?: string
 }
 
 // Tool call information for streaming

@@ -260,7 +260,37 @@ export function registerMiscRoutes() {
 
   // Upload (no-op)
   route("POST", "/api/v2/users/:user_id/upload/presigned", () => {
-    return Response.json({ url: "https://example.com/fake-upload", fields: {} })
+    return Response.json({
+      uploadURL: "https://example.com/fake-upload",
+      fileURL: "https://example.com/simulator-upload",
+      expiration: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    })
+  })
+
+  route("POST", "/api/v2/users/:user_id/upload", async (req) => {
+    const form = await req.formData().catch(() => null)
+    const file = form?.get("file")
+    const uploadFile = file instanceof File ? file : null
+    const filename = uploadFile?.name || "simulator-upload.md"
+    const contentType =
+      uploadFile?.type ||
+      (filename.toLowerCase().endsWith(".md")
+        ? "text/markdown"
+        : "application/pdf")
+    const encodedFilename = encodeURIComponent(filename)
+
+    return Response.json({
+      fileID: `sim-file-${Date.now()}`,
+      downloadURL: `https://example.com/simulator/${encodedFilename}`,
+      fileURL: `https://storage.example.com/simulator/${encodedFilename}`,
+      filename,
+      sanitizedFilename: filename.replace(/[^a-zA-Z0-9._-]/g, "_"),
+      contentType,
+      originalType: contentType,
+      size: uploadFile?.size ?? 0,
+      expiration: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      converted: false,
+    })
   })
 
   // Profile visibility

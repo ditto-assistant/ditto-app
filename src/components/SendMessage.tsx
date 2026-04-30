@@ -91,6 +91,7 @@ import {
   cn,
   isAudioFile,
   isImageFile,
+  isMarkdownFile,
   isPDFFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
@@ -113,6 +114,7 @@ function formatBytes(bytes: number): string {
 type UploadedDocument = {
   url: string
   originalFilename: string
+  contentType: "application/pdf" | "text/markdown"
 }
 
 type UploadedAudio = {
@@ -131,6 +133,44 @@ type UploadProgressState = {
 type UploadFailure = {
   label: string
   message: string
+}
+
+const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
+
+function isMarkdownContentType(contentType: string): boolean {
+  const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
+  return normalized === "text/markdown" || normalized === "text/x-markdown"
+}
+
+function documentContentTypeFor(
+  file: File,
+  responseContentType: string
+): UploadedDocument["contentType"] {
+  if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
+    return "text/markdown"
+  }
+  return "application/pdf"
+}
+
+function formatMarkdownPasteFilename(date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
+}
+
+function nextTextareaValueLength(
+  currentValue: string,
+  pastedText: string,
+  target: EventTarget | null
+): number {
+  if (
+    typeof HTMLTextAreaElement === "undefined" ||
+    !(target instanceof HTMLTextAreaElement)
+  ) {
+    return currentValue.length + pastedText.length
+  }
+  const start = target.selectionStart ?? currentValue.length
+  const end = target.selectionEnd ?? currentValue.length
+  return currentValue.length - Math.max(end - start, 0) + pastedText.length
 }
 
 class UploadFailureError extends Error {
@@ -443,7 +483,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (totalFiles === 0) {
       return {
         uploadedImageURIs: [] as string[],
-        uploadedDocURIs: [] as { url: string; originalFilename: string }[],
+        uploadedDocURIs: [] as UploadedDocument[],
         uploadedAudioURIs: [] as {
           url: string
           originalFilename: string
@@ -525,7 +565,11 @@ export default function SendMessage(props: SendMessageProps) {
         runTrackedUpload(doc, `Document ${index + 1}`, async () => {
           const res = await uploadFile(doc, "gallery")
           if (res instanceof Error) return res
-          return { url: res.downloadURL, originalFilename: res.filename }
+          return {
+            url: res.downloadURL,
+            originalFilename: res.filename,
+            contentType: documentContentTypeFor(doc, res.contentType),
+          }
         })
       )
 
@@ -680,14 +724,14 @@ export default function SendMessage(props: SendMessageProps) {
         // Add default text when user sends only attachments
         optimisticInput.push({ type: "text", content: defaultText })
       }
-      // Add all uploaded content (images, PDFs, audio files, etc.)
+      // Add all uploaded content (images, documents, audio files, etc.)
       optimisticInput.push(
         ...uploadedImageURIs.map((u) => ({
           type: "image" as const,
           content: u,
         })),
-        ...uploadedDocURIs.map(({ url, originalFilename }) => ({
-          type: "application/pdf" as const,
+        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType,
           content: url,
           originalFilename,
         })),
@@ -708,14 +752,14 @@ export default function SendMessage(props: SendMessageProps) {
         // Add default text when user sends only attachments
         input.push({ type: "text", content: defaultText })
       }
-      // Add all uploaded content (images, PDFs, audio files, etc.)
+      // Add all uploaded content (images, documents, audio files, etc.)
       input.push(
         ...uploadedImageURIs.map((u) => ({
           type: "image" as const,
           content: u,
         })),
-        ...uploadedDocURIs.map(({ url, originalFilename }) => ({
-          type: "application/pdf" as const,
+        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType,
           content: url,
           originalFilename,
         })),
@@ -952,7 +996,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const handlePDFUpload = (
+  const handleDocumentUpload = (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
     const files = event.currentTarget.files
@@ -961,7 +1005,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Validate file sizes before adding
     const validFiles = Array.from(files).filter(validateFileSizeCallback)
     if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "pdf" })
+      track("compose", { action: "attach", context: "document" })
       setDocuments((prev) => [...prev, ...validFiles])
     }
   }
@@ -1050,9 +1094,9 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handlePaste = (event: ClipboardEvent) => {
     const items = event.clipboardData?.items
-    if (!items) return
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].type.indexOf("image") !== -1) {
+    if (items) {
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf("image") === -1) continue
         const blob = items[i].getAsFile()
         if (blob) {
           event.preventDefault()
@@ -1063,10 +1107,36 @@ export default function SendMessage(props: SendMessageProps) {
           if (validateFileSizeCallback(file)) {
             setImages((prev) => [...prev, file])
           }
-          break
+          return
         }
       }
     }
+
+    if (isUploading() || isWaitingForResponse()) return
+    const pastedText = event.clipboardData?.getData("text/plain") ?? ""
+    if (!pastedText.trim()) return
+    const nextLength = nextTextareaValueLength(
+      message(),
+      pastedText,
+      event.target
+    )
+    if (
+      pastedText.length < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS &&
+      nextLength < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS
+    ) {
+      return
+    }
+
+    event.preventDefault()
+    const file = new File([pastedText], formatMarkdownPasteFilename(), {
+      type: "text/markdown",
+      lastModified: Date.now(),
+    })
+    if (!validateFileSizeCallback(file)) return
+
+    track("compose", { action: "attach", context: "markdown_paste" })
+    setDocuments((prev) => [...prev, file])
+    toast.success(`Attached ${file.name} as Markdown`)
   }
 
   const handleDragOver = (event: DragEvent) => {
@@ -1098,7 +1168,7 @@ export default function SendMessage(props: SendMessageProps) {
 
     // Categorize files by type
     const imageFiles: File[] = []
-    const pdfFiles: File[] = []
+    const documentFiles: File[] = []
     const audioFiles: File[] = []
     const unsupportedFiles: File[] = []
 
@@ -1109,8 +1179,8 @@ export default function SendMessage(props: SendMessageProps) {
 
       if (isImageFile(file)) {
         imageFiles.push(file)
-      } else if (isPDFFile(file)) {
-        pdfFiles.push(file)
+      } else if (isPDFFile(file) || isMarkdownFile(file)) {
+        documentFiles.push(file)
       } else if (isAudioFile(file)) {
         audioFiles.push(file)
       } else {
@@ -1123,9 +1193,9 @@ export default function SendMessage(props: SendMessageProps) {
       track("compose", { action: "attach", context: "image_drop" })
       setImages((prev) => [...prev, ...imageFiles])
     }
-    if (pdfFiles.length > 0) {
-      track("compose", { action: "attach", context: "pdf_drop" })
-      setDocuments((prev) => [...prev, ...pdfFiles])
+    if (documentFiles.length > 0) {
+      track("compose", { action: "attach", context: "document_drop" })
+      setDocuments((prev) => [...prev, ...documentFiles])
     }
     if (audioFiles.length > 0) {
       track("compose", { action: "attach", context: "audio_drop" })
@@ -1135,7 +1205,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Show toast for unsupported files
     if (unsupportedFiles.length > 0) {
       toast.error(
-        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, and audio files.`
+        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.`
       )
     }
   }
@@ -1145,7 +1215,7 @@ export default function SendMessage(props: SendMessageProps) {
     document.getElementById("image-upload")?.click()
   }
 
-  const handlePDFClick = () => {
+  const handleDocumentClick = () => {
     if (isSimulator) return gate()
     document.getElementById("pdf-upload")?.click()
   }
@@ -1546,12 +1616,12 @@ export default function SendMessage(props: SendMessageProps) {
                           <span>Photo</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={handlePDFClick}
+                          onClick={handleDocumentClick}
                           onPointerDown={vibrateLight}
                           class="h-12"
                         >
                           <FileText class="mr-2 h-4 w-4" />
-                          <span>PDF</span>
+                          <span>Document</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={handleAudioClick}
@@ -1723,10 +1793,10 @@ export default function SendMessage(props: SendMessageProps) {
                 id="pdf-upload"
                 type="file"
                 multiple
-                accept="application/pdf"
+                accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
                 style={{ display: "none" }}
-                onInput={handlePDFUpload}
-                aria-label="Upload PDF"
+                onInput={handleDocumentUpload}
+                aria-label="Upload document"
               />
               <input
                 id="audio-upload"
@@ -1778,7 +1848,7 @@ export default function SendMessage(props: SendMessageProps) {
                 }}
               </For>
 
-              {/* PDF previews */}
+              {/* Document previews */}
               <For each={documents()}>
                 {(doc, idx) => (
                   <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">

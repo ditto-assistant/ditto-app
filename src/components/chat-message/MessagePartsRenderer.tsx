@@ -1125,7 +1125,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </div>
           </Collapsible>
         )
+      case "text/markdown":
       case "application/pdf":
+        const isMarkdownDocument = part.type === "text/markdown"
+        const fallbackFilename = isMarkdownDocument
+          ? "document.md"
+          : "document.pdf"
         return (
           <button
             type="button"
@@ -1135,15 +1140,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               e.stopPropagation()
               handleImageClick(part.content)
             }}
-            aria-label={`Open PDF: ${part.originalFilename || "document.pdf"}`}
+            aria-label={`Open ${isMarkdownDocument ? "Markdown file" : "PDF"}: ${part.originalFilename || fallbackFilename}`}
           >
             <FileText size={20} class="text-muted-foreground shrink-0" />
             <div class="flex-1 min-w-0">
-              <p class="text-sm font-medium">PDF Document</p>
+              <p class="text-sm font-medium">
+                {isMarkdownDocument ? "Markdown File" : "PDF Document"}
+              </p>
               <p class="text-xs text-muted-foreground truncate">
                 {part.originalFilename ||
                   part.content.split("/").pop()?.split("?")[0] ||
-                  "document.pdf"}
+                  fallbackFilename}
               </p>
             </div>
             <ChevronRight size={16} class="text-muted-foreground shrink-0" />
