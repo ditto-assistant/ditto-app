@@ -3,7 +3,7 @@ import { createEffect } from "solid-js"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 
 interface MemoryCountData {
   count: number

@@ -10,7 +10,7 @@ import {
   searchMemoriesWithDetails,
 } from "@/api/memories"
 import { memoryFromPairDetails } from "@/lib/memory-utils"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 
 interface SubjectMemoriesState {
   isLoading: boolean

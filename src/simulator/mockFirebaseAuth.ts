@@ -3,50 +3,146 @@
  * Aliased via Vite resolve in simulator mode to prevent Firebase SDK from loading.
  */
 
+import {
+  SIMULATOR_DISPLAY_NAME,
+  SIMULATOR_EMAIL,
+  SIMULATOR_TOKEN,
+  SIMULATOR_USER_ID,
+} from "./simulatorConfig"
+
 // Type-only re-export for User (used by fetch.ts, useAuth.tsx)
 export type User = any
 
+const fakeUser = {
+  uid: SIMULATOR_USER_ID,
+  email: SIMULATOR_EMAIL,
+  emailVerified: true,
+  displayName: SIMULATOR_DISPLAY_NAME,
+  photoURL: null,
+  isAnonymous: false,
+  metadata: {},
+  providerData: [],
+  refreshToken: "",
+  tenantId: null,
+  delete: async () => {},
+  getIdToken: async () => SIMULATOR_TOKEN,
+  getIdTokenResult: async () => ({
+    token: SIMULATOR_TOKEN,
+    claims: {},
+    authTime: new Date().toISOString(),
+    issuedAtTime: new Date().toISOString(),
+    expirationTime: new Date(Date.now() + 3600000).toISOString(),
+    signInProvider: "simulator",
+    signInSecondFactor: null,
+  }),
+  reload: async () => {},
+  toJSON: () => ({ uid: SIMULATOR_USER_ID, email: SIMULATOR_EMAIL }),
+}
+
+const notifyAuthState = (cb: (user: any) => void) => {
+  setTimeout(() => cb(fakeUser), 50)
+  return () => {}
+}
+
 // Auth functions used by Settings.tsx, Login.tsx, SubscriptionTabContent.tsx
 export const getAuth = () => ({
-  currentUser: null,
-  onAuthStateChanged: (cb: any) => {
-    cb(null)
-    return () => {}
-  },
+  currentUser: fakeUser,
+  onAuthStateChanged: notifyAuthState,
+  onIdTokenChanged: notifyAuthState,
+  tenantId: null,
+  languageCode: null,
   signOut: async () => {},
 })
 
 export const deleteUser = async () => {}
-export const signInWithPopup = async () => ({ user: null })
+export const signInWithPopup = async () => ({ user: fakeUser })
 export const signInWithRedirect = async () => {}
 export const getRedirectResult = async () => null
 export const GoogleAuthProvider = class {
+  static credentialFromResult() {
+    return null
+  }
   addScope() {
     return this
   }
 }
 export const OAuthProvider = class {
   constructor(_id: string) {}
+  static credentialFromResult() {
+    return null
+  }
   addScope() {
     return this
   }
 }
-export const signInWithCredential = async () => ({ user: null })
+export const signInWithCredential = async () => ({ user: fakeUser })
 export const browserLocalPersistence = {}
+export const browserSessionPersistence = {}
+export const inMemoryPersistence = {}
+export const indexedDBLocalPersistence = {}
 export const initializeAuth = () => getAuth()
-export const linkWithCredential = async () => ({ user: null })
-export const EmailAuthProvider = { credential: () => ({}) }
-export const reauthenticateWithCredential = async () => ({ user: null })
+export const linkWithCredential = async () => ({ user: fakeUser })
+export const EmailAuthProvider = {
+  credential: () => ({}),
+  credentialWithLink: () => ({}),
+}
+export const reauthenticateWithCredential = async () => ({ user: fakeUser })
 export const GithubAuthProvider = class {
+  static credentialFromResult() {
+    return null
+  }
   addScope() {
     return this
   }
 }
-export const linkWithPopup = async () => ({ user: null })
-export const unlink = async () => ({ user: null })
-export const createUserWithEmailAndPassword = async () => ({ user: null })
-export const signInWithEmailAndPassword = async () => ({ user: null })
+export const FacebookAuthProvider = class {
+  static credentialFromResult() {
+    return null
+  }
+  addScope() {
+    return this
+  }
+}
+export const TwitterAuthProvider = class {
+  static credentialFromResult() {
+    return null
+  }
+  addScope() {
+    return this
+  }
+}
+export class OAuthCredential {}
+export const RecaptchaVerifier = class {}
+export const linkWithPopup = async () => ({ user: fakeUser })
+export const linkWithRedirect = async () => {}
+export const linkWithPhoneNumber = async () => ({
+  verificationId: "sim-verification",
+  confirm: async () => ({ user: fakeUser }),
+})
+export const unlink = async () => ({ user: fakeUser })
+export const createUserWithEmailAndPassword = async () => ({ user: fakeUser })
+export const signInWithEmailAndPassword = async () => ({ user: fakeUser })
+export const signInAnonymously = async () => ({ user: fakeUser })
+export const signInWithCustomToken = async () => ({ user: fakeUser })
+export const signInWithEmailLink = async () => ({ user: fakeUser })
+export const signInWithPhoneNumber = async () => ({
+  verificationId: "sim-verification",
+  confirm: async () => ({ user: fakeUser }),
+})
 export const sendEmailVerification = async () => {}
 export const sendPasswordResetEmail = async () => {}
+export const sendSignInLinkToEmail = async () => {}
+export const applyActionCode = async () => {}
+export const confirmPasswordReset = async () => {}
+export const connectAuthEmulator = () => {}
+export const fetchSignInMethodsForEmail = async () => []
+export const getAdditionalUserInfo = () => null
+export const isSignInWithEmailLink = () => false
+export const reload = async () => {}
+export const revokeAccessToken = async () => {}
+export const setPersistence = async () => {}
+export const updateEmail = async () => {}
+export const updatePassword = async () => {}
+export const updateProfile = async () => {}
+export const verifyBeforeUpdateEmail = async () => {}
 export type AuthProvider = any
-export type OAuthCredential = any

@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-solid"
 import {
   BookOpen,
   Brain,
+  Briefcase,
   ChevronDown,
   ChevronRight,
   Database,
@@ -34,7 +35,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import MarkdownRenderer from "../MarkdownRenderer"
 import { ImageCarousel } from "./ImageCarousel"
@@ -86,7 +89,99 @@ const TOOL_META: Record<
     activeLabel: "Creating image...",
     doneLabel: "Created image",
   },
+  artifacts: {
+    icon: Briefcase,
+    activeLabel: "Working on artifacts...",
+    doneLabel: "Updated artifacts",
+  },
 }
+
+const ARTIFACT_OPERATION_META: Record<
+  string,
+  { activeLabel: string; doneLabel: string; fallbackTitle: string }
+> = {
+  create: {
+    activeLabel: "Creating artifact...",
+    doneLabel: "Created artifact",
+    fallbackTitle: "Created artifact",
+  },
+  update: {
+    activeLabel: "Updating artifact...",
+    doneLabel: "Updated artifact",
+    fallbackTitle: "Updated artifact",
+  },
+  replace_text: {
+    activeLabel: "Editing artifact...",
+    doneLabel: "Edited artifact",
+    fallbackTitle: "Edited artifact",
+  },
+  append: {
+    activeLabel: "Appending artifact...",
+    doneLabel: "Appended artifact",
+    fallbackTitle: "Appended artifact",
+  },
+  present: {
+    activeLabel: "Opening artifact...",
+    doneLabel: "Presented artifact",
+    fallbackTitle: "Presented artifact",
+  },
+  read: {
+    activeLabel: "Reading artifact...",
+    doneLabel: "Read artifact",
+    fallbackTitle: "Read artifact",
+  },
+  list: {
+    activeLabel: "Listing artifacts...",
+    doneLabel: "Listed artifacts",
+    fallbackTitle: "Artifacts listed",
+  },
+  rename: {
+    activeLabel: "Renaming artifact...",
+    doneLabel: "Renamed artifact",
+    fallbackTitle: "Renamed artifact",
+  },
+  move: {
+    activeLabel: "Moving artifact...",
+    doneLabel: "Moved artifact",
+    fallbackTitle: "Moved artifact",
+  },
+  delete: {
+    activeLabel: "Deleting artifact...",
+    doneLabel: "Deleted artifact",
+    fallbackTitle: "Deleted artifact",
+  },
+}
+
+const parseRecord = (value: unknown): Record<string, unknown> | null => {
+  if (!value) return null
+  if (typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>
+  }
+  if (typeof value !== "string") return null
+  try {
+    const parsed = JSON.parse(value)
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+const getArtifactOperation = (...values: unknown[]) => {
+  for (const value of values) {
+    const operation = parseRecord(value)?.operation
+    if (typeof operation === "string") {
+      const normalized = operation.trim().toLowerCase()
+      if (normalized) return normalized
+    }
+  }
+  return ""
+}
+
+const getArtifactOperationMeta = (operation: string) =>
+  ARTIFACT_OPERATION_META[operation] ?? null
 
 /** Format a snake_case tool name into a human-readable label.
  * Handles MCP prefixed names like "heyditto__fetch_memories" → "Heyditto: Fetch Memories" */
@@ -124,6 +219,7 @@ interface MessagePartsRendererProps {
 
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
+  const { viewArtifact } = useArtifactViewer()
   const [collapsedStates, setCollapsedStates] = createSignal<
     Record<string, boolean>
   >({})
@@ -142,6 +238,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     for (const p of props.parts) {
       if (p.type === "tool_call" && p.toolCall?.id && p.toolCall?.name) {
         map.set(p.toolCall.id, p.toolCall.name)
+      }
+    }
+    return map
+  })
+
+  const toolCallArgsById = createMemo(() => {
+    const map = new Map<string, unknown>()
+    for (const p of props.parts) {
+      if (p.type === "tool_call" && p.toolCall?.id) {
+        map.set(p.toolCall.id, p.toolCall.rawArguments || p.toolCall.args)
       }
     }
     return map
@@ -295,6 +401,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           collapsedStates()[toolCallKey] !== undefined
             ? collapsedStates()[toolCallKey]
             : isStreaming()
+        const getToolCallArgsText = () => {
+          const liveArgs = props.streamingArgs?.()?.get(part.toolCall!.id)
+          if (liveArgs) return liveArgs
+          const raw = part.toolCall!.rawArguments
+          if (raw) return raw
+          return typeof args === "string" ? args : JSON.stringify(args, null, 2)
+        }
+        const getToolCallLabel = () => {
+          const artifactOperation =
+            name === "artifacts"
+              ? getArtifactOperation(getToolCallArgsText(), args)
+              : ""
+          const artifactMeta = getArtifactOperationMeta(artifactOperation)
+          if (artifactMeta) {
+            return isStreaming()
+              ? artifactMeta.activeLabel
+              : artifactMeta.doneLabel
+          }
+          return isStreaming() ? meta.activeLabel : meta.doneLabel
+        }
         return (
           <Collapsible
             open={getToolCallOpen()}
@@ -309,7 +435,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   />
                   <div class="flex-1">
                     <span class="text-sm font-medium text-muted-foreground">
-                      {isStreaming() ? meta.activeLabel : meta.doneLabel}
+                      {getToolCallLabel()}
                     </span>
                   </div>
                   <Show
@@ -325,19 +451,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <CollapsibleContent class="px-3 pb-3">
                 <div class="text-xs text-muted-foreground">
                   <pre class="whitespace-pre-wrap wrap-break-word font-mono">
-                    {(() => {
-                      // Use signal-backed streaming args for live updates during streaming
-                      const liveArgs = props
-                        .streamingArgs?.()
-                        ?.get(part.toolCall!.id)
-                      if (liveArgs) return liveArgs
-                      // Fall back to store-backed rawArguments or parsed args
-                      const raw = part.toolCall!.rawArguments
-                      if (raw) return raw
-                      return typeof args === "string"
-                        ? args
-                        : JSON.stringify(args, null, 2)
-                    })()}
+                    {getToolCallArgsText()}
                   </pre>
                 </div>
               </CollapsibleContent>
@@ -368,6 +482,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         } catch {
           // If parsing fails, use defaults
         }
+        const imageArtifactLink = parseDittoLink(metadata?.artifactURI)
+        const imageArtifactId =
+          metadata?.artifactId ||
+          (imageArtifactLink?.kind === "artifact" ? imageArtifactLink.id : "")
 
         // Image blocks should default to open (expanded)
         // Use getter function to maintain reactivity when accessing signal
@@ -397,6 +515,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         : "Generating image..."}
                     </div>
                   </div>
+                  <Show when={imageArtifactId}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      class="h-7 px-2 text-xs text-green-700 hover:bg-green-100 dark:text-green-300 dark:hover:bg-green-950/50"
+                      onClick={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        viewArtifact(imageArtifactId)
+                      }}
+                    >
+                      Open artifact
+                    </Button>
+                  </Show>
                   <Show
                     when={getImageOpen()}
                     fallback={
@@ -468,6 +601,189 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         } catch {
           parsedOutput = output
           isStringFallback = true
+        }
+        const originToolName = part.toolCallResponse?.id
+          ? toolCallNames().get(part.toolCallResponse.id)
+          : undefined
+
+        if (originToolName === "artifacts" && !isStringFallback) {
+          const artifactsResultKey = `${toolResultKey}-artifacts`
+          const getArtifactsOpen = () =>
+            collapsedStates()[artifactsResultKey] ?? false
+          const artifact = parsedOutput.artifact ?? parsedOutput
+          const listedArtifacts = Array.isArray(parsedOutput.artifacts)
+            ? parsedOutput.artifacts
+            : Array.isArray(parsedOutput.items)
+              ? parsedOutput.items
+              : []
+          const artifactCount = listedArtifacts.length
+          const primaryArtifact =
+            artifactCount > 0 ? listedArtifacts[0] : artifact
+          const toolArgs = part.toolCallResponse?.id
+            ? toolCallArgsById().get(part.toolCallResponse.id)
+            : undefined
+          const openArtifact = (item: any) => {
+            const artifactId =
+              typeof item?.id === "string"
+                ? item.id
+                : typeof item?.artifact_id === "string"
+                  ? item.artifact_id
+                  : typeof item?.artifactId === "string"
+                    ? item.artifactId
+                    : ""
+            if (artifactId) viewArtifact(artifactId)
+          }
+          const resultOperationMeta = getArtifactOperationMeta(
+            getArtifactOperation(parsedOutput, artifact, toolArgs)
+          )
+          const primaryArtifactId =
+            typeof primaryArtifact?.id === "string"
+              ? primaryArtifact.id
+              : typeof parsedOutput.artifact_id === "string"
+                ? parsedOutput.artifact_id
+                : typeof parsedOutput.artifactId === "string"
+                  ? parsedOutput.artifactId
+                  : ""
+          const title =
+            artifact?.title ||
+            artifact?.path ||
+            (artifactCount > 0
+              ? "Artifacts listed"
+              : resultOperationMeta?.fallbackTitle || "Artifact updated")
+          const subtitle =
+            artifactCount > 0
+              ? `${artifactCount} ${artifactCount === 1 ? "artifact" : "artifacts"} in this thread`
+              : [
+                  artifact?.path,
+                  artifact?.revision ? `rev ${artifact.revision}` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") ||
+                resultOperationMeta?.doneLabel ||
+                "Artifact operation completed"
+
+          return (
+            <Collapsible
+              open={getArtifactsOpen()}
+              onOpenChange={(isOpen) =>
+                setOpenState(artifactsResultKey, isOpen)
+              }
+            >
+              <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">
+                <div class="flex items-center gap-2 p-2 transition-colors hover:bg-blue-100 dark:hover:bg-blue-950/30">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (primaryArtifactId) {
+                        openArtifact(primaryArtifact)
+                      } else {
+                        setOpenState(artifactsResultKey, !getArtifactsOpen())
+                      }
+                    }}
+                    class="flex min-w-0 flex-1 items-center gap-2 rounded p-1 text-left"
+                    aria-label={
+                      primaryArtifactId
+                        ? `Open artifact ${title}`
+                        : "Toggle artifact result details"
+                    }
+                  >
+                    <Briefcase
+                      size={16}
+                      class="text-blue-600 dark:text-blue-400"
+                    />
+                    <div class="min-w-0 flex-1 text-left">
+                      <div class="truncate text-sm font-medium text-blue-700 dark:text-blue-300">
+                        {title}
+                      </div>
+                      <div class="truncate text-xs text-muted-foreground">
+                        {subtitle || "Artifact operation completed"}
+                      </div>
+                    </div>
+                  </button>
+                  <Show when={primaryArtifactId}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      class="h-7 px-2 text-xs text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-950/50"
+                      onClick={() => openArtifact(primaryArtifact)}
+                    >
+                      Open
+                    </Button>
+                  </Show>
+                  <CollapsibleTrigger asChild>
+                    <button
+                      type="button"
+                      class="rounded p-1 text-blue-600 hover:bg-blue-100 dark:text-blue-400 dark:hover:bg-blue-950/50"
+                      aria-label="Toggle artifact result details"
+                    >
+                      <Show
+                        when={getArtifactsOpen()}
+                        fallback={
+                          <ChevronRight
+                            size={16}
+                            class="text-blue-600 dark:text-blue-400"
+                          />
+                        }
+                      >
+                        <ChevronDown
+                          size={16}
+                          class="text-blue-600 dark:text-blue-400"
+                        />
+                      </Show>
+                    </button>
+                  </CollapsibleTrigger>
+                </div>
+                <CollapsibleContent class="px-3 pb-3">
+                  <Show
+                    when={artifactCount > 0}
+                    fallback={
+                      <div class="space-y-2 text-xs text-blue-900 dark:text-blue-100">
+                        <button
+                          type="button"
+                          onClick={() => openArtifact(artifact)}
+                          disabled={!artifact?.id}
+                          class="w-full rounded border border-blue-200/70 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-blue-100/60 disabled:cursor-default dark:border-blue-800/70 dark:enabled:hover:bg-blue-950/40"
+                        >
+                          <div class="font-medium">
+                            {artifact?.title || "Artifact"}
+                          </div>
+                          <div class="mt-1 font-mono text-muted-foreground">
+                            {artifact?.path || "No path returned"}
+                          </div>
+                        </button>
+                        <Show when={parsedOutput.content}>
+                          <pre class="max-h-48 overflow-auto whitespace-pre-wrap rounded border border-blue-200/70 bg-background/60 p-2 font-mono dark:border-blue-800/70">
+                            {parsedOutput.content}
+                          </pre>
+                        </Show>
+                      </div>
+                    }
+                  >
+                    <div class="space-y-2">
+                      <For each={listedArtifacts.slice(0, 8)}>
+                        {(item: any) => (
+                          <button
+                            type="button"
+                            onClick={() => openArtifact(item)}
+                            disabled={!item.id}
+                            class="w-full rounded border border-blue-200/70 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-blue-100/60 disabled:cursor-default dark:border-blue-800/70 dark:enabled:hover:bg-blue-950/40"
+                          >
+                            <div class="truncate text-xs font-medium text-blue-900 dark:text-blue-100">
+                              {item.title || item.path}
+                            </div>
+                            <div class="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+                              {item.path}
+                            </div>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </CollapsibleContent>
+              </div>
+            </Collapsible>
+          )
         }
 
         // Handle 2D query structure for search_web and search_memories: {queries: [{query, rationale, reasoning, results: [...]}]}
@@ -683,10 +999,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
         // Fallback for old formats, plain text, or MCP tool results
         const isXML = isStringFallback && output.trim().startsWith("<")
-        // Look up the original tool name from the matching tool_call
-        const originToolName = part.toolCallResponse?.id
-          ? toolCallNames().get(part.toolCallResponse.id)
-          : undefined
         const isMCPTool = originToolName && !(originToolName in TOOL_META)
         const toolName = isMCPTool
           ? formatToolName(originToolName)
@@ -844,7 +1156,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </div>
           </Collapsible>
         )
+      case "text/markdown":
       case "application/pdf":
+        const isMarkdownDocument = part.type === "text/markdown"
+        const fallbackFilename = isMarkdownDocument
+          ? "document.md"
+          : "document.pdf"
         return (
           <button
             type="button"
@@ -854,15 +1171,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               e.stopPropagation()
               handleImageClick(part.content)
             }}
-            aria-label={`Open PDF: ${part.originalFilename || "document.pdf"}`}
+            aria-label={`Open ${isMarkdownDocument ? "Markdown file" : "PDF"}: ${part.originalFilename || fallbackFilename}`}
           >
             <FileText size={20} class="text-muted-foreground shrink-0" />
             <div class="flex-1 min-w-0">
-              <p class="text-sm font-medium">PDF Document</p>
+              <p class="text-sm font-medium">
+                {isMarkdownDocument ? "Markdown File" : "PDF Document"}
+              </p>
               <p class="text-xs text-muted-foreground truncate">
                 {part.originalFilename ||
                   part.content.split("/").pop()?.split("?")[0] ||
-                  "document.pdf"}
+                  fallbackFilename}
               </p>
             </div>
             <ChevronRight size={16} class="text-muted-foreground shrink-0" />

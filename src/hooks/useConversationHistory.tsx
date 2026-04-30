@@ -24,7 +24,7 @@ import {
   type MemoryUpdatedEventDetail,
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "./useThreads"
 
 // Zod schema for conversation list response
@@ -570,7 +570,25 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             output[i].type === "tool_result_image" &&
             output[i].toolCallResponse?.id === toolCallId
           ) {
-            const metadata = { title }
+            let metadata: Record<string, unknown> = { title }
+            const existingOutput = output[i].toolCallResponse?.output
+            if (existingOutput) {
+              try {
+                const parsed = JSON.parse(existingOutput)
+                if (parsed && typeof parsed === "object") {
+                  metadata = {
+                    ...(parsed as Record<string, unknown>),
+                    title:
+                      title ||
+                      String(
+                        (parsed as Record<string, unknown>).title ?? "Image"
+                      ),
+                  }
+                }
+              } catch {
+                // Keep the new title-only metadata when prior output is plain text.
+              }
+            }
             output[i].content = url // Presigned URL (will be replaced with downloadURL on save)
             output[i].toolCallResponse = {
               id: toolCallId,
@@ -866,7 +884,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             part.toolCallResponse?.id === toolResult.id
         )
 
-        if (!isImageResult) {
+        if (isImageResult) {
+          for (let i = output.length - 1; i >= 0; i--) {
+            if (
+              output[i].type === "tool_result_image" &&
+              output[i].toolCallResponse?.id === toolResult.id
+            ) {
+              output[i].toolCallResponse = {
+                id: toolResult.id,
+                output: toolResult.output,
+              }
+              break
+            }
+          }
+        } else {
           // Create regular tool_result block
           const toolResultContent: ContentV2 = {
             type: "tool_result",
