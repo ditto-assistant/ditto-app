@@ -683,9 +683,19 @@ describe("fetchMemoryBySourcePairID", () => {
     await fetchMemoryBySourcePairID("source-pair-1")
 
     const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
-    const parsed = schema.parse(makeSingleMemoryResponse())
+    const parsed = schema.parse({ memory: makeSingleMemoryResponse() })
     expect(parsed.id).toBe("memory-abc-123")
     expect(parsed.timestamp).toBeInstanceOf(Date)
+  })
+
+  it("rejects an unwrapped memory response from the v5 endpoint", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+
+    await fetchMemoryBySourcePairID("source-pair-1")
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    const result = schema.safeParse(makeSingleMemoryResponse())
+    expect(result.success).toBe(false)
   })
 
   it("propagates errors from fetchDittoAPIOrThrow", async () => {

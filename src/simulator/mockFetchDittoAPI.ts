@@ -449,7 +449,7 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: simulatorMemoryForSourcePairID(sourcePairID),
+      body: { memory: simulatorMemoryForSourcePairID(sourcePairID) },
     }
   }
 
