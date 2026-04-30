@@ -1369,7 +1369,7 @@ export const ArtifactsWorkspace: Component<{
 }
 
 const ArtifactsModal: Component = () => {
-  const { activeThreadId, sessions } = useThreads()
+  const { activeThreadId, setActiveThreadId, sessions } = useThreads()
   const modal = useModal()
   const [isSmallViewport, setIsSmallViewport] = createSignal(
     typeof window === "undefined"
@@ -1416,11 +1416,59 @@ const ArtifactsModal: Component = () => {
     }, 0)
   }
 
+  const switchWorkspace = (threadId: string | null) => {
+    setActiveThreadId(threadId)
+    track("artifacts", { action: "switch_workspace" })
+  }
+
   const headerRight = (
-    <div class="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
-      <FolderOpen class="h-4 w-4 text-blue-400" />
-      <span class="max-w-[220px] truncate">{threadTitle()}</span>
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        class="hidden max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex"
+        aria-label="Switch artifact workspace"
+      >
+        <FolderOpen class="h-4 w-4 shrink-0 text-blue-400" />
+        <span class="min-w-0 truncate">{threadTitle()}</span>
+        <ChevronDown class="h-3.5 w-3.5 shrink-0" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" class="w-72">
+        <DropdownMenuItem onClick={() => switchWorkspace(null)} class="h-10">
+          <Check
+            class={cn(
+              "h-4 w-4",
+              activeThreadId() === null ? "opacity-100" : "opacity-0"
+            )}
+          />
+          <div class="min-w-0">
+            <p class="truncate text-sm">All conversations</p>
+            <p class="truncate text-xs text-muted-foreground">
+              Main Thread workspace
+            </p>
+          </div>
+        </DropdownMenuItem>
+        <For each={sessions()}>
+          {(session) => (
+            <DropdownMenuItem
+              onClick={() => switchWorkspace(session.id)}
+              class="h-10"
+            >
+              <Check
+                class={cn(
+                  "h-4 w-4",
+                  activeThreadId() === session.id ? "opacity-100" : "opacity-0"
+                )}
+              />
+              <div class="min-w-0">
+                <p class="truncate text-sm">{session.title || "Thread"}</p>
+                <p class="truncate text-xs text-muted-foreground">
+                  Agent workspace
+                </p>
+              </div>
+            </DropdownMenuItem>
+          )}
+        </For>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 
   return (
