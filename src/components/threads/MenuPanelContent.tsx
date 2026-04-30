@@ -4,6 +4,7 @@ import {
   Keyboard,
   LayoutGrid,
   LogOut,
+  Search,
   Settings,
   UserCheck,
   X,
@@ -125,13 +126,13 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     <div class="flex flex-col h-full" data-menu-panel>
       {/* Header - Aligned with TopBar height (72px) */}
       <div class="flex items-center justify-between px-4 h-[72px] border-b border-border/50 shrink-0">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-3">
           <img
             src="/assets/originals/paperditto.svg"
             alt=""
-            class="h-5 w-5"
+            class="h-14 w-14"
           />
-          <span class="font-semibold text-sm">Ditto</span>
+          <span class="font-bold text-3xl font-serif tracking-tight">Ditto</span>
         </div>
         <button
           onClick={props.onClose}
@@ -143,18 +144,19 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       </div>
 
       {/* Search */}
-      <div class="px-3 py-2 border-b border-border shrink-0">
+      <div class="px-3 py-2 border-b border-border shrink-0 relative">
+        <Search class="absolute left-6 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <input
           type="text"
           placeholder="Search threads..."
           value={searchTerm()}
           onInput={(e) => setSearchTerm(e.currentTarget.value)}
           class={cn(
-            "w-full px-3 py-1.5 rounded-lg text-sm",
-            "bg-muted/50 border border-border/50",
-            "placeholder:text-muted-foreground/60",
-            "focus:outline-none focus:ring-1 focus:ring-primary/50 focus:border-primary/50",
-            "transition-colors"
+            "w-full pl-9 pr-3 py-2 rounded-lg text-sm text-foreground font-medium",
+            "bg-muted border border-border shadow-inner",
+            "placeholder:text-muted-foreground",
+            "focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary",
+            "transition-all"
           )}
           aria-label="Search threads"
         />

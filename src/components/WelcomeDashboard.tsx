@@ -186,9 +186,9 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             onClick={handleContinueMainThread}
             class={cn(
               "flex-1 min-w-[160px] max-w-[220px]",
-              "flex items-center justify-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
-              "text-emerald-700 dark:text-emerald-300",
-              "bg-card shadow-paper border-none",
+              "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
+              "text-[var(--construction-green)] bg-card",
+              "shadow-paper border-none ring-1 ring-black/5",
               "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
           >
@@ -200,9 +200,9 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             <DropdownMenuTrigger
               class={cn(
                 "flex-1 min-w-[160px] max-w-[220px]",
-                "flex items-center justify-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
-                "text-emerald-700 dark:text-emerald-300",
-                "bg-card shadow-paper border-none",
+                "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
+                "text-[var(--construction-green)] bg-card",
+                "shadow-paper border-none ring-1 ring-black/5",
                 "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
               )}
             >
@@ -239,9 +239,9 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             }}
             class={cn(
               "flex-1 min-w-[160px] max-w-[220px]",
-              "flex items-center justify-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
-              "text-primary",
-              "bg-card shadow-paper border-none",
+              "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
+              "text-[var(--construction-blue)] bg-card",
+              "shadow-paper border-none ring-1 ring-black/5",
               "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
           >
@@ -261,15 +261,15 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                 <button
                   onClick={() => handlePromptClick(item.label, item.prompt)}
                   class={cn(
-                    "rounded-xl px-4 py-3",
-                    "bg-card shadow-paper border-none",
+                    "rounded-xl px-4 py-3.5",
+                    "bg-card shadow-paper border-none ring-1 ring-black/5",
                     "hover:-translate-y-0.5 hover:shadow-lg",
                     "transition-all text-left cursor-pointer group"
                   )}
                 >
                   <div class="flex items-center gap-2">
-                    <Sparkles class="h-3.5 w-3.5 text-amber-500/70 dark:text-amber-400/60 group-hover:text-amber-600 dark:group-hover:text-amber-300 transition-colors shrink-0" />
-                    <span class="text-sm text-foreground">{item.label}</span>
+                    <Sparkles class="h-3.5 w-3.5 text-[var(--construction-yellow)] transition-colors shrink-0" />
+                    <span class="text-sm font-bold text-foreground">{item.label}</span>
                   </div>
                 </button>
               )}
@@ -287,28 +287,28 @@ export default WelcomeDashboard
 
 const COLOR_MAP = {
   cyan: {
-    border: "border-none shadow-paper",
+    border: "border-none shadow-paper ring-1 ring-black/5",
     bg: "bg-card",
     hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
     hoverBorder: "",
-    icon: "text-primary dark:text-primary",
-    value: "text-cyan-700 dark:text-cyan-300",
+    icon: "text-[var(--construction-blue)]",
+    value: "text-[var(--construction-blue)]",
   },
   emerald: {
-    border: "border-none shadow-paper",
+    border: "border-none shadow-paper ring-1 ring-black/5",
     bg: "bg-card",
     hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
     hoverBorder: "",
-    icon: "text-emerald-600 dark:text-emerald-400",
-    value: "text-emerald-700 dark:text-emerald-300",
+    icon: "text-[var(--construction-green)]",
+    value: "text-[var(--construction-green)]",
   },
   violet: {
-    border: "border-none shadow-paper",
+    border: "border-none shadow-paper ring-1 ring-black/5",
     bg: "bg-card",
     hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
     hoverBorder: "",
-    icon: "text-violet-600 dark:text-violet-400",
-    value: "text-violet-700 dark:text-violet-300",
+    icon: "text-[var(--construction-purple)]",
+    value: "text-[var(--construction-purple)]",
   },
 } as const
 
@@ -333,7 +333,7 @@ const StatCard: Component<StatCardProps> = (props) => {
     <button
       onClick={props.onClick}
       class={cn(
-        "rounded-xl border px-4 py-3 text-center cursor-pointer",
+        "rounded-2xl border px-4 py-4 text-center cursor-pointer",
         "transition-all",
         colors().border,
         colors().bg,
@@ -342,17 +342,17 @@ const StatCard: Component<StatCardProps> = (props) => {
       )}
       aria-label={`${formatCount(props.value)} ${props.label}`}
     >
-      <Icon class={cn("h-4 w-4 mx-auto mb-1.5", colors().icon)} />
+      <Icon class={cn("h-5 w-5 mx-auto mb-2", colors().icon)} />
       <div
-        class={cn("text-lg font-semibold leading-none mb-0.5", colors().value)}
+        class={cn("text-xl font-bold leading-none mb-1", colors().value)}
       >
         {formatCount(props.value)}
       </div>
-      <div class="text-[10px] text-muted-foreground uppercase tracking-wide">
+      <div class="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">
         {props.label}
       </div>
       <ChevronDown
-        class={cn("h-3 w-3 mx-auto mt-1 opacity-50", colors().icon)}
+        class={cn("h-3 w-3 mx-auto mt-2 opacity-50", colors().icon)}
       />
     </button>
   )

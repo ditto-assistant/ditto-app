@@ -128,12 +128,12 @@ const TopBar: Component = () => {
     <header
       role="banner"
       class={cn(
-        "top-bar w-full backdrop-blur-md border-b border-border/50",
+        "top-bar w-full border-b border-border shadow-sm shadow-paper",
         "px-4 py-4 relative z-10"
         // No transition or height changes - fixed height to prevent layout shift
       )}
       style={{
-        background: "var(--header-background)",
+        background: "var(--header-background, var(--background))",
       }}
     >
       <nav
@@ -179,7 +179,7 @@ const TopBar: Component = () => {
                     >
                       <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                     </button>
-                    <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
+                    <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-card border border-border shadow-sm shadow-paper">
                       <img
                         src="/assets/originals/paperditto.svg"
                         alt="Ditto logo"
@@ -192,12 +192,8 @@ const TopBar: Component = () => {
                   </div>
                 }
               >
-                {/* Branded header when home screen is showing */}
-                <img
-                  src="/assets/originals/paperditto.svg"
-                  alt="Hey Ditto"
-                  class="h-8"
-                />
+                {/* Empty center when home screen is showing (no thread title) */}
+                <span class="hidden" />
               </Show>
             }
           >
@@ -218,13 +214,13 @@ const TopBar: Component = () => {
                 <TooltipContent side="bottom">Back to main</TooltipContent>
               </Tooltip>
               {/* Thread badge */}
-              <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20">
+              <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-construction-blue-light border border-construction-blue/30 shadow-sm shadow-paper">
                 <img
                   src="/assets/originals/paperditto.svg"
                   alt=""
                   class="h-5 w-5"
                 />
-                <span class="text-sm font-medium text-primary truncate max-w-[120px] sm:max-w-[200px]">
+                <span class="text-sm font-bold text-construction-blue truncate max-w-[120px] sm:max-w-[200px]">
                   {activeThreadName()}
                 </span>
               </div>
@@ -335,8 +331,7 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
           class={cn(
             "h-10 p-0 border-none ring-1 ring-border shadow-sm shadow-paper",
             "hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md",
-            "transition-all group",
-            "bg-card dark:bg-transparent hover:bg-card/90 dark:hover:bg-transparent focus:bg-card/90 dark:focus:bg-transparent",
+            "bg-card hover:bg-card/95 focus:bg-card/95 transition-all group",
             // Widescreen sidebar toggle: wider button with chevron
             props.showChevron
               ? "w-14 rounded-l-full rounded-r-lg gap-0.5"

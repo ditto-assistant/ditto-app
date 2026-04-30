@@ -1,40 +1,18 @@
 /* 
   Main CSS variables for Ditto app
   WCAG AA Compliant Color Scheme
-  Note: iOS-specific variables (safe areas) are defined in platform/ios.css 
-*/
-
-/* Media query breakpoint values - these are just for documentation
-   Use these standard breakpoints in all media queries:
-   - Mobile: max-width: 480px
-   - Tablet: max-width: 768px
-   - Desktop: min-width: 769px
-   - Large Desktop: min-width: 1200px
-*/
-
-/* 
-  Base color scheme
-  - Light mode colors are available in :root 
-  - Dark mode colors are available in .dark selector
-  - Both schemes meet WCAG AA contrast requirements (minimum 4.5:1 for normal text, 3:1 for large text)
 */
 
 :root {
   /* Base radius and animation values */
-  --radius: 0.5rem; /* Sharper paper-like edges */
+  --radius: 0.5rem;
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: calc(var(--radius) - 1px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   
-  /* Paperism Shadow */
-  --shadow-paper: 0 2px 8px -2px rgba(16, 16, 25, 0.05), 0 4px 16px -4px rgba(16, 16, 25, 0.05);
-
-  /* Border radius - for legacy compatibility */
-  --border-radius-sm: var(--radius-sm);
-  --border-radius-md: var(--radius-md);
-  --border-radius-lg: var(--radius-lg);
-  --border-radius: var(--radius);
+  /* Paperism Shadow - Shared base */
+  --shadow-paper: 0 2px 8px -2px rgba(16, 16, 25, 0.08), 0 4px 16px -4px rgba(16, 16, 25, 0.08);
 
   /* Transitions */
   --transition-quick: 0.1s ease;
@@ -51,216 +29,92 @@
   --spacing-xs: 4px;
   --spacing-sm: 8px;
   --spacing-md: 16px;
-
-  /* iOS Keyboard - JS updates this when keyboard opens */
-  --ios-keyboard-height: 0px;
   --spacing-lg: 24px;
   --spacing-xl: 32px;
-
-  /* Z-index layers */
-  --z-index-dropdown: 1000;
-  --z-index-modal: 2000;
-  --z-index-overlay: 3000;
-
-  /* Font size selector colors - light mode */
-  --font-size-selector-selected: #2563eb; /* Blue for selected font size button */
-  --font-size-selector-selected-text: #ffffff; /* White text on blue background */
-  --font-size-selector-unselected: #e5e7eb; /* Light gray for unselected buttons */
-  --font-size-selector-unselected-text: #374151; /* Dark gray text */
-  --font-size-selector-unselected-hover: #d1d5db; /* Slightly darker gray on hover */
 
   /* Layout variables */
   --header-height: 60px;
   --footer-height: 70px;
-  --android-nav-height: 100px; /* Height of Android gesture navigation bar */
   --scrollbar-width: 8px;
-  --vh: 1vh; /* This will be updated via JavaScript */
 
-  /* 
-    Light mode colors 
-    - Main background: Sepia-tone off-white for reduced eye strain
-    - Text: #121212 (near black for high contrast)
-  */
-
-  /* Core theme colors - light mode (Parchment Paperism) */
-  --background: #f3efe6; /* Richer parchment beige */
-  --foreground: #2d2822; /* Warm dark brown/black text */
-  --card: #fdfbf7; /* Warm creamy off-white for cards */
-  --card-foreground: #2d2822;
-  --popover: #fdfbf7;
-  --popover-foreground: #2d2822;
-  --primary: #5c4d3c; /* Warm dark sepia ink */
-  --primary-rgb: 92, 77, 60;
-  --primary-hover: #4a3e30;
+  /* --- LIGHT MODE (White Paper with Dark Ink Outlines) --- */
+  --background: #ffffff;
+  --foreground: #111111;
+  --card: #ffffff;
+  --card-foreground: #111111;
+  --popover: #ffffff;
+  --popover-foreground: #111111;
+  --primary: #1a1a1a;
+  --primary-rgb: 26, 26, 26;
+  --primary-hover: #000000;
   --primary-foreground: #ffffff;
-  --gradient-start-color: var(--background);
-  --gradient-end-color: transparent;
-  --secondary: #e8e2d5; /* Darker parchment for bubbles */
-  --secondary-foreground: #2d2822;
-  --muted: #e8e2d5;
-  --more-muted: #dcd4c6;
-  --muted-foreground: #6b6356; /* Warm grey text */
-  --accent: #f3efe6;
-  --accent-foreground: #2d2822;
-  --destructive: #8c3a3a; /* Dark brick red */
+  --secondary: #f5f5f5;
+  --secondary-foreground: #111111;
+  --muted: #f5f5f5;
+  --muted-foreground: #555555;
+  --accent: #f5f5f5;
+  --accent-foreground: #111111;
+  --destructive: #d32f2f;
   --destructive-foreground: #ffffff;
-  --border: #d6ccb8; /* Warm border */
-  --input: #fdfbf7;
-  --ring: rgba(92, 77, 60, 0.2); /* Using --primary-rgb */
+  --border: #2a2a2a;
+  --input: #ffffff;
+  --ring: rgba(0, 0, 0, 0.15);
 
-  /* Status colors - light mode */
+  /* Status colors */
   --status-positive: #2e7d32;
   --status-warning: #ed6c02;
   --status-danger: #d32f2f;
 
-  /* Sidebar colors - light mode */
-  --sidebar: #f3efe6;
-  --sidebar-foreground: #2d2822;
+  /* Sidebar - Light (white paper, dark outlines) */
+  --sidebar: #fafafa;
+  --sidebar-foreground: #111111;
   --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e8e2d5;
-  --sidebar-accent-foreground: #2d2822;
-  --sidebar-border: #d6ccb8;
-  --sidebar-ring: rgba(92, 77, 60, 0.2);
+  --sidebar-accent: #f0f0f0;
+  --sidebar-border: #2a2a2a;
 
-  /* Interactive colors - light mode */
-  --interactive-normal: #3d3629; /* Warmer interactive normal */
-  --interactive-hover: #2a261c; /* Warmer interactive hover */
-  --interactive-active: #1e1a15; /* Warmer interactive active */
-  --interactive-muted: #a49e8d; /* Warmer interactive muted */
-
-  /* Legacy compatibility colors - light mode */
+  /* Legacy aliases */
   --background-primary: var(--background);
   --background-secondary: var(--card);
   --background-tertiary: var(--muted);
-  --background-input: var(--input);
-  --background-floating: var(--popover);
-  --background-editor: var(--card);
-  --background-editor-header: var(--secondary);
-  --background-hover: rgba(61, 54, 41, 0.05); /* Warmer hover state */
-  --background-active: rgba(61, 54, 41, 0.1); /* Warmer active state */
-
-  /* Text colors - light mode */
   --text-normal: var(--foreground);
   --text-muted: var(--muted-foreground);
-  --text-link: #1e40af; /* Bright blue link color for better distinction from text */
-  --text-positive: var(--status-positive);
-  --text-warning: var(--status-warning);
-  --text-danger: var(--destructive);
-  --text-brand: var(--primary);
-  --text-white: #ffffff;
-  --text-secondary: #495057;
-
-  /* UI element colors - light mode */
   --border-color: var(--border);
-  --border-strong: rgba(61, 54, 41, 0.2); /* Warmer strong border */
-  --header-background: rgba(
-    253,
-    251,
-    247,
-    0.95
-  ); /* Paper white header background */
-  --footer-background: rgba(
-    253,
-    251,
-    247,
-    0.95
-  ); /* Paper white footer background */
-  --hover-overlay: rgba(61, 54, 41, 0.05); /* Warmer hover overlay */
-  --hover-element: rgba(61, 54, 41, 0.05); /* Warmer hover element */
 
-  /* Scrollbar colors - light mode */
-  --scrollbar-track-color: rgba(61, 54, 41, 0.05); /* Warmer scrollbar track */
-  --scrollbar-thumb-color: rgba(61, 54, 41, 0.2); /* Warmer scrollbar thumb */
-  --scrollbar-thumb-hover-color: rgba(
-    61,
-    54,
-    41,
-    0.3
-  ); /* Warmer scrollbar thumb hover */
+  /* Construction Paper Palette */
+  --construction-red: #d14d4d;
+  --construction-gold: #e8b05d;
+  --construction-green: #5e8c61;
+  --construction-blue: #4a6fa5;
+  --construction-purple: #8e7fb3;
+  --construction-red-light: #fbeaea;
+  --construction-gold-light: #fdf6ea;
+  --construction-green-light: #f0f6f0;
+  --construction-blue-light: #f0f4f9;
+  --construction-purple-light: #f4f2f8;
 
-  /* Chart colors - light mode */
-  --chart-1: #1167b1;
-  --chart-2: #3a0ca3;
-  --chart-3: #7209b7;
-  --chart-4: #f72585;
-  --chart-5: #4cc9f0;
-
-  /* Token UI colors - light mode */
-  --token-gold: #ffc107;
-  --token-gold-glow: rgba(255, 193, 7, 0.3);
-  --token-bonus-bg: rgba(46, 125, 50, 0.1);
-  --token-bonus-selected-bg: rgba(46, 125, 50, 0.2);
-  --token-pricing-gradient: linear-gradient(
-    135deg,
-    var(--primary),
-    var(--primary) 60%,
-    #8ba4e4
-  );
-  --token-button-gradient: linear-gradient(45deg, #1167b1, #3a0ca3, #4895ef);
-  --token-button-hover-gradient: linear-gradient(
-    45deg,
-    #0e5997,
-    #3208a3,
-    #3d7fd6
-  );
-
-  /* Gradients - light mode */
-  --gradient-lavender-pink-peach: linear-gradient(
-    98deg,
-    #9966ff 0%,
-    #ff6eb2 50%,
-    #ffad66 100%
-  );
-  --gradient-bg: linear-gradient(
-    135deg,
-    #f8f4e9 0%,
-    #f2ede1 50%,
-    #e9e2d0 100%
-  ); /* Sepia-toned gradient */
-  --gradient-header-light: linear-gradient(
-    120deg,
-    #3d3629 0%,
-    #1167b1 100%
-  ); /* Warm to cool gradient for light mode headers */
-  --gradient-title-light: linear-gradient(
-    120deg,
-    #794a19 0%,
-    #1167b1 80%
-  ); /* Warm brown to blue gradient for light mode titles */
 }
 
-/* 
-  Dark Mode Colors 
-  - Improved contrast ratios throughout
-  - Softer backgrounds to reduce eye strain
-  - Brighter text colors for better readability
-*/
 .dark {
-  /* Core theme colors - FORCED LIGHT PARCHMENT */
-  /* We are overriding dark mode to force the HeyDitto Parchment aesthetic */
-  --background: #f3efe6; /* Richer parchment beige */
-  --foreground: #2d2822; /* Warm dark brown/black text */
-  --card: #fdfbf7; /* Warm creamy off-white for cards */
+  /* --- DARK MODE (Antique Parchment Paperism) --- */
+  --background: #f3efe6;
+  --foreground: #2d2822;
+  --card: #fdfbf7;
   --card-foreground: #2d2822;
   --popover: #fdfbf7;
   --popover-foreground: #2d2822;
-  --primary: #5c4d3c; /* Warm dark sepia ink */
+  --primary: #5c4d3c;
   --primary-rgb: 92, 77, 60;
   --primary-hover: #4a3e30;
   --primary-foreground: #ffffff;
-  --gradient-start-color: var(--background);
-  --gradient-end-color: transparent;
-  --secondary: #e8e2d5; /* Darker parchment for bubbles */
+  --secondary: #e8e2d5;
   --secondary-foreground: #2d2822;
   --muted: #e8e2d5;
-  --more-muted: #dcd4c6;
-  --muted-foreground: #6b6356; /* Warm grey text */
+  --muted-foreground: #6b6356;
   --accent: #f3efe6;
   --accent-foreground: #2d2822;
   --destructive: #8c3a3a;
   --destructive-foreground: #ffffff;
-  --border: #d6ccb8; /* Warm border */
+  --border: #d6ccb8;
   --input: #fdfbf7;
   --ring: rgba(92, 77, 60, 0.2);
 
@@ -269,92 +123,22 @@
   --status-warning: #ed6c02;
   --status-danger: #d32f2f;
 
-  /* Sidebar colors */
+  /* Sidebar - Dark */
   --sidebar: #f3efe6;
   --sidebar-foreground: #2d2822;
   --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #e8e2d5;
-  --sidebar-accent-foreground: #2d2822;
   --sidebar-border: #d6ccb8;
-  --sidebar-ring: rgba(92, 77, 60, 0.2);
 
-  /* Interactive colors */
-  --interactive-normal: #3d3629;
-  --interactive-hover: #2a261c;
-  --interactive-active: #1e1a15;
-  --interactive-muted: #a49e8d;
-
-  /* Font size selector colors */
-  --font-size-selector-selected: #2563eb;
-  --font-size-selector-selected-text: #ffffff;
-  --font-size-selector-unselected: #e5e7eb;
-  --font-size-selector-unselected-text: #374151;
-  --font-size-selector-unselected-hover: #d1d5db;
-
-  /* Legacy compatibility colors */
+  /* Legacy aliases override */
   --background-primary: var(--background);
   --background-secondary: var(--card);
   --background-tertiary: var(--muted);
-  --background-input: var(--input);
-  --background-floating: var(--popover);
-  --background-editor: var(--card);
-  --background-editor-header: var(--secondary);
-  --background-hover: rgba(61, 54, 41, 0.05);
-  --background-active: rgba(61, 54, 41, 0.1);
-
-  /* Text colors */
   --text-normal: var(--foreground);
   --text-muted: var(--muted-foreground);
-  --text-link: #1e40af;
-  --text-positive: var(--status-positive);
-  --text-warning: var(--status-warning);
-  --text-danger: var(--destructive);
-  --text-brand: var(--primary);
-  --text-white: #ffffff;
-  --text-secondary: #495057;
-
-  /* UI element colors */
   --border-color: var(--border);
-  --border-strong: rgba(61, 54, 41, 0.2);
-  --border-dark: #000000;
-  --header-background: rgba(253, 251, 247, 0.95);
-  --footer-background: rgba(253, 251, 247, 0.95);
-  --hover-overlay: rgba(61, 54, 41, 0.05);
-  --hover-element: rgba(61, 54, 41, 0.05);
-
-  /* Scrollbar colors */
-  --scrollbar-track-color: rgba(61, 54, 41, 0.05);
-  --scrollbar-thumb-color: rgba(61, 54, 41, 0.2);
-  --scrollbar-thumb-hover-color: rgba(61, 54, 41, 0.3);
-
-  /* Chart colors */
-  --chart-1: #1167b1;
-  --chart-2: #3a0ca3;
-  --chart-3: #7209b7;
-  --chart-4: #f72585;
-  --chart-5: #4cc9f0;
-
-  /* Token UI colors */
-  --token-gold: #ffc107;
-  --token-gold-glow: rgba(255, 193, 7, 0.3);
-  --token-bonus-bg: rgba(46, 125, 50, 0.1);
-  --token-bonus-selected-bg: rgba(46, 125, 50, 0.2);
-  --token-pricing-gradient: linear-gradient(135deg, var(--primary), var(--primary) 60%, #8ba4e4);
-  --token-button-gradient: linear-gradient(45deg, #1167b1, #3a0ca3, #4895ef);
-  --token-button-hover-gradient: linear-gradient(45deg, #0e5997, #3208a3, #3d7fd6);
-
-  /* Gradients */
-  --gradient-lavender-pink-peach: linear-gradient(98deg, #9966ff 0%, #ff6eb2 50%, #ffad66 100%);
-  --gradient-bg: linear-gradient(135deg, #f8f4e9 0%, #f2ede1 50%, #e9e2d0 100%);
-  --gradient-header-dark: linear-gradient(120deg, #3d3629 0%, #1167b1 100%);
-  --gradient-title-dark: var(--gradient-header-dark);
 }
 
-/* 
-  Color variable mapping for compatibility with shadcn/ui components
-  These help maintain compatibility with shadcn components without breaking existing code
-*/
 @theme inline {
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
@@ -378,18 +162,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
   --shadow-paper: var(--shadow-paper);
 }

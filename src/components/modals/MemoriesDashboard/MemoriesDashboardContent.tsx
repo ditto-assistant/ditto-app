@@ -316,7 +316,7 @@ export default function MemoriesDashboardContent(
               onInput={(e: InputEvent & { currentTarget: HTMLInputElement }) =>
                 handleSearchInput(e.currentTarget.value)
               }
-              class="pl-10"
+              class="pl-10 bg-card border-none shadow-paper ring-1 ring-black/5 rounded-xl h-10 font-medium"
               aria-label="Search memories and subjects"
             />
             <Show when={unifiedSearch.isSearching}>
@@ -504,7 +504,7 @@ export default function MemoriesDashboardContent(
                       </p>
                     </div>
                     <button
-                      class="inline-flex items-center gap-2 mt-1 px-3 py-1.5 rounded-md border border-border bg-background text-sm hover:bg-muted transition-colors"
+                      class="inline-flex items-center gap-2 mt-2 px-4 py-2 rounded-xl border-none bg-card text-[var(--construction-blue)] font-bold shadow-paper ring-1 ring-black/5 hover:-translate-y-0.5 hover:shadow-lg transition-all"
                       onClick={closeMemoriesModal}
                     >
                       <MessageSquare class="h-3.5 w-3.5" />

@@ -970,15 +970,19 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           nodes: {
             borderWidth: 1.5,
             borderWidthSelected: 2,
-            font: { color: nodeFontColor, size: 12, face: "Inter, Arial" },
+            font: { 
+              color: "#5c4d3c", 
+              size: 13, 
+              face: "Inter, system-ui, sans-serif" 
+            },
             color: {
               border: "#2d2822",
             },
             shadow: {
               enabled: true,
               color: "rgba(0, 0, 0, 0.15)",
-              size: 10,
-              x: 0,
+              size: 4,
+              x: 1,
               y: 2,
             },
             opacity: 1.0,
@@ -999,22 +1003,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               },
               label: false,
             },
-            // Paperism "Construction Paper" texture simulation
-            borderWidth: 1.5,
-            borderWidthSelected: 2,
-            shadow: {
-              enabled: true,
-              color: "rgba(0, 0, 0, 0.15)",
-              size: 4,
-              x: 1,
-              y: 2,
-            },
             shape: "dot",
-            font: {
-              face: "Inter, system-ui, sans-serif",
-              color: "#5c4d3c",
-              size: 13,
-            },
           },
           edges: {
             smooth: { enabled: true, type: "dynamic", roundness: 0.4 },

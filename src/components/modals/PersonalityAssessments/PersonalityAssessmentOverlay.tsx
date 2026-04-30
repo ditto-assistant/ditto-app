@@ -219,13 +219,13 @@ export default function PersonalityAssessmentOverlay() {
   const getAssessmentGradient = (assessmentId: string) => {
     switch (assessmentId) {
       case "big-five":
-        return "from-blue-500 to-blue-600"
+        return "from-[var(--construction-blue)] to-[var(--construction-blue)]/80"
       case "mbti":
-        return "from-purple-500 to-purple-600"
+        return "from-[var(--construction-purple)] to-[var(--construction-purple)]/80"
       case "disc":
-        return "from-green-500 to-green-600"
+        return "from-[var(--construction-green)] to-[var(--construction-green)]/80"
       default:
-        return "from-gray-500 to-gray-600"
+        return "from-gray-500 to-gray-400"
     }
   }
 
@@ -375,7 +375,7 @@ export default function PersonalityAssessmentOverlay() {
                                 class={cn(
                                   "h-3 w-3",
                                   i < Math.round(dim.score)
-                                    ? "text-yellow-400 fill-current"
+                                    ? "text-[var(--construction-gold)] fill-current"
                                     : "text-gray-300"
                                 )}
                               />
@@ -403,12 +403,12 @@ export default function PersonalityAssessmentOverlay() {
         return (
           <div class="text-center">
             <div class="mb-3">
-              <div class="inline-flex items-center gap-2 px-4 py-2 bg-purple-100 dark:bg-purple-900/20 rounded-full">
-                <Brain class="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                <span class="text-lg font-bold text-purple-800 dark:text-purple-300">
+              <div class="inline-flex items-center gap-2 px-4 py-2 bg-[var(--construction-purple-light)] rounded-full border border-[var(--construction-purple)]/20 shadow-sm">
+                <Brain class="h-4 w-4 text-[var(--construction-purple)]" />
+                <span class="text-lg font-bold text-[var(--construction-purple)]">
                   {mbtiResults.personality_type || "Unique"}
                 </span>
-                <span class="text-sm text-purple-600 dark:text-purple-400">
+                <span class="text-sm text-[var(--construction-purple)] opacity-80">
                   Type
                 </span>
               </div>
@@ -416,7 +416,7 @@ export default function PersonalityAssessmentOverlay() {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
               <For each={dimensionEntries}>
                 {([key, details]) => (
-                  <div class="flex items-center justify-between p-2 bg-muted/50 rounded min-w-0">
+                  <div class="flex items-center justify-between p-2 bg-secondary/30 rounded min-w-0">
                     <span class="font-medium shrink-0">
                       {key === "E"
                         ? "Energy"
@@ -432,7 +432,7 @@ export default function PersonalityAssessmentOverlay() {
                       </span>
                       <div class="w-6 sm:w-8 h-1 bg-gray-200 rounded-full overflow-hidden shrink-0">
                         <div
-                          class="h-full bg-purple-500 rounded-full transition-all duration-300"
+                          class="h-full bg-[var(--construction-purple)] rounded-full transition-all duration-300"
                           style={{ width: `${details.strength}%` }}
                         />
                       </div>
@@ -453,9 +453,9 @@ export default function PersonalityAssessmentOverlay() {
         return (
           <div class="space-y-3">
             <div class="flex items-center justify-center gap-2">
-              <div class="flex items-center gap-1 px-3 py-1 bg-green-100 dark:bg-green-900/20 rounded-full">
-                <Award class="h-3 w-3 text-green-600 dark:text-green-400" />
-                <span class="text-sm font-medium text-green-800 dark:text-green-300">
+              <div class="flex items-center gap-1 px-3 py-1 bg-[var(--construction-green-light)] rounded-full border border-[var(--construction-green)]/20 shadow-sm">
+                <Award class="h-3 w-3 text-[var(--construction-green)]" />
+                <span class="text-sm font-medium text-[var(--construction-green)]">
                   {discResults.primary_style?.id === "d"
                     ? "Direct"
                     : discResults.primary_style?.id === "i"
@@ -468,9 +468,9 @@ export default function PersonalityAssessmentOverlay() {
                   Leader
                 </span>
               </div>
-              <div class="flex items-center gap-1 px-3 py-1 bg-blue-100 dark:bg-blue-900/20 rounded-full">
-                <Users class="h-3 w-3 text-blue-600 dark:text-blue-400" />
-                <span class="text-sm font-medium text-blue-800 dark:text-blue-300">
+              <div class="flex items-center gap-1 px-3 py-1 bg-[var(--construction-blue-light)] rounded-full border border-[var(--construction-blue)]/20 shadow-sm">
+                <Users class="h-3 w-3 text-[var(--construction-blue)]" />
+                <span class="text-sm font-medium text-[var(--construction-blue)]">
                   {discResults.secondary_style?.id === "d"
                     ? "Direct"
                     : discResults.secondary_style?.id === "i"
@@ -500,7 +500,7 @@ export default function PersonalityAssessmentOverlay() {
                     <div class="flex items-center gap-1 min-w-0 ml-2">
                       <div class="w-8 sm:w-12 h-1 bg-gray-200 rounded-full overflow-hidden shrink-0">
                         <div
-                          class="h-full bg-linear-to-r from-green-400 to-green-600 rounded-full transition-all duration-300"
+                          class="h-full bg-[var(--construction-green)] rounded-full transition-all duration-300"
                           style={{ width: `${dim.percentage}%` }}
                         />
                       </div>
@@ -616,13 +616,13 @@ export default function PersonalityAssessmentOverlay() {
                   <span class="text-xs text-muted-foreground w-24 shrink-0 truncate">
                     {compactDimensionName(dim.name)}
                   </span>
-                  <div class="flex-1 h-1.5 bg-muted rounded-full overflow-hidden min-w-8">
+                  <div class="flex-1 h-2 bg-secondary/30 rounded-full overflow-hidden min-w-8">
                     <div
-                      class="h-full bg-linear-to-r from-blue-400 to-primary rounded-full"
+                      class="h-full bg-[var(--construction-blue)] rounded-full transition-all duration-500"
                       style={{ width: `${(dim.score / 5) * 100}%` }}
                     />
                   </div>
-                  <span class="text-xs text-blue-500 dark:text-blue-400 w-8 text-right shrink-0">
+                  <span class="text-xs text-[var(--construction-blue)] w-8 text-right shrink-0">
                     {dim.score.toFixed(1)}
                   </span>
                 </div>
@@ -643,8 +643,8 @@ export default function PersonalityAssessmentOverlay() {
         return (
           <div class="flex items-center gap-2 mt-2">
             <Badge
-              variant="secondary"
-              class="bg-purple-500/30 text-purple-200 border-0 font-bold"
+              variant="outline"
+              class="bg-[var(--construction-purple-light)] text-[var(--construction-purple)] border border-[var(--construction-purple)]/20 font-bold shadow-sm"
             >
               {mbtiResults.personality_type || "—"}
             </Badge>
@@ -660,16 +660,16 @@ export default function PersonalityAssessmentOverlay() {
         return (
           <div class="flex flex-wrap gap-1.5 mt-2">
             <Badge
-              variant="secondary"
-              class="bg-emerald-500/20 text-emerald-400 border-0 text-xs"
+              variant="outline"
+              class="bg-[var(--construction-green-light)] text-[var(--construction-green)] border border-[var(--construction-green)]/20 text-xs shadow-sm"
             >
               <Heart class="h-3 w-3 mr-1" />
               {discResults.primary_style?.name || "Primary"}
             </Badge>
             <Show when={discResults.secondary_style}>
               <Badge
-                variant="secondary"
-                class="bg-teal-500/20 text-teal-400 border-0 text-xs"
+                variant="outline"
+                class="bg-[var(--construction-blue-light)] text-[var(--construction-blue)] border border-[var(--construction-blue)]/20 text-xs shadow-sm"
               >
                 {discResults.secondary_style?.name}
               </Badge>
@@ -692,7 +692,7 @@ export default function PersonalityAssessmentOverlay() {
           <Modal
             id={ModalId.personalityAssessments}
             title="Ditto's Personality"
-            icon={<UserCheck class="h-5 w-5 text-purple-500" />}
+            icon={<UserCheck class="h-5 w-5 text-[var(--construction-purple)]" />}
           >
             <div class="flex flex-col h-full bg-background text-foreground">
               <div class="flex-1 overflow-y-auto p-4 sm:p-6">
@@ -723,7 +723,7 @@ export default function PersonalityAssessmentOverlay() {
                 {/* Syncing indicator - can appear alongside other states */}
                 <Show when={isSyncing()}>
                   <div class="mb-6">
-                    <Card class="border-border bg-linear-to-r from-purple-500/10 to-pink-500/10 shadow-lg">
+                    <Card class="border-border bg-[var(--construction-purple-light)] shadow-paper ring-1 ring-[var(--construction-purple)]/10">
                       <CardContent class="p-6">
                         <div class="flex items-center gap-4">
                           <div class="relative">
@@ -734,7 +734,7 @@ export default function PersonalityAssessmentOverlay() {
                             <h3 class="font-semibold text-lg text-foreground mb-1">
                               Ditto is Getting to Know You Better
                             </h3>
-                            <p class="text-purple-600 dark:text-purple-400 font-medium">
+                            <p class="text-[var(--construction-purple)] font-medium">
                               {syncStatus() ||
                                 "Analyzing your conversations and shared experiences..."}
                             </p>
@@ -772,7 +772,7 @@ export default function PersonalityAssessmentOverlay() {
                     <ErrorState
                       class="h-64"
                       iconBgClass="bg-red-100 dark:bg-red-900/20"
-                      icon={<AlertCircle class="h-8 w-8 text-red-500" />}
+                      icon={<AlertCircle class="h-8 w-8 text-[var(--construction-red)]" />}
                       title="Couldn't load personality insights"
                       message={personalityAssessments.error || "An unknown error occurred"}
                       onRetry={handleRefresh}
@@ -784,7 +784,7 @@ export default function PersonalityAssessmentOverlay() {
                   <Match when={personalityAssessments.assessments.length === 0 && !isSyncing()}>
                     <div class="text-center max-w-lg mx-auto">
                       <div class="mb-8">
-                        <div class="w-24 h-24 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg">
+                        <div class="w-24 h-24 bg-[var(--construction-purple)] rounded-full flex items-center justify-center mx-auto mb-6 shadow-paper">
                           <Brain class="h-12 w-12 text-white" />
                         </div>
                         <h3 class="text-2xl font-bold text-foreground mb-2">
@@ -801,8 +801,8 @@ export default function PersonalityAssessmentOverlay() {
                       <Card class="border-border shadow-lg mb-6">
                         <CardContent class="p-6">
                           <div class="flex items-center gap-3 mb-4">
-                            <div class="p-2 rounded-lg bg-blue-100 dark:bg-blue-900/20">
-                              <MessageSquare class="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                            <div class="p-2 rounded-lg bg-[var(--construction-blue-alpha)]">
+                              <MessageSquare class="h-5 w-5 text-[var(--construction-blue)]" />
                             </div>
                             <h4 class="font-semibold text-foreground">
                               Building Your Connection with Ditto
@@ -823,14 +823,14 @@ export default function PersonalityAssessmentOverlay() {
                                   }
                                   class={
                                     hasEnoughMessages()
-                                      ? "bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-300"
+                                      ? "bg-[var(--construction-green-alpha)] text-[var(--construction-green)]"
                                       : ""
                                   }
                                 >
                                   {messageCount} / 30
                                 </Badge>
                                 <Show when={hasEnoughMessages()}>
-                                  <CheckCircle class="h-4 w-4 text-green-600 dark:text-green-400" />
+                                  <CheckCircle class="h-4 w-4 text-[var(--construction-green)]" />
                                 </Show>
                               </div>
                             </div>
@@ -919,7 +919,7 @@ export default function PersonalityAssessmentOverlay() {
                   </Match>
 
                   {/* Success state - has assessments */}
-                  <Match when={assessments.length > 0}>
+                  <Match when={personalityAssessments.assessments.length > 0}>
                     <div class="space-y-6">
                       {/* Update Button for existing users */}
                       <Show when={hasEnoughMessages()}>
@@ -1002,7 +1002,7 @@ export default function PersonalityAssessmentOverlay() {
                       <div class="grid gap-4">
                         <For each={sortedAssessments()}>
                           {(assessment, index) => (
-                            <Card class="border-0 shadow-lg bg-card pt-0 min-w-0 overflow-hidden">
+                            <Card class="border-0 shadow-paper bg-card pt-0 min-w-0 overflow-hidden ring-1 ring-black/5 transition-all duration-200">
                               <div
                                 class={cn(
                                   "h-2 w-full bg-linear-to-r",
@@ -1026,13 +1026,13 @@ export default function PersonalityAssessmentOverlay() {
                                 aria-expanded={expandedCards[index()]}
                                 aria-controls={`card-content-${index()}`}
                               >
-                                <div class="flex items-start gap-2 sm:gap-3 p-3 sm:p-4 hover:bg-muted/30 transition-colors">
+                                <div class="flex items-start gap-2 sm:gap-3 p-3 sm:p-4 hover:bg-muted/10 transition-colors">
                                   <div
                                     class={cn(
-                                      "p-2 rounded-xl bg-linear-to-r text-white shadow-lg shrink-0 mt-0.5",
-                                      getAssessmentGradient(
-                                        assessment.assessment_id
-                                      )
+                                      "p-2.5 rounded-xl text-white shadow-sm shrink-0 mt-0.5",
+                                      "bg-[var(--construction-purple)]", // Solid purple for MBTI, etc.
+                                      assessment.assessment_id === "big-five" && "bg-[var(--construction-blue)]",
+                                      assessment.assessment_id === "disc" && "bg-[var(--construction-green)]"
                                     )}
                                   >
                                     {getInsightIcon(assessment.assessment_id)}
@@ -1083,21 +1083,21 @@ export default function PersonalityAssessmentOverlay() {
                                 <div class="overflow-hidden">
                                   <CardContent class="pt-0 space-y-3 sm:space-y-4 px-4 sm:px-6 pb-4 sm:pb-6">
                                     {/* Key Results Preview */}
-                                    <div class="bg-muted/30 rounded-lg p-3 sm:p-4">
+                                    <div class="bg-muted/10 rounded-lg p-3 sm:p-4">
                                       {renderInlineResults(assessment)}
                                     </div>
 
                                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                                       <div class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 text-sm text-muted-foreground">
-                                        <div class="flex items-center gap-2 px-3 py-2 bg-linear-to-r from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-lg border border-blue-200 dark:border-blue-800 w-fit">
+                                        <div class="flex items-center gap-2 px-3 py-1.5 bg-secondary/30 rounded-lg border border-border/50 w-fit">
                                           <div class="text-center">
-                                            <div class="text-lg font-bold text-blue-600 dark:text-blue-400">
+                                            <div class="text-lg font-bold text-[var(--construction-blue)]">
                                               {
                                                 getUniqueMetric(assessment)
                                                   .value
                                               }
                                             </div>
-                                            <div class="text-xs text-blue-500 dark:text-blue-400 font-medium">
+                                            <div class="text-xs text-[var(--construction-blue)] font-medium">
                                               {
                                                 getUniqueMetric(assessment)
                                                   .label
@@ -1106,7 +1106,7 @@ export default function PersonalityAssessmentOverlay() {
                                           </div>
                                         </div>
                                         <div class="flex items-center gap-1">
-                                          <Sparkles class="h-4 w-4 text-purple-500 shrink-0" />
+                                          <Sparkles class="h-4 w-4 text-[var(--construction-purple)] shrink-0" />
                                           <span class="text-xs sm:text-sm">
                                             Discovered{" "}
                                             {formatDateTime(
@@ -1159,7 +1159,7 @@ export default function PersonalityAssessmentOverlay() {
         <Modal
           id={ModalId.personalityAssessments}
           title={getFriendlyAssessmentName(assessment().assessment_id)}
-          icon={<UserCheck class="h-5 w-5 text-purple-500" />}
+          icon={<UserCheck class="h-5 w-5 text-[var(--construction-purple)]" />}
         >
           {renderAssessmentResults(assessment())}
         </Modal>

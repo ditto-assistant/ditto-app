@@ -146,14 +146,16 @@ interface SimulatorEntryProps {
   class?: string
 }
 
-// Force dark mode in simulator — set before ThemeProvider reads it
-if (typeof window !== "undefined") {
-  localStorage.setItem("ditto-ui-theme", "dark")
-  document.documentElement.classList.add("dark")
-  document.documentElement.classList.remove("light")
-}
+// Simulator settings logic moved into component to avoid side-effects on import
 
 const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
+  onMount(() => {
+    // Force dark mode in simulator mode
+    localStorage.setItem("ditto-ui-theme", "dark")
+    document.documentElement.classList.add("dark")
+    document.documentElement.classList.remove("light")
+  })
+
   return (
     <div class={props.class ?? "w-full h-full"}>
       <MemoryRouter>

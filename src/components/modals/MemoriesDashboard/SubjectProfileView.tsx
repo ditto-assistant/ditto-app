@@ -370,11 +370,13 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
       {/* Stats + sort */}
       <div class="px-4 py-2 bg-muted/30 border-b border-border flex-shrink-0">
         <div class="flex items-center justify-between text-sm text-muted-foreground">
-          <span class="inline-flex items-center gap-1.5">
-            <Hash class="h-3.5 w-3.5" />
-            {subjectMemories.memories.length > 0
-              ? subjectMemories.memories.length
-              : (props.subject.pairCount ?? 0)}{" "}
+          <span class="inline-flex items-center gap-1.5 font-bold">
+            <Hash class="h-3.5 w-3.5 text-[var(--construction-purple)]" />
+            <span class="text-[var(--construction-purple)]">
+              {subjectMemories.memories.length > 0
+                ? subjectMemories.memories.length
+                : (props.subject.pairCount ?? 0)}
+            </span>{" "}
             {(subjectMemories.memories.length > 0
               ? subjectMemories.memories.length
               : (props.subject.pairCount ?? 0)) === 1
@@ -405,8 +407,8 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
       <div class="flex-1 overflow-y-auto">
         <Show when={subjectMemories.isLoading}>
           <div class="flex flex-col items-center justify-center py-12 gap-3">
-            <Loader2 class="h-6 w-6 animate-spin text-primary" />
-            <p class="text-sm text-muted-foreground">Loading memories...</p>
+            <Loader2 class="h-6 w-6 animate-spin text-[var(--construction-blue)]" />
+            <p class="text-sm text-muted-foreground font-medium">Loading memories...</p>
           </div>
         </Show>
 
@@ -458,9 +460,9 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
             </For>
             <Show when={sortedMemories().length > displayCount()}>
               <Button
-                variant="outline"
+                variant="ghost"
                 size="sm"
-                class="w-full"
+                class="w-full bg-card shadow-paper border-none ring-1 ring-black/5 rounded-xl font-bold text-[var(--construction-blue)]"
                 onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
               >
                 <ChevronDown class="h-3.5 w-3.5 mr-1.5" />

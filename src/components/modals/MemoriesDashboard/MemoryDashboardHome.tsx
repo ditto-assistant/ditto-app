@@ -69,9 +69,9 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
       <div class="px-4 py-3 bg-muted/30 border-b border-border flex-shrink-0">
         <div class="flex items-center justify-between text-sm text-muted-foreground">
           <div class="flex items-center gap-4">
-            <span class="inline-flex items-center gap-1.5">
-              <Hash class="h-3.5 w-3.5" />
-              {formatCount(totalMemoryCount)} memories
+            <span class="inline-flex items-center gap-1.5 font-bold">
+              <Hash class="h-3.5 w-3.5 text-[var(--construction-purple)]" />
+              <span class="text-[var(--construction-purple)]">{formatCount(totalMemoryCount)}</span> memories
             </span>
           </div>
           <div class="flex items-center gap-1">
@@ -92,7 +92,7 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
                 variant="ghost"
                 size="sm"
                 onClick={() => props.onViewExternalMemories?.()}
-                class="h-6 px-2 text-[10px] gap-1 text-primary hover:text-primary"
+                class="h-6 px-2 text-[10px] gap-1 text-[var(--construction-blue)] hover:text-[var(--construction-blue)] font-bold"
                 aria-label="Browse external memories"
               >
                 <Plug2 class="h-3 w-3" />
@@ -148,8 +148,8 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
             }
             fallback={
               <div class="flex flex-col items-center justify-center py-10 text-center gap-3">
-                <div class="flex items-center justify-center h-14 w-14 rounded-full bg-primary/10">
-                  <Brain class="h-7 w-7 text-primary opacity-70" />
+                <div class="flex items-center justify-center h-14 w-14 rounded-xl bg-[var(--construction-blue)] text-white shadow-sm">
+                  <Brain class="h-7 w-7" />
                 </div>
                 <div>
                   <p class="text-sm font-medium text-foreground">
@@ -189,9 +189,9 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               </For>
               <Show when={sortedMemories().length > displayCount()}>
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
-                  class="w-full"
+                  class="w-full bg-card shadow-paper border-none ring-1 ring-black/5 rounded-xl font-bold text-[var(--construction-blue)]"
                   onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
                 >
                   <ChevronDown class="h-3.5 w-3.5 mr-1.5" />

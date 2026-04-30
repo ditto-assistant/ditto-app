@@ -28,26 +28,26 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
   const getDimensionColor = (level: string) => {
     switch (level.toLowerCase()) {
       case "low":
-        return "bg-red-100 text-red-800 border-red-200"
+        return "bg-[var(--construction-red-light)] text-[var(--construction-red)] border-[var(--construction-red)]/20 shadow-sm"
       case "moderate":
-        return "bg-yellow-100 text-yellow-800 border-yellow-200"
+        return "bg-[var(--construction-gold-light)] text-[var(--construction-gold)] border-[var(--construction-gold)]/20 shadow-sm"
       case "high":
-        return "bg-green-100 text-green-800 border-green-200"
+        return "bg-[var(--construction-green-light)] text-[var(--construction-green)] border-[var(--construction-green)]/20 shadow-sm"
       default:
-        return "bg-gray-100 text-gray-800 border-gray-200"
+        return "bg-muted text-muted-foreground border-border"
     }
   }
 
   const getProgressColor = (level: string) => {
     switch (level.toLowerCase()) {
       case "low":
-        return "bg-red-500"
+        return "bg-[var(--construction-red)]"
       case "moderate":
-        return "bg-yellow-500"
+        return "bg-[var(--construction-gold)]"
       case "high":
-        return "bg-green-500"
+        return "bg-[var(--construction-green)]"
       default:
-        return "bg-gray-500"
+        return "bg-[var(--primary)]"
     }
   }
 
@@ -63,7 +63,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
           Back
         </Button>
         <div class="flex items-center gap-2">
-          <TrendingUp class="h-5 w-5 text-blue-600" />
+          <TrendingUp class="h-5 w-5 text-[var(--construction-blue)]" />
           <h2 class="text-xl font-semibold">Big Five Personality Results</h2>
         </div>
       </div>
@@ -125,8 +125,8 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
             <div class="space-y-3">
               <For each={props.results.descriptions}>
                 {(description) => (
-                  <div class="p-3 bg-muted/50 rounded-lg border-l-4 border-l-blue-500">
-                    <p class="text-sm leading-relaxed">{description}</p>
+                  <div class="p-4 bg-secondary/30 rounded-xl border-l-4 border-l-[var(--construction-blue)]">
+                    <p class="text-sm leading-relaxed text-foreground/90">{description}</p>
                   </div>
                 )}
               </For>
