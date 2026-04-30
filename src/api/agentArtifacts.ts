@@ -69,6 +69,7 @@ export interface UpdateAgentArtifactContentInput {
   content: string
   title?: string
   baseRevision: number
+  silent?: boolean
 }
 
 export interface RenameAgentArtifactInput {
@@ -77,6 +78,7 @@ export interface RenameAgentArtifactInput {
   path: string
   title?: string
   baseRevision: number
+  silent?: boolean
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"

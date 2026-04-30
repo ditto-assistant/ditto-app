@@ -102,14 +102,16 @@ export function useUpdateAgentArtifactContent() {
   return createMutation(() => ({
     mutationFn: (input: UpdateAgentArtifactContentInput) =>
       updateAgentArtifactContent(input),
-    onSuccess: (artifact) => {
+    onSuccess: (artifact, input) => {
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.list(artifact.agentId),
       })
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
       })
-      toast.success("Artifact saved")
+      if (!input.silent) {
+        toast.success("Artifact saved")
+      }
     },
     onError: (error) => {
       console.error("Failed to save artifact:", error)
@@ -123,14 +125,16 @@ export function useRenameAgentArtifact() {
 
   return createMutation(() => ({
     mutationFn: (input: RenameAgentArtifactInput) => renameAgentArtifact(input),
-    onSuccess: (artifact) => {
+    onSuccess: (artifact, input) => {
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.list(artifact.agentId),
       })
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
       })
-      toast.success("Artifact renamed")
+      if (!input.silent) {
+        toast.success("Artifact renamed")
+      }
     },
     onError: (error) => {
       console.error("Failed to rename artifact:", error)

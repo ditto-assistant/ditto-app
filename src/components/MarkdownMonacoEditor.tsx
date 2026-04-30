@@ -17,6 +17,7 @@ type MonacoModule = typeof Monaco
 interface MarkdownMonacoEditorProps {
   value: string
   onChange: (value: string) => void
+  onSave?: () => void | Promise<void>
   readOnly?: boolean
 }
 
@@ -119,6 +120,16 @@ const MarkdownMonacoEditor: Component<MarkdownMonacoEditorProps> = (props) => {
           props.onChange(model.getValue())
         })
       )
+      disposables.push(
+        editor.addAction({
+          id: "save-artifact",
+          label: "Save artifact",
+          keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
+          run: () => {
+            void props.onSave?.()
+          },
+        })
+      )
       setReady(true)
     } catch (error) {
       console.error("Failed to load Monaco editor:", error)
@@ -164,6 +175,15 @@ const MarkdownMonacoEditor: Component<MarkdownMonacoEditorProps> = (props) => {
             <Textarea
               value={props.value}
               onInput={(event) => props.onChange(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key.toLowerCase() === "s" &&
+                  (event.metaKey || event.ctrlKey)
+                ) {
+                  event.preventDefault()
+                  void props.onSave?.()
+                }
+              }}
               disabled={props.readOnly}
               spellcheck={false}
               class="h-[calc(100%-37px)] min-h-[420px] resize-none rounded-none border-0 bg-background p-4 font-mono text-sm leading-6 focus-visible:ring-0"

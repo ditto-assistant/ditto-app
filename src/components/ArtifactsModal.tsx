@@ -96,18 +96,6 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "bookmark", label: "Bookmarks" },
 ]
 
-const formatBytes = (bytes: number) => {
-  if (!bytes) return "0 B"
-  const units = ["B", "KB", "MB", "GB"]
-  let value = bytes
-  let unitIndex = 0
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024
-    unitIndex += 1
-  }
-  return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`
-}
-
 const formatTimestamp = (value: string | Date) => {
   if (!value) return "Unknown"
   const date = value instanceof Date ? value : new Date(value)
@@ -125,6 +113,41 @@ const timestampValue = (value: string | Date) => {
   const timestamp = date.getTime()
   return Number.isNaN(timestamp) ? 0 : timestamp
 }
+
+const scheduleIdleTask = (callback: () => void) => {
+  if (typeof window === "undefined") return () => {}
+
+  const idleWindow = window as typeof window & {
+    requestIdleCallback?: (
+      callback: () => void,
+      options?: { timeout: number }
+    ) => number
+    cancelIdleCallback?: (handle: number) => void
+  }
+
+  if (idleWindow.requestIdleCallback) {
+    const handle = idleWindow.requestIdleCallback(() => callback(), {
+      timeout: 2000,
+    })
+    return () => idleWindow.cancelIdleCallback?.(handle)
+  }
+
+  const handle = window.setTimeout(callback, 0)
+  return () => window.clearTimeout(handle)
+}
+
+const draftSignatureFor = (
+  id: string,
+  title: string,
+  path: string,
+  content: string
+) =>
+  JSON.stringify({
+    id,
+    title: title.trim(),
+    path: path.trim(),
+    content,
+  })
 
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "image_generation") return FileImage
@@ -203,6 +226,11 @@ export const ArtifactsWorkspace: Component<{
     null
   )
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
+  const [draftSourceArtifactId, setDraftSourceArtifactId] = createSignal<
+    string | null
+  >(null)
+  const [draftSourceSignature, setDraftSourceSignature] = createSignal("")
+  const [lastSavedDraftSignature, setLastSavedDraftSignature] = createSignal("")
   const [isWideViewport, setIsWideViewport] = createSignal(
     typeof window === "undefined"
       ? true
@@ -474,22 +502,71 @@ export const ArtifactsWorkspace: Component<{
       setDraftTitle("")
       setDraftPath("")
       setDraftContent("")
+      setDraftSourceArtifactId(null)
+      setDraftSourceSignature("")
+      setLastSavedDraftSignature("")
       return
     }
 
-    setDraftTitle(artifact.title)
-    setDraftPath(artifact.path)
+    const artifactChanged = draftSourceArtifactId() !== artifact.id
     if (!artifact.editable) {
+      const signature = draftSignatureFor(
+        artifact.id,
+        artifact.title,
+        artifact.path,
+        ""
+      )
+      setDraftTitle(artifact.title)
+      setDraftPath(artifact.path)
       setDraftContent("")
+      setDraftSourceArtifactId(artifact.id)
+      setDraftSourceSignature(signature)
+      setLastSavedDraftSignature(signature)
       setViewMode("preview")
       return
     }
 
     const read = readQuery.data
     if (read?.artifact.id === artifact.id) {
+      const nextSourceSignature = draftSignatureFor(
+        read.artifact.id,
+        read.artifact.title,
+        read.artifact.path,
+        read.content
+      )
+      const hasLocalDraftChanges =
+        !artifactChanged &&
+        !!draftSourceSignature() &&
+        currentDraftSignature() !== draftSourceSignature()
+      if (
+        hasLocalDraftChanges &&
+        currentDraftSignature() !== nextSourceSignature
+      ) {
+        return
+      }
+
       setDraftTitle(read.artifact.title)
       setDraftPath(read.artifact.path)
       setDraftContent(read.content)
+      setDraftSourceArtifactId(artifact.id)
+      setDraftSourceSignature(nextSourceSignature)
+      setLastSavedDraftSignature(nextSourceSignature)
+      return
+    }
+
+    if (artifactChanged) {
+      const signature = draftSignatureFor(
+        artifact.id,
+        artifact.title,
+        artifact.path,
+        ""
+      )
+      setDraftTitle(artifact.title)
+      setDraftPath(artifact.path)
+      setDraftContent("")
+      setDraftSourceArtifactId(artifact.id)
+      setDraftSourceSignature(signature)
+      setLastSavedDraftSignature(signature)
     }
   })
 
@@ -498,6 +575,17 @@ export const ArtifactsWorkspace: Component<{
     const read = readQuery.data
     if (!artifact || read?.artifact.id !== artifact.id) return null
     return read
+  }
+
+  const currentDraftSignature = () => {
+    const artifact = selectedArtifact()
+    if (!artifact) return ""
+    return draftSignatureFor(
+      artifact.id,
+      draftTitle(),
+      draftPath(),
+      draftContent()
+    )
   }
 
   const contentIsDirty = () =>
@@ -514,7 +602,9 @@ export const ArtifactsWorkspace: Component<{
     )
   }
 
-  const isDirty = () => contentIsDirty() || metadataIsDirty()
+  const isDirty = () =>
+    (contentIsDirty() || metadataIsDirty()) &&
+    currentDraftSignature() !== lastSavedDraftSignature()
   const isSaving = () => updateContent.isPending || renameArtifact.isPending
   const selectedIsTruncated = () => selectedRead()?.truncated ?? false
 
@@ -553,39 +643,100 @@ export const ArtifactsWorkspace: Component<{
     setViewMode("edit")
   }
 
-  const handleSave = async () => {
+  const handleSave = async (options?: { auto?: boolean }) => {
     const artifact = selectedArtifact()
     const read = selectedRead()
-    if (!artifact || !read || isSaving()) return
+    const signature = currentDraftSignature()
+    if (!artifact || !read || isSaving() || !isDirty()) return
     if (contentIsDirty() && read.truncated) {
       toast.error("Cannot save a truncated artifact window")
       return
     }
 
-    let nextRevision = read.revision
-    if (contentIsDirty()) {
-      const updated = await updateContent.mutateAsync({
-        agentId: agentId(),
-        artifactId: artifact.id,
-        content: draftContent(),
-        title: draftTitle().trim(),
-        baseRevision: nextRevision,
-      })
-      nextRevision = updated.revision
-    }
+    try {
+      let nextRevision = read.revision
+      if (contentIsDirty()) {
+        const updated = await updateContent.mutateAsync({
+          agentId: agentId(),
+          artifactId: artifact.id,
+          content: draftContent(),
+          title: draftTitle().trim(),
+          baseRevision: nextRevision,
+          silent: options?.auto,
+        })
+        nextRevision = updated.revision
+      }
 
-    if (metadataIsDirty()) {
-      await renameArtifact.mutateAsync({
-        agentId: agentId(),
-        artifactId: artifact.id,
-        path: draftPath().trim(),
-        title: draftTitle().trim(),
-        baseRevision: nextRevision,
-      })
-    }
+      if (metadataIsDirty()) {
+        await renameArtifact.mutateAsync({
+          agentId: agentId(),
+          artifactId: artifact.id,
+          path: draftPath().trim(),
+          title: draftTitle().trim(),
+          baseRevision: nextRevision,
+          silent: options?.auto,
+        })
+      }
 
-    track("artifacts", { action: "save" })
+      setLastSavedDraftSignature(signature)
+      track("artifacts", { action: options?.auto ? "autosave" : "save" })
+    } catch (error) {
+      console.error("Failed to save artifact:", error)
+    }
   }
+
+  const flushAutosave = () => {
+    if (!isDirty() || isSaving() || selectedIsTruncated()) return
+    void handleSave({ auto: true })
+  }
+
+  createEffect(() => {
+    if (
+      !isDirty() ||
+      isSaving() ||
+      selectedIsTruncated() ||
+      !selectedArtifact()?.editable ||
+      !selectedRead()
+    ) {
+      return
+    }
+
+    let cancelIdleSave = () => {}
+    const timeout = window.setTimeout(() => {
+      cancelIdleSave = scheduleIdleTask(() => {
+        void handleSave({ auto: true })
+      })
+    }, 3000)
+
+    onCleanup(() => {
+      window.clearTimeout(timeout)
+      cancelIdleSave()
+    })
+  })
+
+  createEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      return
+    }
+
+    const handleBeforeUnload = () => flushAutosave()
+    const handlePageHide = () => flushAutosave()
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushAutosave()
+      }
+    }
+
+    window.addEventListener("beforeunload", handleBeforeUnload)
+    window.addEventListener("pagehide", handlePageHide)
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+
+    onCleanup(() => {
+      window.removeEventListener("beforeunload", handleBeforeUnload)
+      window.removeEventListener("pagehide", handlePageHide)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+    })
+  })
 
   const handleDelete = async (artifact: AgentArtifact) => {
     if (confirmDeleteId() !== artifact.id) {
@@ -908,7 +1059,6 @@ export const ArtifactsWorkspace: Component<{
                           <ArtifactIcon class="h-4 w-4 text-blue-400" />
                           <span>{getArtifactKindLabel(artifact)}</span>
                           <span>rev {artifact.revision}</span>
-                          <span>{formatBytes(artifact.sizeBytes)}</span>
                         </div>
                         <div
                           class={cn(
@@ -985,7 +1135,9 @@ export const ArtifactsWorkspace: Component<{
                           </div>
                           <Button
                             size="sm"
-                            onClick={handleSave}
+                            onClick={() => {
+                              void handleSave()
+                            }}
                             disabled={
                               !isDirty() || isSaving() || selectedIsTruncated()
                             }
@@ -1081,6 +1233,7 @@ export const ArtifactsWorkspace: Component<{
                       viewMode={viewMode()}
                       content={draftContent()}
                       setContent={setDraftContent}
+                      onSave={handleSave}
                       canEdit={!selectedIsTruncated()}
                       twoPane={props.context !== "sidebar"}
                     />
@@ -1383,6 +1536,7 @@ const ArtifactBody: Component<{
   viewMode: ViewMode
   content: string
   setContent: (value: string) => void
+  onSave: () => void | Promise<void>
   canEdit: boolean
   twoPane: boolean
 }> = (props) => {
@@ -1436,6 +1590,7 @@ const ArtifactBody: Component<{
                 <MarkdownMonacoEditor
                   value={props.content}
                   onChange={props.setContent}
+                  onSave={props.onSave}
                   readOnly={!props.canEdit}
                 />
               </div>
