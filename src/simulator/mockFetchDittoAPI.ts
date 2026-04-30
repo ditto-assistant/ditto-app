@@ -386,7 +386,7 @@ const handleSimulatorRequest = (
           {
             id: "main",
             type: "chat",
-            title: "Main Thread",
+            title: "Main Agent",
             status: "active",
             metadata: null,
             createdAt: simulatorTimestamp,

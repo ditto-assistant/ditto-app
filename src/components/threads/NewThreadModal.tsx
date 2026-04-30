@@ -70,7 +70,7 @@ export function NewThreadModal() {
   createEffect(() => {
     const session = editingSession()
     if (!session) {
-      // Reset for new thread
+      // Reset for new agent
       setTitle("")
       setSubjects([])
       setMemories([])
@@ -171,7 +171,7 @@ export function NewThreadModal() {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                name: title() || session.title || "Thread",
+                name: title() || session.title || "Agent",
               }),
             }
           )
@@ -210,7 +210,7 @@ export function NewThreadModal() {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                  name: title() || session.title || "Thread",
+                  name: title() || session.title || "Agent",
                 }),
               }
             )
@@ -259,7 +259,7 @@ export function NewThreadModal() {
           action: "update",
           context: allItems().length > 0 ? "seeded" : "title_only",
         })
-        toast.success("Thread updated")
+        toast.success("Agent updated")
       } else {
         const newSession = await createThread({
           title: title() || undefined,
@@ -270,7 +270,7 @@ export function NewThreadModal() {
           action: "create",
           context: allItems().length > 0 ? "seeded" : "empty",
         })
-        toast.success("Thread created")
+        toast.success("Agent created")
       }
       handleClose()
       setTitle("")
@@ -282,9 +282,7 @@ export function NewThreadModal() {
         focusMainInput()
       }
     } catch {
-      toast.error(
-        editing ? "Failed to update thread" : "Failed to create thread"
-      )
+      toast.error(editing ? "Failed to update agent" : "Failed to create agent")
     } finally {
       setIsSaving(false)
     }
@@ -339,14 +337,14 @@ export function NewThreadModal() {
   return (
     <Modal
       id={ModalId.newThread}
-      title={isEditing() ? "Edit Thread" : "New Thread"}
+      title={isEditing() ? "Edit Agent" : "New Agent"}
       initialSize={{ width: 620, height: 740 }}
       fixedCentered={isWidescreen()}
     >
       <div class="flex flex-col gap-5 p-4 h-full overflow-y-auto">
         {/* Title */}
         <div class="space-y-1.5">
-          <label class="text-sm font-medium">Thread name</label>
+          <label class="text-sm font-medium">Agent name</label>
           <input
             type="text"
             placeholder="e.g. Resume Research, Career Chat..."
@@ -360,7 +358,7 @@ export function NewThreadModal() {
         <Show when={isLoadingItems()}>
           <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
             <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-            Loading thread context...
+            Loading agent context...
           </div>
         </Show>
 
@@ -376,7 +374,7 @@ export function NewThreadModal() {
               <div class="h-px flex-1 bg-border" />
             </div>
             <p class="text-xs text-muted-foreground -mt-1">
-              Prime this thread with relevant subjects, memories, or notes from
+              Prime this agent with relevant subjects, memories, or notes from
               your knowledge base.
             </p>
 
@@ -637,7 +635,7 @@ export function NewThreadModal() {
               <div class="h-px flex-1 bg-border" />
             </div>
             <p class="text-xs text-muted-foreground">
-              Add free-form context or instructions for this thread.
+              Add free-form context or instructions for this agent.
             </p>
             <div class="flex gap-2">
               <input
@@ -692,7 +690,7 @@ export function NewThreadModal() {
                 : "Creating..."
               : isEditing()
                 ? "Save Changes"
-                : "Create Thread"}
+                : "Create Agent"}
           </Button>
         </div>
       </div>

@@ -82,7 +82,7 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
         }}
         role={props.open ? "dialog" : undefined}
         aria-modal={props.open ? "true" : undefined}
-        aria-label={props.open ? "Threads and settings" : undefined}
+        aria-label={props.open ? "Agents and settings" : undefined}
         aria-hidden={!props.open}
         inert={!props.open}
       >

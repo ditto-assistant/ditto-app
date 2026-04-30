@@ -7,21 +7,21 @@ const sections: Section[] = [
     features: [
       {
         type: "new",
-        title: "Threads",
+        title: "Agents",
         description:
-          "Organize your conversations into separate threads! Create named threads to keep different topics — like career advice, creative projects, or daily check-ins — neatly separated. Ditto remembers the context for each thread independently.",
+          "Organize your conversations into separate agents! Create named agents to keep different topics — like career advice, creative projects, or daily check-ins — neatly separated. Ditto remembers the context for each agent independently.",
       },
       {
         type: "new",
-        title: "Thread-Aware AI",
+        title: "Agent-Aware AI",
         description:
-          'Ditto knows which thread you\'re in and adjusts its responses accordingly. Ask "what is this thread about?" and Ditto will tell you — no confusion between topics.',
+          'Ditto knows which agent you\'re in and adjusts its responses accordingly. Ask "what is this agent about?" and Ditto will tell you — no confusion between topics.',
       },
       {
         type: "new",
-        title: "Thread Search with Subjects & Memories",
+        title: "Agent Search with Subjects & Memories",
         description:
-          "When creating or editing a thread, search your subjects and memories to attach relevant context. Your thread starts with the background knowledge it needs.",
+          "When creating or editing an agent, search your subjects and memories to attach relevant context. Your agent starts with the background knowledge it needs.",
       },
     ],
   },
@@ -32,13 +32,13 @@ const sections: Section[] = [
         type: "improved",
         title: "Unified Menu Drawer",
         description:
-          "The left menu now works identically on mobile and desktop — a smooth slide-out drawer with your threads, settings, and quick actions. Consistent experience everywhere.",
+          "The left menu now works identically on mobile and desktop — a smooth slide-out drawer with your agents, settings, and quick actions. Consistent experience everywhere.",
       },
       {
         type: "improved",
         title: "Collapsible Settings Panel",
         description:
-          "Settings now tuck away behind your profile tab at the bottom of the menu. Tap your name to slide settings up, tap again to hide them — giving threads more room to breathe.",
+          "Settings now tuck away behind your profile tab at the bottom of the menu. Tap your name to slide settings up, tap again to hide them — giving agents more room to breathe.",
       },
       {
         type: "improved",

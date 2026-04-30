@@ -1,4 +1,4 @@
-import { MessageSquare, Pencil, Plug2, Trash2 } from "lucide-solid"
+import { Bot, Pencil, Plug2, Trash2 } from "lucide-solid"
 import { Show } from "solid-js"
 import { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 interface ThreadItemProps {
   session: Session
   isActive: boolean
-  /** Visual variant; "external" swaps the default MessageSquare icon for a Plug2 glyph. Defaults to "chat". */
+  /** Visual variant; "external" swaps the default Bot icon for a Plug2 glyph. Defaults to "chat". */
   variant?: "chat" | "external"
   onSwitch: () => void
   onEdit: () => void
@@ -46,7 +46,7 @@ export function ThreadItem(props: ThreadItemProps) {
       <Show
         when={props.variant === "external"}
         fallback={
-          <MessageSquare
+          <Bot
             class={cn(
               "h-3.5 w-3.5 flex-shrink-0 text-muted-foreground",
               props.isActive && "text-primary"
@@ -68,7 +68,7 @@ export function ThreadItem(props: ThreadItemProps) {
             props.isActive && "font-medium text-foreground"
           )}
         >
-          {props.session.title || "Untitled Thread"}
+          {props.session.title || "Untitled Agent"}
         </div>
         <div class="text-xs text-muted-foreground">
           {formatDate(props.session.updatedAt)}
@@ -84,7 +84,7 @@ export function ThreadItem(props: ThreadItemProps) {
               e.stopPropagation()
               props.onEdit()
             }}
-            aria-label="Edit thread"
+            aria-label="Edit agent"
           >
             <Pencil class="h-3 w-3" />
           </Button>
@@ -97,7 +97,7 @@ export function ThreadItem(props: ThreadItemProps) {
             e.stopPropagation()
             props.onDelete()
           }}
-          aria-label="Delete thread"
+          aria-label="Delete agent"
         >
           <Trash2 class="h-3 w-3" />
         </Button>

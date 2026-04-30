@@ -41,9 +41,9 @@ const sections: Section[] = [
     features: [
       {
         type: "new",
-        title: "Threads",
+        title: "Agents",
         description:
-          "Organize your conversations into separate threads! Create named threads to keep different topics neatly separated. Ditto remembers the context for each thread independently.",
+          "Organize your conversations into separate agents! Create named agents to keep different topics neatly separated. Ditto remembers the context for each agent independently.",
       },
     ],
   },

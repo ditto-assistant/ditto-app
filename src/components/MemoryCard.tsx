@@ -67,8 +67,8 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
               props.onShowChatMessage(props.memory)
             }}
             class="p-2 hover:bg-primary/10 rounded-lg transition-colors"
-            title="Show Full Thread"
-            aria-label="Show full thread"
+            title="Show Full Agent"
+            aria-label="Show full agent"
           >
             <MessageCircle size={16} class="text-primary" />
           </button>
@@ -116,7 +116,7 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
             </div>
           </div>
 
-          {/* Show Full Thread Button */}
+          {/* Show Full Agent Button */}
           <div class="show-full-thread-section">
             <button
               onClick={() => {
@@ -126,7 +126,7 @@ const MemoryCard: Component<MemoryCardProps> = (props) => {
               class="w-full py-3 px-4 bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-lg transition-all duration-200 flex items-center justify-center gap-2 text-primary"
             >
               <MessageCircle size={16} />
-              <span class="font-medium">Show Full Thread</span>
+              <span class="font-medium">Show Full Agent</span>
             </button>
             <div class="text-xs text-muted-foreground text-center mt-2">
               View the complete conversation

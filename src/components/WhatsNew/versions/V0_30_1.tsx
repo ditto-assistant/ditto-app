@@ -7,15 +7,15 @@ const sections: Section[] = [
     features: [
       {
         type: "improved",
-        title: "Smarter Thread Sorting",
+        title: "Smarter Agent Sorting",
         description:
-          "Threads are now sorted by most recent activity instead of creation date — your busiest threads bubble to the top",
+          "Agents are now sorted by most recent activity instead of creation date — your busiest agents bubble to the top",
       },
       {
         type: "improved",
-        title: "Offline-Friendly Threads",
+        title: "Offline-Friendly Agents",
         description:
-          "Threads now show cached data immediately while refreshing in the background, so they appear even when the backend is cold-starting",
+          "Agents now show cached data immediately while refreshing in the background, so they appear even when the backend is cold-starting",
       },
     ],
   },

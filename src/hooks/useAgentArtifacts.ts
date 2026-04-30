@@ -1,19 +1,20 @@
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { createMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   createAgentArtifact,
   type CreateAgentArtifactInput,
   deleteAgentArtifact,
+  listAgentArtifactsPage,
   renameAgentArtifact,
   type RenameAgentArtifactInput,
   updateAgentArtifactContent,
   type UpdateAgentArtifactContentInput,
 } from "@/api/agentArtifacts"
+import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   type AgentArtifactListResult,
-  AgentArtifactListResultSchema,
   AgentArtifactReadResultSchema,
 } from "@/api/agentArtifacts"
 
@@ -26,16 +27,51 @@ export const agentArtifactKeys = {
 const normalizedAgentId = (agentId: string) => agentId.trim() || "main"
 
 export function useAgentArtifacts(agentId: Accessor<string>) {
-  return useDittoQuery({
-    get queryKey() {
-      return agentArtifactKeys.list(normalizedAgentId(agentId()))
-    },
-    url: () =>
-      `/api/v5/agents/${encodeURIComponent(
-        normalizedAgentId(agentId())
-      )}/artifacts?page=1&pageSize=100`,
-    schema: AgentArtifactListResultSchema,
-    staleTime: 30 * 1000,
+  const { user: authUser } = useAuth()
+
+  return useQuery<AgentArtifactListResult, Error>(() => {
+    const normalized = normalizedAgentId(agentId())
+    const userId = authUser()?.uid
+
+    return {
+      queryKey: [...agentArtifactKeys.list(normalized), userId],
+      queryFn: async () => {
+        const pageSize = 100
+        const items: AgentArtifactListResult["items"] = []
+        let page = 1
+        let total = 0
+        let nextPage: number | undefined = 1
+        let pagesRead = 0
+
+        while (nextPage && pagesRead < 100) {
+          page = nextPage
+          const result = await listAgentArtifactsPage(normalized, {
+            page,
+            pageSize,
+          })
+          pagesRead += 1
+          items.push(...result.items)
+          total = result.total
+
+          const inferredNextPage =
+            !result.nextPage && result.items.length > 0 && total > items.length
+              ? page + 1
+              : undefined
+          nextPage = result.nextPage ?? inferredNextPage
+
+          if (nextPage && nextPage <= page) break
+        }
+
+        return {
+          items,
+          page: 1,
+          pageSize,
+          total: total || items.length,
+        }
+      },
+      enabled: !!userId,
+      staleTime: 30 * 1000,
+    }
   })
 }
 

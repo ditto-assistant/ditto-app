@@ -83,7 +83,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const handleArtifacts = () => {
     track("artifacts", { action: "view", entry: "drawer" })
     focusMenuTrigger()
-    modal.createOpenHandler(ModalId.artifacts)()
+    modal.createOpenHandler(ModalId.artifacts, "artifacts")()
     props.onClose()
   }
 
@@ -150,7 +150,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         <Search class="absolute left-6 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <input
           type="text"
-          placeholder="Search threads..."
+          placeholder="Search agents..."
           value={searchTerm()}
           onInput={(e) => setSearchTerm(e.currentTarget.value)}
           class={cn(
@@ -160,11 +160,11 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             "focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary",
             "transition-all"
           )}
-          aria-label="Search threads"
+          aria-label="Search agents"
         />
       </div>
 
-      {/* Threads section — takes all remaining space */}
+      {/* Agents section — takes all remaining space */}
       <div class="flex-1 min-h-0 overflow-hidden">
         <ThreadSidebarContent
           onClose={props.onClose}

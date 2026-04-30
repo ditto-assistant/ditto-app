@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Brain,
+  Briefcase,
   ChevronLeft,
   ChevronRight,
   LucideIcon,
@@ -48,7 +49,7 @@ const TopBar: Component = () => {
     if (!id) return null
     return sessions().find((s) => s.id === id) ?? null
   })
-  const activeThreadName = () => activeSession()?.title || "Thread"
+  const activeThreadName = () => activeSession()?.title || "Agent"
 
   const handleBackToMain = () => {
     track("threads", { action: "switch", context: "main", entry: "topbar" })
@@ -67,6 +68,11 @@ const TopBar: Component = () => {
     track("threads", { action: "open_create", entry: "topbar" })
     setEditingSession(null)
     modal.createOpenHandler(ModalIdEnum.newThread)()
+  }
+
+  const handleArtifactsClick = () => {
+    track("artifacts", { action: "view", entry: "topbar" })
+    modal.createOpenHandler(ModalIdEnum.artifacts, "artifacts")()
   }
 
   // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
@@ -89,7 +95,7 @@ const TopBar: Component = () => {
   }
 
   // Global keyboard shortcuts via TanStack Hotkeys.
-  // Search/help stay out of text inputs, while settings/new-thread remain available during typing.
+  // Search/help stay out of text inputs, while settings/new-agent remain available during typing.
   createHotkey("Mod+K", () => setSearchOpen((open) => !open), {
     ignoreInputs: true,
   })
@@ -151,15 +157,15 @@ const TopBar: Component = () => {
           <Show when={isWidescreen()}>
             <TopBarIconButton
               icon={Plus}
-              tooltip={`New thread (${isMac ? "⌥" : "Alt+"}N)`}
+              tooltip={`New agent (${isMac ? "⌥" : "Alt+"}N)`}
               onClick={handleNewThread}
-              ariaLabel="Create new thread"
+              ariaLabel="Create new agent"
               iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
             />
           </Show>
         </TopBarButtonGroup>
 
-        {/* Center - Brand / Thread indicator */}
+        {/* Center - Brand / agent indicator */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
           <Show
             when={activeSession()}
@@ -184,13 +190,13 @@ const TopBar: Component = () => {
                         class="h-5 w-5"
                       />
                       <span class="text-sm font-medium text-foreground">
-                        Main Thread
+                        Main Agent
                       </span>
                     </div>
                   </div>
                 }
               >
-                {/* Empty center when home screen is showing (no thread title) */}
+                {/* Empty center when home screen is showing (no agent title) */}
                 <span class="hidden" />
               </Show>
             }
@@ -204,14 +210,16 @@ const TopBar: Component = () => {
                     size="icon"
                     class="h-7 w-7 rounded-full"
                     onClick={handleBackToMain}
-                    aria-label="Back to main thread"
+                    aria-label="Back to main agent"
                   >
                     <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">Back to main</TooltipContent>
+                <TooltipContent side="bottom">
+                  Back to main agent
+                </TooltipContent>
               </Tooltip>
-              {/* Thread badge */}
+              {/* Agent badge */}
               <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-construction-blue-light border border-construction-blue/30 shadow-sm shadow-paper">
                 <img
                   src="/assets/originals/paperditto.svg"
@@ -230,19 +238,26 @@ const TopBar: Component = () => {
                     size="icon"
                     class="h-7 w-7 rounded-full"
                     onClick={handleEditThread}
-                    aria-label="Edit thread"
+                    aria-label="Edit agent"
                   >
                     <Pencil class="h-3 w-3 text-primary" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">Edit thread</TooltipContent>
+                <TooltipContent side="bottom">Edit agent</TooltipContent>
               </Tooltip>
             </div>
           </Show>
         </div>
 
-        {/* Right - Search + Memories (Brain hidden on narrow screens) */}
+        {/* Right - Artifacts + Search + Memories (Brain hidden on narrow screens) */}
         <TopBarButtonGroup>
+          <TopBarIconButton
+            icon={Briefcase}
+            tooltip="Artifacts"
+            onClick={handleArtifactsClick}
+            ariaLabel="Open artifacts"
+            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+          />
           <TopBarIconButton
             icon={Search}
             tooltip={`Search (${modKey}K)`}

@@ -109,6 +109,18 @@ const artifactsPath = (agentId: string) =>
 const artifactPath = (agentId: string, artifactId: string) =>
   `${artifactsPath(agentId)}/${encodeURIComponent(artifactId)}`
 
+export function listAgentArtifactsPage(
+  agentId: string,
+  options: { page?: number; pageSize?: number } = {}
+) {
+  const page = options.page ?? 1
+  const pageSize = options.pageSize ?? 100
+  return fetchDittoAPIOrThrow(
+    () => `${artifactsPath(agentId)}?page=${page}&pageSize=${pageSize}`,
+    AgentArtifactListResultSchema
+  )
+}
+
 export function createAgentArtifact(input: CreateAgentArtifactInput) {
   return fetchDittoAPIOrThrow(
     () => artifactsPath(input.agentId),

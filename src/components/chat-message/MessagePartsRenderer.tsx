@@ -652,7 +652,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               : resultOperationMeta?.fallbackTitle || "Artifact updated")
           const subtitle =
             artifactCount > 0
-              ? `${artifactCount} ${artifactCount === 1 ? "artifact" : "artifacts"} in this thread`
+              ? `${artifactCount} ${artifactCount === 1 ? "artifact" : "artifacts"} in this agent`
               : [
                   artifact?.path,
                   artifact?.revision ? `rev ${artifact.revision}` : "",

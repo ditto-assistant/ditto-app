@@ -1,9 +1,11 @@
 import {
   AlertCircle,
+  ArrowLeft,
   BookmarkCheck,
   Briefcase,
   Check,
   ChevronDown,
+  ChevronRight,
   Clock,
   Copy,
   Download,
@@ -11,8 +13,8 @@ import {
   File,
   FileImage,
   FileText,
+  Folder,
   FolderOpen,
-  GripHorizontal,
   Loader2,
   Plus,
   RefreshCw,
@@ -29,7 +31,6 @@ import {
   createSignal,
   For,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
@@ -74,6 +75,17 @@ type ArtifactFilter =
   | "bookmark"
 type ViewMode = "preview" | "edit"
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
+type WorkspaceScreen = "browser" | "viewer"
+type ArtifactTreeNode =
+  | {
+      type: "folder"
+      id: string
+      name: string
+      path: string
+      count: number
+      children: ArtifactTreeNode[]
+    }
+  | { type: "file"; id: string; item: SavedItem }
 
 const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "all", label: "All" },
@@ -233,6 +245,79 @@ const safePathForCreate = (path: string) => {
   return trimmed.toLowerCase().endsWith(".md") ? trimmed : `${trimmed}.md`
 }
 
+const artifactDisplayPath = (artifact: AgentArtifact) =>
+  artifact.path || artifact.originalFilename || artifact.title || "Untitled"
+
+const buildArtifactTree = (items: SavedItem[]): ArtifactTreeNode[] => {
+  const root: ArtifactTreeNode & { type: "folder" } = {
+    type: "folder",
+    id: "root",
+    name: "",
+    path: "",
+    count: 0,
+    children: [],
+  }
+
+  const folders = new Map<string, ArtifactTreeNode & { type: "folder" }>([
+    ["", root],
+  ])
+
+  const ensureFolder = (
+    parent: ArtifactTreeNode & { type: "folder" },
+    name: string
+  ) => {
+    const path = parent.path ? `${parent.path}/${name}` : name
+    const existing = folders.get(path)
+    if (existing) return existing
+
+    const folder: ArtifactTreeNode & { type: "folder" } = {
+      type: "folder",
+      id: `folder:${path}`,
+      name,
+      path,
+      count: 0,
+      children: [],
+    }
+    folders.set(path, folder)
+    parent.children.push(folder)
+    return folder
+  }
+
+  for (const item of items) {
+    const parts = artifactDisplayPath(item.artifact)
+      .split("/")
+      .map((part) => part.trim())
+      .filter(Boolean)
+    let parent = root
+    for (const folderName of parts.slice(0, -1)) {
+      parent = ensureFolder(parent, folderName)
+      parent.count += 1
+    }
+    root.count += 1
+    parent.children.push({ type: "file", id: item.id, item })
+  }
+
+  const sortChildren = (nodes: ArtifactTreeNode[]) => {
+    nodes.sort((a, b) => {
+      if (a.type !== b.type) return a.type === "folder" ? -1 : 1
+      if (a.type === "folder" && b.type === "folder") {
+        return a.name.localeCompare(b.name)
+      }
+      if (a.type === "file" && b.type === "file") {
+        return b.item.timestamp - a.item.timestamp
+      }
+      return 0
+    })
+
+    for (const node of nodes) {
+      if (node.type === "folder") sortChildren(node.children)
+    }
+  }
+
+  sortChildren(root.children)
+  return root.children
+}
+
 export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
   variant?: "workspace" | "reader"
@@ -243,9 +328,9 @@ export const ArtifactsWorkspace: Component<{
   const agentId = () => activeThreadId() ?? "main"
   const threadTitle = () => {
     const activeId = activeThreadId()
-    if (!activeId) return "Main Thread"
+    if (!activeId) return "Main Agent"
     return (
-      sessions().find((session) => session.id === activeId)?.title || "Thread"
+      sessions().find((session) => session.id === activeId)?.title || "Agent"
     )
   }
 
@@ -279,11 +364,11 @@ export const ArtifactsWorkspace: Component<{
       ? true
       : window.matchMedia("(min-width: 768px)").matches
   )
-  const [mobileListHeight, setMobileListHeight] = createSignal(300)
-  const [mobileDetailExpanded, setMobileDetailExpanded] = createSignal(false)
-  const [mobileResizeDragged, setMobileResizeDragged] = createSignal(false)
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let workspaceRootRef: HTMLDivElement | undefined
+  const [workspaceScreen, setWorkspaceScreen] =
+    createSignal<WorkspaceScreen>("browser")
+  const [expandedFolders, setExpandedFolders] = createSignal<
+    Record<string, boolean>
+  >({})
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let listScrollRef: HTMLDivElement | undefined
 
@@ -307,15 +392,10 @@ export const ArtifactsWorkspace: Component<{
     return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
   const hasSelectedItem = createMemo(() => !!selectedArtifact())
-  const shouldAutoSelectFirstItem = createMemo(
-    () => props.context === "sidebar" || isWideViewport()
-  )
   const isReaderMode = () => props.variant === "reader"
-  const isMobileSplitWorkspace = () =>
-    props.context !== "sidebar" &&
-    !isReaderMode() &&
-    !isWideViewport() &&
-    hasSelectedItem()
+  const usesSinglePaneFlow = () =>
+    props.context === "sidebar" || isReaderMode() || !isWideViewport()
+  const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
   const createArtifact = useCreateAgentArtifact()
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
@@ -348,6 +428,9 @@ export const ArtifactsWorkspace: Component<{
       setSelectedArtifactId(artifact.id)
       setConfirmDeleteId(null)
       setViewMode("preview")
+      if (usesSinglePaneFlow()) {
+        setWorkspaceScreen("viewer")
+      }
     })
   }
 
@@ -398,10 +481,19 @@ export const ArtifactsWorkspace: Component<{
 
     return items.sort((a, b) => b.timestamp - a.timestamp)
   })
+  const artifactTree = createMemo(() => buildArtifactTree(filteredItems()))
 
   const listIsLoading = () =>
     filteredItems().length === 0 && artifactsQuery.isLoading
   const listHasError = () => artifactsQuery.error
+  const folderIsExpanded = (path: string) =>
+    !!searchQuery().trim() || expandedFolders()[path] === true
+  const toggleFolder = (path: string) => {
+    setExpandedFolders((current) => ({
+      ...current,
+      [path]: !current[path],
+    }))
+  }
 
   createEffect(() => {
     if (typeof window === "undefined") return
@@ -421,6 +513,13 @@ export const ArtifactsWorkspace: Component<{
 
     if (initialTarget === "library" || initialTarget === "bookmarks") {
       setFilter("bookmark")
+      setWorkspaceScreen("browser")
+      return
+    }
+
+    if (initialTarget === "artifacts") {
+      setFilter("all")
+      setWorkspaceScreen("browser")
       return
     }
 
@@ -430,6 +529,7 @@ export const ArtifactsWorkspace: Component<{
       if (artifactId) {
         setSelectedArtifactId(artifactId)
         setViewMode("preview")
+        setWorkspaceScreen("viewer")
       }
       return
     }
@@ -441,6 +541,7 @@ export const ArtifactsWorkspace: Component<{
     const requestedMode = selectedArtifactWorkspaceMode()
     if (requestedMode) {
       setFilter(requestedMode === "bookmarks" ? "bookmark" : "all")
+      setWorkspaceScreen("browser")
       requestArtifactWorkspaceMode(null)
     }
   })
@@ -451,6 +552,7 @@ export const ArtifactsWorkspace: Component<{
     setFilter("all")
     setSelectedArtifactId(requestedId)
     setViewMode("preview")
+    setWorkspaceScreen("viewer")
   })
 
   createEffect(() => {
@@ -472,6 +574,7 @@ export const ArtifactsWorkspace: Component<{
       if (selectedArtifactId() !== requestedId) {
         setSelectedArtifactId(requestedId)
       }
+      setWorkspaceScreen("viewer")
       clearArtifactViewerRequest()
       return
     }
@@ -663,6 +766,7 @@ export const ArtifactsWorkspace: Component<{
     setCreateTitle("")
     setCreateContent("")
     setViewMode("edit")
+    setWorkspaceScreen("viewer")
   }
 
   const handleSave = async (options?: { auto?: boolean }) => {
@@ -778,720 +882,545 @@ export const ArtifactsWorkspace: Component<{
     const url = getArtifactOpenURL(artifact)
     if (!url) return
     window.open(url, "_blank", "noopener,noreferrer")
-    track("artifacts", { action: "open_download", type: artifact.artifactType })
-  }
-
-  const clampMobileListHeight = (height: number) => {
-    const rootHeight =
-      workspaceRootRef?.getBoundingClientRect().height ??
-      (typeof window === "undefined" ? 640 : window.innerHeight)
-    const minListHeight = 0
-    const minViewerHeight = 180
-    return Math.max(
-      minListHeight,
-      Math.min(height, Math.max(minListHeight, rootHeight - minViewerHeight))
-    )
-  }
-
-  const setClampedMobileListHeight = (height: number) => {
-    setMobileListHeight(clampMobileListHeight(height))
-  }
-
-  createEffect(
-    on(isMobileSplitWorkspace, (enabled) => {
-      if (!enabled) return
-      setClampedMobileListHeight(mobileListHeight())
+    track("artifacts", {
+      action: "open_download",
+      type: artifact.artifactType,
     })
+  }
+
+  const browserPane = (className = "") => (
+    <aside
+      class={cn(
+        "flex min-h-0 flex-col overflow-hidden border-border",
+        className
+      )}
+    >
+      <div class="space-y-3 border-b border-border p-3">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Workspace
+            </p>
+            <p class="truncate text-base font-serif font-bold text-foreground">
+              {threadTitle()}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            onClick={() => setShowCreateForm((open) => !open)}
+            class="h-8 px-2.5"
+          >
+            <Plus class="h-4 w-4" />
+            <span>New</span>
+          </Button>
+        </div>
+
+        <div class="relative">
+          <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground z-10" />
+          <Input
+            value={searchQuery()}
+            onInput={(event) => setSearchQuery(event.currentTarget.value)}
+            placeholder="Search artifacts..."
+            class={cn(
+              "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
+              "bg-muted border border-border shadow-inner",
+              "placeholder:text-muted-foreground/70",
+              "focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary",
+              "transition-all"
+            )}
+          />
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+          <For each={filterOptions}>
+            {(option) => (
+              <button
+                type="button"
+                onClick={() => setFilter(option.id)}
+                class={cn(
+                  "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                  filter() === option.id
+                    ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
+                    : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                )}
+              >
+                {option.label}
+              </button>
+            )}
+          </For>
+        </div>
+      </div>
+
+      <Show when={showCreateForm()}>
+        <div class="space-y-2 border-b border-border bg-muted/20 p-3">
+          <Input
+            value={createPath()}
+            onInput={(event) => setCreatePath(event.currentTarget.value)}
+            placeholder="notes/project-plan.md"
+            class="h-8"
+          />
+          <Input
+            value={createTitle()}
+            onInput={(event) => setCreateTitle(event.currentTarget.value)}
+            placeholder="Optional title"
+            class="h-8"
+          />
+          <Textarea
+            value={createContent()}
+            onInput={(event) => setCreateContent(event.currentTarget.value)}
+            placeholder="# New artifact"
+            class="max-h-28 min-h-20 resize-none text-sm"
+          />
+          <div class="flex justify-end gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setShowCreateForm(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleCreateArtifact}
+              disabled={createArtifact.isPending}
+            >
+              <Show
+                when={createArtifact.isPending}
+                fallback={<Check class="h-4 w-4" />}
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+              </Show>
+              Create
+            </Button>
+          </div>
+        </div>
+      </Show>
+
+      <div
+        ref={(el) => {
+          listScrollRef = el
+        }}
+        class="min-h-0 flex-1 overflow-auto p-2"
+      >
+        <Show when={listHasError()}>
+          <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
+            <div class="flex items-center justify-between gap-2">
+              <span>Some saved items did not load.</span>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
+                onClick={() => {
+                  artifactsQuery.refetch()
+                }}
+              >
+                <RefreshCw class="h-3 w-3" />
+                Retry
+              </button>
+            </div>
+          </div>
+        </Show>
+        <Switch>
+          <Match when={listIsLoading()}>
+            <ArtifactListSkeleton />
+          </Match>
+          <Match when={filteredItems().length === 0}>
+            <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+              <Briefcase class="h-10 w-10 text-muted-foreground/50" />
+              <p class="mt-3 text-sm font-medium">No saved items yet</p>
+              <p class="mt-1 text-xs text-muted-foreground">
+                Ask Ditto to create an artifact, upload Markdown, or bookmark a
+                useful exchange.
+              </p>
+            </div>
+          </Match>
+          <Match when={true}>
+            <ArtifactTreeList
+              nodes={artifactTree()}
+              selectedId={selectedArtifactId()}
+              isExpanded={folderIsExpanded}
+              onToggle={toggleFolder}
+              onSelect={selectSavedItem}
+            />
+          </Match>
+        </Switch>
+      </div>
+    </aside>
   )
 
-  const closeMobileDetail = () => {
-    setSelectedArtifactId(null)
-    setConfirmDeleteId(null)
-    setMobileDetailExpanded(false)
-    setClampedMobileListHeight(300)
-  }
-
-  const toggleMobileDetailSize = () => {
-    const rootHeight =
-      workspaceRootRef?.getBoundingClientRect().height ??
-      (typeof window === "undefined" ? 640 : window.innerHeight)
-
-    if (mobileDetailExpanded()) {
-      setClampedMobileListHeight(Math.min(300, rootHeight * 0.45))
-      setMobileDetailExpanded(false)
-      return
-    }
-
-    setClampedMobileListHeight(0)
-    setMobileDetailExpanded(true)
-  }
-
-  const handleMobileDividerClick = () => {
-    if (mobileResizeDragged()) return
-    if (mobileDetailExpanded() || mobileListHeight() < 80) {
-      toggleMobileDetailSize()
-      return
-    }
-    closeMobileDetail()
-  }
-
-  const handleMobileDividerKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" && event.key !== " ") return
-    event.preventDefault()
-    handleMobileDividerClick()
-  }
-
-  const handleMobileDividerPointerDown = (event: PointerEvent) => {
-    if (!isMobileSplitWorkspace()) return
-
-    const startY = event.clientY
-    const rootTop = workspaceRootRef?.getBoundingClientRect().top ?? 0
-    const target = event.currentTarget as HTMLElement
-    setMobileResizeDragged(false)
-    target.setPointerCapture?.(event.pointerId)
-
-    const handleMove = (moveEvent: PointerEvent) => {
-      const delta = Math.abs(moveEvent.clientY - startY)
-      if (delta > 4) {
-        setMobileResizeDragged(true)
-      }
-      setMobileDetailExpanded(false)
-      const rootHeight =
-        workspaceRootRef?.getBoundingClientRect().height ??
-        (typeof window === "undefined" ? 640 : window.innerHeight)
-      setClampedMobileListHeight(
-        rootHeight - Math.max(0, moveEvent.clientY - rootTop)
-      )
-      moveEvent.preventDefault()
-    }
-
-    const handleEnd = () => {
-      window.removeEventListener("pointermove", handleMove)
-      window.removeEventListener("pointerup", handleEnd)
-      window.removeEventListener("pointercancel", handleEnd)
-      window.setTimeout(() => setMobileResizeDragged(false), 0)
-    }
-
-    window.addEventListener("pointermove", handleMove, { passive: false })
-    window.addEventListener("pointerup", handleEnd)
-    window.addEventListener("pointercancel", handleEnd)
-  }
-
-  const mobileListPaneStyle = () =>
-    isMobileSplitWorkspace()
-      ? {
-          height: `${mobileListHeight()}px`,
+  const viewerPane = (className = "") => (
+    <section
+      class={cn(
+        "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+        className
+      )}
+    >
+      <Show
+        keyed
+        when={selectedArtifact()}
+        fallback={
+          <div class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+            <SplitSquareHorizontal class="h-10 w-10 text-muted-foreground/50" />
+            <p class="text-sm font-medium">Select a saved item</p>
+            <p class="max-w-sm text-xs text-muted-foreground">
+              Artifacts and bookmarks live together here so search can span
+              generated files, attachments, and saved exchanges.
+            </p>
+          </div>
         }
-      : undefined
+      >
+        {(artifact) => {
+          const ArtifactIcon = getArtifactIcon(artifact)
+          return (
+            <>
+              <div class="shrink-0 border-b border-border p-3">
+                <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Show when={usesSinglePaneFlow() && !isReaderMode()}>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          class="mr-1 h-8 w-8 shrink-0"
+                          onClick={() => setWorkspaceScreen("browser")}
+                          aria-label="Back to artifact browser"
+                        >
+                          <ArrowLeft class="h-4 w-4" />
+                        </Button>
+                      </Show>
+                      <ArtifactIcon class="h-4 w-4 text-blue-400" />
+                      <span>{getArtifactKindLabel(artifact)}</span>
+                      <span>rev {artifact.revision}</span>
+                    </div>
+                    <Show
+                      when={isReaderMode()}
+                      fallback={
+                        <Show
+                          when={artifact.editable}
+                          fallback={
+                            <div class="mt-2 min-w-0">
+                              <h3 class="truncate text-lg font-bold">
+                                {artifact.title || artifact.path}
+                              </h3>
+                              <p class="mt-1 truncate font-mono text-xs text-muted-foreground">
+                                {artifact.path}
+                              </p>
+                            </div>
+                          }
+                        >
+                          <div
+                            class={cn(
+                              "mt-2 grid gap-2",
+                              props.context !== "sidebar" &&
+                                "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
+                            )}
+                          >
+                            <Input
+                              value={draftTitle()}
+                              onInput={(event) =>
+                                setDraftTitle(event.currentTarget.value)
+                              }
+                              class="h-9 font-medium"
+                              aria-label="Artifact title"
+                            />
+                            <Show
+                              when={
+                                props.context !== "sidebar" && isWideViewport()
+                              }
+                            >
+                              <Input
+                                value={draftPath()}
+                                onInput={(event) =>
+                                  setDraftPath(event.currentTarget.value)
+                                }
+                                class="h-9 font-mono text-xs"
+                                aria-label="Artifact path"
+                              />
+                            </Show>
+                          </div>
+                        </Show>
+                      }
+                    >
+                      <h3 class="mt-1 truncate text-sm font-semibold">
+                        {artifact.title || artifact.path}
+                      </h3>
+                    </Show>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Show when={artifact.editable && !isReaderMode()}>
+                      <div class="inline-flex rounded-md border border-border bg-muted/20 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setViewMode("preview")}
+                          class={cn(
+                            "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                            viewMode() === "preview"
+                              ? "bg-background text-foreground shadow-sm"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          Preview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode("edit")}
+                          class={cn(
+                            "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                            viewMode() === "edit"
+                              ? "bg-background text-foreground shadow-sm"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          Edit
+                        </button>
+                      </div>
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          void handleSave()
+                        }}
+                        disabled={
+                          !isDirty() || isSaving() || selectedIsTruncated()
+                        }
+                      >
+                        <Show
+                          when={isSaving()}
+                          fallback={<Save class="h-4 w-4" />}
+                        >
+                          <Loader2 class="h-4 w-4 animate-spin" />
+                        </Show>
+                        Save
+                      </Button>
+                    </Show>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      class="h-8 w-8"
+                      onClick={() =>
+                        handleCopy(
+                          artifact.editable ? draftContent() : artifact.path,
+                          artifact.editable ? "Markdown" : "Path"
+                        )
+                      }
+                      disabled={
+                        artifact.editable &&
+                        readQuery.isLoading &&
+                        !draftContent()
+                      }
+                      aria-label={
+                        artifact.editable
+                          ? "Copy markdown text"
+                          : "Copy artifact path"
+                      }
+                    >
+                      <Copy class="h-4 w-4" />
+                    </Button>
+                    <Show when={artifact.editable && !isReaderMode()}>
+                      <div class="relative">
+                        <button
+                          type="button"
+                          class={cn(
+                            buttonVariants({
+                              size: "icon",
+                              variant: "ghost",
+                            }),
+                            "h-8 w-8"
+                          )}
+                          disabled={
+                            readQuery.isLoading || selectedIsTruncated()
+                          }
+                          aria-label="Download artifact"
+                          aria-expanded={
+                            downloadMenuArtifactId() === artifact.id
+                          }
+                          onClick={() => {
+                            setDownloadMenuArtifactId((current) =>
+                              current === artifact.id ? null : artifact.id
+                            )
+                          }}
+                        >
+                          <Download class="h-4 w-4" />
+                        </button>
+                        <Show when={downloadMenuArtifactId() === artifact.id}>
+                          <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+                            <button
+                              type="button"
+                              class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                              onClick={() => {
+                                handleDownloadMarkdown(artifact)
+                                setDownloadMenuArtifactId(null)
+                              }}
+                            >
+                              <FileText class="h-4 w-4 text-muted-foreground" />
+                              <span>Markdown</span>
+                            </button>
+                            <button
+                              type="button"
+                              class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                              onClick={() => {
+                                handleDownloadPdf(artifact)
+                                setDownloadMenuArtifactId(null)
+                              }}
+                            >
+                              <File class="h-4 w-4 text-muted-foreground" />
+                              <span>PDF</span>
+                            </button>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
+                    <Show when={getArtifactOpenURL(artifact)}>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        class="h-8 w-8"
+                        onClick={() => openDownload(artifact)}
+                        aria-label="Open artifact file"
+                      >
+                        <ExternalLink class="h-4 w-4" />
+                      </Button>
+                    </Show>
+                    <Show when={!isReaderMode()}>
+                      <Button
+                        size="sm"
+                        variant={
+                          confirmDeleteId() === artifact.id
+                            ? "destructive"
+                            : "ghost"
+                        }
+                        class="h-8"
+                        onClick={() => handleDelete(artifact)}
+                        disabled={deleteArtifact.isPending}
+                      >
+                        <Trash2 class="h-4 w-4" />
+                        <span>
+                          {confirmDeleteId() === artifact.id
+                            ? "Confirm"
+                            : "Delete"}
+                        </span>
+                      </Button>
+                      <Show when={confirmDeleteId() === artifact.id}>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          class="h-8 w-8"
+                          onClick={() => setConfirmDeleteId(null)}
+                          aria-label="Cancel delete"
+                        >
+                          <X class="h-4 w-4" />
+                        </Button>
+                      </Show>
+                    </Show>
+                    <Show when={props.onOpenWorkspace && isReaderMode()}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        class="h-8 shrink-0"
+                        onClick={props.onOpenWorkspace}
+                      >
+                        <FolderOpen class="h-4 w-4" />
+                        Workspace
+                      </Button>
+                    </Show>
+                  </div>
+                </div>
+
+                <div
+                  class={cn(
+                    "mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground",
+                    isReaderMode() && "sr-only"
+                  )}
+                >
+                  <span class="inline-flex items-center gap-1">
+                    <Clock class="h-3.5 w-3.5" />
+                    Updated {formatTimestamp(artifact.updatedAt)}
+                  </span>
+                  <Show when={shouldShowLineCount(artifact)}>
+                    <span>{artifact.totalLines} lines</span>
+                  </Show>
+                  <Show when={artifact.messageRole}>
+                    <span>{artifact.messageRole} message artifact</span>
+                  </Show>
+                  <Show when={isDirty()}>
+                    <span class="text-blue-300">Unsaved changes</span>
+                  </Show>
+                </div>
+              </div>
+
+              <Show when={selectedIsTruncated()}>
+                <div class="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+                  Showing the first 400 lines. Editing is disabled until the
+                  backend exposes a full-content read.
+                </div>
+              </Show>
+
+              <div class="min-h-0 flex-1 overflow-hidden">
+                <ArtifactBody
+                  artifact={artifact}
+                  readLoading={readQuery.isLoading || readQuery.isFetching}
+                  readError={readQuery.error}
+                  viewMode={isReaderMode() ? "preview" : viewMode()}
+                  content={draftContent()}
+                  setContent={setDraftContent}
+                  onSave={handleSave}
+                  canEdit={
+                    artifact.editable &&
+                    !selectedIsTruncated() &&
+                    !isReaderMode()
+                  }
+                  twoPane={!usesSinglePaneFlow()}
+                  readerMode={isReaderMode()}
+                />
+              </div>
+            </>
+          )
+        }}
+      </Show>
+    </section>
+  )
 
   return (
     <div
-      ref={(el) => {
-        workspaceRootRef = el
-      }}
       class={cn(
         "flex h-full min-h-0 flex-col overflow-hidden bg-background",
         props.context === "sidebar" && "border-t border-border"
       )}
     >
-      <div
-        class={cn(
-          "flex h-full min-h-0 flex-col overflow-hidden bg-background",
-          props.context !== "sidebar" && "md:flex-row"
-        )}
-      >
-        <Show when={!isReaderMode()}>
-          <aside
-            style={mobileListPaneStyle()}
-            class={cn(
-              "flex min-h-0 flex-col overflow-hidden border-border",
-              props.context !== "sidebar" &&
-                "md:h-auto md:w-[340px] md:flex-none md:shrink-0 md:border-b-0 md:border-r",
-              isMobileSplitWorkspace() && "order-3",
-              props.context === "sidebar"
-                ? "h-[300px] w-full shrink-0 border-b"
-                : isMobileSplitWorkspace()
-                  ? "shrink-0 border-t"
-                  : hasSelectedItem()
-                    ? "h-[300px] shrink-0 border-b"
-                    : "flex-1 border-b"
-            )}
-          >
-            <div class="space-y-3 border-b border-border p-3">
-              <div class="flex items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Workspace
-                  </p>
-                  <p class="truncate text-base font-serif font-bold text-foreground">
-                    {threadTitle()}
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  onClick={() => setShowCreateForm((open) => !open)}
-                  class="h-8 px-2.5"
-                >
-                  <Plus class="h-4 w-4" />
-                  <span>New</span>
-                </Button>
-              </div>
-
-              <div class="relative">
-                <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground z-10" />
-                <Input
-                  value={searchQuery()}
-                  onInput={(event) => setSearchQuery(event.currentTarget.value)}
-                  placeholder="Search artifacts..."
-                  class={cn(
-                    "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
-                    "bg-muted border border-border shadow-inner",
-                    "placeholder:text-muted-foreground/70",
-                    "focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary",
-                    "transition-all"
-                  )}
-                />
-              </div>
-
-              <div class="flex flex-wrap gap-1.5">
-                <For each={filterOptions}>
-                  {(option) => (
-                    <button
-                      type="button"
-                      onClick={() => setFilter(option.id)}
-                      class={cn(
-                        "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
-                        filter() === option.id
-                          ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
-                          : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                      )}
-                    >
-                      {option.label}
-                    </button>
-                  )}
-                </For>
-              </div>
-            </div>
-
-            <Show when={showCreateForm()}>
-              <div class="space-y-2 border-b border-border bg-muted/20 p-3">
-                <Input
-                  value={createPath()}
-                  onInput={(event) => setCreatePath(event.currentTarget.value)}
-                  placeholder="notes/project-plan.md"
-                  class="h-8"
-                />
-                <Input
-                  value={createTitle()}
-                  onInput={(event) => setCreateTitle(event.currentTarget.value)}
-                  placeholder="Optional title"
-                  class="h-8"
-                />
-                <Textarea
-                  value={createContent()}
-                  onInput={(event) =>
-                    setCreateContent(event.currentTarget.value)
-                  }
-                  placeholder="# New artifact"
-                  class="max-h-28 min-h-20 resize-none text-sm"
-                />
-                <div class="flex justify-end gap-2">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setShowCreateForm(false)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={handleCreateArtifact}
-                    disabled={createArtifact.isPending}
-                  >
-                    <Show
-                      when={createArtifact.isPending}
-                      fallback={<Check class="h-4 w-4" />}
-                    >
-                      <Loader2 class="h-4 w-4 animate-spin" />
-                    </Show>
-                    Create
-                  </Button>
-                </div>
-              </div>
+      <Show
+        when={usesSinglePaneFlow()}
+        fallback={
+          <div class="flex h-full min-h-0 overflow-hidden bg-background">
+            <Show when={!isReaderMode()}>
+              {browserPane("w-[340px] flex-none shrink-0 border-r")}
             </Show>
-
-            <div
-              ref={(el) => {
-                listScrollRef = el
-              }}
-              class="min-h-0 flex-1 overflow-auto p-2"
-            >
-              <Show when={listHasError()}>
-                <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
-                  <div class="flex items-center justify-between gap-2">
-                    <span>Some saved items did not load.</span>
-                    <button
-                      type="button"
-                      class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
-                      onClick={() => {
-                        artifactsQuery.refetch()
-                      }}
-                    >
-                      <RefreshCw class="h-3 w-3" />
-                      Retry
-                    </button>
-                  </div>
-                </div>
-              </Show>
-              <Switch>
-                <Match when={listIsLoading()}>
-                  <ArtifactListSkeleton />
-                </Match>
-                <Match when={filteredItems().length === 0}>
-                  <div class="flex h-full flex-col items-center justify-center px-6 text-center">
-                    <Briefcase class="h-10 w-10 text-muted-foreground/50" />
-                    <p class="mt-3 text-sm font-medium">No saved items yet</p>
-                    <p class="mt-1 text-xs text-muted-foreground">
-                      Ask Ditto to create an artifact, upload Markdown, or
-                      bookmark a useful exchange.
-                    </p>
-                  </div>
-                </Match>
-                <Match when={true}>
-                  <div class="space-y-1">
-                    <For each={filteredItems()}>
-                      {(item) => (
-                        <SavedItemListItem
-                          item={item}
-                          selected={selectedArtifactId() === item.id}
-                          onSelect={() => selectSavedItem(item)}
-                        />
-                      )}
-                    </For>
-                  </div>
-                </Match>
-              </Switch>
-            </div>
-          </aside>
-        </Show>
-
-        <Show when={isMobileSplitWorkspace()}>
-          <div
-            class="relative z-10 order-2 flex h-9 shrink-0 cursor-row-resize items-center justify-center border-y border-border bg-background/95 shadow-[0_-8px_18px_rgba(0,0,0,0.28)] md:order-none"
-            style={{ "touch-action": "none" }}
-            role="button"
-            tabIndex={0}
-            aria-label={
-              mobileDetailExpanded()
-                ? "Restore artifact split view"
-                : "Close artifact preview"
-            }
-            onPointerDown={handleMobileDividerPointerDown}
-            onClick={handleMobileDividerClick}
-            onKeyDown={handleMobileDividerKeyDown}
-          >
-            <span class="inline-flex h-7 min-w-32 items-center justify-center gap-2 rounded-full border border-blue-400/50 bg-blue-500/15 px-4 text-blue-100 shadow-sm active:scale-95">
-              <GripHorizontal class="h-4 w-4" />
-              <ChevronDown
-                class={cn(
-                  "h-4 w-4 transition-transform",
-                  mobileDetailExpanded() && "rotate-180"
-                )}
-              />
-            </span>
+            {viewerPane(
+              !hasSelectedItem() && !isReaderMode() ? "hidden md:flex" : ""
+            )}
           </div>
-        </Show>
-
-        <section
-          class={cn(
-            "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-            isMobileSplitWorkspace() && "order-1",
-            props.context !== "sidebar" &&
-              !hasSelectedItem() &&
-              !isReaderMode() &&
-              "hidden md:flex"
-          )}
-        >
+        }
+      >
+        <div class="flex h-full min-h-0 overflow-hidden bg-background">
           <Show
-            keyed
-            when={selectedArtifact()}
-            fallback={
-              <div class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-                <SplitSquareHorizontal class="h-10 w-10 text-muted-foreground/50" />
-                <p class="text-sm font-medium">Select a saved item</p>
-                <p class="max-w-sm text-xs text-muted-foreground">
-                  Artifacts and bookmarks live together here so search can span
-                  generated files, attachments, and saved exchanges.
-                </p>
-              </div>
-            }
+            when={isReaderMode() || workspaceScreen() === "viewer"}
+            fallback={browserPane("flex-1")}
           >
-            {(artifact) => {
-              const ArtifactIcon = getArtifactIcon(artifact)
-              return (
-                <>
-                  <div class="shrink-0 border-b border-border p-3">
-                    <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                      <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-2 text-xs text-muted-foreground">
-                          <ArtifactIcon class="h-4 w-4 text-blue-400" />
-                          <span>{getArtifactKindLabel(artifact)}</span>
-                          <span>rev {artifact.revision}</span>
-                        </div>
-                        <Show
-                          when={isReaderMode()}
-                          fallback={
-                            <Show
-                              when={artifact.editable}
-                              fallback={
-                                <div class="mt-2 min-w-0">
-                                  <h3 class="truncate text-lg font-bold">
-                                    {artifact.title || artifact.path}
-                                  </h3>
-                                  <p class="mt-1 truncate font-mono text-xs text-muted-foreground">
-                                    {artifact.path}
-                                  </p>
-                                </div>
-                              }
-                            >
-                              <div
-                                class={cn(
-                                  "mt-2 grid gap-2",
-                                  props.context !== "sidebar" &&
-                                    "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
-                                )}
-                              >
-                                <Input
-                                  value={draftTitle()}
-                                  onInput={(event) =>
-                                    setDraftTitle(event.currentTarget.value)
-                                  }
-                                  class="h-9 font-medium"
-                                  aria-label="Artifact title"
-                                />
-                                <Show
-                                  when={
-                                    props.context !== "sidebar" &&
-                                    isWideViewport()
-                                  }
-                                >
-                                  <Input
-                                    value={draftPath()}
-                                    onInput={(event) =>
-                                      setDraftPath(event.currentTarget.value)
-                                    }
-                                    class="h-9 font-mono text-xs"
-                                    aria-label="Artifact path"
-                                  />
-                                </Show>
-                              </div>
-                            </Show>
-                          }
-                        >
-                          <h3 class="mt-1 truncate text-sm font-semibold">
-                            {artifact.title || artifact.path}
-                          </h3>
-                        </Show>
-                      </div>
-
-                      <Show
-                        when={isReaderMode()}
-                        fallback={
-                          <div class="flex flex-wrap items-center gap-2">
-                            <Show when={artifact.editable}>
-                              <div class="inline-flex rounded-md border border-border bg-muted/20 p-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setViewMode("preview")}
-                                  class={cn(
-                                    "rounded px-2.5 py-1 text-xs font-medium transition-colors",
-                                    viewMode() === "preview"
-                                      ? "bg-background text-foreground shadow-sm"
-                                      : "text-muted-foreground hover:text-foreground"
-                                  )}
-                                >
-                                  Preview
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setViewMode("edit")}
-                                  class={cn(
-                                    "rounded px-2.5 py-1 text-xs font-medium transition-colors",
-                                    viewMode() === "edit"
-                                      ? "bg-background text-foreground shadow-sm"
-                                      : "text-muted-foreground hover:text-foreground"
-                                  )}
-                                >
-                                  Edit
-                                </button>
-                              </div>
-                              <Button
-                                size="sm"
-                                onClick={() => {
-                                  void handleSave()
-                                }}
-                                disabled={
-                                  !isDirty() ||
-                                  isSaving() ||
-                                  selectedIsTruncated()
-                                }
-                              >
-                                <Show
-                                  when={isSaving()}
-                                  fallback={<Save class="h-4 w-4" />}
-                                >
-                                  <Loader2 class="h-4 w-4 animate-spin" />
-                                </Show>
-                                Save
-                              </Button>
-                            </Show>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              class="h-8 w-8"
-                              onClick={() =>
-                                handleCopy(
-                                  artifact.editable
-                                    ? draftContent()
-                                    : artifact.path,
-                                  artifact.editable ? "Markdown" : "Path"
-                                )
-                              }
-                              disabled={
-                                artifact.editable &&
-                                readQuery.isLoading &&
-                                !draftContent()
-                              }
-                              aria-label={
-                                artifact.editable
-                                  ? "Copy markdown text"
-                                  : "Copy artifact path"
-                              }
-                            >
-                              <Copy class="h-4 w-4" />
-                            </Button>
-                            <Show when={artifact.editable}>
-                              <div class="relative">
-                                <button
-                                  type="button"
-                                  class={cn(
-                                    buttonVariants({
-                                      size: "icon",
-                                      variant: "ghost",
-                                    }),
-                                    "h-8 w-8"
-                                  )}
-                                  disabled={
-                                    readQuery.isLoading || selectedIsTruncated()
-                                  }
-                                  aria-label="Download artifact"
-                                  aria-expanded={
-                                    downloadMenuArtifactId() === artifact.id
-                                  }
-                                  onClick={() => {
-                                    setDownloadMenuArtifactId((current) =>
-                                      current === artifact.id
-                                        ? null
-                                        : artifact.id
-                                    )
-                                  }}
-                                >
-                                  <Download class="h-4 w-4" />
-                                </button>
-                                <Show
-                                  when={
-                                    downloadMenuArtifactId() === artifact.id
-                                  }
-                                >
-                                  <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                                    <button
-                                      type="button"
-                                      class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                      onClick={() => {
-                                        handleDownloadMarkdown(artifact)
-                                        setDownloadMenuArtifactId(null)
-                                      }}
-                                    >
-                                      <FileText class="h-4 w-4 text-muted-foreground" />
-                                      <span>Markdown</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                      onClick={() => {
-                                        handleDownloadPdf(artifact)
-                                        setDownloadMenuArtifactId(null)
-                                      }}
-                                    >
-                                      <File class="h-4 w-4 text-muted-foreground" />
-                                      <span>PDF</span>
-                                    </button>
-                                  </div>
-                                </Show>
-                              </div>
-                            </Show>
-                            <Show when={getArtifactOpenURL(artifact)}>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                class="h-8 w-8"
-                                onClick={() => openDownload(artifact)}
-                                aria-label="Open artifact file"
-                              >
-                                <ExternalLink class="h-4 w-4" />
-                              </Button>
-                            </Show>
-                            <Button
-                              size="sm"
-                              variant={
-                                confirmDeleteId() === artifact.id
-                                  ? "destructive"
-                                  : "ghost"
-                              }
-                              class="h-8"
-                              onClick={() => handleDelete(artifact)}
-                              disabled={deleteArtifact.isPending}
-                            >
-                              <Trash2 class="h-4 w-4" />
-                              <span>
-                                {confirmDeleteId() === artifact.id
-                                  ? "Confirm"
-                                  : "Delete"}
-                              </span>
-                            </Button>
-                            <Show when={confirmDeleteId() === artifact.id}>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                class="h-8 w-8"
-                                onClick={() => setConfirmDeleteId(null)}
-                                aria-label="Cancel delete"
-                              >
-                                <X class="h-4 w-4" />
-                              </Button>
-                            </Show>
-                          </div>
-                        }
-                      >
-                        <Show when={props.onOpenWorkspace}>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            class="h-8 shrink-0"
-                            onClick={props.onOpenWorkspace}
-                          >
-                            <FolderOpen class="h-4 w-4" />
-                            Workspace
-                          </Button>
-                        </Show>
-                      </Show>
-                    </div>
-
-                    <div
-                      class={cn(
-                        "mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground",
-                        isReaderMode() && "sr-only"
-                      )}
-                    >
-                      <span class="inline-flex items-center gap-1">
-                        <Clock class="h-3.5 w-3.5" />
-                        Updated {formatTimestamp(artifact.updatedAt)}
-                      </span>
-                      <Show when={shouldShowLineCount(artifact)}>
-                        <span>{artifact.totalLines} lines</span>
-                      </Show>
-                      <Show when={artifact.messageRole}>
-                        <span>{artifact.messageRole} message artifact</span>
-                      </Show>
-                      <Show when={isDirty()}>
-                        <span class="text-blue-300">Unsaved changes</span>
-                      </Show>
-                    </div>
-                  </div>
-
-                  <Show when={selectedIsTruncated()}>
-                    <div class="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
-                      Showing the first 400 lines. Editing is disabled until the
-                      backend exposes a full-content read.
-                    </div>
-                  </Show>
-
-                  <div class="min-h-0 flex-1 overflow-hidden">
-                    <ArtifactBody
-                      artifact={artifact}
-                      readLoading={readQuery.isLoading || readQuery.isFetching}
-                      readError={readQuery.error}
-                      viewMode={isReaderMode() ? "preview" : viewMode()}
-                      content={draftContent()}
-                      setContent={setDraftContent}
-                      onSave={handleSave}
-                      canEdit={
-                        artifact.editable &&
-                        !selectedIsTruncated() &&
-                        !isReaderMode()
-                      }
-                      twoPane={props.context !== "sidebar" && !isReaderMode()}
-                      readerMode={isReaderMode()}
-                    />
-                  </div>
-                </>
-              )
-            }}
+            {viewerPane("flex-1")}
           </Show>
-        </section>
-      </div>
+        </div>
+      </Show>
     </div>
   )
 }
-
 const ArtifactsModal: Component = () => {
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
-  const modal = useModal()
-  const [isSmallViewport, setIsSmallViewport] = createSignal(
-    typeof window === "undefined"
-      ? false
-      : window.matchMedia("(max-width: 767px)").matches
-  )
   const threadTitle = () => {
     const activeId = activeThreadId()
-    if (!activeId) return "Main Thread"
+    if (!activeId) return "Main Agent"
     return (
-      sessions().find((session) => session.id === activeId)?.title || "Thread"
+      sessions().find((session) => session.id === activeId)?.title || "Agent"
     )
   }
-  const initialTarget = () =>
-    modal.getModalState(ModalId.artifacts)?.initialTabId ?? ""
-  const isArtifactLaunch = () => initialTarget().startsWith("artifact:")
-  const [readerMode, setReaderMode] = createSignal(
-    isSmallViewport() && isArtifactLaunch()
-  )
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = createSignal(false)
-
-  createEffect(() => {
-    if (typeof window === "undefined") return
-    const mediaQuery = window.matchMedia("(max-width: 767px)")
-    const handleChange = () => setIsSmallViewport(mediaQuery.matches)
-    handleChange()
-    mediaQuery.addEventListener("change", handleChange)
-    onCleanup(() => mediaQuery.removeEventListener("change", handleChange))
-  })
-
-  createEffect(
-    on(
-      () => initialTarget(),
-      (target) => {
-        setReaderMode(isSmallViewport() && target.startsWith("artifact:"))
-      }
-    )
-  )
-
-  const openFullWorkspace = () => {
-    setReaderMode(false)
-    modal.createCloseHandler(ModalId.artifacts)()
-    window.setTimeout(() => {
-      modal.createOpenHandler(ModalId.artifacts, "artifacts")()
-    }, 0)
-  }
 
   const switchWorkspace = (threadId: string | null) => {
     setActiveThreadId(threadId)
@@ -1528,7 +1457,7 @@ const ArtifactsModal: Component = () => {
             <span class="min-w-0">
               <span class="block truncate text-sm">All conversations</span>
               <span class="block truncate text-xs text-muted-foreground">
-                Main Thread workspace
+                Main Agent workspace
               </span>
             </span>
           </button>
@@ -1549,7 +1478,7 @@ const ArtifactsModal: Component = () => {
                 />
                 <span class="min-w-0">
                   <span class="block truncate text-sm">
-                    {session.title || "Thread"}
+                    {session.title || "Agent"}
                   </span>
                   <span class="block truncate text-xs text-muted-foreground">
                     Agent workspace
@@ -1566,28 +1495,114 @@ const ArtifactsModal: Component = () => {
   return (
     <Modal
       id={ModalId.artifacts}
-      title={readerMode() ? "Artifact" : "Artifacts"}
+      title="Artifacts"
       icon={<Briefcase class="h-5 w-5 text-blue-400" />}
       headerRightContent={headerRight}
       initialSize={{ width: 1120, height: 760 }}
-      fullScreen={!(isSmallViewport() && isArtifactLaunch())}
-      mobileDock={isSmallViewport() && isArtifactLaunch() ? "top" : undefined}
-      mobileDockSize="52dvh"
-      backgroundInteractive={isSmallViewport() && isArtifactLaunch()}
+      fullScreen={true}
       useGradientTitle={false}
     >
-      <ArtifactsWorkspace
-        context="modal"
-        variant={readerMode() ? "reader" : "workspace"}
-        onOpenWorkspace={openFullWorkspace}
-      />
+      <ArtifactsWorkspace context="modal" variant="workspace" />
     </Modal>
+  )
+}
+
+const ArtifactTreeList: Component<{
+  nodes: ArtifactTreeNode[]
+  selectedId: string | null
+  depth?: number
+  isExpanded: (path: string) => boolean
+  onToggle: (path: string) => void
+  onSelect: (item: SavedItem) => void
+}> = (props) => {
+  const depth = () => props.depth ?? 0
+
+  return (
+    <div class="space-y-1">
+      <For each={props.nodes}>
+        {(node) => (
+          <Show
+            when={node.type === "folder"}
+            fallback={
+              <SavedItemListItem
+                item={
+                  (node as Extract<ArtifactTreeNode, { type: "file" }>).item
+                }
+                selected={
+                  props.selectedId ===
+                  (node as Extract<ArtifactTreeNode, { type: "file" }>).id
+                }
+                indent={depth()}
+                onSelect={() =>
+                  props.onSelect(
+                    (node as Extract<ArtifactTreeNode, { type: "file" }>).item
+                  )
+                }
+              />
+            }
+          >
+            {(() => {
+              const folder = node as Extract<
+                ArtifactTreeNode,
+                { type: "folder" }
+              >
+              const expanded = () => props.isExpanded(folder.path)
+              return (
+                <div>
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
+                    style={{
+                      "padding-left": `${0.5 + depth() * 0.75}rem`,
+                    }}
+                    aria-expanded={expanded()}
+                    onClick={() => props.onToggle(folder.path)}
+                  >
+                    <Show
+                      when={expanded()}
+                      fallback={
+                        <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
+                      }
+                    >
+                      <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+                    </Show>
+                    <Show
+                      when={expanded()}
+                      fallback={
+                        <Folder class="h-4 w-4 shrink-0 text-blue-400" />
+                      }
+                    >
+                      <FolderOpen class="h-4 w-4 shrink-0 text-blue-400" />
+                    </Show>
+                    <span class="min-w-0 flex-1 truncate">{folder.name}</span>
+                    <span class="text-xs font-normal text-muted-foreground">
+                      {folder.count}
+                    </span>
+                  </button>
+                  <Show when={expanded()}>
+                    <ArtifactTreeList
+                      nodes={folder.children}
+                      selectedId={props.selectedId}
+                      depth={depth() + 1}
+                      isExpanded={props.isExpanded}
+                      onToggle={props.onToggle}
+                      onSelect={props.onSelect}
+                    />
+                  </Show>
+                </div>
+              )
+            })()}
+          </Show>
+        )}
+      </For>
+    </div>
   )
 }
 
 const SavedItemListItem: Component<{
   item: SavedItem
   selected: boolean
+  indent?: number
   onSelect: () => void
 }> = (props) => {
   const artifact = () => props.item.artifact
@@ -1608,6 +1623,7 @@ const SavedItemListItem: Component<{
           ? "border-blue-400/60 bg-blue-500/15"
           : "border-transparent hover:border-border hover:bg-muted/40"
       )}
+      style={{ "padding-left": `${0.75 + (props.indent ?? 0) * 0.75}rem` }}
     >
       <div
         class={cn("flex items-start gap-3", imagePreviewURL() && "min-h-20")}
@@ -1936,7 +1952,7 @@ const ArtifactBody: Component<{
           <div>
             <p class="text-sm font-medium">{props.artifact.title}</p>
             <p class="mt-1 text-xs text-muted-foreground">
-              {getArtifactKindLabel(props.artifact)} stored from this thread.
+              {getArtifactKindLabel(props.artifact)} stored from this agent.
             </p>
           </div>
           <Button

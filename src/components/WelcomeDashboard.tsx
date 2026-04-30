@@ -1,9 +1,8 @@
 import {
   ArrowRight,
+  Bot,
   Brain,
   ChevronDown,
-  MessageSquare,
-  MessagesSquare,
   Plus,
   Sparkles,
   Tags,
@@ -90,7 +89,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
     return name ? `${getGreeting()}, ${name}` : getGreeting()
   })
 
-  const recentThreads = createMemo(() => {
+  const recentAgents = createMemo(() => {
     return sessions()
       .slice()
       .sort(
@@ -100,12 +99,12 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
       .slice(0, 10) // Increased slightly for dropdown
   })
 
-  const handleThreadClick = (sessionId: string) => {
-    track("welcome_dashboard", { action: "thread_click" })
+  const handleAgentClick = (sessionId: string) => {
+    track("welcome_dashboard", { action: "agent_click" })
     setActiveThreadId(sessionId)
   }
 
-  const handleContinueMainThread = () => {
+  const handleContinueMainAgent = () => {
     track("welcome_dashboard", { action: "continue_main" })
     props.onDismiss()
   }
@@ -125,8 +124,8 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
     modal.createOpenHandler(ModalId.memories)()
   }
 
-  const handleThreadsClick = () => {
-    track("welcome_dashboard", { action: "stat_threads" })
+  const handleAgentsClick = () => {
+    track("welcome_dashboard", { action: "stat_agents" })
     setMobileDrawerOpen(true)
   }
 
@@ -165,11 +164,11 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             onClick={handleMemoriesClick}
           />
           <StatCard
-            icon={MessagesSquare}
-            label="Threads"
+            icon={Bot}
+            label="Agents"
             value={sessions().length}
             color="emerald"
-            onClick={handleThreadsClick}
+            onClick={handleAgentsClick}
           />
           <StatCard
             icon={Tags}
@@ -180,10 +179,10 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
           />
         </div>
 
-        {/* Actions — continue main thread, start new, or view recent */}
+        {/* Actions — continue main agent, start new, or view recent */}
         <div class="flex flex-wrap justify-center gap-3">
           <button
-            onClick={handleContinueMainThread}
+            onClick={handleContinueMainAgent}
             class={cn(
               "flex-1 min-w-[160px] max-w-[220px]",
               "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
@@ -192,7 +191,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
               "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
           >
-            Continue in main thread
+            Continue in main agent
             <ArrowRight class="h-3.5 w-3.5" />
           </button>
 
@@ -206,18 +205,18 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                 "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
               )}
             >
-              Recent Threads
+              Recent Agents
               <ChevronDown class="h-3.5 w-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent class="w-56">
-              <For each={recentThreads()}>
+              <For each={recentAgents()}>
                 {(session) => (
                   <DropdownMenuItem
-                    onClick={() => handleThreadClick(session.id)}
+                    onClick={() => handleAgentClick(session.id)}
                     class="flex items-center justify-between gap-2 cursor-pointer"
                   >
                     <div class="flex items-center gap-2 min-w-0">
-                      <MessageSquare class="h-3.5 w-3.5 text-emerald-500/60 shrink-0" />
+                      <Bot class="h-3.5 w-3.5 text-emerald-500/60 shrink-0" />
                       <span class="truncate">
                         {session.title || "Untitled"}
                       </span>
@@ -233,7 +232,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
 
           <button
             onClick={() => {
-              track("welcome_dashboard", { action: "new_thread" })
+              track("welcome_dashboard", { action: "new_agent" })
               setEditingSession(null)
               modal.createOpenHandler(ModalId.newThread)()
             }}
@@ -246,7 +245,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             )}
           >
             <Plus class="h-3.5 w-3.5" />
-            New thread
+            New agent
           </button>
         </div>
 

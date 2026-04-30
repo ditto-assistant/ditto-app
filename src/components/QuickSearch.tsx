@@ -1,4 +1,12 @@
-import { Hash, Loader2, MessageSquare, Network, Search, X } from "lucide-solid"
+import {
+  Bot,
+  Hash,
+  Loader2,
+  MessageSquare,
+  Network,
+  Search,
+  X,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -56,7 +64,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     const mainThread: QuickSearchThreadResult = {
       id: null,
-      title: "Main Thread",
+      title: "Main Agent",
       type: "chat",
       updatedAt: "",
       description: "All conversations",
@@ -208,7 +216,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <input
               ref={setInputRef}
               type="text"
-              placeholder="Search threads, memories, and subjects..."
+              placeholder="Search agents, memories, and subjects..."
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
               class={cn(
@@ -216,7 +224,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 "placeholder:text-muted-foreground/60",
                 "focus:outline-none"
               )}
-              aria-label="Search threads, memories, and subjects"
+              aria-label="Search agents, memories, and subjects"
             />
             <Show when={unifiedSearch.isSearching}>
               <Loader2 class="h-4 w-4 text-muted-foreground animate-spin" />
@@ -234,7 +242,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
             <Show when={!inputValue().trim()}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                Search your threads, memories, and subjects
+                Search your agents, memories, and subjects
               </div>
             </Show>
 
@@ -251,11 +259,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               </div>
             </Show>
 
-            {/* Threads */}
+            {/* Agents */}
             <Show when={threadResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
                 <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
-                  Threads ({threadResults().length})
+                  Agents ({threadResults().length})
                 </div>
                 <div class="space-y-0.5">
                   <For each={threadResults().slice(0, 6)}>
@@ -272,10 +280,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           activeThreadId() === thread.id ? "true" : undefined
                         }
                       >
-                        <MessageSquare class="h-3.5 w-3.5 text-primary/70 shrink-0" />
+                        <Bot class="h-3.5 w-3.5 text-primary/70 shrink-0" />
                         <div class="flex-1 min-w-0">
                           <div class="text-sm text-foreground truncate">
-                            {thread.title || "Untitled Thread"}
+                            {thread.title || "Untitled Agent"}
                           </div>
                           <Show
                             when={thread.updatedAt}
