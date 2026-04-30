@@ -293,17 +293,6 @@ export default defineConfig({
     // Exclude packages with JSX that need Solid's transform
     exclude: ["@solidjs/router", "@kobalte/core"],
     // Include CommonJS packages that need ESM conversion
-    include: [
-      "debug",
-      "extend",
-      "bail",
-      "is-plain-obj",
-      "trough",
-      "vfile",
-      "unified",
-      "micromark",
-      "style-to-object",
-      "inline-style-parser",
-    ],
+    include: ["debug"],
   },
 })

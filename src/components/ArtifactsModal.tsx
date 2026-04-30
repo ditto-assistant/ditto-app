@@ -28,12 +28,10 @@ import {
   createMemo,
   createSignal,
   For,
-  lazy,
   Match,
   on,
   onCleanup,
   Show,
-  Suspense,
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -82,10 +80,6 @@ type ArtifactFilter =
   | "bookmark"
 type ViewMode = "preview" | "edit"
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
-
-const MarkdownMonacoEditor = lazy(
-  () => import("@/components/MarkdownMonacoEditor")
-)
 
 const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "all", label: "All" },
@@ -825,7 +819,12 @@ export const ArtifactsWorkspace: Component<{
         setMobileResizeDragged(true)
       }
       setMobileDetailExpanded(false)
-      setClampedMobileListHeight(moveEvent.clientY - rootTop)
+      const rootHeight =
+        workspaceRootRef?.getBoundingClientRect().height ??
+        (typeof window === "undefined" ? 640 : window.innerHeight)
+      setClampedMobileListHeight(
+        rootHeight - Math.max(0, moveEvent.clientY - rootTop)
+      )
       moveEvent.preventDefault()
     }
 
@@ -869,10 +868,11 @@ export const ArtifactsWorkspace: Component<{
             style={mobileListPaneStyle()}
             class={cn(
               "flex min-h-0 flex-col overflow-hidden border-border",
+              isMobileSplitWorkspace() && "order-3",
               props.context === "sidebar"
                 ? "h-[300px] shrink-0 border-b"
                 : isMobileSplitWorkspace()
-                  ? "shrink-0 border-b"
+                  ? "shrink-0 border-t"
                   : hasSelectedItem()
                     ? "h-[300px] shrink-0 border-b md:h-auto md:w-[340px] md:shrink-0 md:border-b-0 md:border-r"
                     : "flex-1 border-b md:h-auto md:w-[340px] md:flex-none md:shrink-0 md:border-b-0 md:border-r"
@@ -1025,7 +1025,7 @@ export const ArtifactsWorkspace: Component<{
 
         <Show when={isMobileSplitWorkspace()}>
           <div
-            class="relative z-10 flex h-9 shrink-0 cursor-row-resize items-center justify-center border-y border-border bg-background/95 shadow-[0_8px_18px_rgba(0,0,0,0.28)]"
+            class="relative z-10 order-2 flex h-9 shrink-0 cursor-row-resize items-center justify-center border-y border-border bg-background/95 shadow-[0_-8px_18px_rgba(0,0,0,0.28)] md:order-none"
             style={{ "touch-action": "none" }}
             role="button"
             tabIndex={0}
@@ -1053,6 +1053,7 @@ export const ArtifactsWorkspace: Component<{
         <section
           class={cn(
             "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+            isMobileSplitWorkspace() && "order-1",
             props.context !== "sidebar" &&
               !hasSelectedItem() &&
               !isReaderMode() &&
@@ -1655,38 +1656,47 @@ const ArtifactBody: Component<{
             </div>
           }
         >
-          <Suspense fallback={<EditorPaneSkeleton />}>
+          <div
+            class={cn(
+              "grid h-full min-h-0 grid-rows-[minmax(0,1fr)]",
+              props.twoPane &&
+                "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.9fr)] lg:grid-rows-[minmax(0,1fr)]"
+            )}
+          >
             <div
               class={cn(
-                "grid h-full min-h-0 grid-rows-[minmax(0,1fr)]",
-                props.twoPane &&
-                  "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.9fr)] lg:grid-rows-[minmax(0,1fr)]"
+                "min-h-0 border-b border-border bg-card",
+                props.twoPane && "lg:border-b-0 lg:border-r"
               )}
             >
-              <div
-                class={cn(
-                  "min-h-0 border-b border-border bg-[#0f1115]",
-                  props.twoPane && "lg:border-b-0 lg:border-r"
-                )}
-              >
-                <MarkdownMonacoEditor
-                  value={props.content}
-                  onChange={props.setContent}
-                  onSave={props.onSave}
-                  readOnly={!props.canEdit}
-                />
-              </div>
-              <Show when={props.twoPane}>
-                <div class="hidden min-h-0 overflow-auto bg-muted/10 p-5 lg:block">
-                  <div class="mx-auto max-w-3xl rounded-md border border-border bg-card p-5 lg:max-w-none">
-                    <MarkdownRenderer class="artifact-markdown-preview">
-                      {props.content}
-                    </MarkdownRenderer>
-                  </div>
-                </div>
-              </Show>
+              <Textarea
+                value={props.content}
+                onInput={(event) => props.setContent(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key.toLowerCase() === "s" &&
+                    (event.metaKey || event.ctrlKey)
+                  ) {
+                    event.preventDefault()
+                    void props.onSave()
+                  }
+                }}
+                disabled={!props.canEdit}
+                spellcheck={true}
+                aria-label="Markdown artifact content"
+                class="h-full min-h-[320px] resize-none rounded-none border-0 bg-card p-4 font-mono text-sm leading-6 shadow-none focus-visible:ring-0"
+              />
             </div>
-          </Suspense>
+            <Show when={props.twoPane}>
+              <div class="hidden min-h-0 overflow-auto bg-muted/10 p-5 lg:block">
+                <div class="mx-auto max-w-3xl rounded-md border border-border bg-card p-5 lg:max-w-none">
+                  <MarkdownRenderer class="artifact-markdown-preview">
+                    {props.content}
+                  </MarkdownRenderer>
+                </div>
+              </div>
+            </Show>
+          </div>
         </Show>
       </Match>
       <Match when={isImageArtifact(props.artifact) && previewURL()}>
@@ -1793,24 +1803,5 @@ const ArtifactBody: Component<{
     </Switch>
   )
 }
-
-const EditorPaneSkeleton: Component = () => (
-  <div class="grid h-full min-h-0 grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.9fr)] lg:grid-rows-[minmax(0,1fr)]">
-    <div class="flex min-h-[360px] items-center justify-center gap-2 border-b border-border bg-[#0f1115] text-sm text-muted-foreground lg:border-b-0 lg:border-r">
-      <Loader2 class="h-4 w-4 animate-spin" />
-      Loading editor
-    </div>
-    <div class="hidden min-h-0 bg-muted/10 p-5 lg:block">
-      <div class="rounded-md border border-border bg-card p-5">
-        <div class="h-5 w-1/2 animate-skeleton-pulse rounded bg-muted/60" />
-        <div class="mt-4 space-y-2">
-          <div class="h-3 w-full animate-skeleton-pulse rounded bg-muted/50" />
-          <div class="h-3 w-5/6 animate-skeleton-pulse rounded bg-muted/40" />
-          <div class="h-3 w-2/3 animate-skeleton-pulse rounded bg-muted/40" />
-        </div>
-      </div>
-    </div>
-  </div>
-)
 
 export default ArtifactsModal
