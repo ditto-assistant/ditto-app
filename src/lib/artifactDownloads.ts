@@ -258,9 +258,9 @@ const buildPdf = (markdown: string, title: string) => {
     )
   })
 
-  objects[1] = `<< /Type /Pages /Kids ${pageObjectNumbers
+  objects[1] = `<< /Type /Pages /Kids [${pageObjectNumbers
     .map((objectNumber) => `${objectNumber} 0 R`)
-    .join(" ")} /Count ${pageObjectNumbers.length} >>`
+    .join(" ")}] /Count ${pageObjectNumbers.length} >>`
 
   let pdf = "%PDF-1.4\n"
   const offsets = [0]
