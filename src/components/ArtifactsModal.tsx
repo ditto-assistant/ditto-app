@@ -179,6 +179,11 @@ const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.fileType.toLowerCase() === "pdf" ||
   artifactExtension(artifact) === "pdf"
 
+const isMarkdownArtifact = (artifact: AgentArtifact) =>
+  artifact.editable ||
+  artifact.artifactType === "markdown" ||
+  artifact.fileType === "markdown"
+
 const canOpenSourceMemory = (artifact: AgentArtifact) =>
   !!artifact.sourcePairID &&
   (artifact.artifactType === "attachment" || isImageArtifact(artifact))
@@ -190,15 +195,19 @@ const getArtifactOpenURL = (artifact: AgentArtifact) =>
   artifact.downloadURL || artifact.fileURL || artifact.previewURL
 
 const shouldShowLineCount = (artifact: AgentArtifact) =>
-  !isBookmarkArtifact(artifact) &&
-  (artifact.editable ||
-    artifact.artifactType === "markdown" ||
-    artifact.fileType === "markdown")
+  !isBookmarkArtifact(artifact) && isMarkdownArtifact(artifact)
 
 const canReadArtifactContent = (artifact: AgentArtifact) =>
-  artifact.editable ||
-  artifact.artifactType === "markdown" ||
-  artifact.fileType === "markdown"
+  isMarkdownArtifact(artifact)
+
+const shouldShowViewerPath = (artifact: AgentArtifact) =>
+  isMarkdownArtifact(artifact) && !!artifact.path
+
+const shouldShowDocumentChrome = (artifact: AgentArtifact) =>
+  isMarkdownArtifact(artifact)
+
+const canCopyArtifactValue = (artifact: AgentArtifact) =>
+  isMarkdownArtifact(artifact)
 
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
@@ -998,6 +1007,7 @@ export const ArtifactsWorkspace: Component<{
       setConfirmDeleteId(artifact.id)
       return
     }
+    const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
       agentId: agentId(),
       artifactId: artifact.id,
@@ -1005,6 +1015,8 @@ export const ArtifactsWorkspace: Component<{
     track("artifacts", { action: "delete", type: artifact.artifactType })
     setConfirmDeleteId(null)
     setSelectedArtifactId(null)
+    setWorkspaceScreen("browser")
+    scheduleListScrollRestore(scrollTop)
   }
 
   const openDownload = (artifact: AgentArtifact) => {
@@ -1221,6 +1233,28 @@ export const ArtifactsWorkspace: Component<{
             when={selectedArtifactId()}
             fallback={
               <div class="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+                <Show
+                  when={
+                    props.onOpenWorkspace ||
+                    (usesSinglePaneFlow() && !isReaderMode())
+                  }
+                >
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="mb-1 h-8"
+                    onClick={() => {
+                      if (props.onOpenWorkspace) {
+                        props.onOpenWorkspace()
+                        return
+                      }
+                      setWorkspaceScreen("browser")
+                    }}
+                  >
+                    <ArrowLeft class="h-4 w-4" />
+                    Artifacts
+                  </Button>
+                </Show>
                 <SplitSquareHorizontal class="h-10 w-10 text-muted-foreground/50" />
                 <p class="text-sm font-medium">Select a saved item</p>
                 <p class="max-w-sm text-xs text-muted-foreground">
@@ -1274,9 +1308,11 @@ export const ArtifactsWorkspace: Component<{
                           <ArrowLeft class="h-4 w-4" />
                         </Button>
                       </Show>
-                      <ArtifactIcon class="h-4 w-4 text-blue-400" />
+                      <ArtifactIcon class="h-4 w-4 text-primary" />
                       <span>{getArtifactKindLabel(artifact)}</span>
-                      <span>rev {artifact.revision}</span>
+                      <Show when={isMarkdownArtifact(artifact)}>
+                        <span>rev {artifact.revision}</span>
+                      </Show>
                     </div>
                     <Show
                       when={isReaderMode()}
@@ -1288,9 +1324,11 @@ export const ArtifactsWorkspace: Component<{
                               <h3 class="truncate text-lg font-bold">
                                 {artifact.title || artifact.path}
                               </h3>
-                              <p class="mt-1 truncate font-mono text-xs text-muted-foreground">
-                                {artifact.path}
-                              </p>
+                              <Show when={shouldShowViewerPath(artifact)}>
+                                <p class="mt-1 truncate font-mono text-xs text-muted-foreground">
+                                  {artifact.path}
+                                </p>
+                              </Show>
                             </div>
                           }
                         >
@@ -1379,29 +1417,18 @@ export const ArtifactsWorkspace: Component<{
                         Save
                       </Button>
                     </Show>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      class="h-8 w-8"
-                      onClick={() =>
-                        handleCopy(
-                          artifact.editable ? draftContent() : artifact.path,
-                          artifact.editable ? "Markdown" : "Path"
-                        )
-                      }
-                      disabled={
-                        artifact.editable &&
-                        readQuery.isLoading &&
-                        !draftContent()
-                      }
-                      aria-label={
-                        artifact.editable
-                          ? "Copy markdown text"
-                          : "Copy artifact path"
-                      }
-                    >
-                      <Copy class="h-4 w-4" />
-                    </Button>
+                    <Show when={canCopyArtifactValue(artifact)}>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        class="h-8 w-8"
+                        onClick={() => handleCopy(draftContent(), "Markdown")}
+                        disabled={readQuery.isLoading && !draftContent()}
+                        aria-label="Copy markdown text"
+                      >
+                        <Copy class="h-4 w-4" />
+                      </Button>
+                    </Show>
                     <Show when={artifact.editable && !isReaderMode()}>
                       <div class="relative">
                         <button
@@ -1529,26 +1556,28 @@ export const ArtifactsWorkspace: Component<{
                   </div>
                 </div>
 
-                <div
-                  class={cn(
-                    "mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground",
-                    isReaderMode() && "sr-only"
-                  )}
-                >
-                  <span class="inline-flex items-center gap-1">
-                    <Clock class="h-3.5 w-3.5" />
-                    Updated {formatTimestamp(artifact.updatedAt)}
-                  </span>
-                  <Show when={shouldShowLineCount(artifact)}>
-                    <span>{artifact.totalLines} lines</span>
-                  </Show>
-                  <Show when={artifact.messageRole}>
-                    <span>{artifact.messageRole} message artifact</span>
-                  </Show>
-                  <Show when={isDirty()}>
-                    <span class="text-blue-300">Unsaved changes</span>
-                  </Show>
-                </div>
+                <Show when={shouldShowDocumentChrome(artifact)}>
+                  <div
+                    class={cn(
+                      "mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground",
+                      isReaderMode() && "sr-only"
+                    )}
+                  >
+                    <span class="inline-flex items-center gap-1">
+                      <Clock class="h-3.5 w-3.5" />
+                      Updated {formatTimestamp(artifact.updatedAt)}
+                    </span>
+                    <Show when={shouldShowLineCount(artifact)}>
+                      <span>{artifact.totalLines} lines</span>
+                    </Show>
+                    <Show when={artifact.messageRole}>
+                      <span>{artifact.messageRole} message artifact</span>
+                    </Show>
+                    <Show when={isDirty()}>
+                      <span class="text-primary">Unsaved changes</span>
+                    </Show>
+                  </div>
+                </Show>
               </div>
 
               <Show when={selectedIsTruncated()}>
@@ -2096,7 +2125,7 @@ const ArtifactBody: Component<{
           <div class="min-h-0 flex-1 overflow-auto p-3 sm:p-5">
             <button
               type="button"
-              class="mx-auto flex min-h-full w-full max-w-5xl items-center justify-center rounded-md border border-border bg-card/70 p-2 transition-colors hover:border-blue-400/60"
+              class="mx-auto flex min-h-full w-full max-w-5xl items-center justify-center rounded-md border border-border bg-card/70 p-2 transition-colors hover:border-primary/60"
               onClick={() => handleImageClick(openURL() || previewURL())}
               aria-label="Open image viewer"
             >
@@ -2107,33 +2136,6 @@ const ArtifactBody: Component<{
                 loading="lazy"
               />
             </button>
-          </div>
-          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground sm:px-5">
-            <span class="min-w-0 truncate">{filename()}</span>
-            <div class="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                class="h-8"
-                onClick={() => handleImageClick(openURL() || previewURL())}
-              >
-                <FileImage class="h-4 w-4" />
-                View
-              </Button>
-              <Show when={openURL()}>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  class="h-8"
-                  onClick={() =>
-                    window.open(openURL(), "_blank", "noopener,noreferrer")
-                  }
-                >
-                  <ExternalLink class="h-4 w-4" />
-                  Open
-                </Button>
-              </Show>
-            </div>
           </div>
         </div>
       </Match>
@@ -2146,25 +2148,11 @@ const ArtifactBody: Component<{
               class="h-full w-full border-0"
             />
           </div>
-          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground sm:px-5">
-            <span class="min-w-0 truncate">{filename()}</span>
-            <Button
-              size="sm"
-              variant="ghost"
-              class="h-8"
-              onClick={() =>
-                window.open(openURL(), "_blank", "noopener,noreferrer")
-              }
-            >
-              <ExternalLink class="h-4 w-4" />
-              Open
-            </Button>
-          </div>
         </div>
       </Match>
       <Match when={openURL()}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-4 p-8 text-center">
-          <FileImage class="h-12 w-12 text-blue-300" />
+          <FileImage class="h-12 w-12 text-primary" />
           <div>
             <p class="text-sm font-medium">{props.artifact.title}</p>
             <p class="mt-1 text-xs text-muted-foreground">
