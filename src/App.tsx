@@ -210,12 +210,19 @@ const modalRegistry: ModalRegistry = {
     component: () => (
       <LazyShow
         load={() => import("@/components/ArtifactsModal")}
+        cacheKey="artifacts-modal"
         fallback={
           <Modal
             id={ModalId.artifacts}
             title="Artifacts"
-            icon={<Briefcase class="h-5 w-5 text-blue-400" />}
-            initialSize={{ width: 1000, height: 700 }}
+            icon={<Briefcase class="h-5 w-5 text-primary" />}
+            initialSize={{ width: 1120, height: 760 }}
+            fullScreen={true}
+            mobileDock="top"
+            mobileDockSize="50dvh"
+            mobileDockBreakpoint="(max-width: 900px)"
+            dockBackgroundInteractive={true}
+            useGradientTitle={false}
           >
             <div class="flex flex-col gap-4 p-4 min-h-[400px]">
               <div class="h-10 w-48 bg-muted/60 rounded animate-skeleton-pulse" />

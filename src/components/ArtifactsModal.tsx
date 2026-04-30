@@ -1671,7 +1671,7 @@ const ArtifactsModal: Component = () => {
         aria-expanded={workspaceMenuOpen()}
         onClick={() => setWorkspaceMenuOpen((open) => !open)}
       >
-        <FolderOpen class="h-4 w-4 shrink-0 text-blue-400" />
+        <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
         <span class="min-w-0 truncate">{threadTitle()}</span>
         <ChevronDown class="h-3.5 w-3.5 shrink-0" />
       </button>
@@ -1720,7 +1720,7 @@ const ArtifactsModal: Component = () => {
     <Modal
       id={ModalId.artifacts}
       title="Artifacts"
-      icon={<Briefcase class="h-5 w-5 text-blue-400" />}
+      icon={<Briefcase class="h-5 w-5 text-primary" />}
       headerRightContent={headerRight}
       initialSize={{ width: 1120, height: 760 }}
       fullScreen={true}
