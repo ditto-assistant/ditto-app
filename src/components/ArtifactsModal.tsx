@@ -281,6 +281,7 @@ export const ArtifactsWorkspace: Component<{
   const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
     if (shouldTrack) {
       track("artifacts", { action: "select", type: artifact.artifactType })
+      clearArtifactViewerRequest()
     }
     setSelectedArtifactId(artifact.id)
     setSelectedBookmarkId(null)
@@ -444,7 +445,6 @@ export const ArtifactsWorkspace: Component<{
     setSelectedArtifactId(requestedId)
     setSelectedBookmarkId(null)
     setViewMode("preview")
-    clearArtifactViewerRequest()
   })
 
   createEffect(() => {
@@ -461,14 +461,18 @@ export const ArtifactsWorkspace: Component<{
         ? `bookmark:${selectedBookmarkId()}`
         : ""
     const requestedId = selectedArtifactViewerId()
-    if (
-      requestedId &&
-      items.some((item) => item.kind === "artifact" && item.id === requestedId)
-    ) {
+    if (requestedId) {
+      const requestedItemIsVisible = items.some(
+        (item) => item.kind === "artifact" && item.id === requestedId
+      )
+      if (!requestedItemIsVisible) {
+        return
+      }
       if (selectedArtifactId() !== requestedId) {
         setSelectedArtifactId(requestedId)
         setSelectedBookmarkId(null)
       }
+      clearArtifactViewerRequest()
       return
     }
 

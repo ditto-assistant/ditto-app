@@ -30,6 +30,12 @@ export function useArtifactViewer() {
 
   const viewArtifact = (artifactId?: string | null) => {
     const id = artifactId?.trim() || null
+    if (typeof document !== "undefined") {
+      const activeElement = document.activeElement
+      if (activeElement instanceof HTMLElement) {
+        activeElement.blur()
+      }
+    }
     requestArtifactViewer(id)
     modal.createOpenHandler(
       ModalId.artifacts,

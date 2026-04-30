@@ -85,6 +85,10 @@ const dittoLinkLabels: Record<DittoLinkKind, string> = {
   subject: "View subject",
 }
 
+const blurButtonBeforePanelOpen = (button: HTMLButtonElement) => {
+  button.blur()
+}
+
 const renderDittoLinkButton = ({
   kind,
   id,
@@ -211,6 +215,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     if (artifactButton && artifactButton.dataset.artifactid) {
       e.preventDefault()
       e.stopPropagation()
+      blurButtonBeforePanelOpen(artifactButton)
 
       const artifactID = artifactButton.dataset.artifactid
       artifactButton.classList.add("loading")
@@ -230,6 +235,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     if (subjectButton && subjectButton.dataset.subjectid) {
       e.preventDefault()
       e.stopPropagation()
+      blurButtonBeforePanelOpen(subjectButton)
 
       const subjectID = subjectButton.dataset.subjectid
 
@@ -251,6 +257,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     if (memoryButton && memoryButton.dataset.pairid) {
       e.preventDefault()
       e.stopPropagation()
+      blurButtonBeforePanelOpen(memoryButton)
 
       const pairID = memoryButton.dataset.pairid
 

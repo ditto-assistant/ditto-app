@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -107,6 +107,25 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(button).toHaveAttribute("data-artifactid", "artifact-study-plan")
     expect(button).toHaveAttribute("data-agentid", "main")
     expect(button.querySelector("strong")?.textContent).toBe("Finals")
+  })
+
+  it("blurs Ditto protocol artifact links before opening side panels", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[QA artifact](ditto://artifact/main/qa-artifact)"}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "Open artifact: QA artifact",
+    })
+
+    button.focus()
+    expect(document.activeElement).toBe(button)
+
+    fireEvent.click(button)
+
+    expect(document.activeElement).not.toBe(button)
   })
 
   it("renders triple-slash Ditto links for compatibility", () => {
