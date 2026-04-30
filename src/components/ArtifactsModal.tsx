@@ -1558,7 +1558,7 @@ const ArtifactsModal: Component = () => {
           <button
             type="button"
             onClick={() => switchWorkspace(null)}
-            class="flex h-10 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+            class="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
           >
             <Check
               class={cn(
@@ -1566,19 +1566,14 @@ const ArtifactsModal: Component = () => {
                 activeThreadId() === null ? "opacity-100" : "opacity-0"
               )}
             />
-            <span class="min-w-0">
-              <span class="block truncate text-sm">All conversations</span>
-              <span class="block truncate text-xs text-muted-foreground">
-                Main Agent workspace
-              </span>
-            </span>
+            <span class="min-w-0 truncate text-sm">All conversations</span>
           </button>
           <For each={sessions()}>
             {(session) => (
               <button
                 type="button"
                 onClick={() => switchWorkspace(session.id)}
-                class="flex h-10 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                class="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
               >
                 <Check
                   class={cn(
@@ -1588,13 +1583,8 @@ const ArtifactsModal: Component = () => {
                       : "opacity-0"
                   )}
                 />
-                <span class="min-w-0">
-                  <span class="block truncate text-sm">
-                    {session.title || "Agent"}
-                  </span>
-                  <span class="block truncate text-xs text-muted-foreground">
-                    Agent workspace
-                  </span>
+                <span class="min-w-0 truncate text-sm">
+                  {session.title || "Agent"}
                 </span>
               </button>
             )}
