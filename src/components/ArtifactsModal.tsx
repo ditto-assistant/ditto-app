@@ -1433,7 +1433,7 @@ const ArtifactsModal: Component = () => {
         <ChevronDown class="h-3.5 w-3.5 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="w-72">
-        <DropdownMenuItem onClick={() => switchWorkspace(null)} class="h-10">
+        <DropdownMenuItem onSelect={() => switchWorkspace(null)} class="h-10">
           <Check
             class={cn(
               "h-4 w-4",
@@ -1450,7 +1450,7 @@ const ArtifactsModal: Component = () => {
         <For each={sessions()}>
           {(session) => (
             <DropdownMenuItem
-              onClick={() => switchWorkspace(session.id)}
+              onSelect={() => switchWorkspace(session.id)}
               class="h-10"
             >
               <Check
