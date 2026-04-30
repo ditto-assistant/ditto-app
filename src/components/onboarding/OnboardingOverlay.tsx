@@ -133,8 +133,8 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             denominated in dollars.
           </p>
           <p class="text-xs text-muted-foreground">
-            Add credits when you are ready to keep chatting. No subscription
-            required.
+            Set up billing with $5 in credits and a $5 auto top-up increment. No
+            subscription required.
           </p>
         </div>
 
@@ -144,10 +144,13 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             <Button
               class="w-full"
               onClick={handleSetupBilling}
-              aria-label="Set up billing"
+              aria-label="Add $5 credits and set up billing"
               disabled={settingUpBilling()}
             >
-              <Show when={settingUpBilling()} fallback={<>Set up billing</>}>
+              <Show
+                when={settingUpBilling()}
+                fallback={<>Add $5 credits and set up billing</>}
+              >
                 Opening…
               </Show>
             </Button>
