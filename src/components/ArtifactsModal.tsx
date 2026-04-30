@@ -1634,6 +1634,9 @@ const ArtifactsModal: Component = () => {
       headerRightContent={headerRight}
       initialSize={{ width: 1120, height: 760 }}
       fullScreen={true}
+      mobileDock="top"
+      mobileDockSize="50dvh"
+      mobileDockBreakpoint="(max-width: 900px)"
       useGradientTitle={false}
     >
       <ArtifactsWorkspace context="modal" variant="workspace" />

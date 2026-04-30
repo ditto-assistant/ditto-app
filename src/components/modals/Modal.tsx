@@ -42,6 +42,7 @@ interface ModalProps {
   /** Dock non-fullscreen modals on small screens instead of using desktop coordinates. */
   mobileDock?: "top" | "bottom"
   mobileDockSize?: string
+  mobileDockBreakpoint?: string
   /** Allow background interaction for non-modal floating sheets. */
   backgroundInteractive?: boolean
 }
@@ -86,6 +87,7 @@ export default function Modal({
   initialSize,
   mobileDock,
   mobileDockSize = "56dvh",
+  mobileDockBreakpoint = "(max-width: 767px)",
   backgroundInteractive = false,
 }: ModalProps) {
   const {
@@ -106,10 +108,19 @@ export default function Modal({
   const [size, setSize] = createSignal(
     initialSize ?? { width: 250, height: 400 }
   )
-  // If fixedCentered, never start in fullscreen mode
+  const initialIsSmallViewport =
+    typeof window !== "undefined" &&
+    window.matchMedia(mobileDockBreakpoint).matches
+  // If fixedCentered, never start in fullscreen mode. If mobile docking is
+  // active at mount, start docked so the conversation remains visible.
   const [isFullscreen, setIsFullscreen] = createSignal(
-    fixedCentered ? false : fullScreen
+    fixedCentered
+      ? false
+      : mobileDock && initialIsSmallViewport
+        ? false
+        : fullScreen
   )
+  const [fullscreenTouched, setFullscreenTouched] = createSignal(false)
   const [localTransform, setLocalTransform] = createSignal({ x: 0, y: 0 })
   const [isResizing, setIsResizing] = createSignal(false)
   const [resizeStart, setResizeStart] = createSignal({ x: 0, y: 0 })
@@ -134,11 +145,20 @@ export default function Modal({
 
   createEffect(() => {
     if (typeof window === "undefined") return
-    const mediaQuery = window.matchMedia("(max-width: 767px)")
+    const mediaQuery = window.matchMedia(mobileDockBreakpoint)
     const handleChange = () => setIsSmallViewport(mediaQuery.matches)
     handleChange()
     mediaQuery.addEventListener("change", handleChange)
     onCleanup(() => mediaQuery.removeEventListener("change", handleChange))
+  })
+
+  createEffect(() => {
+    if (!modalState) {
+      setFullscreenTouched(false)
+      return
+    }
+    if (!mobileDock || fullscreenTouched()) return
+    setIsFullscreen(isSmallViewport() ? false : fullScreen)
   })
 
   // Update activeTabId when modal opens with an initialTabId
@@ -158,8 +178,8 @@ export default function Modal({
   const handleStartDrag = (e: MouseEvent | TouchEvent) => {
     // Skip if target is a control element
     if ((e.target as HTMLElement).closest("[data-modal-control]")) return
-    // Skip dragging for fixed centered modals
-    if (fixedCentered) {
+    // Skip dragging for fixed centered and docked modals
+    if (fixedCentered || isDocked()) {
       bringToFront()
       return
     }
@@ -345,6 +365,8 @@ export default function Modal({
     return userTier < minimumTier
   }
 
+  const isDocked = () => !!mobileDock && isSmallViewport() && !isFullscreen()
+
   if (!modalState) return null
 
   const modalStyle = () => {
@@ -382,7 +404,7 @@ export default function Modal({
       }
     }
 
-    if (mobileDock && isSmallViewport()) {
+    if (isDocked()) {
       const dockStyle = {
         "z-index": zIndex,
         position: "fixed" as const,
@@ -434,9 +456,7 @@ export default function Modal({
         class={cn(
           "bg-background border shadow-lg flex flex-col rounded-lg overflow-hidden",
           isFullscreen() ? "fullscreen" : "",
-          mobileDock &&
-            isSmallViewport() &&
-            !isFullscreen() &&
+          isDocked() &&
             (mobileDock === "top"
               ? "rounded-t-none rounded-b-xl"
               : "rounded-b-none rounded-t-xl"),
@@ -497,6 +517,7 @@ export default function Modal({
               <button
                 onClick={() => {
                   triggerHaptic(HapticPattern.Light)
+                  setFullscreenTouched(true)
                   setIsFullscreen((prev) => !prev)
                 }}
                 class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors"
@@ -632,8 +653,12 @@ export default function Modal({
           </Tabs>
         </Show>
 
-        {/* Resize Handles - only shown when not fullscreen, not notResizable, and not fixedCentered */}
-        <Show when={!isFullscreen() && !notResizable && !fixedCentered}>
+        {/* Resize Handles - only shown when floating, not fullscreen, not notResizable, and not fixedCentered */}
+        <Show
+          when={
+            !isFullscreen() && !isDocked() && !notResizable && !fixedCentered
+          }
+        >
           <div
             class="absolute top-0 left-1/2 -translate-x-1/2 w-full h-1 cursor-n-resize"
             onMouseDown={(e) => handleStartResize(e, "n")}
