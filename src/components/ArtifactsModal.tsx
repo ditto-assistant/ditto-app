@@ -687,6 +687,16 @@ export const ArtifactsWorkspace: Component<{
       !!selectedKey && items.some((item) => item.id === selectedKey)
     if (selectionIsVisible) return
 
+    if (
+      selectedKey &&
+      (readQuery.isLoading ||
+        readQuery.isFetching ||
+        readQuery.error ||
+        readQuery.data?.artifact.id === selectedKey)
+    ) {
+      return
+    }
+
     if (!shouldAutoSelectFirstItem()) {
       if (selectedKey) {
         setSelectedArtifactId(null)

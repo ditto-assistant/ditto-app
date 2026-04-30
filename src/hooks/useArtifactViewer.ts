@@ -12,7 +12,6 @@ export const selectedArtifactWorkspaceMode = requestedArtifactWorkspaceMode
 
 export function requestArtifactViewer(artifactId?: string | null) {
   setRequestedArtifactId(artifactId?.trim() || null)
-  setRequestedArtifactWorkspaceMode("artifacts")
 }
 
 export function clearArtifactViewerRequest() {
