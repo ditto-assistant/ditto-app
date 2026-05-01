@@ -22,3 +22,15 @@ else
   echo "CODEX_SOURCE_TREE_PATH is not set; skipping private env file copy."
 fi
 '''
+
+[cleanup]
+script = '''
+set -eo pipefail
+
+worktree="${CODEX_WORKTREE_PATH:-$PWD}"
+
+cd "$worktree"
+
+rm -rf node_modules
+rm -f .env.local .env.development.local .env.firebase
+'''
