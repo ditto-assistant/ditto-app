@@ -47,10 +47,10 @@ const DISCResults = (props: DISCResultsProps) => {
 
   const getStyleColor = (id: string) => {
     const colors = {
-      d: "bg-[var(--construction-red-light)] text-[var(--construction-red)] border-[var(--construction-red)]/20 shadow-sm",
-      i: "bg-[var(--construction-gold-light)] text-[var(--construction-gold)] border-[var(--construction-gold)]/20 shadow-sm",
-      s: "bg-[var(--construction-green-light)] text-[var(--construction-green)] border-[var(--construction-green)]/20 shadow-sm",
-      c: "bg-[var(--construction-blue-light)] text-[var(--construction-blue)] border-[var(--construction-blue)]/20 shadow-sm",
+      d: "bg-[var(--construction-red-light)] text-[var(--construction-red-text)] border-[var(--construction-red)]/20 shadow-sm",
+      i: "bg-[var(--construction-gold-light)] text-[var(--construction-gold-text)] border-[var(--construction-gold)]/20 shadow-sm",
+      s: "bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-[var(--construction-green)]/20 shadow-sm",
+      c: "bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)] border-[var(--construction-blue)]/20 shadow-sm",
     }
     return (
       colors[id as keyof typeof colors] ||
@@ -70,7 +70,7 @@ const DISCResults = (props: DISCResultsProps) => {
           Back
         </Button>
         <div class="flex items-center gap-2">
-          <Award class="h-5 w-5 text-[var(--construction-green)]" />
+          <Award class="h-5 w-5 text-[var(--construction-green-text)]" />
           <h2 class="text-xl font-semibold">DISC Personality Results</h2>
         </div>
       </div>

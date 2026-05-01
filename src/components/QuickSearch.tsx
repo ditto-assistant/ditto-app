@@ -272,17 +272,32 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                         onClick={() => handleThreadClick(thread)}
                         class={cn(
                           "w-full min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
-                          "hover:bg-primary/10",
-                          "transition-colors text-left cursor-pointer",
-                          activeThreadId() === thread.id && "bg-primary/20"
+                          "transition-all text-left cursor-pointer border border-transparent",
+                          activeThreadId() === thread.id
+                            ? "bg-[var(--construction-blue-light)] border-[var(--construction-blue)]/20 shadow-sm"
+                            : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
                         )}
                         aria-current={
                           activeThreadId() === thread.id ? "true" : undefined
                         }
                       >
-                        <Bot class="h-3.5 w-3.5 text-primary/70 shrink-0" />
+                        <Bot
+                          class={cn(
+                            "h-3.5 w-3.5 shrink-0",
+                            activeThreadId() === thread.id
+                              ? "text-[var(--construction-blue-text)]"
+                              : "text-primary/70"
+                          )}
+                        />
                         <div class="flex-1 min-w-0">
-                          <div class="text-sm text-foreground truncate">
+                          <div
+                            class={cn(
+                              "text-sm truncate",
+                              activeThreadId() === thread.id
+                                ? "text-[var(--construction-blue-text)] font-semibold"
+                                : "text-foreground"
+                            )}
+                          >
                             {thread.title || "Untitled Agent"}
                           </div>
                           <Show
@@ -327,12 +342,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleSubjectClick(subject)}
                           class={cn(
                             "flex-1 min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
-                            "hover:bg-primary/10",
-                            "transition-colors text-left group cursor-pointer"
+                            "transition-all text-left group cursor-pointer border border-transparent",
+                            "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
                           )}
                         >
-                          <Hash class="h-3.5 w-3.5 text-primary/60 shrink-0" />
-                          <span class="text-sm text-foreground truncate">
+                          <Hash class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 shrink-0" />
+                          <span class="text-sm text-foreground truncate group-hover:text-[var(--construction-blue-text)]">
                             {subject.subjectText}
                           </span>
                           <Show when={subject.pairCount}>
@@ -347,12 +362,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                         <Button
                           variant="ghost"
                           size="icon"
-                          class="h-7 w-7 shrink-0"
+                          class="h-7 w-7 shrink-0 hover:text-[var(--construction-blue-text)]"
                           onClick={() => handleShowGraph(subject)}
                           aria-label={`Show graph for ${subject.subjectText}`}
                           title="Show graph"
                         >
-                          <Network class="h-3.5 w-3.5 text-muted-foreground" />
+                          <Network class="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     )}
@@ -386,11 +401,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             onClick={() => handleMemoryClick(memory)}
                             class={cn(
                               "flex-1 min-w-0 flex items-start gap-2 px-2.5 py-2 rounded-lg",
-                              "hover:bg-primary/10",
-                              "transition-colors text-left cursor-pointer"
+                              "transition-all text-left cursor-pointer border border-transparent",
+                              "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
                             )}
                           >
-                            <MessageSquare class="h-3.5 w-3.5 text-primary/60 mt-0.5 shrink-0" />
+                            <MessageSquare class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 mt-0.5 shrink-0" />
                             <div class="flex-1 min-w-0">
                               <div class="text-sm text-foreground truncate">
                                 {prompt}
@@ -407,12 +422,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           <Button
                             variant="ghost"
                             size="icon"
-                            class="h-7 w-7 shrink-0"
+                            class="h-7 w-7 shrink-0 hover:text-[var(--construction-blue-text)]"
                             onClick={() => handleShowMemoryGraph(memory)}
                             aria-label="Show memory graph"
                             title="Show graph"
                           >
-                            <Network class="h-3.5 w-3.5 text-muted-foreground" />
+                            <Network class="h-3.5 w-3.5" />
                           </Button>
                         </div>
                       )

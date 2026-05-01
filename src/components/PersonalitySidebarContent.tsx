@@ -498,7 +498,7 @@ export default function PersonalitySidebarContent() {
                                       <div class="flex flex-wrap gap-1.5">
                                         <Badge
                                           variant="secondary"
-                                          class="bg-[var(--construction-green-light)] text-[var(--construction-green)] border-0 text-xs shadow-sm font-medium"
+                                          class="bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-0 text-xs shadow-sm font-medium"
                                         >
                                           <Heart class="h-3 w-3 mr-1" />
                                           {results.primary_style?.name ||
@@ -507,7 +507,7 @@ export default function PersonalitySidebarContent() {
                                         <Show when={results.secondary_style}>
                                           <Badge
                                             variant="secondary"
-                                            class="bg-[var(--construction-green-light)] text-[var(--construction-green)] border-0 text-xs shadow-sm font-medium"
+                                            class="bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-0 text-xs shadow-sm font-medium"
                                           >
                                             {results.secondary_style?.name}
                                           </Badge>
@@ -539,7 +539,7 @@ export default function PersonalitySidebarContent() {
                                       <div class="flex items-center gap-2">
                                         <Badge
                                           variant="secondary"
-                                          class="bg-[var(--construction-purple-light)] text-[var(--construction-purple)] border-0 font-bold shadow-sm"
+                                          class="bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)] border-0 font-bold shadow-sm"
                                         >
                                           {results.personality_type || "—"}
                                         </Badge>
@@ -567,8 +567,8 @@ export default function PersonalitySidebarContent() {
                       disabled={!lastSyncStatus()?.canSync}
                       class={cn(
                         "w-full mt-6 py-5 rounded-xl border-none shadow-paper bg-card",
-                        "text-[var(--construction-purple)] font-bold tracking-tight",
-                        "hover:-translate-y-0.5 hover:shadow-lg transition-all"
+                        "text-[var(--construction-purple-text)] font-bold tracking-tight",
+                        "hover:-translate-y-0.5 hover:shadow-lg hover:bg-transparent transition-all"
                       )}
                     >
                       <Sparkles class="h-4 w-4 mr-2" />

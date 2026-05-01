@@ -70,6 +70,16 @@ import { persistOptions, queryClient } from "./lib/queryClient"
 // Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
 // from service worker registration can delay auth resolution by 20+ seconds
 if (typeof window !== "undefined") {
+  // Clear any existing service workers that might be causing cache loops in dev
+  if ("serviceWorker" in navigator && import.meta.env.DEV) {
+    navigator.serviceWorker.getRegistrations().then((registrations) => {
+      for (const registration of registrations) {
+        registration.unregister()
+        console.log("Unregistered service worker to break cache loop")
+      }
+    })
+  }
+
   // Use requestIdleCallback to defer until browser is idle
   // Falls back to setTimeout for browsers without requestIdleCallback
   const deferInit = window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))

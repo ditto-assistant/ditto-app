@@ -28,11 +28,11 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
   const getDimensionColor = (level: string) => {
     switch (level.toLowerCase()) {
       case "low":
-        return "bg-[var(--construction-red-light)] text-[var(--construction-red)] border-[var(--construction-red)]/20 shadow-sm"
+        return "bg-[var(--construction-red-light)] text-[var(--construction-red-text)] border-[var(--construction-red)]/20 shadow-sm"
       case "moderate":
-        return "bg-[var(--construction-gold-light)] text-[var(--construction-gold)] border-[var(--construction-gold)]/20 shadow-sm"
+        return "bg-[var(--construction-gold-light)] text-[var(--construction-gold-text)] border-[var(--construction-gold)]/20 shadow-sm"
       case "high":
-        return "bg-[var(--construction-green-light)] text-[var(--construction-green)] border-[var(--construction-green)]/20 shadow-sm"
+        return "bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-[var(--construction-green)]/20 shadow-sm"
       default:
         return "bg-muted text-muted-foreground border-border"
     }
@@ -63,7 +63,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
           Back
         </Button>
         <div class="flex items-center gap-2">
-          <TrendingUp class="h-5 w-5 text-[var(--construction-red)]" />
+          <TrendingUp class="h-5 w-5 text-[var(--construction-red-text)]" />
           <h2 class="text-xl font-semibold">Big Five Personality Results</h2>
         </div>
       </div>

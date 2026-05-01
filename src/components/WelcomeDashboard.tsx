@@ -162,6 +162,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             value={memoryCount}
             color="cyan"
             onClick={handleMemoriesClick}
+            hideBar={true}
           />
           <StatCard
             icon={Bot}
@@ -169,6 +170,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             value={sessions().length}
             color="emerald"
             onClick={handleAgentsClick}
+            hideBar={true}
           />
           <StatCard
             icon={Tags}
@@ -176,6 +178,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             value={subjectTotalCount()}
             color="violet"
             onClick={handleSubjectsClick}
+            hideBar={true}
           />
         </div>
 
@@ -186,7 +189,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             class={cn(
               "flex-1 min-w-[160px] max-w-[220px]",
               "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
-              "text-[var(--construction-green)] bg-card",
+              "text-construction-green-text bg-card",
               "shadow-paper border-none ring-1 ring-border",
               "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
@@ -200,7 +203,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
               class={cn(
                 "flex-1 min-w-[160px] max-w-[220px]",
                 "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
-                "text-[var(--construction-green)] bg-card",
+                "text-construction-green-text bg-card",
                 "shadow-paper border-none ring-1 ring-border",
                 "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
               )}
@@ -239,7 +242,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             class={cn(
               "flex-1 min-w-[160px] max-w-[220px]",
               "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
-              "text-[var(--construction-green)] bg-card",
+              "text-construction-green-text bg-card",
               "shadow-paper border-none ring-1 ring-border",
               "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
@@ -294,7 +297,7 @@ const COLOR_MAP = {
     icon: "text-white",
     iconBg: "bg-[#dd776d]",
     accent: "bg-[#dd776d]",
-    value: "text-foreground",
+    value: "text-construction-red-text",
   },
   emerald: {
     border: "border-none shadow-paper ring-1 ring-border",
@@ -303,7 +306,7 @@ const COLOR_MAP = {
     icon: "text-white",
     iconBg: "bg-[#79bd82]",
     accent: "bg-[#79bd82]",
-    value: "text-foreground",
+    value: "text-construction-green-text",
   },
   violet: {
     border: "border-none shadow-paper ring-1 ring-border",
@@ -312,7 +315,7 @@ const COLOR_MAP = {
     icon: "text-white",
     iconBg: "bg-[#c8bbe6]",
     accent: "bg-[#c8bbe6]",
-    value: "text-foreground",
+    value: "text-construction-purple-text",
   },
 } as const
 
@@ -322,6 +325,7 @@ interface StatCardProps {
   value: number
   color: keyof typeof COLOR_MAP
   onClick: () => void
+  hideBar?: boolean
 }
 
 const StatCard: Component<StatCardProps> = (props) => {
@@ -345,7 +349,7 @@ const StatCard: Component<StatCardProps> = (props) => {
       )}
       aria-label={`${formatCount(props.value)} ${props.label}`}
     >
-      <div class={cn("h-1 w-full", colors().accent)} />
+      {!props.hideBar && <div class={cn("h-1 w-full", colors().accent)} />}
       <div class="p-4 flex items-center gap-3">
         <div
           class={cn(

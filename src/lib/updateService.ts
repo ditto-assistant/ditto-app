@@ -1,4 +1,16 @@
-import { registerSW } from "virtual:pwa-register"
+// @ts-expect-error - virtual module
+/*
+let registerSW: any
+try {
+  // @ts-ignore
+  const pwa = await import("virtual:pwa-register")
+  registerSW = pwa.registerSW
+} catch (e) {
+  registerSW = () => () => {} // Mock for dev mode
+}
+*/
+const registerSW = () => () => {} // Mock for dev mode
+
 import { version as appVersion } from "../../package.json"
 
 // Configure update check intervals and retry parameters

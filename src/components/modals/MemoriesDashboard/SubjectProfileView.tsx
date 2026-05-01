@@ -372,7 +372,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
         <div class="flex items-center justify-between text-sm text-muted-foreground">
           <span class="inline-flex items-center gap-1.5 font-bold">
             <Hash class="h-3.5 w-3.5 text-[var(--construction-purple)]" />
-            <span class="text-[var(--construction-purple)]">
+            <span class="text-[var(--construction-purple-text)]">
               {subjectMemories.memories.length > 0
                 ? subjectMemories.memories.length
                 : (props.subject.pairCount ?? 0)}
@@ -407,7 +407,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
       <div class="flex-1 overflow-y-auto">
         <Show when={subjectMemories.isLoading}>
           <div class="flex flex-col items-center justify-center py-12 gap-3">
-            <Loader2 class="h-6 w-6 animate-spin text-[var(--construction-blue)]" />
+            <Loader2 class="h-6 w-6 animate-spin text-[var(--construction-blue-text)]" />
             <p class="text-sm text-muted-foreground font-medium">
               Loading memories...
             </p>
@@ -464,7 +464,7 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
               <Button
                 variant="ghost"
                 size="sm"
-                class="w-full bg-card shadow-paper border-none ring-1 ring-border rounded-xl font-bold text-[var(--construction-blue)]"
+                class="w-full bg-card shadow-paper border-none ring-1 ring-border rounded-xl font-bold text-[var(--construction-blue-text)]"
                 onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
               >
                 <ChevronDown class="h-3.5 w-3.5 mr-1.5" />

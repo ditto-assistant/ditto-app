@@ -7,8 +7,8 @@ import {
   LucideIcon,
   Menu,
   Pencil,
-  Plus,
   Search,
+  Settings as SettingsIcon,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -31,7 +31,7 @@ import { getPlatformInfo } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
-const { isMac, modKey } = getPlatformInfo()
+const { modKey } = getPlatformInfo()
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
@@ -61,12 +61,6 @@ const TopBar: Component = () => {
     if (!session) return
     track("threads", { action: "open_edit", entry: "topbar" })
     setEditingSession(session)
-    modal.createOpenHandler(ModalIdEnum.newThread)()
-  }
-
-  const handleNewThread = () => {
-    track("threads", { action: "open_create", entry: "topbar" })
-    setEditingSession(null)
     modal.createOpenHandler(ModalIdEnum.newThread)()
   }
 
@@ -155,12 +149,14 @@ const TopBar: Component = () => {
           />
           <Show when={isWidescreen()}>
             <TopBarIconButton
-              icon={Plus}
-              tooltip={`New agent (${isMac ? "⌥" : "Alt+"}N)`}
-              onClick={handleNewThread}
-              ariaLabel="Create new agent"
-              iconClass="h-5 w-5 text-construction-green group-hover:opacity-80 transition-opacity"
-              customClass="hover:ring-construction-green/50"
+              icon={SettingsIcon}
+              tooltip="Settings (Mod+,)"
+              onClick={() => {
+                track("settings", { action: "view", entry: "topbar" })
+                modal.createOpenHandler(ModalIdEnum.settings)()
+              }}
+              ariaLabel="Open settings"
+              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
             />
           </Show>
         </TopBarButtonGroup>

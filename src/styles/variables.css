@@ -164,11 +164,16 @@
     0 4px 16px -4px color-mix(in oklch, var(--ink) 8%, transparent);
 
   /* Muted construction-paper roles used by existing components */
-  --construction-red: var(--destructive);
+  --construction-red: #dd776d;
   --construction-gold: var(--brass);
-  --construction-green: var(--status-positive);
-  --construction-blue: var(--plum);
-  --construction-purple: var(--plum);
+  --construction-green: #79bd82;
+  --construction-blue: #c8bbe6;
+  --construction-purple: #c8bbe6;
+  --construction-red-text: oklch(35% 0.1 25);
+  --construction-gold-text: oklch(35% 0.08 75);
+  --construction-green-text: oklch(35% 0.08 145);
+  --construction-blue-text: var(--plum);
+  --construction-purple-text: var(--plum);
   --construction-yellow: var(--brass);
   --construction-red-light: oklch(93% 0.035 28);
   --construction-gold-light: oklch(93% 0.04 82);
@@ -317,11 +322,16 @@
     0 2px 8px -2px color-mix(in oklch, var(--border-dark) 38%, transparent),
     0 4px 16px -4px color-mix(in oklch, var(--border-dark) 30%, transparent);
 
-  --construction-red: var(--destructive);
+  --construction-red: #dd776d;
   --construction-gold: var(--primary);
-  --construction-green: var(--status-positive);
-  --construction-blue: oklch(78% 0.065 300);
-  --construction-purple: oklch(78% 0.065 300);
+  --construction-green: #79bd82;
+  --construction-blue: #c8bbe6;
+  --construction-purple: #c8bbe6;
+  --construction-red-text: #dd776d;
+  --construction-gold-text: var(--primary);
+  --construction-green-text: #79bd82;
+  --construction-blue-text: #c8bbe6;
+  --construction-purple-text: #c8bbe6;
   --construction-yellow: var(--primary);
   --construction-red-light: oklch(32% 0.045 28);
   --construction-gold-light: oklch(31% 0.04 78);
@@ -407,6 +417,11 @@
   --color-construction-green: var(--construction-green);
   --color-construction-blue: var(--construction-blue);
   --color-construction-purple: var(--construction-purple);
+  --color-construction-red-text: var(--construction-red-text);
+  --color-construction-gold-text: var(--construction-gold-text);
+  --color-construction-green-text: var(--construction-green-text);
+  --color-construction-blue-text: var(--construction-blue-text);
+  --color-construction-purple-text: var(--construction-purple-text);
   --color-construction-yellow: var(--construction-yellow);
   --color-construction-red-light: var(--construction-red-light);
   --color-construction-gold-light: var(--construction-gold-light);
