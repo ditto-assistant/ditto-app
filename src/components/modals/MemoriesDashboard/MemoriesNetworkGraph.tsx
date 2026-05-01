@@ -596,10 +596,13 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       if (!container) return
 
       const graphColors = {
-        nodeFont: themeColor("--foreground"),
+        nodeFont: effectiveTheme === "light" ? "#2f291f" : "#f5ecdc",
         nodeBorder: themeColor("--foreground"),
         nodeHighlight: graphPaletteColor(GRAPH_NIGHT_PALETTE.gold),
-        nodeLabelStroke: themeColor("--background", 0.85),
+        nodeLabelStroke:
+          effectiveTheme === "light"
+            ? "rgba(247, 244, 236, 0.96)"
+            : "rgba(7, 13, 25, 0.92)",
         root: graphPaletteColor(GRAPH_NIGHT_PALETTE.gold),
         query: graphPaletteColor(GRAPH_NIGHT_PALETTE.red),
         memory: [
@@ -669,7 +672,13 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         level: 0,
         shape: "dot",
         size: rootSize,
-        font: { size: 14, color: graphColors.nodeFont, face: "Inter, Arial" },
+        font: {
+          size: 14,
+          color: graphColors.nodeFont,
+          face: "Inter, Arial",
+          strokeWidth: 3,
+          strokeColor: graphColors.nodeLabelStroke,
+        },
         x: persistedNodePositions.get(rootNodeConfig.id)?.x,
         y: persistedNodePositions.get(rootNodeConfig.id)?.y,
       })
@@ -731,6 +740,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             size: Math.max(11 - depth, 9),
             color: graphColors.nodeFont,
             face: "Inter, Arial",
+            strokeWidth: 3,
+            strokeColor: graphColors.nodeLabelStroke,
           },
           opacity: opacity,
           x: persistedNodePositions.get(nodeId)?.x,
@@ -894,7 +905,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             color: graphColors.nodeFont,
             face: "Inter, Arial",
             multi: "md",
-            strokeWidth: 1,
+            strokeWidth: 3,
             strokeColor: graphColors.nodeLabelStroke,
           },
           x: finalX,
@@ -958,6 +969,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               size: 10,
               color: graphColors.nodeFont,
               face: "Inter, Arial",
+              strokeWidth: 3,
+              strokeColor: graphColors.nodeLabelStroke,
             },
             x: persistedNodePositions.get(nodeId)?.x,
             y: persistedNodePositions.get(nodeId)?.y,
@@ -1056,6 +1069,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               color: graphColors.nodeFont,
               size: 13,
               face: "Inter, system-ui, sans-serif",
+              strokeWidth: 3,
+              strokeColor: graphColors.nodeLabelStroke,
             },
             color: {
               border: graphColors.nodeBorder,
