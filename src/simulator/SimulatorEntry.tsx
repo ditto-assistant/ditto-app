@@ -11,6 +11,7 @@ import { MemoryRouter, Route } from "@solidjs/router"
 import { Brain, Settings as SettingsIcon, UserCheck } from "lucide-solid"
 import { Component, lazy, Suspense } from "solid-js"
 import { Toaster } from "sonner-solid"
+import { Portal } from "solid-js/web"
 import ComposeModal from "@/components/modals/ComposeModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
@@ -44,6 +45,7 @@ import Layout from "@/components/ui/Layout"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import { persistOptions, queryClient } from "@/lib/queryClient"
+import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { SimulatorGateProvider } from "./SimulatorGateDialog"
 
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
@@ -183,12 +185,16 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                                   <HomeScreen />
                                                 </Layout>
                                               </Suspense>
-                                              <Toaster
-                                                position="top-center"
-                                                closeButton
-                                                richColors
-                                                offset={50}
-                                              />
+                                              <Portal
+                                                mount={getInteractiveOverlayRoot()}
+                                              >
+                                                <Toaster
+                                                  position="top-center"
+                                                  closeButton
+                                                  richColors
+                                                  offset={50}
+                                                />
+                                              </Portal>
                                             </SimulatorGateProvider>
                                           </BookmarkProvider>
                                         </ModalProvider>

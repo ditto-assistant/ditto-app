@@ -61,6 +61,7 @@ import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
 import { LazyShow } from "@/lib/LazyShow"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
+import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import Layout from "./components/ui/Layout"
 import { ConversationProvider } from "./hooks/useConversationHistory"
 import { persistOptions, queryClient } from "./lib/queryClient"
@@ -294,8 +295,16 @@ const ToasterWrapper = () => {
   const offset = isPWA ? (isSmallScreen ? 120 : 120) : isSmallScreen ? 50 : 50
 
   return (
-    <Portal mount={document.getElementById("toast-root")!}>
+    <Portal mount={getInteractiveOverlayRoot()}>
       <Toaster position="top-center" closeButton richColors offset={offset} />
+    </Portal>
+  )
+}
+
+const UpdateNotificationWrapper = () => {
+  return (
+    <Portal mount={getInteractiveOverlayRoot()}>
+      <UpdateNotification />
     </Portal>
   )
 }
@@ -458,7 +467,7 @@ function App() {
                                         </Route>
                                       </Router>
                                     </AppErrorBoundary>
-                                    <UpdateNotification />
+                                    <UpdateNotificationWrapper />
                                     <ToasterWrapper />
                                   </BookmarkProvider>
                                 </ModalProvider>
