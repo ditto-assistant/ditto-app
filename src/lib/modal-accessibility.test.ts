@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activateModalFocusTrap,
+  lockAppRootForModal,
   restoreFocusAfterModalClose,
 } from "./modal-accessibility"
 
@@ -146,5 +147,30 @@ describe("modal-accessibility", () => {
     vi.runAllTimers()
 
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it("keeps the interactive overlay root available while a modal is open", () => {
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+
+    const toastRoot = document.createElement("div")
+    toastRoot.id = "toast-root"
+    document.body.appendChild(toastRoot)
+
+    const releaseBackgroundLock = lockAppRootForModal()
+
+    expect(appRoot).toHaveAttribute("aria-hidden", "true")
+    expect((appRoot as HTMLElement & { inert?: boolean }).inert).toBe(true)
+    expect(toastRoot).not.toHaveAttribute("aria-hidden")
+    expect((toastRoot as HTMLElement & { inert?: boolean }).inert).not.toBe(
+      true
+    )
+
+    releaseBackgroundLock()
   })
 })
