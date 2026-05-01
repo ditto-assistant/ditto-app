@@ -18,4 +18,14 @@ describe("markdownToPdfBlob", () => {
     expect(pdf).toContain("(Export Test)")
     expect(pdf).toContain("(This content should render in a downloaded PDF.)")
   })
+
+  it("renders Markdown thematic breaks as PDF rules instead of text", async () => {
+    const blob = markdownToPdfBlob("Alpha\n\n---\n\nBeta", "Rule Export")
+    const pdf = await blob.text()
+
+    expect(pdf).toContain("(Alpha)")
+    expect(pdf).toContain("(Beta)")
+    expect(pdf).not.toContain("(---)")
+    expect(pdf).toContain("54.0 684.0 m 558.0 684.0 l S")
+  })
 })

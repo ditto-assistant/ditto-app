@@ -11,6 +11,7 @@ type PdfTextLine = {
   size: number
   indent: number
   gapBefore?: number
+  rule?: boolean
 }
 
 const normalizeFilename = (value: string, fallback: string) => {
@@ -91,6 +92,9 @@ const wrapText = (text: string, maxChars: number) => {
   return lines
 }
 
+const isThematicBreak = (line: string) =>
+  /^\s{0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)
+
 const markdownToPdfLines = (markdown: string) => {
   const lines: PdfTextLine[] = []
 
@@ -122,6 +126,18 @@ const markdownToPdfLines = (markdown: string) => {
         size,
         indent: 0,
         gapBefore: lines.length ? 10 : 0,
+      })
+      continue
+    }
+
+    if (isThematicBreak(rawLine)) {
+      lines.push({
+        text: "",
+        font: "regular",
+        size: BASE_FONT_SIZE,
+        indent: 0,
+        gapBefore: lines.length ? 10 : 0,
+        rule: true,
       })
       continue
     }
@@ -215,7 +231,26 @@ const buildPdf = (markdown: string) => {
     y -= lineHeight
   }
 
+  const addRule = (line: PdfTextLine) => {
+    const gap = line.gapBefore ?? 0
+    const ruleHeight = 10
+    if (y - gap - ruleHeight < PAGE_MARGIN) startNewPage()
+    y -= gap
+    const ruleY = y - 4
+    currentCommands.push(
+      `q 0.6 w 0.55 G ${PAGE_MARGIN.toFixed(1)} ${ruleY.toFixed(
+        1
+      )} m ${(PAGE_WIDTH - PAGE_MARGIN).toFixed(1)} ${ruleY.toFixed(1)} l S Q`
+    )
+    y -= ruleHeight
+  }
+
   for (const line of markdownToPdfLines(markdown)) {
+    if (line.rule) {
+      addRule(line)
+      continue
+    }
+
     const maxChars = Math.max(
       20,
       Math.floor((CONTENT_WIDTH - line.indent) / (line.size * 0.52))
