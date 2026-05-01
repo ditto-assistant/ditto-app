@@ -85,11 +85,11 @@
 .widescreen-resize-handle::after {
   content: "";
   position: absolute;
-  top: 71px; /* Aligns with the 72px border-bottom of TopBar and Sidebar Header */
+  top: 71px; /* Aligns with the border-bottom of TopBar and Sidebar Header */
   left: 0;
   right: 0;
   height: 1px;
-  background: rgba(214, 204, 184, 0.5);
+  background: var(--border);
   z-index: 5;
 }
 
@@ -180,7 +180,7 @@
     width 0.3s ease-in-out,
     min-width 0.3s ease-in-out,
     opacity 0.3s ease-in-out;
-  border-left: 1px solid rgba(214, 204, 184, 0.5);
+  border-left: 1px solid var(--border);
 }
 
 .widescreen-sidebar-collapsed {
@@ -383,18 +383,12 @@
 /* Sidebar header styling - match TopBar height and background */
 .widescreen-sidebar-header {
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-top: 20px;
-  padding-bottom: 20px;
-  padding-left: 12px;
-  padding-right: 12px;
+  height: var(--header-height);
+  padding: 0;
   /* Use theme background with opacity for blur effect */
   background-color: color-mix(in srgb, var(--background) 95%, transparent);
   backdrop-filter: blur(12px);
-  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  border-bottom: 1px solid var(--border);
 }
 
 /* Dark mode sidebar header */
@@ -404,46 +398,61 @@
 
 .widescreen-sidebar-toggle-group {
   display: flex;
-  gap: 2px;
-  background: var(--muted);
-  border-radius: 8px;
-  padding: 2px;
   width: 100%;
-  max-width: 380px;
+  height: 100%;
+  gap: 0;
 }
 
 .widescreen-sidebar-toggle-button {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  height: 100%;
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--muted-foreground);
   white-space: nowrap;
   min-width: 0;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  white-space: nowrap;
+  transition: all 0.2s ease;
+  border-right: 1px solid color-mix(in oklch, var(--border) 30%, transparent);
+  position: relative;
+}
+
+.widescreen-sidebar-toggle-button:last-child {
+  border-right: none;
 }
 
 .widescreen-sidebar-toggle-button:hover {
+  background: color-mix(in oklch, var(--foreground) 3%, transparent);
   color: var(--foreground);
-  background: var(--muted);
 }
 
 .widescreen-sidebar-toggle-button-active {
-  background: var(--background);
-  color: var(--foreground);
-  box-shadow: var(--shadow-paper);
+  color: var(--primary);
+  background: color-mix(in oklch, var(--primary) 5%, transparent);
+}
+
+.widescreen-sidebar-toggle-button-active::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--primary);
+  box-shadow: 0 0 10px var(--primary);
 }
 
 .widescreen-sidebar-toggle-button svg {
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
 }
 

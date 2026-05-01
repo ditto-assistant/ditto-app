@@ -132,9 +132,8 @@ const TopBar: Component = () => {
     <header
       role="banner"
       class={cn(
-        "top-bar w-full border-b border-border shadow-sm shadow-paper",
-        "px-4 py-4 relative z-10"
-        // No transition or height changes - fixed height to prevent layout shift
+        "top-bar w-full border-b border-border",
+        "px-4 h-[var(--header-height)] flex items-center relative z-10"
       )}
       style={{
         background: "var(--header-background, var(--background))",
@@ -160,7 +159,8 @@ const TopBar: Component = () => {
               tooltip={`New agent (${isMac ? "⌥" : "Alt+"}N)`}
               onClick={handleNewThread}
               ariaLabel="Create new agent"
-              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+              iconClass="h-5 w-5 text-construction-green group-hover:opacity-80 transition-opacity"
+              customClass="hover:ring-construction-green/50"
             />
           </Show>
         </TopBarButtonGroup>
@@ -311,6 +311,7 @@ interface TopBarIconButtonProps {
   initialTabId?: string
   onClick?: () => void // Optional custom click handler (overrides modal behavior)
   showChevron?: "left" | "right" // Show chevron indicator (for widescreen sidebar toggle)
+  customClass?: string
 }
 
 const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
@@ -348,7 +349,8 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
             // Widescreen sidebar toggle: wider button with chevron
             props.showChevron
               ? "w-14 rounded-l-full rounded-r-lg gap-0.5"
-              : "w-10 rounded-full"
+              : "w-10 rounded-full",
+            props.customClass
           )}
         >
           <Icon class={iconClass()} />

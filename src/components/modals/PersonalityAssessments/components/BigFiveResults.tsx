@@ -63,7 +63,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
           Back
         </Button>
         <div class="flex items-center gap-2">
-          <TrendingUp class="h-5 w-5 text-[var(--construction-blue)]" />
+          <TrendingUp class="h-5 w-5 text-[var(--construction-red)]" />
           <h2 class="text-xl font-semibold">Big Five Personality Results</h2>
         </div>
       </div>

@@ -1308,13 +1308,13 @@ export const ArtifactsWorkspace: Component<{
                     <div class="flex items-center gap-2 text-xs text-muted-foreground">
                       <Show when={usesSinglePaneFlow() && !isReaderMode()}>
                         <Button
-                          size="icon"
+                          size="sm"
                           variant="ghost"
-                          class="mr-1 h-8 w-8 shrink-0"
+                          class="mr-1 h-8 shrink-0"
                           onClick={() => setWorkspaceScreen("browser")}
-                          aria-label="Back to artifact browser"
                         >
                           <ArrowLeft class="h-4 w-4" />
+                          <span>Back</span>
                         </Button>
                       </Show>
                       <ArtifactIcon class="h-4 w-4 text-primary" />
@@ -1476,13 +1476,13 @@ export const ArtifactsWorkspace: Component<{
                     </Show>
                     <Show when={getArtifactOpenURL(artifact)}>
                       <Button
-                        size="icon"
+                        size="sm"
                         variant="ghost"
-                        class="h-8 w-8"
+                        class="h-8 shrink-0"
                         onClick={() => openDownload(artifact)}
-                        aria-label="Open artifact file"
                       >
                         <ExternalLink class="h-4 w-4" />
+                        <span>Open</span>
                       </Button>
                     </Show>
                     <Show when={canOpenSourceMemory(artifact)}>
@@ -1605,10 +1605,7 @@ export const ArtifactsWorkspace: Component<{
 
   return (
     <div
-      class={cn(
-        "flex h-full min-h-0 flex-col overflow-hidden bg-background",
-        props.context === "sidebar" && "border-t border-border"
-      )}
+      class={cn("flex h-full min-h-0 flex-col overflow-hidden bg-background")}
     >
       <Show
         when={usesSinglePaneFlow()}

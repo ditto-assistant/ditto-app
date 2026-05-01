@@ -35,7 +35,7 @@
   --spacing-xl: 32px;
 
   /* Layout variables */
-  --header-height: 60px;
+  --header-height: 72px;
   --footer-height: 70px;
   --scrollbar-width: 8px;
   --spinner-size: 16px;
@@ -50,7 +50,9 @@
   --brass-deep: oklch(46% 0.105 75);
   --plum: oklch(32% 0.08 340);
   --bone: oklch(92% 0.018 85);
-  --night: oklch(18% 0.03 260);
+  --night-ground: oklch(18% 0.03 260);
+  --night-paper: oklch(22% 0.032 260);
+  --night-paper-accent: oklch(26% 0.028 260);
 
   --background: var(--paper);
   --foreground: var(--ink);
@@ -216,25 +218,25 @@
     Paper Night from the landing brief: ink-blue ground, bone text, sparse
     brass lamp emphasis. No neon blue, no glass effects.
   */
-  --background: var(--night);
+  --background: var(--night-ground);
   --foreground: var(--bone);
-  --card: oklch(22% 0.032 260);
+  --card: var(--night-paper);
   --card-foreground: var(--bone);
   --popover: oklch(23% 0.035 260);
   --popover-foreground: var(--bone);
   --primary: oklch(74% 0.12 75);
   --primary-rgb: 209, 158, 55;
   --primary-hover: oklch(80% 0.115 75);
-  --primary-foreground: var(--night);
-  --secondary: oklch(27% 0.03 260);
+  --primary-foreground: var(--night-ground);
+  --secondary: var(--night-paper-accent);
   --secondary-foreground: var(--bone);
-  --muted: oklch(26% 0.028 260);
+  --muted: var(--night-paper-accent);
   --more-muted: oklch(24% 0.026 260);
   --muted-foreground: oklch(76% 0.018 85);
   --accent: oklch(30% 0.035 260);
   --accent-foreground: var(--bone);
   --destructive: oklch(68% 0.13 28);
-  --destructive-foreground: var(--night);
+  --destructive-foreground: var(--night-ground);
   --border: oklch(35% 0.03 260);
   --border-strong: oklch(46% 0.035 260);
   --border-dark: oklch(14% 0.025 260);
@@ -248,11 +250,11 @@
   --status-danger: var(--destructive);
   --status-danger-foreground: var(--destructive-foreground);
 
-  --sidebar: oklch(20% 0.03 260);
+  --sidebar: var(--night-ground);
   --sidebar-foreground: var(--bone);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(26% 0.03 260);
+  --sidebar-accent: var(--night-paper-accent);
   --sidebar-accent-foreground: var(--bone);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);

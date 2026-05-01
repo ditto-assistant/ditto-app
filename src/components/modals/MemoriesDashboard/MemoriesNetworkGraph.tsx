@@ -1368,7 +1368,14 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       >
         {/* Unified Header Controls - hidden for minimap */}
         <Show when={context() !== "minimap"}>
-          <div class="neural-dashboard-header shrink-0 backdrop-blur-md border-b border-border bg-background/95">
+          <div
+            class={cn(
+              "neural-dashboard-header shrink-0 backdrop-blur-md bg-background/95",
+              context() !== "widescreen" &&
+                context() !== "chatfeed" &&
+                "border-b border-border"
+            )}
+          >
             {/* Top Row - Compact Controls */}
             <div class="flex items-center justify-between p-3">
               {/* Left Side - Back + View Toggle */}
@@ -1776,43 +1783,53 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                       </div>
                     </div>
                     <div class="memory-preview-content">
-                      <div class="mb-3">
-                        <p class="text-sm text-foreground/90 mb-2">
-                          <strong>Subject:</strong> {subjectName}
-                        </p>
+                      <div class="mb-4 space-y-3">
+                        <div class="grid grid-cols-[90px_1fr] gap-x-3 items-start">
+                          <span class="text-sm font-bold text-foreground/90">
+                            Subject
+                          </span>
+                          <span class="text-sm text-foreground/90 leading-relaxed">
+                            {subjectName}
+                          </span>
+                        </div>
                         <Show when={subjectDescription}>
-                          <p class="text-sm text-foreground/80 mb-2">
-                            <strong>Description:</strong> {subjectDescription}
-                          </p>
+                          <div class="grid grid-cols-[90px_1fr] gap-x-3 items-start">
+                            <span class="text-sm font-bold text-foreground/90">
+                              Description
+                            </span>
+                            <span class="text-sm text-foreground/80 leading-relaxed">
+                              {subjectDescription}
+                            </span>
+                          </div>
                         </Show>
                       </div>
 
                       <div class="mb-4 p-4 bg-primary/5 rounded-lg border border-primary/10">
-                        <h4 class="text-sm font-semibold text-primary mb-3">
-                          📊 Statistics
+                        <h4 class="text-sm font-semibold text-primary mb-4 flex items-center gap-2">
+                          <span>📊</span> Statistics
                         </h4>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                          <div class="flex justify-between">
-                            <span class="text-foreground/70">
-                              Total Connections:
+                        <div class="grid grid-cols-2 gap-y-4 gap-x-6 text-sm">
+                          <div class="flex flex-col gap-1">
+                            <span class="text-[10px] uppercase tracking-wider font-bold text-foreground/50">
+                              Total Connections
                             </span>
-                            <span class="font-medium text-primary">
+                            <span class="font-bold text-primary">
                               {subject.pairCount}
                             </span>
                           </div>
-                          <div class="flex justify-between">
-                            <span class="text-foreground/70">
-                              Subject Type:
+                          <div class="flex flex-col gap-1">
+                            <span class="text-[10px] uppercase tracking-wider font-bold text-foreground/50">
+                              Subject Type
                             </span>
-                            <span class="font-medium text-primary">
+                            <span class="font-bold text-primary">
                               {subject.isKeySubject ? "Key Subject" : "Regular"}
                             </span>
                           </div>
-                          <div class="flex justify-between">
-                            <span class="text-foreground/70">
-                              Network Impact:
+                          <div class="flex flex-col gap-1">
+                            <span class="text-[10px] uppercase tracking-wider font-bold text-foreground/50">
+                              Network Impact
                             </span>
-                            <span class="font-medium text-primary">
+                            <span class="font-bold text-primary">
                               {(
                                 (subject.pairCount /
                                   networkStats().totalMemories) *
@@ -1821,11 +1838,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                               %
                             </span>
                           </div>
-                          <div class="flex justify-between">
-                            <span class="text-foreground/70">
-                              Relevance Score:
+                          <div class="flex flex-col gap-1">
+                            <span class="text-[10px] uppercase tracking-wider font-bold text-foreground/50">
+                              Relevance Score
                             </span>
-                            <span class="font-medium text-destructive">
+                            <span class="font-bold text-destructive">
                               {Math.min(subject.pairCount * 20, 100)}%
                             </span>
                           </div>

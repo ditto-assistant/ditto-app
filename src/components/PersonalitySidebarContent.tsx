@@ -71,9 +71,9 @@ const ASSESSMENT_CONFIG: Record<
   "big-five": {
     label: "Big Five",
     subtitle: "Core personality traits",
-    gradient: "from-[var(--construction-blue)] to-[var(--construction-blue)]",
+    gradient: "from-[var(--construction-red)] to-[var(--construction-red)]",
     bgColor: "bg-card", // Solid light paper sheet
-    iconBg: "bg-[var(--construction-blue)]",
+    iconBg: "bg-[var(--construction-red)]",
     textColor: "text-primary-foreground",
   },
   disc: {
@@ -470,13 +470,13 @@ export default function PersonalitySidebarContent() {
                                               </span>
                                               <div class="flex-1 h-2 bg-secondary/30 rounded-full overflow-hidden min-w-8">
                                                 <div
-                                                  class="h-full bg-[var(--construction-blue)] rounded-full transition-all duration-500"
+                                                  class="h-full bg-[var(--construction-red)] rounded-full transition-all duration-500"
                                                   style={{
                                                     width: `${(dim.score / 5) * 100}%`,
                                                   }}
                                                 />
                                               </div>
-                                              <span class="text-xs text-[var(--construction-blue)] w-8 text-right shrink-0">
+                                              <span class="text-xs text-[var(--construction-red)] w-8 text-right shrink-0">
                                                 {dim.score.toFixed(1)}
                                               </span>
                                             </div>
