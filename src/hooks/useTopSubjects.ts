@@ -3,7 +3,7 @@ import { createEffect } from "solid-js"
 import { getTopSubjects } from "@/api/kg"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { Subject } from "@/types/common"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 
 const FIVE_MINUTES_MS = 1000 * 60 * 5
 const PAGE_SIZE = 15

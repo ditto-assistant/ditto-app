@@ -99,8 +99,16 @@ export async function uploadFile(
   subfolder?: string
 ): Promise<UploadFileResponse | Error> {
   try {
+    const effectiveType = getEffectiveFileType(fileData)
+    const uploadData =
+      effectiveType && effectiveType !== fileData.type
+        ? new File([fileData], fileData.name, {
+            type: effectiveType,
+            lastModified: fileData.lastModified,
+          })
+        : fileData
     const formData = new FormData()
-    formData.append("file", fileData)
+    formData.append("file", uploadData)
     if (subfolder) {
       formData.append("subfolder", subfolder)
     }
@@ -248,12 +256,12 @@ export async function deleteConversation(
  * so backend type drifts can't regress the whole delete flow — every field
  * here is informational, not functional, for the client.
  */
-export const DeleteAccountResponseSchema = z
+const DeleteAccountResponseSchema = z
   .object({
     id: z.string(),
   })
   .passthrough()
-export type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>
+type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>
 
 /**
  * Delete user account and all associated data.

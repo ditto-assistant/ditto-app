@@ -1,5 +1,5 @@
 import { Accessor, createSignal } from "solid-js"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 import { useTermsOfService } from "./useTermsOfService"
 
 interface UseTOSCheckResult {

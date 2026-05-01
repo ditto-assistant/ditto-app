@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap");
 @import "tailwindcss";
 @import "./variables.css";
 @import "./buttons.css";
@@ -5,7 +6,7 @@
 @import "./platform/android.css";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 * {
   box-sizing: border-box;
@@ -64,26 +65,36 @@ body {
   touch-action: pan-y;
 }
 
+@layer utilities {
+  .font-serif {
+    font-family:
+      "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
+  }
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.font-heading {
+  font-family: "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
+}
+
 /* iOS safe area background - match header/footer gradient in light mode */
 /* This ensures the area behind the status bar and home indicator matches the app's chrome */
 /* background-attachment: fixed keeps the background stationary and extends into safe area */
 html:not(.dark),
 html:not(.dark) body {
-  background:
-    linear-gradient(
-      135deg,
-      rgba(100, 120, 200, 0.08) 0%,
-      rgba(60, 180, 120, 0.08) 50%,
-      rgba(200, 160, 50, 0.08) 100%
-    ),
-    rgba(255, 255, 255, 1);
+  background: var(--background);
   background-attachment: fixed;
 }
 
 /* Dark mode uses the standard dark background */
 html.dark,
 html.dark body {
-  background: #121212;
+  background: var(--background);
   background-attachment: fixed;
 }
 
@@ -197,23 +208,23 @@ code {
     @apply ring-2 ring-primary ring-offset-2 ring-offset-background;
   }
 
-  /* Global gradient title classes */
+  /* Retired gradient title helpers. Keep class names for call sites, render as solid theme-aware text. */
   .gradient-title {
-    @apply text-transparent bg-clip-text;
-    background-image: var(--gradient-title-light);
+    color: var(--foreground);
+    background-image: none;
   }
 
   .dark .gradient-title {
-    background-image: var(--gradient-title-dark);
+    color: var(--foreground);
   }
 
   .gradient-header {
-    @apply text-transparent bg-clip-text;
-    background-image: var(--gradient-header-light);
+    color: var(--foreground);
+    background-image: none;
   }
 
   .dark .gradient-header {
-    background-image: var(--gradient-header-dark);
+    color: var(--foreground);
   }
 
   /* Kobalte Skeleton styles */
@@ -225,7 +236,7 @@ code {
     @apply animate-pulse;
   }
 
-  /* Audio player range slider styles - Premium Glass Morphism */
+  /* Audio player range slider styles */
   input[type="range"] {
     -webkit-appearance: none;
     appearance: none;
@@ -237,13 +248,10 @@ code {
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #ffffff 0%, #f5f5f5 100%);
+    background: var(--slider-thumb-background);
     cursor: pointer;
     border: 2.5px solid var(--primary);
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.8),
-      0 2px 8px rgba(0, 0, 0, 0.25),
-      0 0 0 0 transparent;
+    box-shadow: var(--slider-thumb-shadow);
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   }
 
@@ -251,57 +259,40 @@ code {
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #ffffff 0%, #f5f5f5 100%);
+    background: var(--slider-thumb-background);
     cursor: pointer;
     border: 2.5px solid var(--primary);
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.8),
-      0 2px 8px rgba(0, 0, 0, 0.25),
-      0 0 0 0 transparent;
+    box-shadow: var(--slider-thumb-shadow);
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   input[type="range"]::-webkit-slider-thumb:hover {
-    background: linear-gradient(135deg, #ffffff 0%, #e8e8e8 100%);
+    background: var(--slider-thumb-background);
     border-width: 3px;
     transform: scale(1.15);
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 1),
-      0 4px 12px rgba(0, 0, 0, 0.3),
-      0 0 0 4px color-mix(in srgb, var(--primary) 15%, transparent);
+    box-shadow: var(--slider-thumb-hover-shadow);
   }
 
   input[type="range"]::-moz-range-thumb:hover {
-    background: linear-gradient(135deg, #ffffff 0%, #e8e8e8 100%);
+    background: var(--slider-thumb-background);
     border-width: 3px;
     transform: scale(1.15);
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 1),
-      0 4px 12px rgba(0, 0, 0, 0.3),
-      0 0 0 4px color-mix(in srgb, var(--primary) 15%, transparent);
+    box-shadow: var(--slider-thumb-hover-shadow);
   }
 
   input[type="range"]:active::-webkit-slider-thumb {
-    background: linear-gradient(135deg, #ffffff 0%, #e8e8e8 100%);
+    background: var(--slider-thumb-background);
     border-width: 3.5px;
     border-color: var(--primary);
     transform: scale(1.2);
-    box-shadow:
-      0 0 0 2px rgba(255, 255, 255, 1),
-      0 4px 16px rgba(0, 0, 0, 0.4),
-      0 0 0 6px color-mix(in srgb, var(--primary) 25%, transparent),
-      0 0 12px color-mix(in srgb, var(--primary) 40%, transparent);
+    box-shadow: var(--slider-thumb-active-shadow);
   }
 
   input[type="range"]:active::-moz-range-thumb {
-    background: linear-gradient(135deg, #ffffff 0%, #e8e8e8 100%);
+    background: var(--slider-thumb-background);
     border-width: 3.5px;
     border-color: var(--primary);
     transform: scale(1.2);
-    box-shadow:
-      0 0 0 2px rgba(255, 255, 255, 1),
-      0 4px 16px rgba(0, 0, 0, 0.4),
-      0 0 0 6px color-mix(in srgb, var(--primary) 25%, transparent),
-      0 0 12px color-mix(in srgb, var(--primary) 40%, transparent);
+    box-shadow: var(--slider-thumb-active-shadow);
   }
 }

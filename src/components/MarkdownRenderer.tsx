@@ -1,8 +1,10 @@
 import { marked, Marked } from "marked"
 import { createMemo, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
+import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import "./MarkdownRenderer.css"
 
@@ -68,6 +70,54 @@ export const getAccessibleLinkText = (text: string) => {
   return (template.content.textContent ?? "").replace(/\s+/g, " ").trim()
 }
 
+const dittoLinkIcons: Record<DittoLinkKind, string> = {
+  artifact:
+    '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="artifact-link-icon"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></svg>',
+  memory:
+    '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="memory-link-icon"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+  subject:
+    '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="subject-link-icon"><circle cx="12" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><circle cx="5" cy="19" r="3"/><line x1="12" y1="8" x2="19" y2="16"/><line x1="12" y1="8" x2="5" y2="16"/></svg>',
+}
+
+const dittoLinkLabels: Record<DittoLinkKind, string> = {
+  artifact: "Open artifact",
+  memory: "View memory",
+  subject: "View subject",
+}
+
+const blurButtonBeforePanelOpen = (button: HTMLButtonElement) => {
+  button.blur()
+}
+
+const renderDittoLinkButton = ({
+  kind,
+  id,
+  text,
+  title,
+  agentId,
+}: {
+  kind: DittoLinkKind
+  id: string
+  text: string
+  title?: string | null
+  agentId?: string
+}) => {
+  const renderedText = renderLinkText(text)
+  const accessibleText = escapeHtml(getAccessibleLinkText(text))
+  const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
+  const escapedId = escapeHtml(id)
+  const escapedAgent = agentId ? ` data-agentid="${escapeHtml(agentId)}"` : ""
+  const className = `${kind}-link-button ditto-link-button`
+  const dataAttribute =
+    kind === "memory"
+      ? `data-pairid="${escapedId}"`
+      : kind === "subject"
+        ? `data-subjectid="${escapedId}"`
+        : `data-artifactid="${escapedId}"`
+
+  return `<button type="button" class="${className}" data-ditto-kind="${kind}" data-ditto-id="${escapedId}"${escapedAgent} ${dataAttribute}${escapedTitle} aria-label="${dittoLinkLabels[kind]}: ${accessibleText}">${dittoLinkIcons[kind]}${renderedText}</button>`
+}
+
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
   gfm: true,
@@ -101,23 +151,15 @@ marked.use({
       title?: string | null
       text: string
     }) {
-      // Handle ditto://subject/ links specially
-      if (href && href.startsWith("ditto://subject/")) {
-        const subjectID = href.replace("ditto://subject/", "")
-        const renderedText = renderLinkText(text)
-        const accessibleText = escapeHtml(getAccessibleLinkText(text))
-        const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
-        // Render as a styled button with network icon
-        return `<button type="button" class="subject-link-button" data-subjectid="${escapeHtml(subjectID)}"${escapedTitle} aria-label="View subject: ${accessibleText}"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="subject-link-icon"><circle cx="12" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><circle cx="5" cy="19" r="3"/><line x1="12" y1="8" x2="19" y2="16"/><line x1="12" y1="8" x2="5" y2="16"/></svg>${renderedText}</button>`
-      }
-      // Handle ditto://memory/ links specially
-      if (href && href.startsWith("ditto://memory/")) {
-        const pairID = href.replace("ditto://memory/", "")
-        const renderedText = renderLinkText(text)
-        const accessibleText = escapeHtml(getAccessibleLinkText(text))
-        const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
-        // Render as a styled button
-        return `<button type="button" class="memory-link-button" data-pairid="${escapeHtml(pairID)}"${escapedTitle} aria-label="View memory: ${accessibleText}"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="memory-link-icon"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>${renderedText}</button>`
+      const dittoLink = parseDittoLink(href)
+      if (dittoLink) {
+        return renderDittoLinkButton({
+          kind: dittoLink.kind,
+          id: dittoLink.id,
+          agentId: dittoLink.agentId,
+          text,
+          title,
+        })
       }
       // Regular links - open in new tab
       const escapedHref = href ? escapeHtml(href) : ""
@@ -152,6 +194,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const cssClass = () => props.class || props.className || ""
 
   // Use the shared viewer hooks for handling memory and subject links
+  const { viewArtifact } = useArtifactViewer()
   const { viewMemory } = useMemoryViewer()
   const { viewSubjectById } = useSubjectViewer()
 
@@ -165,6 +208,26 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
 
+    // Check for artifact link button
+    const artifactButton = target.closest(
+      ".artifact-link-button"
+    ) as HTMLButtonElement
+    if (artifactButton && artifactButton.dataset.artifactid) {
+      e.preventDefault()
+      e.stopPropagation()
+      blurButtonBeforePanelOpen(artifactButton)
+
+      const artifactID = artifactButton.dataset.artifactid
+      artifactButton.classList.add("loading")
+
+      try {
+        viewArtifact(artifactID)
+      } finally {
+        artifactButton.classList.remove("loading")
+      }
+      return
+    }
+
     // Check for subject link button
     const subjectButton = target.closest(
       ".subject-link-button"
@@ -172,6 +235,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     if (subjectButton && subjectButton.dataset.subjectid) {
       e.preventDefault()
       e.stopPropagation()
+      blurButtonBeforePanelOpen(subjectButton)
 
       const subjectID = subjectButton.dataset.subjectid
 
@@ -193,6 +257,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     if (memoryButton && memoryButton.dataset.pairid) {
       e.preventDefault()
       e.stopPropagation()
+      blurButtonBeforePanelOpen(memoryButton)
 
       const pairID = memoryButton.dataset.pairid
 

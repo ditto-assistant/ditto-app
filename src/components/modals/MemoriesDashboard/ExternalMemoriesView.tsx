@@ -99,7 +99,7 @@ const ExternalMemoriesView: Component<ExternalMemoriesViewProps> = (props) => {
             graph subject links. This action cannot be undone.
           </p>
           <div class="rounded-md bg-muted/50 p-2 text-xs">
-            <div class="mb-1 text-[10px] font-medium tracking-wider text-cyan-600 uppercase dark:text-cyan-400">
+            <div class="mb-1 text-[10px] font-medium tracking-wider text-primary uppercase dark:text-primary">
               {mem.source}
             </div>
             <div class="text-muted-foreground">{preview}</div>
@@ -237,12 +237,12 @@ const ExternalMemoryCard: Component<ExternalMemoryCardProps> = (props) => {
   const ts = () => formatTimestamp(props.memory.timestamp)
 
   return (
-    <div class="bg-card border border-cyan-500/20 rounded-lg p-3 hover:border-cyan-500/35 transition-colors">
+    <div class="bg-card border border-primary/20 rounded-lg p-3 hover:border-primary/35 transition-colors">
       {/* Source row */}
       <div class="flex items-center gap-2 mb-1.5 justify-between">
         <div class="flex items-center gap-1.5 min-w-0">
-          <ExternalLink class="h-3.5 w-3.5 text-cyan-500 flex-shrink-0" />
-          <span class="text-[10px] font-medium text-cyan-600 dark:text-cyan-400 uppercase tracking-wider">
+          <ExternalLink class="h-3.5 w-3.5 text-primary flex-shrink-0" />
+          <span class="text-[10px] font-medium text-primary dark:text-primary uppercase tracking-wider">
             {props.memory.source}
           </span>
           <Show when={props.memory.sourceContext}>

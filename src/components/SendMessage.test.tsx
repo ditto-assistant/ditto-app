@@ -94,6 +94,10 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockQueryClient = {
+  invalidateQueries: vi.fn(),
+  setQueryData: vi.fn(),
+}
 
 const mockUploadImage = vi.fn(
   async () => "https://example.com/uploaded-image.png"
@@ -299,6 +303,15 @@ vi.mock("@/lib/platform", () => ({
 vi.mock("@/lib/utils", () => ({
   cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
   devLog: vi.fn(),
+  isAudioFile: vi.fn((file: File) => file.type.startsWith("audio/")),
+  isImageFile: vi.fn((file: File) => file.type.startsWith("image/")),
+  isMarkdownFile: vi.fn(
+    (file: File) =>
+      file.type === "text/markdown" ||
+      file.type === "text/x-markdown" ||
+      file.name.endsWith(".md")
+  ),
+  isPDFFile: vi.fn((file: File) => file.type === "application/pdf"),
   validateFileSizeCallback: vi.fn((file: File) => {
     // Reject files > 25MB
     return file.size <= 25 * 1024 * 1024
@@ -357,6 +370,7 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 
 // Mock @tanstack/solid-query — useQuery is called for stream status polling
 vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => mockQueryClient,
   useQuery: () => ({
     data: { isStreaming: false },
     isLoading: false,
@@ -635,13 +649,13 @@ describe("SendMessage", () => {
       expect(modelBtn).toBeInTheDocument()
     })
 
-    it("renders hidden file inputs for image, pdf, and audio", () => {
+    it("renders hidden file inputs for image, documents, and audio", () => {
       const { container } = renderSendMessage()
       expect(
         container.querySelector('input[aria-label="Upload image"]')
       ).toBeInTheDocument()
       expect(
-        container.querySelector('input[aria-label="Upload PDF"]')
+        container.querySelector('input[aria-label="Upload document"]')
       ).toBeInTheDocument()
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
@@ -1342,6 +1356,67 @@ describe("SendMessage", () => {
       // We verify the container accepts paste events
       expect(container).toBeInTheDocument()
     })
+
+    it("turns long pasted text into a Markdown attachment", async () => {
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      const pastedText = `# Long Notes\n\n${"Detailed note. ".repeat(700)}`
+      const pasteEvent = new Event("paste", {
+        bubbles: true,
+        cancelable: true,
+      })
+      Object.defineProperty(pasteEvent, "clipboardData", {
+        value: {
+          items: [],
+          getData: (type: string) => (type === "text/plain" ? pastedText : ""),
+        },
+      })
+
+      fireEvent(textarea, pasteEvent)
+
+      expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "markdown_paste",
+      })
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /^Attached pasted-\d{4}-\d{2}-\d{2}-\d{6}\.md as Markdown$/
+        )
+      )
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const uploadedFile = mockUploadFile.mock.calls[0]![0] as File
+      expect(uploadedFile.name).toMatch(/^pasted-\d{4}-\d{2}-\d{2}-\d{6}\.md$/)
+      expect(uploadedFile.type).toBe("text/markdown")
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{
+          type: string
+          content: string
+          originalFilename?: string
+        }>
+      }
+      expect(promptCall.input).toEqual([
+        {
+          type: "text",
+          content: "Please see the attached files in this message",
+        },
+        {
+          type: "text/markdown",
+          content: expect.stringMatching(/^https:\/\/example\.com\/pasted-/),
+          originalFilename: expect.stringMatching(
+            /^pasted-\d{4}-\d{2}-\d{2}-\d{6}\.md$/
+          ),
+        },
+      ])
+    })
   })
 
   // --------------------------------------------------------------------------
@@ -1370,11 +1445,11 @@ describe("SendMessage", () => {
       })
     })
 
-    it("handles PDF upload via file input", () => {
+    it("handles document upload via file input", () => {
       const { container } = renderSendMessage()
 
       const pdfInput = container.querySelector(
-        'input[aria-label="Upload PDF"]'
+        'input[aria-label="Upload document"]'
       ) as HTMLInputElement
       expect(pdfInput).toBeInTheDocument()
 
@@ -1388,7 +1463,7 @@ describe("SendMessage", () => {
 
       expect(mockTrack).toHaveBeenCalledWith("compose", {
         action: "attach",
-        context: "pdf",
+        context: "document",
       })
     })
 
@@ -1467,7 +1542,7 @@ describe("SendMessage", () => {
     it("continues with successful uploads and warns for failed files", async () => {
       const { container } = renderSendMessage()
       const pdfInput = container.querySelector(
-        'input[aria-label="Upload PDF"]'
+        'input[aria-label="Upload document"]'
       ) as HTMLInputElement
       const goodFile = createTestFile("good.pdf", "application/pdf")
       const badFile = createTestFile("bad.pdf", "application/pdf")
@@ -1522,10 +1597,50 @@ describe("SendMessage", () => {
       expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
     })
 
+    it("sends Markdown documents with the markdown content type", async () => {
+      const { container } = renderSendMessage()
+      const documentInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const markdownFile = createTestFile("notes.md", "", 128)
+
+      Object.defineProperty(documentInput, "files", {
+        value: createMockFileList([markdownFile]),
+        writable: true,
+      })
+      fireEvent.input(documentInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{
+          type: string
+          content: string
+          originalFilename?: string
+        }>
+      }
+      expect(promptCall.input).toEqual([
+        {
+          type: "text",
+          content: "Please see the attached files in this message",
+        },
+        {
+          type: "text/markdown",
+          content: "https://example.com/notes.md",
+          originalFilename: "notes.md",
+        },
+      ])
+    })
+
     it("shows the active file name while uploads are in flight", async () => {
       const { container } = renderSendMessage()
       const pdfInput = container.querySelector(
-        'input[aria-label="Upload PDF"]'
+        'input[aria-label="Upload document"]'
       ) as HTMLInputElement
       const pendingFile = createTestFile("progress.pdf", "application/pdf")
       const deferred = createDeferred<
@@ -1566,7 +1681,7 @@ describe("SendMessage", () => {
     it("rolls back when every upload fails", async () => {
       const { container } = renderSendMessage()
       const pdfInput = container.querySelector(
-        'input[aria-label="Upload PDF"]'
+        'input[aria-label="Upload document"]'
       ) as HTMLInputElement
       const failedFile = createTestFile("report.pdf", "application/pdf")
 
@@ -1701,6 +1816,7 @@ describe("SendMessage", () => {
       expect(promptArgs).toHaveProperty("onToolCallProgress")
       expect(promptArgs).toHaveProperty("onToolCallCompleted")
       expect(promptArgs).toHaveProperty("onToolResult")
+      expect(promptArgs).toHaveProperty("onArtifactPresented")
       expect(promptArgs).toHaveProperty("onReasoningContent")
       expect(promptArgs).toHaveProperty("onReasoningComplete")
       expect(promptArgs).toHaveProperty("onSeedMemories")
@@ -1824,6 +1940,49 @@ describe("SendMessage", () => {
 
       expect(mockAddToolCallProgress).toHaveBeenCalledWith(progressData)
       expect(mockSetImagePartial).not.toHaveBeenCalled()
+    })
+
+    it("onArtifactPresented finalizes generated images with the presigned preview URL", async () => {
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptArgs = mockPrompt.mock.calls[0]![0] as unknown as Record<
+        string,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vi.fn mock calls need any for dynamic callback invocation
+        any
+      >
+      promptArgs.onArtifactPresented({
+        toolCallID: "tc-img-1",
+        uri: "ditto://artifact/main/artifact-1",
+        markdownLink: "[Purple Cat](ditto://artifact/main/artifact-1)",
+        previewURL: "https://signed.example.com/generated-cat.png?signature=1",
+        fileURL: "https://storage.example.com/generated-cat.png",
+        presented: true,
+        artifact: {
+          id: "artifact-1",
+          agentId: "main",
+          title: "Purple Cat",
+          artifactType: "image_generation",
+          contentType: "image/png",
+        },
+      })
+
+      expect(mockSetImageCompleted).toHaveBeenCalledWith(
+        "tc-img-1",
+        "https://signed.example.com/generated-cat.png?signature=1",
+        "Purple Cat",
+        expect.objectContaining({
+          artifactId: "artifact-1",
+          fileURL: "https://storage.example.com/generated-cat.png",
+        })
+      )
     })
 
     it("onReasoningContent delegates to addReasoningContent", async () => {

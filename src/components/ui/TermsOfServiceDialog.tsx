@@ -165,11 +165,11 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
             <div class="p-4">
               <MarkdownRenderer
                 class={cn(
-                  "prose prose-invert max-w-none",
+                  "prose dark:prose-invert max-w-none",
                   "prose-headings:text-primary prose-headings:font-semibold",
                   "prose-h1:text-2xl prose-h2:text-xl prose-h3:text-lg",
                   "prose-p:text-foreground/90 prose-p:my-3",
-                  "prose-strong:text-white prose-strong:font-semibold",
+                  "prose-strong:text-foreground prose-strong:font-semibold",
                   "prose-a:text-primary prose-a:no-underline hover:prose-a:underline",
                   "prose-li:text-foreground/90 prose-ul:my-3 prose-ol:my-3"
                 )}

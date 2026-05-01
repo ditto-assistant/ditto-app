@@ -167,13 +167,13 @@ export function restoreFocusAfterModalClose(
   pendingFocusRestoreTimer = window.setTimeout(tryRestoreFocus, 0)
 }
 
-export function getFocusableElements(container: HTMLElement) {
+function getFocusableElements(container: HTMLElement) {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
   ).filter(isFocusable)
 }
 
-export function isTopmostModalElement(element: HTMLElement) {
+function isTopmostModalElement(element: HTMLElement) {
   // Guard: if the element has been detached from the DOM (e.g. during async
   // Portal teardown), bail out immediately so we never try to focus a
   // disconnected node, which can freeze the browser.

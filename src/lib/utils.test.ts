@@ -4,6 +4,7 @@ import {
   inferMimeTypeFromFilename,
   isAudioFile,
   isImageFile,
+  isMarkdownFile,
   isPDFFile,
   MAX_FILE_SIZE_BYTES,
   MAX_FILE_SIZE_MB,
@@ -214,6 +215,19 @@ describe("file type helpers", () => {
     const file = new File(["pdf"], "doc.pdf", { type: "" })
 
     expect(isPDFFile(file)).toBe(true)
+  })
+
+  it("detects Markdown files by filename when MIME type is missing", () => {
+    const file = new File(["# Notes"], "notes.md", { type: "" })
+
+    expect(getEffectiveFileType(file)).toBe("text/markdown")
+    expect(isMarkdownFile(file)).toBe(true)
+  })
+
+  it("detects Markdown files by MIME type", () => {
+    const file = new File(["# Notes"], "notes", { type: "text/x-markdown" })
+
+    expect(isMarkdownFile(file)).toBe(true)
   })
 
   it("detects audio files by filename when MIME type is missing", () => {

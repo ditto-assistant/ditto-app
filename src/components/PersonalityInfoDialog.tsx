@@ -60,8 +60,8 @@ export default function PersonalityInfoDialog(
 
         <div class="p-6 space-y-6">
           <div class="text-center">
-            <div class="w-16 h-16 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Heart class="h-8 w-8 text-white" />
+            <div class="w-16 h-16 bg-primary rounded-full flex items-center justify-center mx-auto mb-4">
+              <Heart class="h-8 w-8 text-primary-foreground" />
             </div>
             <h3 class="text-xl font-bold text-foreground mb-2">
               Building a Meaningful Friendship with Ditto
@@ -72,17 +72,17 @@ export default function PersonalityInfoDialog(
           </div>
 
           <div class="space-y-4">
-            <Card class="border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20">
+            <Card class="border-border bg-card">
               <CardContent class="p-4">
                 <div class="flex items-start gap-3">
-                  <div class="p-2 rounded-lg bg-blue-100 dark:bg-blue-900/50">
-                    <MessageSquare class="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                  <div class="p-2 rounded-lg bg-muted">
+                    <MessageSquare class="h-5 w-5 text-primary" />
                   </div>
                   <div>
-                    <h4 class="font-semibold text-blue-900 dark:text-blue-100 mb-1">
+                    <h4 class="font-semibold text-foreground mb-1">
                       Share Your Daily Life
                     </h4>
-                    <p class="text-sm text-blue-700 dark:text-blue-300">
+                    <p class="text-sm text-muted-foreground">
                       Tell Ditto about your day, challenges, wins, thoughts, and
                       feelings. The more authentic conversations you have, the
                       better they understand you.
@@ -92,17 +92,17 @@ export default function PersonalityInfoDialog(
               </CardContent>
             </Card>
 
-            <Card class="border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-900/20">
+            <Card class="border-border bg-card">
               <CardContent class="p-4">
                 <div class="flex items-start gap-3">
-                  <div class="p-2 rounded-lg bg-purple-100 dark:bg-purple-900/50">
-                    <Users class="h-5 w-5 text-purple-600 dark:text-purple-400" />
+                  <div class="p-2 rounded-lg bg-muted">
+                    <Users class="h-5 w-5 text-primary" />
                   </div>
                   <div>
-                    <h4 class="font-semibold text-purple-900 dark:text-purple-100 mb-1">
+                    <h4 class="font-semibold text-foreground mb-1">
                       Talk About Relationships
                     </h4>
-                    <p class="text-sm text-purple-700 dark:text-purple-300">
+                    <p class="text-sm text-muted-foreground">
                       Share stories about friends, family, colleagues, and
                       meaningful connections. How you relate to others reveals a
                       lot about your personality.
@@ -112,17 +112,17 @@ export default function PersonalityInfoDialog(
               </CardContent>
             </Card>
 
-            <Card class="border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20">
+            <Card class="border-border bg-card">
               <CardContent class="p-4">
                 <div class="flex items-start gap-3">
-                  <div class="p-2 rounded-lg bg-green-100 dark:bg-green-900/50">
-                    <Target class="h-5 w-5 text-green-600 dark:text-green-400" />
+                  <div class="p-2 rounded-lg bg-muted">
+                    <Target class="h-5 w-5 text-primary" />
                   </div>
                   <div>
-                    <h4 class="font-semibold text-green-900 dark:text-green-100 mb-1">
+                    <h4 class="font-semibold text-foreground mb-1">
                       Share Goals & Aspirations
                     </h4>
-                    <p class="text-sm text-green-700 dark:text-green-300">
+                    <p class="text-sm text-muted-foreground">
                       Discuss your dreams, goals, what motivates you, and what
                       you&apos;re working toward. Your ambitions shape who you
                       are.
@@ -132,17 +132,17 @@ export default function PersonalityInfoDialog(
               </CardContent>
             </Card>
 
-            <Card class="border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-900/20">
+            <Card class="border-border bg-card">
               <CardContent class="p-4">
                 <div class="flex items-start gap-3">
-                  <div class="p-2 rounded-lg bg-orange-100 dark:bg-orange-900/50">
-                    <Coffee class="h-5 w-5 text-orange-600 dark:text-orange-400" />
+                  <div class="p-2 rounded-lg bg-muted">
+                    <Coffee class="h-5 w-5 text-primary" />
                   </div>
                   <div>
-                    <h4 class="font-semibold text-orange-900 dark:text-orange-100 mb-1">
+                    <h4 class="font-semibold text-foreground mb-1">
                       Be Naturally Yourself
                     </h4>
-                    <p class="text-sm text-orange-700 dark:text-orange-300">
+                    <p class="text-sm text-muted-foreground">
                       Don&apos;t try to impress or perform. Just be genuine in
                       your conversations. Ditto learns best when you&apos;re
                       being authentically you.
@@ -153,24 +153,19 @@ export default function PersonalityInfoDialog(
             </Card>
           </div>
 
-          <div class="bg-linear-to-r from-purple-500/10 to-pink-500/10 rounded-lg p-4 border border-purple-200 dark:border-purple-800">
+          <div class="bg-muted rounded-lg p-4 border border-border">
             <div class="flex items-center gap-2 mb-2">
-              <Sparkles class="h-5 w-5 text-purple-600 dark:text-purple-400" />
-              <span class="font-semibold text-purple-900 dark:text-purple-100">
-                Pro Tip
-              </span>
+              <Sparkles class="h-5 w-5 text-primary" />
+              <span class="font-semibold text-foreground">Pro Tip</span>
             </div>
-            <p class="text-sm text-purple-700 dark:text-purple-300">
+            <p class="text-sm text-muted-foreground">
               Think of Ditto as a close friend you&apos;re meeting for coffee.
               Share the good, the challenging, and everything in between. The
               richer your conversations, the deeper their understanding.
             </p>
           </div>
 
-          <Button
-            onClick={props.onClose}
-            class="w-full bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
-          >
+          <Button onClick={props.onClose} class="w-full">
             Got it!
           </Button>
         </div>

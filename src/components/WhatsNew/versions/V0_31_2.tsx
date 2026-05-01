@@ -26,7 +26,7 @@ const sections: Section[] = [
         type: "new",
         title: "Welcome Home Screen",
         description:
-          "Ditto greets you with recent threads, top subjects, and quick shortcuts so you can jump back into the right conversation faster.",
+          "Ditto greets you with recent agents, top subjects, and quick shortcuts so you can jump back into the right conversation faster.",
       },
       {
         type: "new",
@@ -38,7 +38,7 @@ const sections: Section[] = [
         type: "improved",
         title: "Cleaner Navigation",
         description:
-          "The sidebar and top bar were simplified to make search, threads, memories, and apps quicker to reach on both desktop and mobile.",
+          "The sidebar and top bar were simplified to make search, agents, memories, and apps quicker to reach on both desktop and mobile.",
       },
     ],
   },
@@ -53,9 +53,9 @@ const sections: Section[] = [
       },
       {
         type: "improved",
-        title: "Smarter Threads",
+        title: "Smarter Agents",
         description:
-          "Threads sort by latest activity and can show cached content right away, so active chats are easier to find and reopen.",
+          "Agents sort by latest activity and can show cached content right away, so active chats are easier to find and reopen.",
       },
       {
         type: "improved",

@@ -93,7 +93,7 @@ export default function MemoriesDashboardOverlay() {
     <Modal
       id={ModalId.memories}
       title={title()}
-      icon={<Brain class="h-5 w-5 text-cyan-500" />}
+      icon={<Brain class="h-5 w-5 text-primary" />}
       headerLeftContent={
         <Show
           when={

@@ -146,13 +146,6 @@ interface SimulatorEntryProps {
   class?: string
 }
 
-// Force dark mode in simulator — set before ThemeProvider reads it
-if (typeof window !== "undefined") {
-  localStorage.setItem("ditto-ui-theme", "dark")
-  document.documentElement.classList.add("dark")
-  document.documentElement.classList.remove("light")
-}
-
 const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
   return (
     <div class={props.class ?? "w-full h-full"}>
@@ -186,7 +179,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                               <Suspense
                                                 fallback={<AppSkeleton />}
                                               >
-                                                <Layout class="main-layout simulator-layout dark">
+                                                <Layout class="main-layout simulator-layout">
                                                   <HomeScreen />
                                                 </Layout>
                                               </Suspense>
