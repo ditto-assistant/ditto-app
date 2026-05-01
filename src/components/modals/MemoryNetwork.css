@@ -1633,28 +1633,28 @@ html.light .neural-dashboard-loading {
   width: 14px;
   height: 14px;
   border-radius: 999px;
-  border: 1px solid var(--primary);
+  border: 1px solid oklch(74% 0.12 75);
   flex-shrink: 0;
 }
 
 .memory-network-legend .legend-swatch.node.query {
-  background: var(--destructive);
+  background: oklch(68% 0.13 28);
 }
 
 .memory-network-legend .legend-swatch.node.memory {
-  background: var(--construction-gold);
+  background: oklch(74% 0.12 75);
 }
 
 .memory-network-legend .legend-swatch.node.subject {
-  background: var(--construction-green);
+  background: oklch(72% 0.11 145);
 }
 
 .memory-network-legend .legend-swatch.node.key-subject {
-  background: var(--construction-blue);
+  background: oklch(78% 0.065 300);
 }
 
 .memory-network-legend .legend-swatch.node.external {
-  background: var(--construction-purple);
+  background: oklch(78% 0.065 300);
 }
 
 .memory-network-legend .legend-note {

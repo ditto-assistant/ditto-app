@@ -96,11 +96,15 @@ interface MemoriesNetworkGraphProps {
   onBack?: () => void
 }
 
-const SUBJECT_NODE_COLOR = "--construction-green"
-const KEY_SUBJECT_COLOR = "--construction-blue"
-const EXTERNAL_MEMORY_COLOR = "--construction-purple"
 const SUBJECT_NODE_SIZE = 18
 const MAX_SUBJECTS_PER_PAIR = 5
+
+const GRAPH_NIGHT_PALETTE = {
+  gold: "oklch(74% 0.12 75)",
+  green: "oklch(72% 0.11 145)",
+  purple: "oklch(78% 0.065 300)",
+  red: "oklch(68% 0.13 28)",
+}
 
 const resolveCssColor = (value: string, alpha?: number): string => {
   const probe = document.createElement("span")
@@ -119,6 +123,9 @@ const resolveCssColor = (value: string, alpha?: number): string => {
 
 const themeColor = (token: string, alpha?: number): string =>
   resolveCssColor(`var(${token})`, alpha)
+
+const graphPaletteColor = (color: string, alpha?: number): string =>
+  resolveCssColor(color, alpha)
 
 // Memory type detection
 const getMemoryType = (memory: Memory): { icon: string; type: string } => {
@@ -563,24 +570,24 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
       const graphColors = {
         nodeFont: themeColor("--foreground"),
         nodeBorder: themeColor("--foreground"),
-        nodeHighlight: themeColor("--primary"),
+        nodeHighlight: graphPaletteColor(GRAPH_NIGHT_PALETTE.gold),
         nodeLabelStroke: themeColor("--background", 0.85),
-        root: themeColor("--primary"),
-        query: themeColor("--destructive"),
+        root: graphPaletteColor(GRAPH_NIGHT_PALETTE.gold),
+        query: graphPaletteColor(GRAPH_NIGHT_PALETTE.red),
         memory: [
-          themeColor("--construction-gold"),
-          themeColor("--construction-green"),
-          themeColor("--construction-blue"),
-          themeColor("--construction-purple"),
-          themeColor("--construction-red"),
+          graphPaletteColor(GRAPH_NIGHT_PALETTE.gold),
+          graphPaletteColor(GRAPH_NIGHT_PALETTE.green),
+          graphPaletteColor(GRAPH_NIGHT_PALETTE.purple),
+          graphPaletteColor(GRAPH_NIGHT_PALETTE.purple),
+          graphPaletteColor(GRAPH_NIGHT_PALETTE.red),
         ],
-        subject: themeColor(SUBJECT_NODE_COLOR),
-        keySubject: themeColor(KEY_SUBJECT_COLOR),
-        external: themeColor(EXTERNAL_MEMORY_COLOR),
-        edge: themeColor("--foreground", 0.35),
-        externalEdge: themeColor("--construction-blue", 0.4),
+        subject: graphPaletteColor(GRAPH_NIGHT_PALETTE.green),
+        keySubject: graphPaletteColor(GRAPH_NIGHT_PALETTE.purple),
+        external: graphPaletteColor(GRAPH_NIGHT_PALETTE.purple),
+        edge: graphPaletteColor(GRAPH_NIGHT_PALETTE.gold, 0.55),
+        externalEdge: graphPaletteColor(GRAPH_NIGHT_PALETTE.purple, 0.45),
         shadow: themeColor("--foreground", 0.15),
-        activeShadow: themeColor("--foreground", 0.3),
+        activeShadow: graphPaletteColor(GRAPH_NIGHT_PALETTE.gold, 0.36),
       }
 
       const nodes = new DataSet<Node>()
@@ -605,6 +612,17 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           cleanRootLabel = cleanRootLabel.replace(/!\[[^\]]*\]\([^)]+\)/g, "🖼️")
         }
       }
+      const rootColor = rootNodeConfig.color?.trim()
+      const rootBackground =
+        rootColor === "var(--primary)"
+          ? graphColors.root
+          : rootColor === "var(--destructive)"
+            ? graphColors.query
+            : rootColor != null
+              ? resolveCssColor(rootColor)
+              : rootNodeConfig.isQueryNode
+                ? graphColors.query
+                : graphColors.root
 
       nodes.add({
         id: rootNodeConfig.id,
@@ -613,12 +631,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           (cleanRootLabel.length > 30 ? "..." : ""),
         title: `${rootNodeConfig.title || cleanRootLabel}\n\n🧠 Neural Activity:\n• ${networkStats.totalMemories} memories\n• ${networkStats.totalSubjects} subjects\n• ${networkStats.keySubjects} key subjects`,
         color: {
-          background:
-            rootNodeConfig.color != null
-              ? resolveCssColor(rootNodeConfig.color)
-              : rootNodeConfig.isQueryNode
-                ? graphColors.query
-                : graphColors.root,
+          background: rootBackground,
           border: graphColors.nodeBorder,
           highlight: {
             background: graphColors.nodeHighlight,
@@ -1490,7 +1503,7 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
                   <span
                     class="legend-swatch node"
                     style={{
-                      background: `var(${EXTERNAL_MEMORY_COLOR})`,
+                      background: GRAPH_NIGHT_PALETTE.purple,
                       "border-radius": "2px",
                       transform: "rotate(45deg)",
                       width: "10px",
