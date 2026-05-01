@@ -1816,6 +1816,7 @@ describe("SendMessage", () => {
       expect(promptArgs).toHaveProperty("onToolCallProgress")
       expect(promptArgs).toHaveProperty("onToolCallCompleted")
       expect(promptArgs).toHaveProperty("onToolResult")
+      expect(promptArgs).toHaveProperty("onArtifactPresented")
       expect(promptArgs).toHaveProperty("onReasoningContent")
       expect(promptArgs).toHaveProperty("onReasoningComplete")
       expect(promptArgs).toHaveProperty("onSeedMemories")
@@ -1939,6 +1940,49 @@ describe("SendMessage", () => {
 
       expect(mockAddToolCallProgress).toHaveBeenCalledWith(progressData)
       expect(mockSetImagePartial).not.toHaveBeenCalled()
+    })
+
+    it("onArtifactPresented finalizes generated images with the presigned preview URL", async () => {
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptArgs = mockPrompt.mock.calls[0]![0] as unknown as Record<
+        string,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vi.fn mock calls need any for dynamic callback invocation
+        any
+      >
+      promptArgs.onArtifactPresented({
+        toolCallID: "tc-img-1",
+        uri: "ditto://artifact/main/artifact-1",
+        markdownLink: "[Purple Cat](ditto://artifact/main/artifact-1)",
+        previewURL: "https://signed.example.com/generated-cat.png?signature=1",
+        fileURL: "https://storage.example.com/generated-cat.png",
+        presented: true,
+        artifact: {
+          id: "artifact-1",
+          agentId: "main",
+          title: "Purple Cat",
+          artifactType: "image_generation",
+          contentType: "image/png",
+        },
+      })
+
+      expect(mockSetImageCompleted).toHaveBeenCalledWith(
+        "tc-img-1",
+        "https://signed.example.com/generated-cat.png?signature=1",
+        "Purple Cat",
+        expect.objectContaining({
+          artifactId: "artifact-1",
+          fileURL: "https://storage.example.com/generated-cat.png",
+        })
+      )
     })
 
     it("onReasoningContent delegates to addReasoningContent", async () => {

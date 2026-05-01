@@ -379,16 +379,15 @@ export default function SendMessage(props: SendMessageProps) {
         : typeof data.toolCallId === "string"
           ? data.toolCallId
           : ""
-    const imageURL =
+    const imagePreviewURL =
+      (typeof data.previewURL === "string" ? data.previewURL : "") ||
       artifact?.previewURL ||
-      artifact?.downloadURL ||
-      artifact?.fileURL ||
       (typeof rawArtifact?.previewURL === "string"
         ? rawArtifact.previewURL
-        : "") ||
-      (typeof rawArtifact?.downloadURL === "string"
-        ? rawArtifact.downloadURL
-        : "") ||
+        : "")
+    const stableFileURL =
+      (typeof data.fileURL === "string" ? data.fileURL : "") ||
+      artifact?.fileURL ||
       (typeof rawArtifact?.fileURL === "string" ? rawArtifact.fileURL : "")
     const isImageArtifact =
       artifact?.artifactType === "image_generation" ||
@@ -398,10 +397,10 @@ export default function SendMessage(props: SendMessageProps) {
       (typeof rawArtifact?.contentType === "string" &&
         rawArtifact.contentType.startsWith("image/"))
 
-    if (toolCallId && imageURL && isImageArtifact) {
+    if (toolCallId && imagePreviewURL && isImageArtifact) {
       setImageCompleted(
         toolCallId,
-        imageURL,
+        imagePreviewURL,
         artifact?.title ||
           (typeof rawArtifact?.title === "string" ? rawArtifact.title : ""),
         {
@@ -409,6 +408,7 @@ export default function SendMessage(props: SendMessageProps) {
           presented: data.presented ?? true,
           artifactId,
           agentId,
+          fileURL: stableFileURL || undefined,
           artifactURI: typeof data.uri === "string" ? data.uri : undefined,
           markdownLink:
             typeof data.markdownLink === "string"

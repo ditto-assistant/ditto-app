@@ -31,6 +31,8 @@ export interface ArtifactPresentedEventData {
   artifact?: unknown
   uri?: string
   markdownLink?: string
+  previewURL?: string
+  fileURL?: string
   presented?: boolean
   message?: string
 }
