@@ -82,7 +82,7 @@
     "@typescript/native-preview": "^7.0.0-dev.20260221.1",
     "fake-indexeddb": "^6.2.5",
     "husky": "^9.1.7",
-    "jsdom": "^28.1.0",
+    "jsdom": "^29.1.1",
     "knip": "6.7.0",
     "oxfmt": "^0.34.0",
     "oxlint": "^1.49.0",
