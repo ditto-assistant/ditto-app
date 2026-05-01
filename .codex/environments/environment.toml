@@ -1,0 +1,24 @@
+version = 1
+name = "Ditto app"
+
+[setup]
+script = '''
+set -eo pipefail
+
+worktree="${CODEX_WORKTREE_PATH:-$PWD}"
+source_tree="${CODEX_SOURCE_TREE_PATH:-}"
+
+cd "$worktree"
+
+bun install
+
+if [ -n "$source_tree" ] && [ -d "$source_tree" ]; then
+  for env_file in .env.local .env.development.local .env.firebase; do
+    if [ -f "$source_tree/$env_file" ]; then
+      cp "$source_tree/$env_file" "$worktree/$env_file"
+    fi
+  done
+else
+  echo "CODEX_SOURCE_TREE_PATH is not set; skipping private env file copy."
+fi
+'''
