@@ -100,13 +100,33 @@ const SUBJECT_NODE_SIZE = 18
 const MAX_SUBJECTS_PER_PAIR = 5
 
 const GRAPH_NIGHT_PALETTE = {
-  gold: "oklch(74% 0.12 75)",
-  green: "oklch(72% 0.11 145)",
-  purple: "oklch(78% 0.065 300)",
-  red: "oklch(68% 0.13 28)",
+  gold: "#d8a64c",
+  green: "#79bd82",
+  purple: "#c8bbe6",
+  red: "#dd776d",
+}
+
+const hexToRgba = (hex: string, alpha: number): string => {
+  const normalized = hex.replace("#", "")
+  const value =
+    normalized.length === 3
+      ? normalized
+          .split("")
+          .map((char) => char + char)
+          .join("")
+      : normalized
+  const parsed = Number.parseInt(value, 16)
+  const red = (parsed >> 16) & 255
+  const green = (parsed >> 8) & 255
+  const blue = parsed & 255
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`
 }
 
 const resolveCssColor = (value: string, alpha?: number): string => {
+  if (value.startsWith("#") && alpha != null) {
+    return hexToRgba(value, alpha)
+  }
+
   const probe = document.createElement("span")
   probe.style.color =
     alpha == null
@@ -126,6 +146,14 @@ const themeColor = (token: string, alpha?: number): string =>
 
 const graphPaletteColor = (color: string, alpha?: number): string =>
   resolveCssColor(color, alpha)
+
+const graphEdgeColor = (color: string, highlight: string, opacity: number) => ({
+  color,
+  highlight,
+  hover: highlight,
+  inherit: false,
+  opacity,
+})
 
 // Memory type detection
 const getMemoryType = (memory: Memory): { icon: string; type: string } => {
@@ -584,8 +612,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
         subject: graphPaletteColor(GRAPH_NIGHT_PALETTE.green),
         keySubject: graphPaletteColor(GRAPH_NIGHT_PALETTE.purple),
         external: graphPaletteColor(GRAPH_NIGHT_PALETTE.purple),
-        edge: graphPaletteColor(GRAPH_NIGHT_PALETTE.gold, 0.55),
-        externalEdge: graphPaletteColor(GRAPH_NIGHT_PALETTE.purple, 0.45),
+        edge: graphPaletteColor(GRAPH_NIGHT_PALETTE.gold),
+        externalEdge: graphPaletteColor(GRAPH_NIGHT_PALETTE.purple),
         shadow: themeColor("--foreground", 0.15),
         activeShadow: graphPaletteColor(GRAPH_NIGHT_PALETTE.gold, 0.36),
       }
@@ -721,11 +749,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             arrows: { to: { enabled: true, scaleFactor: 0.6 } },
             length: 80 + depth * 30,
             width: edgeWidth,
-            color: {
-              color: graphColors.edge,
-              highlight: graphColors.nodeHighlight,
-              hover: graphColors.nodeHighlight,
-            },
+            color: graphEdgeColor(
+              graphColors.edge,
+              graphColors.nodeHighlight,
+              0.48
+            ),
             smooth: { enabled: true, type: "dynamic", roundness: 0.3 },
           })
         }
@@ -881,10 +909,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
           edges.add({
             from: memoryNodeId,
             to: subjectNodeId,
-            color: {
-              color: graphColors.edge,
-              highlight: graphColors.nodeHighlight,
-            },
+            color: graphEdgeColor(
+              graphColors.edge,
+              graphColors.nodeHighlight,
+              0.34
+            ),
             dashes: [3, 7], // Distinctive dashed pattern for subject connections
             arrows: { to: { enabled: false } },
             length: 100 + connections * 10, // Longer edges for shared subjects
@@ -942,11 +971,11 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
             arrows: { to: { enabled: true, scaleFactor: 0.6 } },
             length: 120,
             width: 1.5,
-            color: {
-              color: graphColors.externalEdge,
-              highlight: graphColors.nodeHighlight,
-              hover: graphColors.nodeHighlight,
-            },
+            color: graphEdgeColor(
+              graphColors.externalEdge,
+              graphColors.nodeHighlight,
+              0.36
+            ),
             dashes: [5, 5],
             smooth: { enabled: true, type: "dynamic", roundness: 0.3 },
           })
@@ -1064,8 +1093,8 @@ const MemoriesNetworkGraph: Component<MemoriesNetworkGraphProps> = (props) => {
               color: graphColors.edge,
               highlight: graphColors.nodeHighlight,
               hover: graphColors.nodeHighlight,
-              inherit: "from",
-              opacity: 0.5,
+              inherit: false,
+              opacity: 0.42,
             },
           },
         }

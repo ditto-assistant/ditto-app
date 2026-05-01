@@ -281,6 +281,166 @@ const simulatorMemoryForSourcePairID = (sourcePairID: string) => ({
   ],
 })
 
+const makeSimulatorMemory = (
+  id: string,
+  prompt: string,
+  response: string,
+  timestamp = simulatorTimestamp
+) => ({
+  id,
+  score: 1,
+  timestamp,
+  vector_distance: 0.82,
+  depth: 0,
+  input: [{ type: "text", content: prompt }],
+  output: [{ type: "text", content: response }],
+})
+
+const simulatorTopSubjectMemories = [
+  makeSimulatorMemory(
+    "sim-memory-graph-1",
+    "Can you help polish the artifact browser?",
+    "Yes. The artifact browser should keep a simple recent list first."
+  ),
+  makeSimulatorMemory(
+    "sim-memory-graph-2",
+    "Create a resume draft for a backend role.",
+    "I created a concise markdown resume draft with role-specific bullets."
+  ),
+  makeSimulatorMemory(
+    "sim-memory-graph-3",
+    "What should the simulator cover for UI testing?",
+    "The simulator should cover auth-free endpoints that unblock browser QA."
+  ),
+  makeSimulatorMemory(
+    "sim-memory-graph-4",
+    "Make the memory graph colors easier to read.",
+    "Use warm gold and muted subject colors instead of harsh black edges."
+  ),
+]
+
+const simulatorTopSubjectDetails = {
+  "sim-memory-graph-1": {
+    id: "sim-memory-graph-1",
+    firestorePairId: "sim-memory-graph-1",
+    title: "Artifact browser polish",
+    description: "Artifact workspace UI improvements.",
+    timestamp: simulatorTimestamp,
+    subjects: [
+      {
+        id: "sim-subject-artifacts",
+        subjectText: "Artifacts",
+        description: "Saved files and previews.",
+        pairCount: 6,
+        isKeySubject: true,
+      },
+      {
+        id: "sim-subject-mobile",
+        subjectText: "Mobile UX",
+        description: "Small-screen workspace behavior.",
+        pairCount: 4,
+        isKeySubject: false,
+      },
+    ],
+  },
+  "sim-memory-graph-2": {
+    id: "sim-memory-graph-2",
+    firestorePairId: "sim-memory-graph-2",
+    title: "Resume drafting",
+    description: "Markdown resume artifact work.",
+    timestamp: simulatorTimestamp,
+    subjects: [
+      {
+        id: "sim-subject-artifacts",
+        subjectText: "Artifacts",
+        description: "Saved files and previews.",
+        pairCount: 6,
+        isKeySubject: true,
+      },
+      {
+        id: "sim-subject-writing",
+        subjectText: "Writing",
+        description: "Drafting and editing documents.",
+        pairCount: 3,
+        isKeySubject: false,
+      },
+    ],
+  },
+  "sim-memory-graph-3": {
+    id: "sim-memory-graph-3",
+    firestorePairId: "sim-memory-graph-3",
+    title: "Simulator coverage",
+    description: "Local simulator endpoint coverage.",
+    timestamp: simulatorTimestamp,
+    subjects: [
+      {
+        id: "sim-subject-simulator",
+        subjectText: "Simulator",
+        description: "Auth-free local testing.",
+        pairCount: 5,
+        isKeySubject: true,
+      },
+      {
+        id: "sim-subject-qa",
+        subjectText: "QA",
+        description: "Browser-visible checks.",
+        pairCount: 3,
+        isKeySubject: false,
+      },
+    ],
+  },
+  "sim-memory-graph-4": {
+    id: "sim-memory-graph-4",
+    firestorePairId: "sim-memory-graph-4",
+    title: "Graph colors",
+    description: "Memory network visual palette.",
+    timestamp: simulatorTimestamp,
+    subjects: [
+      {
+        id: "sim-subject-memory-graph",
+        subjectText: "Memory Graph",
+        description: "Network visualization.",
+        pairCount: 4,
+        isKeySubject: true,
+      },
+      {
+        id: "sim-subject-qa",
+        subjectText: "QA",
+        description: "Browser-visible checks.",
+        pairCount: 3,
+        isKeySubject: false,
+      },
+    ],
+  },
+}
+
+const simulatorTopSubjects = [
+  {
+    id: "sim-subject-top",
+    title: "Top Subjects",
+    pairCount: 18,
+    description: "Simulator graph root subject.",
+  },
+  {
+    id: "sim-subject-artifacts",
+    title: "Artifacts",
+    pairCount: 6,
+    description: "Saved files and previews.",
+  },
+  {
+    id: "sim-subject-simulator",
+    title: "Simulator",
+    pairCount: 5,
+    description: "Auth-free local testing.",
+  },
+  {
+    id: "sim-subject-memory-graph",
+    title: "Memory Graph",
+    pairCount: 4,
+    description: "Network visualization.",
+  },
+]
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -368,6 +528,36 @@ const handleSimulatorRequest = (
         medianInputTokens: 0,
         medianOutputTokens: 0,
         source: "global",
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/memories\/top-subjects(?:\?|$)/.test(path)) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const limit = Math.max(Number(params.get("limit") ?? "7") || 7, 1)
+    const memoryLimit = Math.max(
+      Number(params.get("memoryLimit") ?? "20") || 20,
+      1
+    )
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        memories: simulatorTopSubjectMemories.slice(0, memoryLimit),
+        details: simulatorTopSubjectDetails,
+        subjects: simulatorTopSubjects.slice(0, limit),
+        externalMemories: [
+          {
+            id: "sim-external-memory-1",
+            content:
+              "Use the simulator when auth or backend services are not required for frontend UI checks.",
+            source: "simulator-notes",
+            sourceContext: "Local QA",
+            description: "Simulator testing guidance.",
+            timestamp: simulatorTimestamp,
+            similarity: 0.72,
+          },
+        ],
       },
     }
   }
