@@ -111,6 +111,40 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     fireEvent.click(screen.getByText("Open"))
     expect(mockViewArtifact).toHaveBeenCalledWith("artifact-1")
   })
+
+  it("renders artifact tool errors as error results", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-error",
+          name: "artifacts",
+          args: { operation: "delete" },
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-error",
+          output: JSON.stringify({
+            error: 'unsupported artifacts operation "delete"',
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="artifact-error" />
+    ))
+
+    expect(screen.getByText("Artifact error")).toBeInTheDocument()
+    expect(
+      screen.getAllByText('unsupported artifacts operation "delete"').length
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+  })
 })
 
 describe("MessagePartsRenderer attachments", () => {

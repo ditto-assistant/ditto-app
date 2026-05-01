@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-solid"
 import {
+  AlertCircle,
   BookOpen,
   Brain,
   Briefcase,
@@ -182,6 +183,44 @@ const getArtifactOperation = (...values: unknown[]) => {
 
 const getArtifactOperationMeta = (operation: string) =>
   ARTIFACT_OPERATION_META[operation] ?? null
+
+type ToolResultError = {
+  title: string
+  message: string
+  code?: string
+  hint?: string
+}
+
+const getToolResultError = (
+  parsedOutput: unknown,
+  originToolName?: string
+): ToolResultError | null => {
+  const record = parseRecord(parsedOutput)
+  if (!record || !("error" in record)) return null
+
+  const errorRecord = parseRecord(record.error)
+  const message =
+    typeof record.error === "string"
+      ? record.error
+      : typeof errorRecord?.message === "string"
+        ? errorRecord.message
+        : JSON.stringify(record.error)
+  if (!message) return null
+
+  const toolLabel =
+    originToolName === "artifacts"
+      ? "Artifact"
+      : originToolName
+        ? formatToolName(originToolName)
+        : "Tool"
+
+  return {
+    title: `${toolLabel} error`,
+    message,
+    code: typeof errorRecord?.code === "string" ? errorRecord.code : undefined,
+    hint: typeof errorRecord?.hint === "string" ? errorRecord.hint : undefined,
+  }
+}
 
 /** Format a snake_case tool name into a human-readable label.
  * Handles MCP prefixed names like "heyditto__fetch_memories" → "Heyditto: Fetch Memories" */
@@ -605,6 +644,64 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const originToolName = part.toolCallResponse?.id
           ? toolCallNames().get(part.toolCallResponse.id)
           : undefined
+        const resultError = getToolResultError(parsedOutput, originToolName)
+
+        if (resultError) {
+          const errorResultKey = `${toolResultKey}-error`
+          const getErrorOpen = () => collapsedStates()[errorResultKey] ?? true
+
+          return (
+            <Collapsible
+              open={getErrorOpen()}
+              onOpenChange={(isOpen) => setOpenState(errorResultKey, isOpen)}
+            >
+              <div class="rounded-md border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20">
+                <CollapsibleTrigger asChild>
+                  <div class="flex cursor-pointer items-center gap-2 p-3 transition-colors hover:bg-red-100 dark:hover:bg-red-950/30">
+                    <AlertCircle
+                      size={16}
+                      class="text-red-600 dark:text-red-400"
+                    />
+                    <div class="min-w-0 flex-1 text-left">
+                      <div class="text-sm font-medium text-red-700 dark:text-red-300">
+                        {resultError.title}
+                      </div>
+                      <div class="truncate text-xs text-muted-foreground">
+                        {resultError.code || resultError.message}
+                      </div>
+                    </div>
+                    <Show
+                      when={getErrorOpen()}
+                      fallback={
+                        <ChevronRight
+                          size={16}
+                          class="text-red-600 dark:text-red-400"
+                        />
+                      }
+                    >
+                      <ChevronDown
+                        size={16}
+                        class="text-red-600 dark:text-red-400"
+                      />
+                    </Show>
+                  </div>
+                </CollapsibleTrigger>
+                <CollapsibleContent class="px-3 pb-3">
+                  <div class="space-y-2 text-sm text-red-900 dark:text-red-100">
+                    <p class="whitespace-pre-wrap wrap-break-word">
+                      {resultError.message}
+                    </p>
+                    <Show when={resultError.hint}>
+                      <p class="rounded border border-red-200/70 bg-background/60 p-2 text-xs text-muted-foreground dark:border-red-800/70">
+                        {resultError.hint}
+                      </p>
+                    </Show>
+                  </div>
+                </CollapsibleContent>
+              </div>
+            </Collapsible>
+          )
+        }
 
         if (originToolName === "artifacts" && !isStringFallback) {
           const artifactsResultKey = `${toolResultKey}-artifacts`
