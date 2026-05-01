@@ -45,12 +45,12 @@ const MBTIResults = (props: MBTIResultsProps) => {
       case "s":
       case "t":
       case "j":
-        return "bg-[var(--construction-blue-light)] text-[var(--construction-blue)] border-[var(--construction-blue)]/20 shadow-sm"
+        return "bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)] border-[var(--construction-blue)]/20 shadow-sm"
       case "i":
       case "n":
       case "f":
       case "p":
-        return "bg-[var(--construction-purple-light)] text-[var(--construction-purple)] border-[var(--construction-purple)]/20 shadow-sm"
+        return "bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)] border-[var(--construction-purple)]/20 shadow-sm"
       default:
         return "bg-muted text-muted-foreground border-border"
     }
@@ -66,11 +66,11 @@ const MBTIResults = (props: MBTIResultsProps) => {
     const typePattern = type.substring(1, 3)
 
     if (analysts.includes(typePattern))
-      return "bg-[var(--construction-green-light)] text-[var(--construction-green)] border-[var(--construction-green)]/20 shadow-sm"
+      return "bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-[var(--construction-green)]/20 shadow-sm"
     if (diplomats.includes(typePattern))
-      return "bg-[var(--construction-purple-light)] text-[var(--construction-purple)] border-[var(--construction-purple)]/20 shadow-sm"
+      return "bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)] border-[var(--construction-purple)]/20 shadow-sm"
     if (sentinels.includes(typePattern))
-      return "bg-[var(--construction-blue-light)] text-[var(--construction-blue)] border-[var(--construction-blue)]/20 shadow-sm"
+      return "bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)] border-[var(--construction-blue)]/20 shadow-sm"
     if (explorers.includes(typePattern))
       return "bg-[var(--construction-gold-light)] text-[var(--construction-gold)] border-[var(--construction-gold)]/20 shadow-sm"
 
@@ -89,7 +89,7 @@ const MBTIResults = (props: MBTIResultsProps) => {
           Back
         </Button>
         <div class="flex items-center gap-2">
-          <User class="h-5 w-5 text-[var(--construction-purple)]" />
+          <User class="h-5 w-5 text-[var(--construction-purple-text)]" />
           <h2 class="text-xl font-semibold">MBTI Personality Results</h2>
         </div>
       </div>

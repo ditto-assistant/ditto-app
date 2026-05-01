@@ -1084,7 +1084,7 @@ export const ArtifactsWorkspace: Component<{
               "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
               "bg-muted border border-border shadow-inner",
               "placeholder:text-muted-foreground/70",
-              "focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary",
+              "focus:outline-none focus:border-construction-gold focus:ring-0",
               "transition-all"
             )}
           />
@@ -1099,8 +1099,8 @@ export const ArtifactsWorkspace: Component<{
                 class={cn(
                   "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
                   filter() === option.id
-                    ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
-                    : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                    ? "bg-accent text-foreground border-construction-gold/50 shadow-sm"
+                    : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                 )}
               >
                 {option.label}
@@ -1364,30 +1364,30 @@ export const ArtifactsWorkspace: Component<{
 
                   <div class="flex flex-wrap items-center gap-2">
                     <Show when={artifact.editable && !isReaderMode()}>
-                      <div class="inline-flex rounded-md border border-border bg-muted/20 p-0.5">
+                      <div class="inline-flex items-center gap-1 rounded-none border-b border-border/50 pb-1">
                         <button
                           type="button"
                           onClick={() => setViewMode("preview")}
                           class={cn(
-                            "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                            "px-3 py-1 text-xs font-bold transition-all border-b-2",
                             viewMode() === "preview"
-                              ? "bg-background text-foreground shadow-sm"
-                              : "text-muted-foreground hover:text-foreground"
+                              ? "border-primary text-foreground brightness-110"
+                              : "border-transparent text-muted-foreground hover:text-foreground hover:brightness-105"
                           )}
                         >
-                          Preview
+                          PREVIEW
                         </button>
                         <button
                           type="button"
                           onClick={() => setViewMode("edit")}
                           class={cn(
-                            "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                            "px-3 py-1 text-xs font-bold transition-all border-b-2",
                             viewMode() === "edit"
-                              ? "bg-background text-foreground shadow-sm"
-                              : "text-muted-foreground hover:text-foreground"
+                              ? "border-primary text-foreground brightness-110"
+                              : "border-transparent text-muted-foreground hover:text-foreground hover:brightness-105"
                           )}
                         >
-                          Edit
+                          EDIT
                         </button>
                       </div>
                       <Button
@@ -1802,10 +1802,10 @@ const ArtifactTreeList: Component<{
                     <Show
                       when={expanded()}
                       fallback={
-                        <Folder class="h-4 w-4 shrink-0 text-blue-400" />
+                        <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
                       }
                     >
-                      <FolderOpen class="h-4 w-4 shrink-0 text-blue-400" />
+                      <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
                     </Show>
                     <span class="min-w-0 flex-1 truncate">{folder.name}</span>
                     <span class="text-xs font-normal text-muted-foreground">
@@ -1853,7 +1853,7 @@ const SavedItemListItem: Component<{
       class={cn(
         "w-full rounded-md border p-3 text-left transition-colors",
         props.selected
-          ? "border-blue-400/60 bg-blue-500/15"
+          ? "border-[var(--construction-blue)]/30 bg-[var(--construction-blue-light)] shadow-sm"
           : "border-transparent hover:border-border hover:bg-muted/40"
       )}
       style={{ "padding-left": `${0.75 + (props.indent ?? 0) * 0.75}rem` }}
@@ -1868,7 +1868,7 @@ const SavedItemListItem: Component<{
               class={cn(
                 "mt-0.5 rounded-md border p-1.5",
                 props.selected
-                  ? "border-blue-400/40 bg-blue-500/15 text-blue-300"
+                  ? "border-primary/30 bg-primary/5 text-primary"
                   : "border-border bg-muted/30 text-muted-foreground"
               )}
             >
@@ -1921,8 +1921,8 @@ const BookmarkArtifactBody: Component<{ artifact: AgentArtifact }> = (
       <div class="mx-auto max-w-3xl space-y-4 lg:max-w-none">
         <Show when={userMessage()}>
           <section class="rounded-md border border-border bg-card p-5">
-            <div class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-300">
-              <div class="h-px w-8 bg-blue-400/50" />
+            <div class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--construction-blue-text)]">
+              <div class="h-px w-8 bg-[var(--construction-blue)]/40" />
               You
             </div>
             <MarkdownRenderer class="artifact-markdown-preview">

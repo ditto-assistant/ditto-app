@@ -409,7 +409,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 6px;
   height: 100%;
   padding: 0;
   border: none;
@@ -417,12 +417,15 @@
   color: var(--muted-foreground);
   white-space: nowrap;
   min-width: 0;
+  font-family: "Lora", serif;
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.01em;
   cursor: pointer;
-  transition: all 0.2s ease;
-  border-right: 1px solid color-mix(in oklch, var(--border) 30%, transparent);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  border-right: 1px solid var(--border);
   position: relative;
+  overflow: hidden;
 }
 
 .widescreen-sidebar-toggle-button:last-child {
@@ -430,30 +433,34 @@
 }
 
 .widescreen-sidebar-toggle-button:hover {
-  background: color-mix(in oklch, var(--foreground) 3%, transparent);
+  background: var(--hover-element);
   color: var(--foreground);
 }
 
 .widescreen-sidebar-toggle-button-active {
-  color: var(--primary);
-  background: color-mix(in oklch, var(--primary) 5%, transparent);
+  color: var(--construction-gold-text);
+  background: transparent;
+  /* Use an inset box-shadow for a razor-thin, stable indicator */
+  box-shadow: inset 0 -1.5px 0 var(--construction-gold);
 }
 
 .widescreen-sidebar-toggle-button-active::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: var(--primary);
-  box-shadow: 0 0 10px var(--primary);
+  display: none;
 }
 
 .widescreen-sidebar-toggle-button svg {
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
+  transition: transform 0.3s ease;
+}
+
+.widescreen-sidebar-toggle-button:hover svg {
+  transform: translateY(-1px) scale(1.05);
+}
+
+.widescreen-sidebar-toggle-button-active svg {
+  filter: drop-shadow(0 0 3px var(--token-gold-glow));
 }
 
 /* Ensure slider thumb is visible in widescreen context */
