@@ -268,6 +268,12 @@ const safePathForCreate = (path: string) => {
   return trimmed.toLowerCase().endsWith(".md") ? trimmed : `${trimmed}.md`
 }
 
+const titleFromPath = (path: string, fallback = "") => {
+  const trimmed = path.trim()
+  if (!trimmed) return fallback.trim()
+  return trimmed.split("/").filter(Boolean).pop() ?? trimmed
+}
+
 const artifactDisplayPath = (artifact: AgentArtifact) =>
   artifact.path || artifact.originalFilename || artifact.title || "Untitled"
 
@@ -920,12 +926,14 @@ export const ArtifactsWorkspace: Component<{
 
     try {
       let nextRevision = read.revision
+      const nextPath = draftPath().trim()
+      const nextTitle = titleFromPath(nextPath, draftTitle())
       if (contentIsDirty()) {
         const updated = await updateContent.mutateAsync({
           agentId: agentId(),
           artifactId: artifact.id,
           content: draftContent(),
-          title: draftTitle().trim(),
+          title: nextTitle,
           baseRevision: nextRevision,
           silent: options?.auto,
         })
@@ -936,8 +944,8 @@ export const ArtifactsWorkspace: Component<{
         await renameArtifact.mutateAsync({
           agentId: agentId(),
           artifactId: artifact.id,
-          path: draftPath().trim(),
-          title: draftTitle().trim(),
+          path: nextPath,
+          title: nextTitle,
           baseRevision: nextRevision,
           silent: options?.auto,
         })
@@ -1333,35 +1341,17 @@ export const ArtifactsWorkspace: Component<{
                             </div>
                           }
                         >
-                          <div
-                            class={cn(
-                              "mt-2 grid gap-2",
-                              props.context !== "sidebar" &&
-                                "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
-                            )}
-                          >
+                          <div class="mt-2">
                             <Input
-                              value={draftTitle()}
-                              onInput={(event) =>
-                                setDraftTitle(event.currentTarget.value)
-                              }
-                              class="h-9 font-medium"
-                              aria-label="Artifact title"
+                              value={draftPath()}
+                              onInput={(event) => {
+                                const nextPath = event.currentTarget.value
+                                setDraftPath(nextPath)
+                                setDraftTitle(titleFromPath(nextPath))
+                              }}
+                              class="h-9 font-mono text-sm"
+                              aria-label="Artifact path"
                             />
-                            <Show
-                              when={
-                                props.context !== "sidebar" && isWideViewport()
-                              }
-                            >
-                              <Input
-                                value={draftPath()}
-                                onInput={(event) =>
-                                  setDraftPath(event.currentTarget.value)
-                                }
-                                class="h-9 font-mono text-xs"
-                                aria-label="Artifact path"
-                              />
-                            </Show>
                           </div>
                         </Show>
                       }
