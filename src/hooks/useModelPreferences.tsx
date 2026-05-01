@@ -7,7 +7,7 @@ import {
 import { DEFAULT_PREFERENCES } from "@/constants"
 import type { User } from "@/api/userSchema"
 import type { ModelPreferences } from "@/types/llm"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "./useUser"
 
 /**

@@ -9,7 +9,7 @@ const sections: Section[] = [
         type: "new",
         title: "Welcome Home Screen",
         description:
-          "Ditto now greets you by name when you open the app! See your memory count, recent threads, and top subjects at a glance. Click a thread to jump right back in, or tap a subject to explore what Ditto knows.",
+          "Ditto now greets you by name when you open the app! See your memory count, recent agents, and top subjects at a glance. Click an agent to jump right back in, or tap a subject to explore what Ditto knows.",
       },
       {
         type: "new",
@@ -21,7 +21,7 @@ const sections: Section[] = [
         type: "new",
         title: "Redesigned Sidebar",
         description:
-          "The menu sidebar has been completely decluttered. Find threads faster with the new search filter, and access Memories, Artifacts, Apps, and Personality from a clean Quick Access grid.",
+          "The menu sidebar has been completely decluttered. Find agents faster with the new search filter, and access Memories, Artifacts, Apps, and Personality from a clean Quick Access grid.",
       },
     ],
   },
@@ -32,19 +32,19 @@ const sections: Section[] = [
         type: "improved",
         title: "Top Bar Navigation",
         description:
-          "New thread (+) and search buttons in the top bar for quick access. The HeyDitto logo shows when you're on the home screen, and a back arrow takes you home from anywhere.",
+          "New agent (+) and search buttons in the top bar for quick access. The HeyDitto logo shows when you're on the home screen, and a back arrow takes you home from anywhere.",
       },
       {
         type: "improved",
         title: "Colorful Dashboard",
         description:
-          "The home screen features color-coded sections — cyan for memories, emerald for threads, violet for subjects, and amber for quick-start prompts. Works beautifully in both light and dark mode.",
+          "The home screen features color-coded sections — cyan for memories, emerald for agents, violet for subjects, and amber for quick-start prompts. Works beautifully in both light and dark mode.",
       },
       {
         type: "improved",
         title: "Clickable Stats",
         description:
-          "Tap your memory count to open the dashboard, thread count to open the sidebar, or subject count to browse all your subjects.",
+          "Tap your memory count to open the dashboard, agent count to open the sidebar, or subject count to browse all your subjects.",
       },
       {
         type: "improved",
@@ -87,9 +87,9 @@ const sections: Section[] = [
     features: [
       {
         type: "new",
-        title: "Threads",
+        title: "Agents",
         description:
-          "Organize your conversations into separate threads! Create named threads to keep different topics neatly separated.",
+          "Organize your conversations into separate agents! Create named agents to keep different topics neatly separated.",
       },
     ],
   },

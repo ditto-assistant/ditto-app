@@ -54,7 +54,7 @@ function DialogOverlay(props: ComponentProps<typeof DialogPrimitive.Overlay>) {
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       class={cn(
-        "data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-black/50",
+        "data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-background/80",
         local.class
       )}
       {...rest}
@@ -95,7 +95,7 @@ function DialogContent(
     >
       <DialogPrimitive.Overlay
         data-slot="dialog-overlay"
-        class="data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-black/50"
+        class="data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-background/80"
       />
       <DialogPrimitive.Content
         ref={(element) => {

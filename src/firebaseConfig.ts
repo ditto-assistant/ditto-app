@@ -3,11 +3,7 @@ const MODE = import.meta.env.MODE
 function getBaseURL(dittoEnv: string) {
   switch (dittoEnv) {
     case "simulator":
-      // Use same-origin when running in iframe (SW intercepts /api/* paths)
-      // Fall back to localhost:4100 for standalone dev mode
-      return typeof window !== "undefined" && window.location.origin !== "null"
-        ? window.location.origin
-        : "http://localhost:4100"
+      return import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
     case "development":
       return "http://localhost:3400"
     case "production":

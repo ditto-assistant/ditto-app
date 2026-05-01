@@ -54,10 +54,10 @@
   transform: translateX(-50%);
   width: 32px;
   height: 32px;
-  background-color: var(--primary, #4752c4);
-  color: white;
+  background-color: var(--primary);
+  color: var(--primary-foreground);
   border-radius: 9999px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-paper);
   z-index: 21; /* Above sticky SendMessage (z-20) */
   cursor: pointer;
   opacity: 0.9;
@@ -191,7 +191,7 @@
   font-weight: 700;
   color: var(--foreground);
   margin: 0;
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
 }
 
 .onboarding-subtitle {
@@ -221,10 +221,11 @@
 
 .onboarding-starter-btn {
   width: 100%;
-  padding: 10px 16px;
+  padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+  border: none;
+  background: var(--card);
+  box-shadow: var(--shadow-paper);
   color: var(--foreground);
   font-size: 0.9rem;
   font-weight: 500;
@@ -232,19 +233,22 @@
   cursor: pointer;
   transition:
     background 150ms ease,
-    border-color 150ms ease,
-    transform 100ms ease;
+    box-shadow 150ms ease,
+    transform 150ms ease;
   line-height: 1.4;
 }
 
 .onboarding-starter-btn:hover {
-  background: color-mix(in srgb, var(--primary) 14%, var(--card));
-  border-color: var(--primary);
-  transform: translateY(-1px);
+  background: var(--card);
+  transform: translateY(-2px);
+  box-shadow:
+    0 8px 24px -4px color-mix(in oklch, var(--foreground) 14%, transparent),
+    0 4px 8px -2px color-mix(in oklch, var(--foreground) 10%, transparent);
 }
 
 .onboarding-starter-btn:active {
   transform: translateY(0);
+  box-shadow: var(--shadow-paper);
 }
 
 /* Skeleton pulse for loading starter prompts */

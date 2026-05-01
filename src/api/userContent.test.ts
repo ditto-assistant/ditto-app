@@ -446,6 +446,21 @@ describe("uploadFile", () => {
     expect(formData.get("subfolder")).toBe("gallery")
   })
 
+  it("should infer Markdown content type from filename before upload", async () => {
+    mockFetchWithDittoHeaders.mockResolvedValue(
+      createMockResponse(validUploadFileResponse)
+    )
+
+    const file = new File(["# Notes"], "notes.md", { type: "" })
+    await uploadFile(file, "gallery")
+
+    const [, options] = mockFetchWithDittoHeaders.mock.calls[0]
+    const formData = options.body as FormData
+    const uploadedFile = formData.get("file") as File
+    expect(uploadedFile.name).toBe("notes.md")
+    expect(uploadedFile.type).toBe("text/markdown")
+  })
+
   it("should not include subfolder in FormData when not provided", async () => {
     mockFetchWithDittoHeaders.mockResolvedValue(
       createMockResponse(validUploadFileResponse)

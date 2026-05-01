@@ -27,7 +27,7 @@ const sections: Section[] = [
         type: "improved",
         title: "Decluttered Mobile Top Bar",
         description:
-          "The top bar on narrow screens now shows only Menu and Search — the New Thread and Brain buttons have moved to keep things clean. Create new threads from the welcome screen instead.",
+          "The top bar on narrow screens now shows only Menu and Search — the New Agent and Brain buttons have moved to keep things clean. Create new agents from the welcome screen instead.",
       },
       {
         type: "improved",
@@ -73,7 +73,7 @@ const sections: Section[] = [
         type: "new",
         title: "Welcome Home Screen",
         description:
-          "Ditto greets you by name with your memory count, recent threads, and top subjects at a glance. Click a thread to jump back in, or tap a subject to explore.",
+          "Ditto greets you by name with your memory count, recent agents, and top subjects at a glance. Click an agent to jump back in, or tap a subject to explore.",
       },
       {
         type: "new",

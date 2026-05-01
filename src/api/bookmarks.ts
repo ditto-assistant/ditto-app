@@ -24,8 +24,6 @@ export const BookmarkedPairSchema = z.object({
   assistant_message: z.string().optional(),
 })
 
-export type BookmarkedPair = z.infer<typeof BookmarkedPairSchema>
-
 const GetCollectionsResponseSchema = z.object({
   collections: z.array(PairCollectionSchema),
 })
@@ -142,19 +140,4 @@ export async function deleteBookmark(bookmarkId: string) {
   const url = (userId: string) =>
     `/api/v4/users/${userId}/bookmarks/${bookmarkId}`
   return await fetchDittoAPIOrThrow(url, z.void(), { method: "DELETE" })
-}
-
-/**
- * Move a bookmark to a different collection by updating its collection_id.
- */
-export async function moveBookmark(
-  bookmarkId: string,
-  targetCollectionId: string
-) {
-  const url = (userId: string) =>
-    `/api/v4/users/${userId}/bookmarks/${bookmarkId}`
-  return await fetchDittoAPIOrThrow(url, BookmarkedPairSchema, {
-    method: "PATCH",
-    body: { collection_id: targetCollectionId },
-  })
 }

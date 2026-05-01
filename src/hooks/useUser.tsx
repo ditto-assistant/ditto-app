@@ -8,7 +8,7 @@ import { UserSchema } from "@/api/userSchema"
 import type { User } from "@/api/userSchema"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { isPaymentRequiredError } from "@/types/errors"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 
 /**
  * Hook to fetch user profile data

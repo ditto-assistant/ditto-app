@@ -46,10 +46,18 @@ export function registerUserRoutes() {
   })
 
   route("GET", "/api/v2/users/:user_id/tos-status", () => {
-    return Response.json({ accepted: true, version: "1.0" })
+    return Response.json({
+      has_accepted: true,
+      tos_version: "1.0",
+      accepted_at: "2026-01-01T00:00:00.000Z",
+    })
   })
 
   route("GET", "/api/v4/users/:user_id/prompt-stats", () => {
-    return Response.json({ totalTokens: 125000, totalPrompts: 342 })
+    return Response.json({
+      medianInputTokens: 900,
+      medianOutputTokens: 450,
+      source: "global",
+    })
   })
 }

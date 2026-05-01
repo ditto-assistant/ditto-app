@@ -6,6 +6,12 @@
       "sourceType": "github",
       "computedHash": "0e156ec2525f216a7f0756c966a6026001cbfd80f0c8e467180dd09d976c9126"
     },
+    "impeccable": {
+      "source": "pbakaus/impeccable",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "computedHash": "de38608ceb9573c3142306babd9057a240791c4e4d6647f874a4650c996cb37e"
+    },
     "solidjs-patterns": {
       "source": "omniaura/skills",
       "sourceType": "github",

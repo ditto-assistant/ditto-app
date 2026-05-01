@@ -159,35 +159,6 @@
   animation: spin 0.5s linear infinite reverse;
 }
 
-/* Rainbow gradient animation */
-@keyframes rainbow {
-  0% {
-    filter: hue-rotate(0deg);
-  }
-  100% {
-    filter: hue-rotate(360deg);
-  }
-}
-
-/* Rainbow gradient background for avatars */
-.rainbow-gradient {
-  background: radial-gradient(
-    circle at center,
-    #ff0000,
-    #ff7f00,
-    #ffff00,
-    #00ff00,
-    #0000ff,
-    #4b0082,
-    #8b00ff 20%,
-    transparent 25%
-  );
-  animation: rainbow 10s linear infinite;
-  background-size: 20% 20%;
-  background-position: center;
-  background-blend-mode: soft-light;
-}
-
 /* Live mode visualizer animations */
 .animate-spin-slow {
   animation: spin 3s linear infinite;

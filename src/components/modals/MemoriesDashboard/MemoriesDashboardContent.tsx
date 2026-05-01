@@ -261,7 +261,7 @@ export default function MemoriesDashboardContent(
     label: "Top Subjects",
     title: "Top Subjects",
     isQueryNode: false,
-    color: "#8B5CF6",
+    color: "var(--destructive)",
   })
 
   const handleRootNodeClick = () => {
@@ -290,7 +290,7 @@ export default function MemoriesDashboardContent(
         : "Central Memory: N/A",
       isQueryNode: false,
       originalMemory: props.rootMemory,
-      color: "#FF5733",
+      color: "var(--primary)",
     }
   })
 
@@ -306,7 +306,7 @@ export default function MemoriesDashboardContent(
           props.currentView.type !== "external-memories"
         }
       >
-        <div class="p-3 border-b border-border flex-shrink-0">
+        <div class="px-4 py-3 border-b border-border/50 flex-shrink-0">
           <div class="relative">
             <Search class="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -316,7 +316,7 @@ export default function MemoriesDashboardContent(
               onInput={(e: InputEvent & { currentTarget: HTMLInputElement }) =>
                 handleSearchInput(e.currentTarget.value)
               }
-              class="pl-10"
+              class="pl-10 bg-card border-none shadow-paper ring-1 ring-border rounded-xl h-10 font-medium"
               aria-label="Search memories and subjects"
             />
             <Show when={unifiedSearch.isSearching}>
@@ -491,8 +491,8 @@ export default function MemoriesDashboardContent(
                 when={graphMemories().length > 0}
                 fallback={
                   <div class="flex flex-col items-center justify-center h-full gap-3 p-8 text-center">
-                    <div class="flex items-center justify-center h-14 w-14 rounded-full bg-cyan-500/10">
-                      <Network class="h-7 w-7 text-cyan-500 opacity-70" />
+                    <div class="flex items-center justify-center h-14 w-14 rounded-full bg-primary/10">
+                      <Network class="h-7 w-7 text-primary opacity-70" />
                     </div>
                     <div>
                       <p class="text-sm font-medium text-foreground">
@@ -504,7 +504,7 @@ export default function MemoriesDashboardContent(
                       </p>
                     </div>
                     <button
-                      class="inline-flex items-center gap-2 mt-1 px-3 py-1.5 rounded-md border border-border bg-background text-sm hover:bg-muted transition-colors"
+                      class="inline-flex items-center gap-2 mt-2 px-4 py-2 rounded-xl border-none bg-card text-[var(--construction-blue)] font-bold shadow-paper ring-1 ring-border hover:-translate-y-0.5 hover:shadow-lg transition-all"
                       onClick={closeMemoriesModal}
                     >
                       <MessageSquare class="h-3.5 w-3.5" />
@@ -563,8 +563,8 @@ export default function MemoriesDashboardContent(
                 when={subjectGraphMemories().length > 0}
                 fallback={
                   <div class="flex flex-col items-center justify-center h-full gap-3 p-8 text-center">
-                    <div class="flex items-center justify-center h-14 w-14 rounded-full bg-cyan-500/10">
-                      <Network class="h-7 w-7 text-cyan-500 opacity-70" />
+                    <div class="flex items-center justify-center h-14 w-14 rounded-full bg-primary/10">
+                      <Network class="h-7 w-7 text-primary opacity-70" />
                     </div>
                     <div>
                       <p class="text-sm font-medium text-foreground">
@@ -598,7 +598,7 @@ export default function MemoriesDashboardContent(
                             }
                           ).subject.description || undefined,
                         isQueryNode: true,
-                        color: "#D4A017",
+                        color: "var(--primary)",
                       }}
                       pairDetails={subjectGraphDetails()}
                       context="chatfeed"

@@ -224,7 +224,7 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
-                    class="h-11 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-[1.03] hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all px-3 gap-2"
+                    class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
                     onClick={handleAttach}
                     aria-label="Attach audio recording"
                     onPointerDown={() => triggerHaptic(HapticPattern.Light)}
@@ -241,7 +241,7 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
-                    class="h-11 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-[1.03] hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all px-3 gap-2"
+                    class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
                     onClick={handleTranscribe}
                     aria-label="Transcribe to text"
                     onPointerDown={() => triggerHaptic(HapticPattern.Light)}

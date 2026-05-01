@@ -36,6 +36,8 @@
     "**/dev-dist/**",
     "**/build/**",
     "**/coverage/**",
+    ".agents/skills/impeccable/**",
+    ".claude/skills/impeccable/**",
     "**/*.d.ts",
     "**/vite.config.ts"
   ]

@@ -13,6 +13,9 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   jpeg: "image/jpeg",
   jpg: "image/jpeg",
   m4a: "audio/m4a",
+  markdown: "text/markdown",
+  md: "text/markdown",
+  mdown: "text/markdown",
   mp3: "audio/mpeg",
   oga: "audio/ogg",
   ogg: "audio/ogg",
@@ -27,7 +30,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 }
 
 function normalizeMimeType(type: string): string {
-  return type.trim().toLowerCase()
+  return type.trim().toLowerCase().split(";")[0] ?? ""
 }
 
 function isGenericMimeType(type: string): boolean {
@@ -65,6 +68,11 @@ export function isImageFile(file: File): boolean {
 
 export function isPDFFile(file: File): boolean {
   return getEffectiveFileType(file) === "application/pdf"
+}
+
+export function isMarkdownFile(file: File): boolean {
+  const type = getEffectiveFileType(file)
+  return type === "text/markdown" || type === "text/x-markdown"
 }
 
 export function isAudioFile(file: File): boolean {

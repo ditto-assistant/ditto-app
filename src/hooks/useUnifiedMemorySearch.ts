@@ -12,7 +12,7 @@ import {
   searchMemoriesWithDetails,
 } from "@/api/memories"
 import { Subject } from "@/types/common"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 
 interface UnifiedSearchState {
   isSearching: boolean

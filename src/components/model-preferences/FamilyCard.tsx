@@ -27,7 +27,7 @@ const LONG_PRESS_DURATION = 400
 
 export const FamilyCard: Component<FamilyCardProps> = (props) => {
   const provider = () => props.family.provider as Vendor
-  const primaryColor = () => VENDOR_COLORS[provider()] || "#666"
+  const primaryColor = () => VENDOR_COLORS[provider()] || "var(--primary)"
   const { isMobile } = getPlatformInfo()
 
   const isActiveFamily = () =>
@@ -101,7 +101,7 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
       <div
         class="relative aspect-square rounded-md overflow-hidden shadow-sm group-hover:shadow-md transition-all"
         style={{
-          background: `linear-gradient(135deg, ${primaryColor()}dd 0%, ${primaryColor()} 40%, #1a1a1a 100%)`,
+          background: `linear-gradient(135deg, color-mix(in oklch, ${primaryColor()} 85%, transparent) 0%, ${primaryColor()} 40%, var(--background) 100%)`,
         }}
       >
         {/* Provider Icon */}
@@ -112,9 +112,9 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
         {/* Play / Active Overlay */}
         <div
           class={cn(
-            "absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200",
+            "absolute inset-0 bg-background/70 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200",
             (isActiveFamily() || isPendingInFamily()) &&
-              "opacity-100 bg-black/60"
+              "opacity-100 bg-background/80"
           )}
         >
           <div
@@ -144,7 +144,7 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
 
         {/* Character class badge (hover) */}
         <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 transform scale-90 group-hover:scale-100">
-          <div class="bg-black/60 backdrop-blur-sm text-white text-[10px] px-1.5 py-0.5 rounded font-medium border border-white/10">
+          <div class="bg-card text-foreground text-[10px] px-1.5 py-0.5 rounded font-medium border border-border">
             {displayModel().characterClass}
           </div>
         </div>
@@ -152,7 +152,7 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
         {/* Premium badge */}
         <div class="absolute bottom-2 left-2 right-2 flex justify-between items-end">
           <Show when={!isFamilyAccessible()}>
-            <div class="bg-black/60 backdrop-blur-sm text-white text-[10px] px-1.5 py-0.5 rounded font-medium uppercase tracking-wider border border-white/10">
+            <div class="bg-card text-foreground text-[10px] px-1.5 py-0.5 rounded font-medium uppercase tracking-wider border border-border">
               Premium
             </div>
           </Show>

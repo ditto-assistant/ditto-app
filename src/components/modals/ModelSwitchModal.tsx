@@ -448,13 +448,13 @@ function FamilyRow(props: FamilyRowProps) {
         <div
           class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 p-1.5"
           style={{
-            "background-color": VENDOR_COLORS[provider()] || "#999",
+            "background-color": VENDOR_COLORS[provider()] || "var(--muted)",
           }}
         >
           {getModelIcon(
             props.family.flavors[0].displayName,
             provider(),
-            "text-white"
+            "text-primary-foreground"
           )}
         </div>
 
@@ -578,11 +578,11 @@ function FamilyRow(props: FamilyRowProps) {
                         "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
                       expensive() && !isSelected()
                         ? accessible()
-                          ? "bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/20"
-                          : "bg-red-500/5 text-red-400/50 border border-red-500/10"
+                          ? "bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20"
+                          : "bg-destructive/5 text-destructive/50 border border-destructive/10"
                         : isSelected()
                           ? expensive()
-                            ? "bg-red-500 text-white shadow-sm"
+                            ? "bg-destructive text-destructive-foreground shadow-sm"
                             : "bg-primary text-primary-foreground shadow-sm"
                           : accessible()
                             ? "bg-muted text-foreground hover:bg-muted-foreground/20"

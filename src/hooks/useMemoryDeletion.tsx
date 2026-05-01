@@ -6,7 +6,7 @@ import {
 } from "@/api/userContent"
 import { track } from "@/lib/analytics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "./useConfirmationDialog"
 
 interface MemoryDeletionOptions {

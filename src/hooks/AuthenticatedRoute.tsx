@@ -1,6 +1,6 @@
 import { useNavigate } from "@solidjs/router"
 import { createEffect, JSX } from "solid-js"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 
 type AuthenticatedRouteProps = {
   children: JSX.Element

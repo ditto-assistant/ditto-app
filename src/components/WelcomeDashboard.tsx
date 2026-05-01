@@ -1,9 +1,8 @@
 import {
   ArrowRight,
+  Bot,
   Brain,
   ChevronDown,
-  MessageSquare,
-  MessagesSquare,
   Plus,
   Sparkles,
   Tags,
@@ -90,7 +89,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
     return name ? `${getGreeting()}, ${name}` : getGreeting()
   })
 
-  const recentThreads = createMemo(() => {
+  const recentAgents = createMemo(() => {
     return sessions()
       .slice()
       .sort(
@@ -100,12 +99,12 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
       .slice(0, 10) // Increased slightly for dropdown
   })
 
-  const handleThreadClick = (sessionId: string) => {
-    track("welcome_dashboard", { action: "thread_click" })
+  const handleAgentClick = (sessionId: string) => {
+    track("welcome_dashboard", { action: "agent_click" })
     setActiveThreadId(sessionId)
   }
 
-  const handleContinueMainThread = () => {
+  const handleContinueMainAgent = () => {
     track("welcome_dashboard", { action: "continue_main" })
     props.onDismiss()
   }
@@ -125,8 +124,8 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
     modal.createOpenHandler(ModalId.memories)()
   }
 
-  const handleThreadsClick = () => {
-    track("welcome_dashboard", { action: "stat_threads" })
+  const handleAgentsClick = () => {
+    track("welcome_dashboard", { action: "stat_agents" })
     setMobileDrawerOpen(true)
   }
 
@@ -142,7 +141,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
         {/* Greeting */}
         <div class="text-center space-y-3">
           <img
-            src="/icons/round/ditto-avatar-192x192.png"
+            src="/assets/originals/paperditto.svg"
             alt="Ditto mascot"
             class="h-16 w-16 mx-auto"
             aria-hidden="true"
@@ -165,11 +164,11 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             onClick={handleMemoriesClick}
           />
           <StatCard
-            icon={MessagesSquare}
-            label="Threads"
+            icon={Bot}
+            label="Agents"
             value={sessions().length}
             color="emerald"
-            onClick={handleThreadsClick}
+            onClick={handleAgentsClick}
           />
           <StatCard
             icon={Tags}
@@ -180,20 +179,19 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
           />
         </div>
 
-        {/* Actions — continue main thread, start new, or view recent */}
+        {/* Actions — continue main agent, start new, or view recent */}
         <div class="flex flex-wrap justify-center gap-3">
           <button
-            onClick={handleContinueMainThread}
+            onClick={handleContinueMainAgent}
             class={cn(
               "flex-1 min-w-[160px] max-w-[220px]",
-              "flex items-center justify-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
-              "text-emerald-600 dark:text-emerald-400",
-              "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
-              "border border-emerald-500/20 dark:border-emerald-500/15",
-              "transition-colors cursor-pointer"
+              "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
+              "text-[var(--construction-green)] bg-card",
+              "shadow-paper border-none ring-1 ring-border",
+              "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
           >
-            Continue in main thread
+            Continue in main agent
             <ArrowRight class="h-3.5 w-3.5" />
           </button>
 
@@ -201,25 +199,24 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
             <DropdownMenuTrigger
               class={cn(
                 "flex-1 min-w-[160px] max-w-[220px]",
-                "flex items-center justify-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
-                "text-emerald-600 dark:text-emerald-400",
-                "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
-                "border border-emerald-500/20 dark:border-emerald-500/15",
-                "transition-colors cursor-pointer"
+                "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
+                "text-[var(--construction-green)] bg-card",
+                "shadow-paper border-none ring-1 ring-border",
+                "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
               )}
             >
-              Recent Threads
+              Recent Agents
               <ChevronDown class="h-3.5 w-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent class="w-56">
-              <For each={recentThreads()}>
+              <For each={recentAgents()}>
                 {(session) => (
                   <DropdownMenuItem
-                    onClick={() => handleThreadClick(session.id)}
+                    onClick={() => handleAgentClick(session.id)}
                     class="flex items-center justify-between gap-2 cursor-pointer"
                   >
                     <div class="flex items-center gap-2 min-w-0">
-                      <MessageSquare class="h-3.5 w-3.5 text-emerald-500/60 shrink-0" />
+                      <Bot class="h-3.5 w-3.5 text-emerald-500/60 shrink-0" />
                       <span class="truncate">
                         {session.title || "Untitled"}
                       </span>
@@ -235,21 +232,20 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
 
           <button
             onClick={() => {
-              track("welcome_dashboard", { action: "new_thread" })
+              track("welcome_dashboard", { action: "new_agent" })
               setEditingSession(null)
               modal.createOpenHandler(ModalId.newThread)()
             }}
             class={cn(
               "flex-1 min-w-[160px] max-w-[220px]",
-              "flex items-center justify-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg",
-              "text-primary",
-              "hover:bg-primary/10",
-              "border border-primary/20",
-              "transition-colors cursor-pointer"
+              "flex items-center justify-center gap-1.5 text-sm font-bold px-4 py-2.5 rounded-xl",
+              "text-[var(--construction-blue)] bg-card",
+              "shadow-paper border-none ring-1 ring-border",
+              "hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
             )}
           >
             <Plus class="h-3.5 w-3.5" />
-            New thread
+            New agent
           </button>
         </div>
 
@@ -264,17 +260,17 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                 <button
                   onClick={() => handlePromptClick(item.label, item.prompt)}
                   class={cn(
-                    "rounded-xl border px-4 py-3",
-                    "border-amber-500/20 dark:border-amber-500/15",
-                    "bg-amber-50/50 dark:bg-amber-950/20",
-                    "hover:bg-amber-100/60 dark:hover:bg-amber-900/30",
-                    "hover:border-amber-500/40 dark:hover:border-amber-500/30",
+                    "rounded-xl px-4 py-3.5",
+                    "bg-card shadow-paper border-none ring-1 ring-border",
+                    "hover:-translate-y-0.5 hover:shadow-lg",
                     "transition-all text-left cursor-pointer group"
                   )}
                 >
                   <div class="flex items-center gap-2">
-                    <Sparkles class="h-3.5 w-3.5 text-amber-500/70 dark:text-amber-400/60 group-hover:text-amber-600 dark:group-hover:text-amber-300 transition-colors shrink-0" />
-                    <span class="text-sm text-foreground">{item.label}</span>
+                    <Sparkles class="h-3.5 w-3.5 text-[var(--construction-yellow)] transition-colors shrink-0" />
+                    <span class="text-sm font-bold text-foreground">
+                      {item.label}
+                    </span>
                   </div>
                 </button>
               )}
@@ -292,28 +288,28 @@ export default WelcomeDashboard
 
 const COLOR_MAP = {
   cyan: {
-    border: "border-cyan-500/20 dark:border-cyan-500/15",
-    bg: "bg-cyan-50/50 dark:bg-cyan-950/20",
-    hoverBg: "hover:bg-cyan-100/60 dark:hover:bg-cyan-900/30",
-    hoverBorder: "hover:border-cyan-500/40 dark:hover:border-cyan-500/30",
-    icon: "text-cyan-600 dark:text-cyan-400",
-    value: "text-cyan-700 dark:text-cyan-300",
+    border: "border-none shadow-paper ring-1 ring-border",
+    bg: "bg-card",
+    hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
+    hoverBorder: "",
+    icon: "text-[var(--construction-blue)]",
+    value: "text-[var(--construction-blue)]",
   },
   emerald: {
-    border: "border-emerald-500/20 dark:border-emerald-500/15",
-    bg: "bg-emerald-50/50 dark:bg-emerald-950/20",
-    hoverBg: "hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30",
-    hoverBorder: "hover:border-emerald-500/40 dark:hover:border-emerald-500/30",
-    icon: "text-emerald-600 dark:text-emerald-400",
-    value: "text-emerald-700 dark:text-emerald-300",
+    border: "border-none shadow-paper ring-1 ring-border",
+    bg: "bg-card",
+    hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
+    hoverBorder: "",
+    icon: "text-[var(--construction-green)]",
+    value: "text-[var(--construction-green)]",
   },
   violet: {
-    border: "border-violet-500/20 dark:border-violet-500/15",
-    bg: "bg-violet-50/50 dark:bg-violet-950/20",
-    hoverBg: "hover:bg-violet-100/60 dark:hover:bg-violet-900/30",
-    hoverBorder: "hover:border-violet-500/40 dark:hover:border-violet-500/30",
-    icon: "text-violet-600 dark:text-violet-400",
-    value: "text-violet-700 dark:text-violet-300",
+    border: "border-none shadow-paper ring-1 ring-border",
+    bg: "bg-card",
+    hoverBg: "hover:-translate-y-0.5 hover:shadow-lg",
+    hoverBorder: "",
+    icon: "text-[var(--construction-purple)]",
+    value: "text-[var(--construction-purple)]",
   },
 } as const
 
@@ -338,7 +334,7 @@ const StatCard: Component<StatCardProps> = (props) => {
     <button
       onClick={props.onClick}
       class={cn(
-        "rounded-xl border px-4 py-3 text-center cursor-pointer",
+        "rounded-2xl border px-4 py-4 text-center cursor-pointer",
         "transition-all",
         colors().border,
         colors().bg,
@@ -347,17 +343,15 @@ const StatCard: Component<StatCardProps> = (props) => {
       )}
       aria-label={`${formatCount(props.value)} ${props.label}`}
     >
-      <Icon class={cn("h-4 w-4 mx-auto mb-1.5", colors().icon)} />
-      <div
-        class={cn("text-lg font-semibold leading-none mb-0.5", colors().value)}
-      >
+      <Icon class={cn("h-5 w-5 mx-auto mb-2", colors().icon)} />
+      <div class={cn("text-xl font-bold leading-none mb-1", colors().value)}>
         {formatCount(props.value)}
       </div>
-      <div class="text-[10px] text-muted-foreground uppercase tracking-wide">
+      <div class="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">
         {props.label}
       </div>
       <ChevronDown
-        class={cn("h-3 w-3 mx-auto mt-1 opacity-50", colors().icon)}
+        class={cn("h-3 w-3 mx-auto mt-2 opacity-50", colors().icon)}
       />
     </button>
   )

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/solid-query"
 import { DEFAULT_USER_AVATAR } from "@/constants"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 
 // Check if the Workbox service worker API is available
 const hasServiceWorker = "serviceWorker" in navigator && "caches" in window
