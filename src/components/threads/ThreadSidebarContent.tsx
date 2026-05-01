@@ -190,7 +190,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             <Button
               variant="outline"
               size="sm"
-              class="mt-1"
+              class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
               onClick={handleNewThread}
             >
               <Plus class="h-3.5 w-3.5 mr-1.5" />

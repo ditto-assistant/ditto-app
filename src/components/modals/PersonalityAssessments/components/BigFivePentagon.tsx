@@ -75,9 +75,9 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
         {/* Data polygon */}
         <polygon
           points={getPolygonPoints(scores())}
-          fill="var(--construction-blue)"
+          fill="var(--construction-red)"
           fill-opacity="0.3"
-          stroke="var(--construction-blue)"
+          stroke="var(--construction-red)"
           stroke-width="2"
         />
 
@@ -104,7 +104,7 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
         </For>
 
         {/* Center dot */}
-        <circle cx={center} cy={center} r="2" fill="var(--construction-blue)" />
+        <circle cx={center} cy={center} r="2" fill="var(--construction-red)" />
       </svg>
 
       <div class="flex flex-wrap gap-1 justify-center text-xs">
