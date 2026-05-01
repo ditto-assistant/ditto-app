@@ -3,21 +3,25 @@ name = "Ditto app"
 
 [setup]
 script = '''
-set -eo pipefail
+set -euo pipefail
 
 worktree="${CODEX_WORKTREE_PATH:-$PWD}"
 source_tree="${CODEX_SOURCE_TREE_PATH:-}"
 
 cd "$worktree"
 
-bun install
+echo "Installing dependencies with bun..."
+HUSKY=0 bun install --frozen-lockfile
+echo "Dependency install complete."
 
 if [ -n "$source_tree" ] && [ -d "$source_tree" ]; then
+  echo "Copying private env files from source tree when present..."
   for env_file in .env.local .env.development.local .env.firebase; do
     if [ -f "$source_tree/$env_file" ]; then
       cp "$source_tree/$env_file" "$worktree/$env_file"
     fi
   done
+  echo "Environment file copy complete."
 else
   echo "CODEX_SOURCE_TREE_PATH is not set; skipping private env file copy."
 fi
@@ -25,7 +29,7 @@ fi
 
 [cleanup]
 script = '''
-set -eo pipefail
+set -euo pipefail
 
 worktree="${CODEX_WORKTREE_PATH:-$PWD}"
 
