@@ -174,6 +174,17 @@ console.log("\nGenerating mobile app icons...")
 const scaleSquare = (size: number, output: string) =>
   $`ffmpeg -i ${paperDittoRaster} -vf scale=${size}:${size}:flags=lanczos ${output} -y`.quiet()
 
+// iOS app icons must be fully opaque; App Store Connect rejects PNGs with alpha.
+const opaqueSquareIcon = (
+  size: number,
+  output: string,
+  background = "0xf6f4ee"
+) => {
+  const lavfi = `color=c=${background}:s=${size}x${size}:r=1`
+  const fc = `[1:v]scale=${size}:${size}:flags=lanczos[icon];[0:v][icon]overlay=(W-w)/2:(H-h)/2:shortest=1,format=rgb24`
+  return $`ffmpeg -f lavfi -i ${lavfi} -i ${paperDittoRaster} -filter_complex ${fc} -frames:v 1 ${output} -y`.quiet()
+}
+
 // Circular-cropped icon (uses round ditto icon, clips to circle)
 const roundIcon = (size: number, output: string) => {
   const vf = `scale=${size}:${size}:flags=lanczos,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lte(hypot(X-(W/2),Y-(H/2)),min(W,H)/2),255,0)'`
@@ -238,7 +249,7 @@ if (hasAndroid) {
 
 if (hasIos) {
   // iOS app icon: single 1024x1024 (AppIcon-512@2x)
-  mobileJobs.push(scaleSquare(1024, `${iosAppIconDir}/AppIcon-512@2x.png`))
+  mobileJobs.push(opaqueSquareIcon(1024, `${iosAppIconDir}/AppIcon-512@2x.png`))
 
   // iOS splash screens: 2732x2732 at 1x/2x/3x (all same image, Capacitor convention)
   const iosSplashSize = 2732
