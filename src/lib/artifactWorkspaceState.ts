@@ -1,0 +1,152 @@
+export type ArtifactWorkspaceFilter =
+  | "all"
+  | "markdown"
+  | "attachment"
+  | "image_generation"
+  | "bookmark"
+
+export type ArtifactWorkspaceViewMode = "preview" | "edit"
+export type ArtifactWorkspaceScreen = "browser" | "viewer"
+
+export type ArtifactWorkspaceState = {
+  selectedArtifactId: string | null
+  workspaceScreen: ArtifactWorkspaceScreen
+  filter: ArtifactWorkspaceFilter
+  viewMode: ArtifactWorkspaceViewMode
+}
+
+type ArtifactWorkspaceStatePayload = {
+  version: number
+  workspaces: Record<string, ArtifactWorkspaceState>
+}
+
+export const ARTIFACT_WORKSPACE_STATE_VERSION = 1
+
+export const ARTIFACT_WORKSPACE_STATE_STORAGE_KEY =
+  "ditto-artifact-workspace-state"
+
+const artifactWorkspaceFilters = new Set<ArtifactWorkspaceFilter>([
+  "all",
+  "markdown",
+  "attachment",
+  "image_generation",
+  "bookmark",
+])
+
+const workspaceScreens = new Set<ArtifactWorkspaceScreen>(["browser", "viewer"])
+
+const viewModes = new Set<ArtifactWorkspaceViewMode>(["preview", "edit"])
+
+export const defaultArtifactWorkspaceState = (): ArtifactWorkspaceState => ({
+  selectedArtifactId: null,
+  workspaceScreen: "browser",
+  filter: "all",
+  viewMode: "preview",
+})
+
+export const artifactWorkspaceStateEquals = (
+  left: ArtifactWorkspaceState,
+  right: ArtifactWorkspaceState
+) =>
+  left.selectedArtifactId === right.selectedArtifactId &&
+  left.workspaceScreen === right.workspaceScreen &&
+  left.filter === right.filter &&
+  left.viewMode === right.viewMode
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const normalizeAgentId = (agentId: string | null | undefined) =>
+  agentId?.trim() || "main"
+
+const normalizeUserScope = (userId: string | null | undefined) =>
+  userId?.trim() || "anonymous"
+
+export const artifactWorkspaceStateKey = (
+  userId: string | null | undefined,
+  agentId: string | null | undefined
+) => `${normalizeUserScope(userId)}::${normalizeAgentId(agentId)}`
+
+export const normalizeArtifactWorkspaceState = (
+  value: Partial<ArtifactWorkspaceState> | unknown
+): ArtifactWorkspaceState => {
+  const fallback = defaultArtifactWorkspaceState()
+  if (!isRecord(value)) return fallback
+
+  const selectedArtifactId =
+    typeof value.selectedArtifactId === "string"
+      ? value.selectedArtifactId.trim() || null
+      : null
+  const workspaceScreen = workspaceScreens.has(
+    value.workspaceScreen as ArtifactWorkspaceScreen
+  )
+    ? (value.workspaceScreen as ArtifactWorkspaceScreen)
+    : fallback.workspaceScreen
+  const filter = artifactWorkspaceFilters.has(
+    value.filter as ArtifactWorkspaceFilter
+  )
+    ? (value.filter as ArtifactWorkspaceFilter)
+    : fallback.filter
+  const viewMode = viewModes.has(value.viewMode as ArtifactWorkspaceViewMode)
+    ? (value.viewMode as ArtifactWorkspaceViewMode)
+    : fallback.viewMode
+
+  return {
+    selectedArtifactId,
+    workspaceScreen,
+    filter,
+    viewMode,
+  }
+}
+
+export function readArtifactWorkspaceStates(): Record<
+  string,
+  ArtifactWorkspaceState
+> {
+  if (typeof localStorage === "undefined") return {}
+
+  try {
+    const raw = localStorage.getItem(ARTIFACT_WORKSPACE_STATE_STORAGE_KEY)
+    if (!raw) return {}
+
+    const parsed: unknown = JSON.parse(raw)
+    if (
+      !isRecord(parsed) ||
+      parsed.version !== ARTIFACT_WORKSPACE_STATE_VERSION
+    ) {
+      localStorage.removeItem(ARTIFACT_WORKSPACE_STATE_STORAGE_KEY)
+      return {}
+    }
+
+    if (!isRecord(parsed.workspaces)) return {}
+
+    const workspaces: Record<string, ArtifactWorkspaceState> = {}
+    for (const [key, value] of Object.entries(parsed.workspaces)) {
+      if (!key.trim()) continue
+      workspaces[key] = normalizeArtifactWorkspaceState(value)
+    }
+    return workspaces
+  } catch (error) {
+    console.warn("Failed to read artifact workspace state:", error)
+    return {}
+  }
+}
+
+export function writeArtifactWorkspaceStates(
+  workspaces: Record<string, ArtifactWorkspaceState>
+) {
+  if (typeof localStorage === "undefined") return
+
+  try {
+    const payload: ArtifactWorkspaceStatePayload = {
+      version: ARTIFACT_WORKSPACE_STATE_VERSION,
+      workspaces,
+    }
+    localStorage.setItem(
+      ARTIFACT_WORKSPACE_STATE_STORAGE_KEY,
+      JSON.stringify(payload)
+    )
+  } catch (error) {
+    console.warn("Failed to write artifact workspace state:", error)
+  }
+}
