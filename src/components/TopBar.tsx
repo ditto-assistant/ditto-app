@@ -42,6 +42,9 @@ const TopBar: Component = () => {
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
   const [searchOpen, setSearchOpen] = createSignal(false)
+  const [searchAnchorRef, setSearchAnchorRef] = createSignal<
+    HTMLElement | undefined
+  >(undefined)
   let searchButtonRef: HTMLButtonElement | undefined
 
   const activeSession = createMemo(() => {
@@ -85,14 +88,27 @@ const TopBar: Component = () => {
   // Search button handler: open quick search modal
   const handleSearchClick = () => {
     track("search", { action: "view", entry: "nav" })
+    setSearchAnchorRef(searchButtonRef)
     setSearchOpen(true)
   }
 
   // Global keyboard shortcuts via TanStack Hotkeys.
-  // Search/help stay out of text inputs, while settings/new-agent remain available during typing.
-  createHotkey("Mod+K", () => setSearchOpen((open) => !open), {
-    ignoreInputs: true,
-  })
+  // Quick search remains available while typing so keyboard-first users can switch agents from the composer.
+  createHotkey(
+    "Mod+K",
+    () => {
+      setSearchOpen((open) => {
+        if (open) return false
+
+        track("search", { action: "view", entry: "keyboard_shortcut" })
+        setSearchAnchorRef(undefined)
+        return true
+      })
+    },
+    {
+      ignoreInputs: false,
+    }
+  )
   createHotkey(
     { key: "/", shift: true },
     () => modal.createOpenHandler(ModalIdEnum.keyboardShortcuts)(),
@@ -287,7 +303,7 @@ const TopBar: Component = () => {
         <QuickSearch
           isOpen={searchOpen()}
           onClose={() => setSearchOpen(false)}
-          anchorRef={searchButtonRef}
+          anchorRef={searchAnchorRef()}
         />
       </Portal>
     </header>
