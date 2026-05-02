@@ -7,7 +7,13 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
     mockFetchDittoAPIOrThrow(...args),
 }))
 
-import { BillingHistoryResponseSchema, listBillingHistory } from "./billing"
+import {
+  BillingHistoryResponseSchema,
+  CheckoutSessionResponseSchema,
+  createCheckoutSession,
+  currentBillingRedirects,
+  listBillingHistory,
+} from "./billing"
 
 describe("v5 billing API", () => {
   beforeEach(() => {
@@ -29,6 +35,40 @@ describe("v5 billing API", () => {
       "/api/v5/users/user-123/billing/history?limit=30"
     )
     expect(schema).toBe(BillingHistoryResponseSchema)
+  })
+
+  it("passes current-origin redirect URLs when creating checkout sessions", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({
+      provider: "dodo",
+      checkoutUrl: "https://checkout.dodopayments.com/chk_123",
+      sessionId: "chk_123",
+    })
+
+    await createCheckoutSession(500, "auto_topup_setup")
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    const [urlBuilder, schema, options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(urlBuilder("user-123")).toBe(
+      "/api/v5/users/user-123/billing/checkout-session"
+    )
+    expect(schema).toBe(CheckoutSessionResponseSchema)
+    expect(options.body).toEqual({
+      amountCents: 500,
+      source: "auto_topup_setup",
+      returnUrl:
+        "http://localhost:3000/?openModal=settings&openTab=account&topupSuccess=true",
+      cancelUrl:
+        "http://localhost:3000/?openModal=settings&openTab=account&topupCanceled=true",
+    })
+  })
+
+  it("builds billing redirects from the current browser origin", () => {
+    expect(currentBillingRedirects()).toEqual({
+      returnUrl:
+        "http://localhost:3000/?openModal=settings&openTab=account&topupSuccess=true",
+      cancelUrl:
+        "http://localhost:3000/?openModal=settings&openTab=account&topupCanceled=true",
+    })
   })
 
   it("parses Dodo payment statuses", () => {

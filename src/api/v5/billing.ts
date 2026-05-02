@@ -56,6 +56,10 @@ export type AutoTopupConfigUpdate = {
   monthlyBudgetCents?: number
 }
 export type CheckoutSessionSource = "manual" | "migration" | "auto_topup_setup"
+export interface CheckoutSessionRedirects {
+  returnUrl: string
+  cancelUrl: string
+}
 
 // ---------------------------------------------------------------------------
 // Validation ranges (mirror backend; keep in sync with autotopup_config.go)
@@ -71,6 +75,19 @@ export const AUTOTOPUP_THRESHOLD_MAX_CENTS = 2000 // $20
 export const AUTOTOPUP_BUDGET_MIN_CENTS = 500 // $5
 export const AUTOTOPUP_BUDGET_MAX_CENTS = 50000 // $500
 
+const billingRedirectURL = (param: "topupSuccess" | "topupCanceled") => {
+  const url = new URL("/", window.location.origin)
+  url.searchParams.set("openModal", "settings")
+  url.searchParams.set("openTab", "account")
+  url.searchParams.set(param, "true")
+  return url.toString()
+}
+
+export const currentBillingRedirects = (): CheckoutSessionRedirects => ({
+  returnUrl: billingRedirectURL("topupSuccess"),
+  cancelUrl: billingRedirectURL("topupCanceled"),
+})
+
 // ---------------------------------------------------------------------------
 // API functions — wrap fetchDittoAPIOrThrow so callers get plain Promises
 // (matches the pattern in @/api/userPreferences.ts).
@@ -82,14 +99,15 @@ export const AUTOTOPUP_BUDGET_MAX_CENTS = 50000 // $500
  */
 export function createCheckoutSession(
   amountCents: number,
-  source: CheckoutSessionSource = "manual"
+  source: CheckoutSessionSource = "manual",
+  redirects: CheckoutSessionRedirects = currentBillingRedirects()
 ) {
   return fetchDittoAPIOrThrow(
     (userId) => `/api/v5/users/${userId}/billing/checkout-session`,
     CheckoutSessionResponseSchema,
     {
       method: "POST",
-      body: { amountCents, source },
+      body: { amountCents, source, ...redirects },
     }
   )
 }
