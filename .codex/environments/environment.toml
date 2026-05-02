@@ -10,8 +10,33 @@ source_tree="${CODEX_SOURCE_TREE_PATH:-}"
 
 cd "$worktree"
 
-echo "Installing dependencies with bun..."
-HUSKY=0 bun install --frozen-lockfile
+find_bun() {
+  if [ -n "${BUN_BIN:-}" ] && [ -x "$BUN_BIN" ]; then
+    printf '%s\n' "$BUN_BIN"
+    return 0
+  fi
+
+  if command -v bun >/dev/null 2>&1; then
+    command -v bun
+    return 0
+  fi
+
+  home_dir="${HOME:-}"
+  for bun_candidate in "$home_dir/.bun/bin/bun" /opt/homebrew/bin/bun /usr/local/bin/bun; do
+    if [ -n "$bun_candidate" ] && [ -x "$bun_candidate" ]; then
+      printf '%s\n' "$bun_candidate"
+      return 0
+    fi
+  done
+
+  echo "bun not found; install Bun or set BUN_BIN to its absolute path." >&2
+  exit 127
+}
+
+bun_bin="$(find_bun)"
+
+echo "Installing dependencies with $bun_bin..."
+HUSKY=0 "$bun_bin" install --frozen-lockfile
 echo "Dependency install complete."
 
 if [ -n "$source_tree" ] && [ -d "$source_tree" ]; then
