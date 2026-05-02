@@ -45,7 +45,6 @@ import {
   usePersonalityJobStatus,
   usePersonalityLastSync,
 } from "@/hooks/usePersonalitySyncStatus"
-import { formatShortDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
 interface LastSyncStatus {
@@ -126,6 +125,35 @@ const compactDimensionName = (name: string): string => {
     default:
       return name
   }
+}
+
+const formatSidebarLastUpdated = (
+  dateString: string | null,
+  fallback = "Never"
+): string => {
+  if (!dateString) return fallback
+
+  const date = new Date(dateString)
+  if (Number.isNaN(date.getTime())) return fallback
+
+  const options: Intl.DateTimeFormatOptions = {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+  }
+
+  if (date.getFullYear() !== new Date().getFullYear()) {
+    options.year = "numeric"
+  }
+
+  return new Intl.DateTimeFormat("en-US", options).format(date)
+}
+
+const formatHoursUntilNextSync = (hours: number | null | undefined): string => {
+  if (typeof hours !== "number" || !Number.isFinite(hours)) return "24h"
+  if (hours <= 0) return "soon"
+
+  return `${Math.max(1, Math.round(hours))}h`
 }
 
 export default function PersonalitySidebarContent() {
@@ -395,7 +423,9 @@ export default function PersonalitySidebarContent() {
                   <Show when={lastSyncStatus()?.lastSyncTime}>
                     <div class="text-xs text-muted-foreground mb-2">
                       Last updated:{" "}
-                      {formatShortDateTime(lastSyncStatus()!.lastSyncTime!)}
+                      {formatSidebarLastUpdated(
+                        lastSyncStatus()!.lastSyncTime!
+                      )}
                     </div>
                   </Show>
 
@@ -574,7 +604,9 @@ export default function PersonalitySidebarContent() {
                       <Sparkles class="h-4 w-4 mr-2" />
                       {lastSyncStatus()?.canSync
                         ? "Update Ditto's Understanding"
-                        : `Available in ${lastSyncStatus()?.hoursUntilNextSync}h`}
+                        : `Available in ${formatHoursUntilNextSync(
+                            lastSyncStatus()?.hoursUntilNextSync
+                          )}`}
                     </Button>
                   </Show>
                 </div>
