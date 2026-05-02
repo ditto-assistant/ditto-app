@@ -67,6 +67,12 @@ export const AgentArtifactReadResultSchema = z.object({
 })
 
 export type AgentArtifact = z.infer<typeof AgentArtifactSchema>
+export type AgentArtifactAttachment = z.infer<
+  typeof AgentArtifactAttachmentSchema
+>
+export type AgentArtifactReadResult = z.infer<
+  typeof AgentArtifactReadResultSchema
+>
 export type AgentArtifactListResult = z.infer<
   typeof AgentArtifactListResultSchema
 >
