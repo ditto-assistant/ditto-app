@@ -22,6 +22,7 @@ import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
 import { toast } from "sonner-solid"
 import type { User } from "@/api/userSchema"
 import AutoTopupSettings from "@/components/billing/AutoTopupSettings"
+import BillingHistory from "@/components/billing/BillingHistory"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
 import { ModeToggle } from "@/components/mode-toggle"
@@ -666,6 +667,15 @@ const SubscriptionTabContent: Component = () => {
                       </div>
                       <AutoTopupSettings embedded />
                     </div>
+                  </Show>
+
+                  <Show
+                    when={
+                      billingData()?.billingProvider === "dodo" ||
+                      billingData()?.checkoutProvider === "dodo"
+                    }
+                  >
+                    <BillingHistory />
                   </Show>
 
                   <div class="rounded-md border p-4">

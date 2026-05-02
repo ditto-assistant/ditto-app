@@ -19,8 +19,36 @@ export const AutoTopupConfigResponseSchema = z.object({
   monthlySpentCents: z.number(),
 })
 
+export const BillingPaymentSchema = z.object({
+  id: z.number(),
+  paymentProvider: z.enum(["dodo", "stripe"]),
+  providerPaymentId: z.string(),
+  status: z.enum([
+    "payment.processing",
+    "payment.succeeded",
+    "payment.failed",
+    "payment.cancelled",
+  ]),
+  source: z.string().optional().default(""),
+  productType: z.string().optional().default(""),
+  amountCents: z.number(),
+  chargedAmountCents: z.number(),
+  chargedCurrency: z.string().optional().default(""),
+  checkoutSessionId: z.string().optional().default(""),
+  errorCode: z.string().optional().default(""),
+  errorMessage: z.string().optional().default(""),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+})
+
+export const BillingHistoryResponseSchema = z.object({
+  payments: z.array(BillingPaymentSchema),
+})
+
 export type CheckoutSession = z.infer<typeof CheckoutSessionResponseSchema>
 export type AutoTopupConfig = z.infer<typeof AutoTopupConfigResponseSchema>
+export type BillingPayment = z.infer<typeof BillingPaymentSchema>
+export type BillingHistory = z.infer<typeof BillingHistoryResponseSchema>
 export type AutoTopupConfigUpdate = {
   enabled?: boolean
   amountCents?: number
@@ -83,5 +111,18 @@ export function updateAutoTopupConfig(partial: AutoTopupConfigUpdate) {
       method: "PATCH",
       body: partial,
     }
+  )
+}
+
+/**
+ * Return the authenticated user's recent Dodo billing payment statuses.
+ * `purchases` remains success-only; this history includes processing,
+ * cancelled, failed, and succeeded payment rows for user-facing status.
+ */
+export function listBillingHistory(limit = 20) {
+  return fetchDittoAPIOrThrow(
+    (userId) =>
+      `/api/v5/users/${userId}/billing/history?limit=${encodeURIComponent(limit)}`,
+    BillingHistoryResponseSchema
   )
 }
