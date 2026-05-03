@@ -1,3 +1,5 @@
+import { isInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+
 const FOCUSABLE_SELECTOR = [
   "a[href]",
   "button:not([disabled])",
@@ -47,7 +49,11 @@ function isModalPortalContainer(element: Element) {
 
 function getBackgroundElements() {
   return Array.from(document.body.children).filter((element) => {
-    return !isModalPortalContainer(element) && element.tagName !== "SCRIPT"
+    return (
+      !isModalPortalContainer(element) &&
+      !isInteractiveOverlayRoot(element) &&
+      element.tagName !== "SCRIPT"
+    )
   })
 }
 
@@ -167,13 +173,13 @@ export function restoreFocusAfterModalClose(
   pendingFocusRestoreTimer = window.setTimeout(tryRestoreFocus, 0)
 }
 
-export function getFocusableElements(container: HTMLElement) {
+function getFocusableElements(container: HTMLElement) {
   return Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
   ).filter(isFocusable)
 }
 
-export function isTopmostModalElement(element: HTMLElement) {
+function isTopmostModalElement(element: HTMLElement) {
   // Guard: if the element has been detached from the DOM (e.g. during async
   // Portal teardown), bail out immediately so we never try to focus a
   // disconnected node, which can freeze the browser.
@@ -290,6 +296,7 @@ export function lockAppRootForModal() {
         for (const node of mutation.addedNodes) {
           if (!(node instanceof HTMLElement)) continue
           if (isModalPortalContainer(node)) continue
+          if (isInteractiveOverlayRoot(node)) continue
           if (node.tagName === "SCRIPT") continue
           const inertNode = node as HTMLElement & { inert?: boolean }
           if (!node.hasAttribute(PREV_ARIA_HIDDEN_ATTR)) {

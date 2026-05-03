@@ -6,6 +6,8 @@
 import anthropicSvg from "@lobehub/icons-static-svg/icons/anthropic.svg?raw"
 import appleSvg from "@lobehub/icons-static-svg/icons/apple.svg?raw"
 import bytedanceSvg from "@lobehub/icons-static-svg/icons/bytedance.svg?raw"
+import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
+import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
 import deepseekSvg from "@lobehub/icons-static-svg/icons/deepseek.svg?raw"
 import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
 import githubSvg from "@lobehub/icons-static-svg/icons/github.svg?raw"
@@ -21,6 +23,12 @@ import qwenSvg from "@lobehub/icons-static-svg/icons/qwen.svg?raw"
 import xaiSvg from "@lobehub/icons-static-svg/icons/xai.svg?raw"
 import zhipuSvg from "@lobehub/icons-static-svg/icons/zhipu.svg?raw"
 import { type JSX, splitProps } from "solid-js"
+
+// X (formerly Twitter) logo. Inlined as a raw SVG string so it matches the
+// `createLobeIcon` pattern used for the other auth providers — lobehub's
+// static-svg package does not ship a standalone X/Twitter icon. Uses
+// `currentColor` so it inherits light/dark mode from the parent text color.
+const twitterSvg = `<svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`
 
 interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
   size?: number | string
@@ -68,10 +76,16 @@ function createLobeIcon(svgContent: string, name: string) {
 // Auth provider icons
 export const SiApple = createLobeIcon(appleSvg, "Apple")
 export const SiGithub = createLobeIcon(githubSvg, "GitHub")
+// Firebase still identifies this provider as `twitter.com`, but the
+// user-facing brand is X. Keep the export name aligned with the Firebase
+// provider id so future maintainers can trace it back.
+export const SiTwitter = createLobeIcon(twitterSvg, "X")
 
 // AI provider icons (companies)
 export const SiOpenai = createLobeIcon(openaiSvg, "OpenAI")
 export const SiAnthropic = createLobeIcon(anthropicSvg, "Anthropic")
+export const SiClaude = createLobeIcon(claudeSvg, "Claude")
+export const SiCursor = createLobeIcon(cursorSvg, "Cursor")
 export const SiGoogle = createLobeIcon(googleSvg, "Google")
 export const SiX = createLobeIcon(xaiSvg, "xAI")
 export const SiMistral = createLobeIcon(mistralSvg, "Mistral")

@@ -167,7 +167,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           role="img"
           aria-label={props.isUser ? "User message" : "Ditto assistant message"}
         >
-          <Avatar class="h-7 w-7 ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50">
+          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
             <AvatarImage
               src={avatar()}
               alt={props.isUser ? "User Avatar" : "Ditto Avatar"}

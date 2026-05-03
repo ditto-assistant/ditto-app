@@ -685,6 +685,31 @@ describe("prompt SSE events", () => {
     )
   })
 
+  it("accepts artifact-backed image.completed payloads", async () => {
+    const onImageCompleted = vi.fn()
+    simulateSSE([
+      {
+        event: "image.completed",
+        data: JSON.stringify({
+          data: {
+            toolCallID: "tc-img-artifact",
+            artifact: {
+              title: "Generated cat",
+              downloadURL: "https://cdn.example.com/generated-cat.png",
+            },
+          },
+        }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onImageCompleted })
+    expect(onImageCompleted).toHaveBeenCalledWith(
+      "tc-img-artifact",
+      "https://cdn.example.com/generated-cat.png",
+      "Generated cat"
+    )
+  })
+
   it("does not invoke onImageCompleted when url is empty", async () => {
     const onImageCompleted = vi.fn()
     simulateSSE([

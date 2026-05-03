@@ -1,6 +1,9 @@
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
-import { fetchSingleMemory } from "@/api/getSingleMemory"
+import {
+  fetchMemoryBySourcePairID,
+  fetchSingleMemory,
+} from "@/api/getSingleMemory"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 
 /**
@@ -11,6 +14,10 @@ import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 export function useMemoryViewer() {
   const [loadingIds, setLoadingIds] = createStore<Record<string, boolean>>({})
   const isLoading = (pairID: string) => loadingIds[pairID] ?? false
+  const sourceLoadingKey = (sourcePairID: string) => `source:${sourcePairID}`
+  const isSourcePairLoading = (sourcePairID: string) =>
+    loadingIds[sourceLoadingKey(sourcePairID)] ?? false
+
   const viewMemory = async (pairID: string) => {
     setLoadingIds(pairID, true)
     try {
@@ -25,5 +32,25 @@ export function useMemoryViewer() {
     }
   }
 
-  return { viewMemory, isLoading }
+  const viewMemoryBySourcePairID = async (sourcePairID: string) => {
+    const key = sourceLoadingKey(sourcePairID)
+    setLoadingIds(key, true)
+    try {
+      const memoryResult = await fetchMemoryBySourcePairID(sourcePairID)
+      setPendingMemory(memoryResult)
+    } catch (error) {
+      const errorMessage = `Failed to load source memory: ${error}`
+      console.error(errorMessage)
+      toast.error(errorMessage)
+    } finally {
+      setLoadingIds(key, false)
+    }
+  }
+
+  return {
+    viewMemory,
+    viewMemoryBySourcePairID,
+    isLoading,
+    isSourcePairLoading,
+  }
 }

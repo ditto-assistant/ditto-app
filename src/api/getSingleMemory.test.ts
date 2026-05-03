@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fetchSingleMemory } from "./getSingleMemory"
+import { fetchMemoryBySourcePairID, fetchSingleMemory } from "./getSingleMemory"
 
 // ============================================================================
 // Mock Setup
@@ -673,5 +673,78 @@ describe("fetchSingleMemory", () => {
 
     await expect(fetchSingleMemory("pair-1")).rejects.toThrow()
     expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
+  })
+})
+
+// ============================================================================
+// API Function Tests: fetchMemoryBySourcePairID
+// ============================================================================
+
+describe("fetchMemoryBySourcePairID", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("returns the resolved value from fetchDittoAPIOrThrow", async () => {
+    const response = makeSingleMemoryResponse()
+    mockFetchDittoAPIOrThrow.mockResolvedValue(response)
+
+    const result = await fetchMemoryBySourcePairID("source-pair-123")
+    expect(result).toEqual(response)
+  })
+
+  it("uses the v5 canonical memory path without requiring a user ID", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+
+    await fetchMemoryBySourcePairID("source-pair-abc")
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
+    const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(typeof urlBuilder).toBe("function")
+    expect(urlBuilder("ignored-user-id")).toBe(
+      "/api/v5/memories/source-pair-abc"
+    )
+  })
+
+  it("encodes source pair IDs for path safety", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+
+    await fetchMemoryBySourcePairID("pair/with/slashes")
+
+    const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(urlBuilder("user1")).toBe("/api/v5/memories/pair%2Fwith%2Fslashes")
+  })
+
+  it("passes the memory schema as the second argument", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+
+    await fetchMemoryBySourcePairID("source-pair-1")
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    const parsed = schema.parse({ memory: makeSingleMemoryResponse() })
+    expect(parsed.id).toBe("memory-abc-123")
+    expect(parsed.timestamp).toBeInstanceOf(Date)
+  })
+
+  it("rejects an unwrapped memory response from the v5 endpoint", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+
+    await fetchMemoryBySourcePairID("source-pair-1")
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    const result = schema.safeParse(makeSingleMemoryResponse())
+    expect(result.success).toBe(false)
+  })
+
+  it("propagates errors from fetchDittoAPIOrThrow", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("Network failure"))
+
+    await expect(fetchMemoryBySourcePairID("source-pair-1")).rejects.toThrow(
+      "Network failure"
+    )
   })
 })

@@ -32,9 +32,22 @@ const SingleMemorySchema = z.object({
     .optional(),
 })
 
+const V5MemoryResponseSchema = z
+  .object({
+    memory: SingleMemorySchema,
+  })
+  .transform((response) => response.memory)
+
 export function fetchSingleMemory(pairID: string) {
   return fetchDittoAPIOrThrow(
     (userID) => `/api/v2/users/${userID}/conversations/${pairID}`,
     SingleMemorySchema
+  )
+}
+
+export function fetchMemoryBySourcePairID(sourcePairID: string) {
+  return fetchDittoAPIOrThrow(
+    () => `/api/v5/memories/${encodeURIComponent(sourcePairID)}`,
+    V5MemoryResponseSchema
   )
 }

@@ -178,12 +178,12 @@ describe("NewThreadModal", () => {
     expect(screen.getByLabelText("Remove memory Budget")).toBeInTheDocument()
   })
 
-  it("focuses the main composer after creating a thread", async () => {
+  it("focuses the main composer after creating an agent", async () => {
     mockCreateThread.mockResolvedValue({ id: "thread-123" })
 
     render(() => <NewThreadModal />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Create Thread" }))
+    fireEvent.click(screen.getByRole("button", { name: "Create Agent" }))
     await Promise.resolve()
 
     expect(mockCreateThread).toHaveBeenCalledOnce()

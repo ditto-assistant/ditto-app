@@ -61,6 +61,7 @@ import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
 import { LazyShow } from "@/lib/LazyShow"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
+import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import Layout from "./components/ui/Layout"
 import { ConversationProvider } from "./hooks/useConversationHistory"
 import { persistOptions, queryClient } from "./lib/queryClient"
@@ -69,6 +70,16 @@ import { persistOptions, queryClient } from "./lib/queryClient"
 // Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
 // from service worker registration can delay auth resolution by 20+ seconds
 if (typeof window !== "undefined") {
+  // Clear any existing service workers that might be causing cache loops in dev
+  if ("serviceWorker" in navigator && import.meta.env.DEV) {
+    navigator.serviceWorker.getRegistrations().then((registrations) => {
+      for (const registration of registrations) {
+        registration.unregister()
+        console.log("Unregistered service worker to break cache loop")
+      }
+    })
+  }
+
   // Use requestIdleCallback to defer until browser is idle
   // Falls back to setTimeout for browsers without requestIdleCallback
   const deferInit = window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
@@ -210,12 +221,19 @@ const modalRegistry: ModalRegistry = {
     component: () => (
       <LazyShow
         load={() => import("@/components/ArtifactsModal")}
+        cacheKey="artifacts-modal"
         fallback={
           <Modal
             id={ModalId.artifacts}
             title="Artifacts"
-            icon={<Briefcase class="h-5 w-5 text-blue-400" />}
-            initialSize={{ width: 1000, height: 700 }}
+            icon={<Briefcase class="h-5 w-5 text-primary" />}
+            initialSize={{ width: 1120, height: 760 }}
+            fullScreen={true}
+            mobileDock="top"
+            mobileDockSize="50dvh"
+            mobileDockBreakpoint="(max-width: 900px)"
+            dockBackgroundInteractive={true}
+            useGradientTitle={false}
           >
             <div class="flex flex-col gap-4 p-4 min-h-[400px]">
               <div class="h-10 w-48 bg-muted/60 rounded animate-skeleton-pulse" />
@@ -287,8 +305,16 @@ const ToasterWrapper = () => {
   const offset = isPWA ? (isSmallScreen ? 120 : 120) : isSmallScreen ? 50 : 50
 
   return (
-    <Portal mount={document.getElementById("toast-root")!}>
+    <Portal mount={getInteractiveOverlayRoot()}>
       <Toaster position="top-center" closeButton richColors offset={offset} />
+    </Portal>
+  )
+}
+
+const UpdateNotificationWrapper = () => {
+  return (
+    <Portal mount={getInteractiveOverlayRoot()}>
+      <UpdateNotification />
     </Portal>
   )
 }
@@ -451,7 +477,7 @@ function App() {
                                         </Route>
                                       </Router>
                                     </AppErrorBoundary>
-                                    <UpdateNotification />
+                                    <UpdateNotificationWrapper />
                                     <ToasterWrapper />
                                   </BookmarkProvider>
                                 </ModalProvider>

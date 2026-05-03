@@ -14,7 +14,7 @@ import { Memory } from "@/api/getMemories"
 import { ComprehensivePairDetails, getComprehensivePairDetails } from "@/api/kg"
 import { getMemoryById } from "@/api/memories"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "./useModal"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000

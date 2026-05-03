@@ -24,7 +24,7 @@ import {
   type MemoryUpdatedEventDetail,
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "./useThreads"
 
 // Zod schema for conversation list response
@@ -88,7 +88,12 @@ interface ConversationContextType {
   finalizeOptimisticMessage: (finalizedPairId: string) => void
   rollbackOptimisticMessage: () => RollbackData | null
   setImagePartial: (toolCallId: string, index: number, b64: string) => void
-  setImageCompleted: (toolCallId: string, url: string, title: string) => void
+  setImageCompleted: (
+    toolCallId: string,
+    url: string,
+    title: string,
+    metadata?: Record<string, unknown>
+  ) => void
   addToolCalls: (toolCalls: ToolCallInfo[]) => void
   addToolCallProgress: (toolCallData: ToolCallProgressData) => void
   addToolCallCompleted: (id: string, name: string) => void
@@ -114,6 +119,33 @@ interface ConversationContextType {
     }
   }) => void
   cancelPrompt: () => Promise<boolean>
+}
+
+const isFinalImageResultContent = (content: string | undefined) =>
+  !!content && !content.startsWith("data:")
+
+const parseMetadataRecord = (value: string | undefined) => {
+  if (!value) return {}
+  try {
+    const parsed = JSON.parse(value)
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+  } catch {
+    // Plain-text tool outputs have no structured metadata.
+  }
+  return {}
+}
+
+const mergeImageResultMetadata = (
+  existingOutput: string | undefined,
+  title: string,
+  metadata: Record<string, unknown> = {}
+) => {
+  const existing = parseMetadataRecord(existingOutput)
+  const merged = { ...existing, ...metadata }
+  merged.title = title || String(merged.title ?? "Image")
+  return merged
 }
 
 const ConversationContext = createContext<ConversationContextType | null>(null)
@@ -520,6 +552,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               output[i].type === "tool_result_image" &&
               output[i].toolCallResponse?.id === toolCallId
             ) {
+              if (isFinalImageResultContent(output[i].content)) {
+                state.generatedImagePartial = undefined
+                return
+              }
               output[i].content = dataUrl
               state.generatedImagePartial = undefined
               return
@@ -530,6 +566,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         // Fallback: most recent (handles race where partial arrives before block created)
         for (let i = output.length - 1; i >= 0; i--) {
           if (output[i].type === "tool_result_image") {
+            if (isFinalImageResultContent(output[i].content)) continue
             output[i].content = dataUrl
             state.generatedImagePartial = undefined
             return
@@ -554,7 +591,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const setImageCompleted = (
     toolCallId: string,
     url: string,
-    title: string
+    title: string,
+    metadata: Record<string, unknown> = {}
   ) => {
     if (!url || !toolCallId) return
 
@@ -570,11 +608,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             output[i].type === "tool_result_image" &&
             output[i].toolCallResponse?.id === toolCallId
           ) {
-            const metadata = { title }
+            const mergedMetadata = mergeImageResultMetadata(
+              output[i].toolCallResponse?.output,
+              title,
+              metadata
+            )
             output[i].content = url // Presigned URL (will be replaced with downloadURL on save)
             output[i].toolCallResponse = {
               id: toolCallId,
-              output: JSON.stringify(metadata),
+              output: JSON.stringify(mergedMetadata),
             }
             state.generatedImagePartial = undefined
             return
@@ -582,13 +624,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         }
 
         // If not found, create new tool_result_image block
-        const metadata = { title }
+        const mergedMetadata = mergeImageResultMetadata(
+          undefined,
+          title,
+          metadata
+        )
         const toolResultImageContent: ContentV2 = {
           type: "tool_result_image",
           content: url,
           toolCallResponse: {
             id: toolCallId,
-            output: JSON.stringify(metadata),
+            output: JSON.stringify(mergedMetadata),
           },
         }
         output.push(toolResultImageContent)
@@ -752,16 +798,33 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           const title = (toolCallArgs.title ||
             toolCallArgs.prompt ||
             "Image") as string
-          const metadata = { title }
-          const toolResultImageContent: ContentV2 = {
-            type: "tool_result_image",
-            content: "", // Will be set when image.completed arrives
-            toolCallResponse: {
-              id: id,
-              output: JSON.stringify(metadata),
-            },
+          const existingImageResult = output.find(
+            (item) =>
+              item.type === "tool_result_image" &&
+              item.toolCallResponse?.id === id
+          )
+          if (existingImageResult) {
+            existingImageResult.toolCallResponse = {
+              id,
+              output: JSON.stringify(
+                mergeImageResultMetadata(
+                  existingImageResult.toolCallResponse?.output,
+                  title
+                )
+              ),
+            }
+          } else {
+            const metadata = { title }
+            const toolResultImageContent: ContentV2 = {
+              type: "tool_result_image",
+              content: "", // Finalized by image.completed or artifact.present.
+              toolCallResponse: {
+                id: id,
+                output: JSON.stringify(metadata),
+              },
+            }
+            output.push(toolResultImageContent)
           }
-          output.push(toolResultImageContent)
 
           // Auto-collapse the tool call now that result is created
           const toolCall = output[toolCallIndex]?.toolCall
@@ -872,7 +935,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             part.toolCallResponse?.id === toolResult.id
         )
 
-        if (!isImageResult) {
+        if (isImageResult) {
+          for (let i = output.length - 1; i >= 0; i--) {
+            if (
+              output[i].type === "tool_result_image" &&
+              output[i].toolCallResponse?.id === toolResult.id
+            ) {
+              output[i].toolCallResponse = {
+                id: toolResult.id,
+                output: toolResult.output,
+              }
+              break
+            }
+          }
+        } else {
           // Create regular tool_result block
           const toolResultContent: ContentV2 = {
             type: "tool_result",

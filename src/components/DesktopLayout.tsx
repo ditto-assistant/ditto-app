@@ -1,9 +1,10 @@
 import {
   Brain,
+  Briefcase,
   ChevronRight,
   GripVertical,
-  Network,
-  UserCheck,
+  Share2,
+  User,
 } from "lucide-solid"
 import {
   createEffect,
@@ -16,6 +17,7 @@ import {
   untrack,
 } from "solid-js"
 import { Memory } from "@/api/memories"
+import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
 import MemoriesDashboardContent, {
   DashboardView,
 } from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
@@ -26,6 +28,10 @@ import { ThreadDrawer } from "@/components/threads/ThreadDrawer"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import Spinner from "@/components/ui/Spinner"
+import {
+  requestArtifactViewer,
+  requestArtifactWorkspaceMode,
+} from "@/hooks/useArtifactViewer"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
@@ -79,8 +85,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   // Left menu drawer (same overlay as mobile)
   const { mobileDrawerOpen, setMobileDrawerOpen } = useSettingsSidebar()
 
-  // Sidebar view: dashboard (home/search/subject-profile), graph, personality
-  type SidebarView = "dashboard" | "graph" | "personality"
+  // Sidebar view: dashboard (home/search/subject-profile), graph, artifacts, personality
+  type SidebarView = "dashboard" | "graph" | "artifacts" | "personality"
   const [sidebarView, setSidebarView] = createSignal<SidebarView>("dashboard")
 
   // Desktop personality handler: opens right sidebar tab instead of modal
@@ -176,6 +182,30 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     }
   })
 
+  // Widescreen keeps artifact inspection attached to the chat instead of
+  // opening a fullscreen modal.
+  createEffect(() => {
+    const modalState = modal.getModalState(ModalId.artifacts)
+
+    if (modalState) {
+      untrack(() => {
+        const initialTarget = modalState.initialTabId ?? ""
+        if (initialTarget === "library" || initialTarget === "bookmarks") {
+          requestArtifactWorkspaceMode("bookmarks")
+        } else if (initialTarget.startsWith("artifact:")) {
+          requestArtifactViewer(initialTarget.slice("artifact:".length))
+        } else {
+          requestArtifactWorkspaceMode("artifacts")
+        }
+        modal.createCloseHandler(ModalId.artifacts)()
+        withScrollPreservation(() => {
+          setSidebarView("artifacts")
+          setSidebarOpen(true)
+        })
+      })
+    }
+  })
+
   // Switch to graph view when sidebar opens from showMemoryNetwork button
   createEffect(
     on(sidebarOpen, (isOpen, wasOpen) => {
@@ -212,7 +242,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     label: "Top Subjects",
     title: "Top Subjects",
     isQueryNode: false,
-    color: "#8B5CF6",
+    color: "var(--destructive)",
   })
 
   // Right sidebar resize handlers
@@ -299,7 +329,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       })(),
       isQueryNode: false,
       originalMemory: currentMem,
-      color: "#FF5733",
+      color: "var(--primary)",
     }
   }
 
@@ -398,7 +428,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       }}
                       aria-label="Show memories dashboard"
                     >
-                      <Brain class="h-3.5 w-3.5" />
+                      <Brain />
                       <span>Dashboard</span>
                     </button>
                     <button
@@ -417,8 +447,27 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       }}
                       aria-label="Show memory graph"
                     >
-                      <Network class="h-3.5 w-3.5" />
+                      <Share2 />
                       <span>Graph</span>
+                    </button>
+                    <button
+                      class={cn(
+                        "widescreen-sidebar-toggle-button",
+                        sidebarView() === "artifacts" &&
+                          "widescreen-sidebar-toggle-button-active"
+                      )}
+                      onClick={() => {
+                        triggerHaptic(HapticPattern.Light)
+                        track("artifacts", {
+                          action: "view",
+                          entry: "widescreen_sidebar",
+                        })
+                        setSidebarView("artifacts")
+                      }}
+                      aria-label="Show artifacts"
+                    >
+                      <Briefcase />
+                      <span>Artifacts</span>
                     </button>
                     <button
                       class={cn(
@@ -436,7 +485,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       }}
                       aria-label="Show personality insights"
                     >
-                      <UserCheck class="h-3.5 w-3.5" />
+                      <User />
                       <span>Personality</span>
                     </button>
                   </div>
@@ -539,6 +588,21 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                           </div>
                         </Show>
                       </Show>
+                    </Suspense>
+                  </SidebarErrorBoundary>
+                </Show>
+
+                {/* Artifacts View */}
+                <Show when={sidebarView() === "artifacts"}>
+                  <SidebarErrorBoundary context="artifacts">
+                    <Suspense
+                      fallback={
+                        <div class="widescreen-sidebar-loading">
+                          <Spinner size="lg" />
+                        </div>
+                      }
+                    >
+                      <ArtifactsWorkspace context="sidebar" />
                     </Suspense>
                   </SidebarErrorBoundary>
                 </Show>

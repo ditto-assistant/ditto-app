@@ -15,6 +15,7 @@ type TextCallback = (text: string) => void
 export interface PromptV2Content {
   type: PromptContentType
   content: string
+  originalFilename?: string
 }
 
 // Tool call information for streaming
@@ -22,6 +23,60 @@ export interface ToolCallInfo {
   id: string
   name: string
   args: string
+}
+
+export interface ArtifactPresentedEventData {
+  toolCallID?: string
+  toolCallId?: string
+  artifact?: unknown
+  uri?: string
+  markdownLink?: string
+  previewURL?: string
+  fileURL?: string
+  presented?: boolean
+  message?: string
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+
+const firstString = (...values: unknown[]) => {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value
+  }
+  return ""
+}
+
+const getImageCompletionData = (value: unknown) => {
+  const data = asRecord(value)
+  const artifact = asRecord(data?.artifact)
+  return {
+    toolCallId: firstString(data?.id, data?.toolCallID, data?.toolCallId),
+    url: firstString(
+      data?.url,
+      data?.previewURL,
+      data?.downloadURL,
+      data?.fileURL,
+      data?.previewUrl,
+      data?.downloadUrl,
+      data?.fileUrl,
+      artifact?.previewURL,
+      artifact?.downloadURL,
+      artifact?.fileURL,
+      artifact?.previewUrl,
+      artifact?.downloadUrl,
+      artifact?.fileUrl
+    ),
+    title: firstString(
+      data?.alt,
+      data?.title,
+      artifact?.title,
+      artifact?.path,
+      artifact?.originalFilename
+    ),
+  }
 }
 
 // Cancel an active prompt streaming request
@@ -60,6 +115,7 @@ export async function prompt(opts: {
   onToolCallProgress?: (toolCallData: any) => void
   onToolCallCompleted?: (id: string, name: string) => void
   onToolResult?: (toolResult: { id: string; output: string }) => void
+  onArtifactPresented?: (data: ArtifactPresentedEventData) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
   onSeedMemories?: (seedMemories: {
@@ -184,6 +240,19 @@ export async function prompt(opts: {
               }
               break
 
+            case "artifact.present":
+              // Backend sends: EventContent{Data: {artifact, uri, markdownLink, presented}}
+              const artifactPresentData = eventData?.data
+              if (artifactPresentData && opts.onArtifactPresented) {
+                devLog("✅ [LLM] Artifact presented", {
+                  uri: artifactPresentData.uri,
+                })
+                opts.onArtifactPresented(
+                  artifactPresentData as ArtifactPresentedEventData
+                )
+              }
+              break
+
             case "pair.created":
               // Backend sends: EventContent{ID: pairID} -> {"id": "pair-id"}
               const pairId: string = String(eventData?.id || "")
@@ -203,10 +272,11 @@ export async function prompt(opts: {
               break
 
             case "image.completed":
-              // Backend sends: EventContent{Data: {"id": "...", "url": "...", "alt": "..."}} -> {"data": {"id": "...", "url": "...", "alt": "..."}}
-              const toolCallId = String(eventData?.data?.id || "")
-              const url = String(eventData?.data?.url || "")
-              const title = String(eventData?.data?.alt || "")
+              // Legacy image event sends {id, url, alt}; tolerate artifact-backed
+              // shapes from newer streams and fallback paths.
+              const { toolCallId, url, title } = getImageCompletionData(
+                eventData?.data
+              )
               if (url && toolCallId) {
                 devLog("✅ [LLM] Image completed", { toolCallId, title })
                 opts.onImageCompleted?.(toolCallId, url, title)
@@ -228,6 +298,9 @@ export async function prompt(opts: {
               // Backend sends: EventContent{Data: [ToolCallInfo]} -> {"data": [{"id": "...", "name": "...", "args": "{\"...\":...}"}]}
               const toolCalls: ToolCallInfo[] = eventData?.data ?? []
               if (toolCalls.length > 0) opts.onToolCalls?.(toolCalls)
+              break
+
+            case "chat.done":
               break
 
             case "error":

@@ -2,6 +2,11 @@
  * Build an SSE response that streams canned text as chat.content events
  * with artificial typing delays.
  */
+export interface StreamEvent {
+  event: string
+  data: unknown
+}
+
 export function streamCannedResponse(
   text: string,
   options: {
@@ -9,6 +14,7 @@ export function streamCannedResponse(
     sessionId?: string
     chunkSize?: number
     delayMs?: number
+    preludeEvents?: StreamEvent[]
   } = {}
 ): Response {
   const {
@@ -16,6 +22,7 @@ export function streamCannedResponse(
     sessionId = "sim-session-001",
     chunkSize = 4,
     delayMs = 25,
+    preludeEvents = [],
   } = options
 
   const encoder = new TextEncoder()
@@ -28,19 +35,26 @@ export function streamCannedResponse(
         )
       }
 
-      // Emit pair.created
-      sendEvent("pair.created", {
-        pairId,
-        sessionId,
-        timestamp: new Date().toISOString(),
-      })
+      for (const streamEvent of preludeEvents) {
+        sendEvent(streamEvent.event, streamEvent.data)
+        await new Promise((r) => setTimeout(r, delayMs))
+      }
 
       // Stream text in chunks
       for (let i = 0; i < text.length; i += chunkSize) {
         const chunk = text.slice(i, i + chunkSize)
-        sendEvent("chat.content", { content: chunk })
+        sendEvent("chat.content", { data: chunk, content: chunk })
         await new Promise((r) => setTimeout(r, delayMs))
       }
+
+      // Emit pair.created after content so the app finalizes the pending
+      // assistant message with the streamed output intact.
+      sendEvent("pair.created", {
+        id: pairId,
+        pairId,
+        sessionId,
+        timestamp: new Date().toISOString(),
+      })
 
       // Emit done
       sendEvent("chat.done", {

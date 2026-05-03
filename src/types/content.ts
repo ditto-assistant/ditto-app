@@ -29,6 +29,7 @@ export type AudioMimeType =
  */
 export type PromptContentType =
   | "text"
+  | "text/markdown"
   | "image"
   | "application/pdf"
   | AudioMimeType

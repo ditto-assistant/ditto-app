@@ -15,12 +15,7 @@
 }
 
 .widescreen-background {
-  background: linear-gradient(
-    135deg,
-    rgba(100, 120, 200, 0.05) 0%,
-    rgba(60, 180, 120, 0.05) 50%,
-    rgba(200, 160, 50, 0.05) 100%
-  );
+  background: var(--background);
   pointer-events: none;
 }
 
@@ -29,11 +24,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(
-    ellipse at right center,
-    rgba(0, 0, 0, 0.1) 0%,
-    transparent 60%
-  );
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
   pointer-events: none;
   z-index: 1;
 }
@@ -91,21 +82,32 @@
   margin: 0 -2px;
 }
 
+.widescreen-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 71px; /* Aligns with the border-bottom of TopBar and Sidebar Header */
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--border);
+  z-index: 5;
+}
+
 .widescreen-resize-handle:hover,
 .widescreen-resize-handle-active {
   width: 8px;
-  background: rgba(114, 137, 218, 0.15);
+  background: rgba(92, 77, 60, 0.15);
   margin: 0 -4px;
 }
 
 .widescreen-resize-handle-active {
-  background: rgba(114, 137, 218, 0.3);
+  background: rgba(92, 77, 60, 0.3);
 }
 
 .widescreen-resize-handle-grip {
   width: 2px;
   height: 40px;
-  background: rgba(114, 137, 218, 0.5);
+  background: rgba(92, 77, 60, 0.5);
   border-radius: 2px;
   opacity: 0;
   transition: opacity 0.2s ease;
@@ -120,7 +122,7 @@
 }
 
 .widescreen-resize-handle-grip svg {
-  color: rgba(114, 137, 218, 0.8);
+  color: rgba(92, 77, 60, 0.8);
   width: 12px;
   height: 12px;
 }
@@ -178,6 +180,7 @@
     width 0.3s ease-in-out,
     min-width 0.3s ease-in-out,
     opacity 0.3s ease-in-out;
+  border-left: 1px solid var(--border);
 }
 
 .widescreen-sidebar-collapsed {
@@ -240,8 +243,8 @@
 }
 
 .widescreen-sidebar-close:hover {
-  background: rgba(220, 38, 38, 0.6);
-  color: rgba(255, 255, 255, 1);
+  background: var(--destructive);
+  color: var(--destructive-foreground);
   transform: scale(1.05);
 }
 
@@ -265,18 +268,11 @@
 /* Light theme adjustments - removed, let neural-dashboard-container handle its own styling */
 
 :not(.dark) .widescreen-chat-content {
-  box-shadow:
-    0 20px 60px rgba(0, 0, 0, 0.15),
-    0 0 0 1px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-paper);
 }
 
 :not(.dark) .widescreen-chat-content::before {
-  background: linear-gradient(
-    135deg,
-    rgba(114, 137, 218, 0.2),
-    rgba(60, 180, 120, 0.15),
-    rgba(200, 160, 50, 0.15)
-  );
+  background: var(--background);
 }
 
 /* Removed - let neural-dashboard-container handle its own styling */
@@ -339,15 +335,15 @@
 /* Light theme adjustments for resize handle */
 :not(.dark) .widescreen-resize-handle:hover,
 :not(.dark) .widescreen-resize-handle-active {
-  background: rgba(114, 137, 218, 0.15);
+  background: rgba(92, 77, 60, 0.15);
 }
 
 :not(.dark) .widescreen-resize-handle-grip {
-  background: rgba(114, 137, 218, 0.4);
+  background: rgba(92, 77, 60, 0.4);
 }
 
 :not(.dark) .widescreen-resize-handle-grip svg {
-  color: rgba(114, 137, 218, 0.7);
+  color: rgba(92, 77, 60, 0.7);
 }
 
 /* Ensure neural-dashboard-container uses original styles - no overrides */
@@ -367,7 +363,7 @@
 /* Add padding to sidebar content area for spacing */
 .widescreen-sidebar-content
   > div:not(.widescreen-sidebar-header):not(.widescreen-sidebar-loading) {
-  padding: 16px;
+  padding: 0;
   overflow: hidden;
   flex: 1;
   min-height: 0;
@@ -377,123 +373,107 @@
 /* Ensure nested containers respect padding */
 .widescreen-sidebar-content .neural-dashboard-container {
   padding: 0;
-  height: calc(100% - 32px);
-  margin: 16px;
-  width: calc(100% - 32px);
-  border-radius: 8px;
+  height: 100% !important;
+  margin: 0 !important;
+  width: 100% !important;
+  border-radius: 0 !important;
   overflow: hidden;
 }
 
 /* Sidebar header styling - match TopBar height and background */
 .widescreen-sidebar-header {
   flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-top: 30px;
-  padding-bottom: 16px;
-  padding-left: 12px;
-  padding-right: 12px;
-  min-height: 60px;
-  /* Match TopBar gradient background for visual continuity */
-  background:
-    linear-gradient(
-      135deg,
-      rgba(100, 120, 200, 0.08) 0%,
-      rgba(60, 180, 120, 0.08) 50%,
-      rgba(200, 160, 50, 0.08) 100%
-    ),
-    rgba(255, 255, 255, 0.95);
+  height: var(--header-height);
+  padding: 0;
+  /* Use theme background with opacity for blur effect */
+  background-color: color-mix(in srgb, var(--background) 95%, transparent);
+  backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
 }
 
-/* Dark mode sidebar header - match TopBar dark background */
+/* Dark mode sidebar header */
 .dark .widescreen-sidebar-header {
-  background: rgba(18, 18, 18, 0.9);
+  background-color: color-mix(in srgb, var(--background) 95%, transparent);
 }
 
 .widescreen-sidebar-toggle-group {
   display: flex;
-  gap: 2px;
-  background: var(--muted);
-  border-radius: 8px;
-  padding: 2px;
   width: 100%;
-  max-width: 380px;
+  height: 100%;
+  gap: 0;
 }
 
 .widescreen-sidebar-toggle-button {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  gap: 6px;
+  height: 100%;
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--muted-foreground);
   white-space: nowrap;
   min-width: 0;
-  font-size: 12px;
-  font-weight: 500;
+  font-family: "Lora", serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  white-space: nowrap;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  border-right: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+}
+
+.widescreen-sidebar-toggle-button:last-child {
+  border-right: none;
 }
 
 .widescreen-sidebar-toggle-button:hover {
+  background: var(--hover-element);
   color: var(--foreground);
-  background: var(--muted);
 }
 
 .widescreen-sidebar-toggle-button-active {
-  background: var(--background);
-  color: var(--foreground);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  color: var(--construction-gold-text);
+  background: transparent;
+  /* Use an inset box-shadow for a razor-thin, stable indicator */
+  box-shadow: inset 0 -1.5px 0 var(--construction-gold);
+}
+
+.widescreen-sidebar-toggle-button-active::after {
+  display: none;
 }
 
 .widescreen-sidebar-toggle-button svg {
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
+  transition: transform 0.3s ease;
+}
+
+.widescreen-sidebar-toggle-button:hover svg {
+  transform: translateY(-1px) scale(1.05);
+}
+
+.widescreen-sidebar-toggle-button-active svg {
+  filter: drop-shadow(0 0 3px var(--token-gold-glow));
 }
 
 /* Ensure slider thumb is visible in widescreen context */
 .widescreen-sidebar-content .slider::-webkit-slider-thumb {
   background: var(--primary) !important;
   border: 3px solid var(--background) !important;
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.3),
-    0 2px 4px rgba(0, 0, 0, 0.2) !important;
+  box-shadow: var(--slider-thumb-hover-shadow) !important;
 }
 
 .widescreen-sidebar-content .slider::-moz-range-thumb {
   background: var(--primary) !important;
   border: 3px solid var(--background) !important;
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.3),
-    0 2px 4px rgba(0, 0, 0, 0.2) !important;
-}
-
-/* Ensure slider thumb is visible in dark mode */
-.dark .widescreen-sidebar-content .slider::-webkit-slider-thumb {
-  background: #3684c9 !important;
-  border: 3px solid #121212 !important;
-}
-
-.dark .widescreen-sidebar-content .slider::-moz-range-thumb {
-  background: #3684c9 !important;
-  border: 3px solid #121212 !important;
-}
-
-/* Ensure slider thumb is visible in light mode */
-:not(.dark) .widescreen-sidebar-content .slider::-webkit-slider-thumb {
-  background: #2563eb !important;
-  border: 3px solid #ffffff !important;
-}
-
-:not(.dark) .widescreen-sidebar-content .slider::-moz-range-thumb {
-  background: #2563eb !important;
-  border: 3px solid #ffffff !important;
+  box-shadow: var(--slider-thumb-hover-shadow) !important;
 }
 
 /* Ensure chat messages don't get too wide in widescreen */
@@ -564,18 +544,18 @@
 .widescreen-resize-handle-left:hover,
 .widescreen-resize-handle-left-active {
   width: 8px;
-  background: rgba(114, 137, 218, 0.15);
+  background: rgba(92, 77, 60, 0.15);
   margin: 0 -4px;
 }
 
 .widescreen-resize-handle-left-active {
-  background: rgba(114, 137, 218, 0.3);
+  background: rgba(92, 77, 60, 0.3);
 }
 
 .widescreen-resize-handle-left .widescreen-resize-handle-grip {
   width: 2px;
   height: 40px;
-  background: rgba(114, 137, 218, 0.5);
+  background: rgba(92, 77, 60, 0.5);
   border-radius: 2px;
   opacity: 0;
   transition: opacity 0.2s ease;
@@ -632,11 +612,11 @@
 /* Light theme adjustments for left resize handle */
 :not(.dark) .widescreen-resize-handle-left:hover,
 :not(.dark) .widescreen-resize-handle-left-active {
-  background: rgba(114, 137, 218, 0.15);
+  background: rgba(92, 77, 60, 0.15);
 }
 
 :not(.dark) .widescreen-resize-handle-left .widescreen-resize-handle-grip {
-  background: rgba(114, 137, 218, 0.4);
+  background: rgba(92, 77, 60, 0.4);
 }
 
 /* Border between left sidebar and main content */

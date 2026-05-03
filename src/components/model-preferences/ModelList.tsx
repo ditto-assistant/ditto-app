@@ -179,20 +179,20 @@ export const ModelList = (props: ModelListProps) => {
                 <span class="hidden sm:inline">Sort by</span>
               </DropdownMenuTrigger>
               <DropdownMenuContent class="w-48">
-                <DropdownMenuItem onClick={() => handleSort("speed")}>
+                <DropdownMenuItem onSelect={() => handleSort("speed")}>
                   Speed
                   <Show when={sortBy() === "speed"}>
                     <Check class="ml-auto h-4 w-4" />
                   </Show>
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => handleSort("intelligence")}>
+                <DropdownMenuItem onSelect={() => handleSort("intelligence")}>
                   Intelligence
                   <Show when={sortBy() === "intelligence"}>
                     <Check class="ml-auto h-4 w-4" />
                   </Show>
                 </DropdownMenuItem>
                 <Show when={isLLMGroup()}>
-                  <DropdownMenuItem onClick={() => handleSort("cost")}>
+                  <DropdownMenuItem onSelect={() => handleSort("cost")}>
                     Cost
                     <Show when={sortBy() === "cost"}>
                       <Check class="ml-auto h-4 w-4" />

@@ -41,7 +41,7 @@ const MemoryListItem: Component<MemoryListItemProps> = (props) => {
   return (
     <button
       onClick={() => props.onClick(props.memory)}
-      class={`w-full text-left bg-card border border-border rounded-lg p-3 hover:border-primary/30 hover:bg-accent/50 transition-all cursor-pointer group ${props.class ?? ""}`}
+      class={`w-full text-left bg-card border-none rounded-xl p-4 shadow-paper ring-1 ring-border hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer group ${props.class ?? ""}`}
       aria-label={`View memory: ${truncatedPrompt()}`}
     >
       {/* Prompt */}
@@ -57,8 +57,8 @@ const MemoryListItem: Component<MemoryListItemProps> = (props) => {
       {/* Response */}
       <Show when={text().response}>
         <div class="flex items-start gap-2 mb-2">
-          <MessageCircle class="h-3.5 w-3.5 text-primary/60 mt-0.5 flex-shrink-0" />
-          <p class="text-xs text-muted-foreground leading-snug">
+          <MessageCircle class="h-3.5 w-3.5 text-[var(--construction-blue)] mt-0.5 flex-shrink-0" />
+          <p class="text-xs text-muted-foreground leading-snug font-medium">
             {truncatedResponse()}
           </p>
         </div>

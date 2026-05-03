@@ -161,40 +161,115 @@ export default defineConfig({
   ],
   assetsInclude: ["**/*.png", "**/*.jpg", "**/*.svg"],
   resolve: {
-    alias: {
-      "@": resolve(__dirname, "src"),
-      "@assets": resolve(__dirname, "src/assets"),
-      // In simulator mode, swap Firebase auth with mocks
+    alias: [
+      { find: "@assets", replacement: resolve(__dirname, "src/assets") },
+      // In simulator mode, swap Firebase/auth/API helpers before the broad @ alias.
       ...(isSimulator
-        ? {
-            "@/lib/firebase": resolve(
-              __dirname,
-              "src/simulator/mockFirebase.ts"
-            ),
-            [resolve(__dirname, "src/lib/firebase.ts")]: resolve(
-              __dirname,
-              "src/simulator/mockFirebase.ts"
-            ),
-            "@/hooks/useAuth": resolve(
-              __dirname,
-              "src/simulator/SimulatorAuthProvider.tsx"
-            ),
-            [resolve(__dirname, "src/hooks/useAuth.tsx")]: resolve(
-              __dirname,
-              "src/simulator/SimulatorAuthProvider.tsx"
-            ),
-            "firebase/auth": resolve(
-              __dirname,
-              "src/simulator/mockFirebaseAuth.ts"
-            ),
-            "firebase/app": resolve(
-              __dirname,
-              "src/simulator/mockFirebaseApp.ts"
-            ),
-          }
-        : {}),
-    },
+        ? [
+            {
+              find: "@/lib/firebase",
+              replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            },
+            {
+              find: resolve(__dirname, "src/lib/firebase.ts"),
+              replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            },
+            {
+              find: "@/lib/fetch",
+              replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+            },
+            {
+              find: resolve(__dirname, "src/lib/fetch"),
+              replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+            },
+            {
+              find: resolve(__dirname, "src/lib/fetch.ts"),
+              replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+            },
+            {
+              find: "@/lib/fetchDittoAPI",
+              replacement: resolve(
+                __dirname,
+                "src/simulator/mockFetchDittoAPI.ts"
+              ),
+            },
+            {
+              find: /^\.\/fetchDittoAPI$/,
+              replacement: resolve(
+                __dirname,
+                "src/simulator/mockFetchDittoAPI.ts"
+              ),
+            },
+            {
+              find: resolve(__dirname, "src/lib/fetchDittoAPI"),
+              replacement: resolve(
+                __dirname,
+                "src/simulator/mockFetchDittoAPI.ts"
+              ),
+            },
+            {
+              find: resolve(__dirname, "src/lib/fetchDittoAPI.ts"),
+              replacement: resolve(
+                __dirname,
+                "src/simulator/mockFetchDittoAPI.ts"
+              ),
+            },
+            {
+              find: "@/hooks/useAuth",
+              replacement: resolve(
+                __dirname,
+                "src/simulator/SimulatorAuthProvider.tsx"
+              ),
+            },
+            {
+              find: resolve(__dirname, "src/hooks/useAuth.tsx"),
+              replacement: resolve(
+                __dirname,
+                "src/simulator/SimulatorAuthProvider.tsx"
+              ),
+            },
+            {
+              find: "./useAuth",
+              replacement: resolve(
+                __dirname,
+                "src/simulator/SimulatorAuthProvider.tsx"
+              ),
+            },
+            {
+              find: "./firebase",
+              replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            },
+            {
+              find: "./lib/firebase",
+              replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            },
+            {
+              find: "firebase/auth",
+              replacement: resolve(
+                __dirname,
+                "src/simulator/mockFirebaseAuth.ts"
+              ),
+            },
+            {
+              find: "firebase/app",
+              replacement: resolve(
+                __dirname,
+                "src/simulator/mockFirebaseApp.ts"
+              ),
+            },
+            {
+              find: "virtual:pwa-register",
+              replacement: resolve(
+                __dirname,
+                "src/simulator/mockPwaRegister.ts"
+              ),
+            },
+          ]
+        : []),
+      { find: "@", replacement: resolve(__dirname, "src") },
+    ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
+    dedupe: ["solid-js", "@tanstack/solid-query"],
   },
   publicDir: "public",
   server: {
@@ -216,20 +291,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 1100,
   },
   optimizeDeps: {
-    // Exclude packages with JSX that need Solid's transform
-    exclude: ["@solidjs/router", "@kobalte/core"],
-    // Include CommonJS packages that need ESM conversion
-    include: [
-      "debug",
-      "extend",
-      "bail",
-      "is-plain-obj",
-      "trough",
-      "vfile",
-      "unified",
-      "micromark",
-      "style-to-object",
-      "inline-style-parser",
-    ],
+    // Include all primary Solid dependencies for consistent optimization
+    include: ["debug", "@tanstack/solid-query"],
   },
 })
