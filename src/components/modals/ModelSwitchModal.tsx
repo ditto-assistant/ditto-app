@@ -1,4 +1,11 @@
-import { Brain, Check, CircleAlert, Loader2, Lock, Zap } from "lucide-solid"
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  Loader2,
+  Lock,
+} from "lucide-solid"
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
@@ -20,7 +27,6 @@ import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { usePromptStats } from "@/hooks/usePromptStats"
 import {
   estimateCostPerPrompt,
-  formatCostPerPrompt,
   getBestFlavor,
   groupIntoFamilies,
   ModelFamily,
@@ -48,6 +54,16 @@ const PROVIDER_ORDER = [
   "moonshotai",
 ]
 
+const FAMILY_ORDER = [
+  "gemini 3.1",
+  "gpt-5.4",
+  "gpt 5.4",
+  "gpt-5.5",
+  "gpt 5.5",
+  "grok",
+  "kimi",
+]
+
 /** Output cost threshold ($/M tokens) above which a model gets the "expensive" treatment */
 const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
 
@@ -60,10 +76,9 @@ interface ModelSwitchModalProps {
 /**
  * Quick model switch modal: family-based picker.
  *
- * - Clicking a family row selects the best flavor for your tier
- *   (stays open if family has multiple flavors so you can refine).
- * - Clicking a specific flavor pill selects it and closes.
- * - Pro/expensive flavors are styled red and trigger a cost warning.
+ * - Clicking a family row expands it so variants are easier to compare.
+ * - Clicking a specific flavor card selects it.
+ * - Expensive flavors can still require confirmation, except GPT-5.5.
  */
 export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { promptModels, isLoadingPromptModels } = useAllServices()
@@ -99,6 +114,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     const grouped = groupIntoFamilies(models)
 
     return grouped.sort((a, b) => {
+      const aFamily = getFamilyOrderIndex(a.name)
+      const bFamily = getFamilyOrderIndex(b.name)
+      if (aFamily !== bFamily) return aFamily - bFamily
+
       const aP = PROVIDER_ORDER.indexOf(a.provider)
       const bP = PROVIDER_ORDER.indexOf(b.provider)
       if (aP !== bP) {
@@ -327,11 +346,20 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 // ---------------------------------------------------------------------------
 
 function isExpensiveModel(model: LLMModel): boolean {
+  if (model.name.includes("gpt-5.5")) return false
   return model.costPerMillionOutputTokens >= EXPENSIVE_OUTPUT_COST_THRESHOLD
 }
 
 function isAccessible(minimumTier: number, userTier: number): boolean {
   return minimumTier <= userTier
+}
+
+function getFamilyOrderIndex(name: string): number {
+  const normalized = name.toLowerCase()
+  const index = FAMILY_ORDER.findIndex((familyName) =>
+    normalized.startsWith(familyName)
+  )
+  return index === -1 ? FAMILY_ORDER.length : index
 }
 
 // ---------------------------------------------------------------------------
@@ -360,6 +388,8 @@ interface FamilyRowProps {
 function FamilyRow(props: FamilyRowProps) {
   const provider = () => props.family.provider as Vendor
   const { isMobile } = getPlatformInfo()
+  const [isExpanded, setIsExpanded] = createSignal(false)
+  const [isReasoningExpanded, setIsReasoningExpanded] = createSignal(false)
 
   const isActiveFamily = () =>
     props.family.flavors.some((f) => f.name === props.currentModelName)
@@ -372,21 +402,43 @@ function FamilyRow(props: FamilyRowProps) {
   const displayModel = () =>
     activeFlavor() || getBestFlavor(props.family, props.userTier)
 
+  const hasReasoning = () => displayModel().maxReasoningLevel > 0
+
+  const selectedReasoningLabel = () =>
+    REASONING_LEVELS.find((level) => level.value === props.reasoningEffort)
+      ?.label ?? "Off"
+
   // Cost-per-prompt estimate for the displayed flavor
-  const costEstimate = () => {
+  const getCostEstimate = (model: LLMModel) => {
     if (props.medianInputTokens === 0 && props.medianOutputTokens === 0)
       return null
     return estimateCostPerPrompt(
-      displayModel(),
+      model,
       props.medianInputTokens,
       props.medianOutputTokens
     )
+  }
+
+  const costEstimate = () => getCostEstimate(displayModel())
+
+  const estimatedMessages = (model: LLMModel) => {
+    const estimate = getCostEstimate(model)
+    if (!estimate || estimate <= 0 || props.creditBalanceUsd <= 0) return null
+    return Math.max(0, Math.floor(props.creditBalanceUsd / estimate))
   }
 
   const costTooltipText = () =>
     props.medianSource === "personal"
       ? "Estimated cost based on your message history"
       : "Estimated cost based on typical Ditto messages"
+
+  const formatReadableCost = (cost: number) => {
+    if (cost === 0) return "Free"
+    if (cost < 0.001) return "<$0.001"
+    if (cost < 0.01) return `$${cost.toFixed(4)}`
+    if (cost < 1) return `$${cost.toFixed(3)}`
+    return `$${cost.toFixed(2)}`
+  }
 
   // Long press handling
   let longPressTimer: ReturnType<typeof setTimeout> | null = null
@@ -417,6 +469,10 @@ function FamilyRow(props: FamilyRowProps) {
       isLongPress = false
       return
     }
+    if (hasFlavors()) {
+      setIsExpanded((value) => !value)
+      return
+    }
     props.onSelectDefault()
   }
 
@@ -429,11 +485,11 @@ function FamilyRow(props: FamilyRowProps) {
   return (
     <div
       class={cn(
-        "rounded-lg transition-colors",
+        "rounded-lg border border-transparent transition-colors",
         isActiveFamily() ? "bg-accent" : "hover:bg-accent/30"
       )}
     >
-      {/* Family header: click to select default flavor. */}
+      {/* Family header: click to expand variants. */}
       <button
         type="button"
         onClick={handleClick}
@@ -441,8 +497,9 @@ function FamilyRow(props: FamilyRowProps) {
         onPointerUp={clearLongPress}
         onPointerLeave={clearLongPress}
         onPointerCancel={clearLongPress}
-        class="w-full flex items-center gap-3 px-3 py-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
-        aria-label={`Select ${props.family.name}`}
+        class="w-full flex items-center gap-3 px-3 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+        aria-expanded={hasFlavors() ? isExpanded() : undefined}
+        aria-label={`${props.family.name} model options`}
       >
         {/* Provider icon */}
         <div
@@ -458,66 +515,55 @@ function FamilyRow(props: FamilyRowProps) {
           )}
         </div>
 
-        {/* Family name + optional cost for single-flavor families */}
+        {/* Family name + primary value */}
         <div class="flex-1 min-w-0">
-          <div class="flex items-center gap-2">
-            <span class="font-medium truncate">{props.family.name}</span>
-            {/* Show cost at family level only for single-flavor families */}
-            <Show when={!hasFlavors() && costEstimate() !== null}>
+          <div class="flex items-start justify-between gap-3">
+            <span class="text-base font-semibold leading-tight truncate">
+              {props.family.name}
+            </span>
+            <Show
+              when={
+                estimatedMessages(displayModel()) !== null &&
+                isAccessible(displayModel().minimumTier, props.userTier)
+              }
+            >
+              <span class="shrink-0 rounded-md bg-muted px-2 py-1 text-sm font-medium tabular-nums text-foreground">
+                {estimatedMessages(displayModel())} messages
+              </span>
+            </Show>
+          </div>
+          <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Show when={hasFlavors()}>
+              <span>{props.family.flavors.length} variants</span>
+            </Show>
+            <Show when={hasFlavors() && activeFlavor()}>
+              <span>{activeFlavor()?.modelFlavor} selected</span>
+            </Show>
+            <Show
+              when={costEstimate() !== null && (!hasFlavors() || isExpanded())}
+            >
               <Tooltip>
-                <TooltipTrigger
-                  as="span"
-                  class="text-[11px] text-muted-foreground font-mono shrink-0"
-                >
-                  {formatCostPerPrompt(costEstimate()!)}/msg
+                <TooltipTrigger as="span" class="tabular-nums">
+                  {formatReadableCost(costEstimate()!)} per message
                 </TooltipTrigger>
                 <TooltipContent>{costTooltipText()}</TooltipContent>
               </Tooltip>
             </Show>
-          </div>
-
-          <div class="flex items-center gap-3 mt-0.5 text-[11px] text-muted-foreground">
-            <StatBar
-              icon={<Zap class="w-3 h-3" />}
-              value={displayModel().speedLevel}
-              label="Speed"
-            />
-            <StatBar
-              icon={<Brain class="w-3 h-3" />}
-              value={displayModel().intelligenceLevel}
-              label="Intelligence"
-            />
-            <Show
-              when={
-                costEstimate() !== null &&
-                costEstimate()! > 0 &&
-                props.creditBalanceUsd > 0 &&
-                isAccessible(displayModel().minimumTier, props.userTier)
-              }
-            >
-              <span class="font-mono">
-                ~{Math.floor(props.creditBalanceUsd / (costEstimate() ?? 1))}{" "}
-                messages
+            <Show when={displayModel().minimumTier > props.userTier}>
+              <span>
+                <Show
+                  when={!props.hasBillingAccess}
+                  fallback={<>Upgrade required</>}
+                >
+                  Requires billing
+                </Show>
               </span>
             </Show>
           </div>
-
-          <Show
-            when={!hasFlavors() && displayModel().minimumTier > props.userTier}
-          >
-            <div class="mt-0.5 text-[11px] text-muted-foreground">
-              <Show
-                when={!props.hasBillingAccess}
-                fallback={<>Upgrade required</>}
-              >
-                Requires billing
-              </Show>
-            </div>
-          </Show>
         </div>
 
         {/* Active indicator */}
-        <div class="flex-shrink-0 w-5 h-5">
+        <div class="flex shrink-0 items-center gap-2">
           <Show when={isActiveFamily()}>
             <Show
               when={!isPendingInFamily()}
@@ -526,142 +572,189 @@ function FamilyRow(props: FamilyRowProps) {
               <Check class="h-5 w-5 text-primary" />
             </Show>
           </Show>
+          <Show when={hasFlavors()}>
+            <ChevronDown
+              class={cn(
+                "h-4 w-4 text-muted-foreground transition-transform",
+                isExpanded() && "rotate-180"
+              )}
+            />
+          </Show>
         </div>
       </button>
 
-      {/* Flavor pills: always visible for multi-flavor families. */}
-      <Show when={hasFlavors()}>
+      {/* Variants: progressive disclosure for multi-flavor families. */}
+      <Show when={hasFlavors() && isExpanded()}>
         <div
-          class="flex flex-wrap items-center gap-2 sm:gap-1.5 px-3 pb-2.5 -mt-0.5"
+          class="grid gap-2 px-3 pb-3"
           role="radiogroup"
           aria-label={`${props.family.name} variants`}
         >
           <For each={props.family.flavors}>
-            {(flavor) => {
-              const isSelected = () => flavor.name === props.currentModelName
-              const isPending = () =>
-                props.isPending && props.pendingModel === flavor.name
-              const accessible = () => flavor.minimumTier <= props.userTier
-              const expensive = () => isExpensiveModel(flavor)
-              const isJustSelected = () => props.justSelected === flavor.name
-              const flavorCost = () => {
-                if (
-                  props.medianInputTokens === 0 &&
-                  props.medianOutputTokens === 0
-                )
-                  return null
-                return estimateCostPerPrompt(
-                  flavor,
-                  props.medianInputTokens,
-                  props.medianOutputTokens
-                )
-              }
-
-              return (
-                <Tooltip>
-                  <TooltipTrigger
-                    as="button"
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected()}
-                    aria-label={`${props.family.name} ${flavor.modelFlavor || flavor.displayName}`}
-                    onClick={(e: MouseEvent) => {
-                      e.stopPropagation()
-                      props.onSelectPill(flavor.name)
-                    }}
-                    class={cn(
-                      "flex flex-col items-center rounded-lg whitespace-nowrap",
-                      "px-3 py-1.5 sm:px-2.5 sm:py-1",
-                      "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      "transition-all duration-200",
-                      isJustSelected() &&
-                        "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
-                      expensive() && !isSelected()
-                        ? accessible()
-                          ? "bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20"
-                          : "bg-destructive/5 text-destructive/50 border border-destructive/10"
-                        : isSelected()
-                          ? expensive()
-                            ? "bg-destructive text-destructive-foreground shadow-sm"
-                            : "bg-primary text-primary-foreground shadow-sm"
-                          : accessible()
-                            ? "bg-muted text-foreground hover:bg-muted-foreground/20"
-                            : "bg-muted/50 text-muted-foreground/50"
-                    )}
-                  >
-                    <span class="text-sm sm:text-xs font-medium flex items-center">
-                      <Show when={isPending()}>
-                        <Loader2 class="w-3 h-3 animate-spin mr-1" />
-                      </Show>
-                      {flavor.modelFlavor || flavor.displayName}
-                      <Show when={!accessible()}>
-                        <Lock class="w-2.5 h-2.5 ml-1" />
-                      </Show>
-                    </span>
-                    <Show when={flavorCost() !== null}>
-                      <span
-                        class={cn(
-                          "text-[11px] font-mono leading-tight",
-                          isSelected() ? "opacity-80" : "text-muted-foreground"
-                        )}
-                      >
-                        {formatCostPerPrompt(flavorCost()!)}
-                      </span>
-                    </Show>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {flavor.displayName}
-                    <Show when={flavorCost() !== null}>
-                      {" "}
-                      - {formatCostPerPrompt(flavorCost()!)}/msg
-                    </Show>
-                    <Show when={expensive()}> ($$$ expensive)</Show>
-                  </TooltipContent>
-                </Tooltip>
-              )
-            }}
+            {(flavor) => (
+              <VariantButton
+                familyName={props.family.name}
+                flavor={flavor}
+                isSelected={flavor.name === props.currentModelName}
+                isPending={
+                  props.isPending && props.pendingModel === flavor.name
+                }
+                isAccessible={flavor.minimumTier <= props.userTier}
+                isJustSelected={props.justSelected === flavor.name}
+                estimatedMessages={estimatedMessages(flavor)}
+                cost={getCostEstimate(flavor)}
+                formatReadableCost={formatReadableCost}
+                onSelect={() => props.onSelectPill(flavor.name)}
+              />
+            )}
           </For>
         </div>
       </Show>
 
-      {/* Reasoning effort control: shown when active model supports reasoning. */}
-      <Show when={isActiveFamily() && displayModel().maxReasoningLevel > 0}>
-        <div class="flex items-center gap-2 px-3 pb-2.5 -mt-0.5">
-          <Brain class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-          <span class="text-[11px] text-muted-foreground shrink-0">
-            Reasoning
-          </span>
-          <div class="flex gap-1.5 sm:gap-0.5">
-            <For
-              each={REASONING_LEVELS.slice(0, displayModel().maxReasoningLevel)}
+      {/* Reasoning effort control: only the active value is shown first. */}
+      <Show when={isActiveFamily() && hasReasoning()}>
+        <div class="px-3 pb-3">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              setIsReasoningExpanded((value) => !value)
+            }}
+            class="flex w-full items-center justify-between rounded-md bg-muted/70 px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            aria-expanded={isReasoningExpanded()}
+          >
+            <span class="text-sm font-medium">Intelligence</span>
+            <span class="flex items-center gap-2 text-sm text-muted-foreground">
+              {selectedReasoningLabel()}
+              <ChevronRight
+                class={cn(
+                  "h-4 w-4 transition-transform",
+                  isReasoningExpanded() && "rotate-90"
+                )}
+              />
+            </span>
+          </button>
+          <Show when={isReasoningExpanded()}>
+            <div
+              class="mt-2 grid gap-1"
+              role="radiogroup"
+              aria-label={`${props.family.name} intelligence`}
             >
-              {(level) => (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    props.onReasoningChange(
-                      props.reasoningEffort === level.value ? "" : level.value
-                    )
-                  }}
-                  class={cn(
-                    "rounded font-medium transition-all",
-                    "px-3 py-1.5 text-xs sm:px-2 sm:py-0.5 sm:text-[10px]",
-                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                    props.reasoningEffort === level.value
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-muted-foreground hover:text-foreground hover:bg-muted-foreground/20"
-                  )}
-                  aria-pressed={props.reasoningEffort === level.value}
-                >
-                  {level.label}
-                </button>
-              )}
-            </For>
-          </div>
+              <For
+                each={REASONING_LEVELS.slice(
+                  0,
+                  displayModel().maxReasoningLevel
+                )}
+              >
+                {(level) => (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={props.reasoningEffort === level.value}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      props.onReasoningChange(
+                        props.reasoningEffort === level.value ? "" : level.value
+                      )
+                      setIsReasoningExpanded(false)
+                    }}
+                    class={cn(
+                      "flex items-center justify-between rounded-md px-3 py-2.5 text-left text-base transition-colors",
+                      "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      props.reasoningEffort === level.value
+                        ? "bg-primary/15 text-foreground"
+                        : "hover:bg-muted text-foreground"
+                    )}
+                  >
+                    <span>{level.label}</span>
+                    <Show when={props.reasoningEffort === level.value}>
+                      <Check class="h-4 w-4 text-primary" />
+                    </Show>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
         </div>
       </Show>
     </div>
+  )
+}
+
+interface VariantButtonProps {
+  familyName: string
+  flavor: LLMModel
+  isSelected: boolean
+  isPending: boolean
+  isAccessible: boolean
+  isJustSelected: boolean
+  estimatedMessages: number | null
+  cost: number | null
+  formatReadableCost: (cost: number) => string
+  onSelect: () => void
+}
+
+function VariantButton(props: VariantButtonProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        as="button"
+        type="button"
+        role="radio"
+        aria-checked={props.isSelected}
+        aria-label={`${props.familyName} ${props.flavor.modelFlavor || props.flavor.displayName}`}
+        onClick={(e: MouseEvent) => {
+          e.stopPropagation()
+          props.onSelect()
+        }}
+        class={cn(
+          "flex items-center justify-between gap-3 rounded-md border px-3 py-2.5 text-left",
+          "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          "transition-all duration-200",
+          props.isJustSelected &&
+            "scale-[1.02] shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
+          props.isSelected
+            ? "border-primary bg-primary/15"
+            : props.isAccessible
+              ? "border-border bg-background hover:bg-muted"
+              : "border-border bg-muted/40 text-muted-foreground"
+        )}
+      >
+        <span class="min-w-0">
+          <span class="flex items-center gap-2 text-base font-semibold">
+            <Show when={props.isPending}>
+              <Loader2 class="h-4 w-4 animate-spin" />
+            </Show>
+            {props.flavor.modelFlavor || props.flavor.displayName}
+            <Show when={!props.isAccessible}>
+              <Lock class="h-3.5 w-3.5" />
+            </Show>
+          </span>
+          <Show when={props.cost !== null}>
+            <span class="mt-0.5 block text-sm text-muted-foreground tabular-nums">
+              {props.formatReadableCost(props.cost!)} per message
+            </span>
+          </Show>
+        </span>
+        <span class="flex shrink-0 items-center gap-2">
+          <Show when={props.estimatedMessages !== null}>
+            <span class="rounded-md bg-muted px-2 py-1 text-sm font-medium tabular-nums text-foreground">
+              {props.estimatedMessages} messages
+            </span>
+          </Show>
+          <Show when={props.isSelected}>
+            <Check class="h-5 w-5 text-primary" />
+          </Show>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        {props.flavor.displayName}
+        <Show when={props.cost !== null}>
+          {" "}
+          - {props.formatReadableCost(props.cost!)} per message
+        </Show>
+      </TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -670,35 +763,9 @@ function FamilyRow(props: FamilyRowProps) {
 // ---------------------------------------------------------------------------
 
 const REASONING_LEVELS = [
-  { value: "minimal", label: "Min" },
+  { value: "minimal", label: "Minimal" },
   { value: "low", label: "Low" },
-  { value: "medium", label: "Med" },
+  { value: "medium", label: "Medium" },
   { value: "high", label: "High" },
-  { value: "xhigh", label: "Max" },
+  { value: "xhigh", label: "Extra High" },
 ] as const
-
-// ---------------------------------------------------------------------------
-// StatBar
-// ---------------------------------------------------------------------------
-
-function StatBar(props: { icon: any; value: number; label: string }) {
-  return (
-    <div class="flex items-center gap-1" title={props.label}>
-      {props.icon}
-      <div class="flex gap-0.5 h-1.5 items-center">
-        <For each={Array.from({ length: 10 }, (_, i) => i)}>
-          {(i) => (
-            <div
-              class={cn(
-                "w-0.5 h-1 rounded-full",
-                i < props.value
-                  ? "bg-muted-foreground"
-                  : "bg-muted-foreground/30"
-              )}
-            />
-          )}
-        </For>
-      </div>
-    </div>
-  )
-}
