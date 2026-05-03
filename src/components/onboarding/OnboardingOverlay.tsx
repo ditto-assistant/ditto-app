@@ -7,10 +7,13 @@ import {
 } from "lucide-solid"
 import { Component, createSignal, For, JSX, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import type { User } from "@/api/userSchema"
 import { createCheckoutSession } from "@/api/v5/billing"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { track } from "@/lib/analytics"
+import { hasPayAsYouGoSetup, isLegacySubscription } from "@/lib/billing-state"
+import { formatCentsAsUsd } from "@/lib/money"
 import { isNativePlatform } from "@/lib/platform"
 import type { OnboardingDismissSource } from "@/hooks/useOnboarding"
 
@@ -45,8 +48,7 @@ interface OnboardingOverlayProps {
   onDismiss: (source: OnboardingDismissSource) => void
   /** User's current plan tier. Used for future tier-aware messaging. */
   planTier?: number
-  /** Whether billing is already configured (suppresses the billing CTA). */
-  hasBillingAccess?: boolean
+  billing?: User["billing"]
 }
 
 /**
@@ -78,7 +80,16 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
   }
 
   const showBillingCTA = () =>
-    !isNativePlatform() && props.hasBillingAccess !== true
+    !isNativePlatform() && !hasPayAsYouGoSetup(props.billing)
+  const hasBalance = () => (props.billing?.creditBalanceUsd ?? 0) > 0
+  const setupLabel = () =>
+    isLegacySubscription(props.billing)
+      ? "Migrate to pay as you go"
+      : "Set up pay as you go"
+  const continueLabel = () =>
+    hasBalance() || isLegacySubscription(props.billing)
+      ? "Continue chatting"
+      : "Start chatting"
 
   return (
     <Dialog
@@ -136,6 +147,20 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             Add credits when you are ready to keep chatting. No subscription
             required.
           </p>
+          <Show when={hasBalance()}>
+            <p class="text-xs font-medium text-foreground">
+              Current balance:{" "}
+              {formatCentsAsUsd(
+                Math.round((props.billing?.creditBalanceUsd ?? 0) * 100)
+              )}
+            </p>
+          </Show>
+          <Show when={isLegacySubscription(props.billing)}>
+            <p class="text-xs font-medium text-foreground">
+              You can move your legacy subscription to pay as you go when you
+              are ready.
+            </p>
+          </Show>
         </div>
 
         {/* CTAs */}
@@ -144,10 +169,10 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             <Button
               class="w-full"
               onClick={handleSetupBilling}
-              aria-label="Add $5 credits"
+              aria-label={setupLabel()}
               disabled={settingUpBilling()}
             >
-              <Show when={settingUpBilling()} fallback={<>Add $5 credits</>}>
+              <Show when={settingUpBilling()} fallback={<>{setupLabel()}</>}>
                 Opening…
               </Show>
             </Button>
@@ -156,9 +181,9 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             class="w-full"
             variant={showBillingCTA() ? "outline" : "default"}
             onClick={handleStartChatting}
-            aria-label="Start chatting"
+            aria-label={continueLabel()}
           >
-            Start chatting
+            {continueLabel()}
           </Button>
         </div>
       </DialogContent>

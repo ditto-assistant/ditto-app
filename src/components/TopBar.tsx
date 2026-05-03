@@ -7,12 +7,14 @@ import {
   CreditCard,
   LucideIcon,
   Menu,
+  MessageSquare,
   Pencil,
   Plus,
   Search,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
+import { createCheckoutSession } from "@/api/v5/billing"
 import QuickSearch from "@/components/QuickSearch"
 import { Button } from "@/components/ui/button"
 import {
@@ -35,7 +37,11 @@ import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
-import { hasBillingAccess } from "@/lib/billing-state"
+import {
+  hasPayAsYouGoSetup,
+  isLegacySubscription,
+  shouldShowFreeMessageCountdown,
+} from "@/lib/billing-state"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
@@ -395,6 +401,7 @@ interface BillingTopBarControlProps {
 const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   const userQuery = useUser()
   const modal = useModal()
+  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
 
   // Native shells do not currently expose the external billing redirect here.
   if (isNativePlatform()) return null
@@ -416,23 +423,49 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   )
   const openTopUpModal = modal.createOpenHandler(ModalIdEnum.tokenCheckout)
 
-  const isApproachingFreeMessageLimit = createMemo(() => {
+  const shouldShowBalance = createMemo(() => {
     const b = billing()
     if (!b) return false
-    if (b.mode !== "free") return false
-    const limit = b.freeMessageLimit ?? 0
-    if (limit <= 0) return false
-    const used = b.freeMessagesUsed ?? 0
-    return used >= limit * 0.8
+    return b.creditBalanceUsd > 0 || hasPayAsYouGoSetup(b)
   })
 
-  const handleSetupBilling = async () => {
+  const freeMessagesRemaining = () =>
+    Math.max(0, billing()?.freeMessagesRemaining ?? 0)
+  const freeMessagesLimit = () => billing()?.freeMessageLimit ?? 30
+  const freeMessagesCritical = () => {
+    const limit = freeMessagesLimit()
+    if (limit <= 0) return false
+    return freeMessagesRemaining() <= Math.max(3, Math.ceil(limit * 0.2))
+  }
+  const setupButtonLabel = () => {
+    const b = billing()
+    if (shouldShowFreeMessageCountdown(b)) {
+      return `${freeMessagesRemaining()} free left`
+    }
+    if (isLegacySubscription(b)) return "Pay as you go"
+    if (hasPayAsYouGoSetup(b)) return "Add credits"
+    return "Set up billing"
+  }
+
+  const handleSetupPayAsYouGo = async () => {
     track("subscription", {
       action: "view",
-      context: "checkout",
+      context: "pay_as_you_go_setup",
       entry: "topbar",
     })
-    openTopUpModal()
+    const b = billing()
+    if (hasPayAsYouGoSetup(b)) {
+      openTopUpModal()
+      return
+    }
+    setSettingUpPayAsYouGo(true)
+    try {
+      const session = await createCheckoutSession(500, "auto_topup_setup")
+      window.location.href = session.checkoutUrl
+    } catch {
+      setSettingUpPayAsYouGo(false)
+      openTopUpModal()
+    }
   }
 
   const handleAddCredits = () => {
@@ -448,45 +481,43 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     <Show when={billing()}>
       {(b) => (
         <Show
-          when={hasBillingAccess(b())}
+          when={shouldShowBalance()}
           fallback={
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   type="button"
                   size="sm"
-                  variant={
-                    isApproachingFreeMessageLimit() ? "destructive" : "default"
-                  }
-                  onClick={
-                    isApproachingFreeMessageLimit()
-                      ? handleAddCredits
-                      : handleSetupBilling
-                  }
-                  aria-label={
-                    isApproachingFreeMessageLimit()
-                      ? "Add credits"
-                      : "Add credits"
-                  }
+                  variant={freeMessagesCritical() ? "destructive" : "default"}
+                  onClick={handleSetupPayAsYouGo}
+                  aria-label={setupButtonLabel()}
+                  disabled={settingUpPayAsYouGo()}
                   class="h-9 gap-1.5 px-3"
                 >
-                  <CreditCard class="h-4 w-4" />
+                  <Show
+                    when={shouldShowFreeMessageCountdown(b())}
+                    fallback={<CreditCard class="h-4 w-4" />}
+                  >
+                    <MessageSquare class="h-4 w-4" />
+                  </Show>
                   <Show when={props.isWidescreen} fallback={null}>
                     <span class="text-xs font-medium">
-                      {isApproachingFreeMessageLimit()
-                        ? "Add credits"
-                        : "Add credits"}
+                      {setupButtonLabel()}
                     </span>
                   </Show>
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">
                 <Show
-                  when={isApproachingFreeMessageLimit()}
-                  fallback="Add credits to unlock more models"
+                  when={shouldShowFreeMessageCountdown(b())}
+                  fallback={
+                    isLegacySubscription(b())
+                      ? "Move your legacy subscription to pay as you go."
+                      : "Set up pay as you go for automatic credit refills."
+                  }
                 >
-                  Your free messages are almost used — add credits to keep
-                  going.
+                  {freeMessagesRemaining()} of {freeMessagesLimit()} free
+                  messages left. Set up pay as you go when you are ready.
                 </Show>
               </TooltipContent>
             </Tooltip>

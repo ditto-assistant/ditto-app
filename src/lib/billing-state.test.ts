@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { User } from "@/api/userSchema"
-import { hasBillingAccess } from "@/lib/billing-state"
+import {
+  hasBillingAccess,
+  hasPayAsYouGoSetup,
+  isLegacySubscription,
+  shouldShowFreeMessageCountdown,
+} from "@/lib/billing-state"
 
 function billing(overrides: Partial<User["billing"]> = {}): User["billing"] {
   return {
@@ -53,5 +58,51 @@ describe("hasBillingAccess", () => {
 
   it("does not treat broken auto-topup state as billing access by itself", () => {
     expect(hasBillingAccess(billing({ autoTopupEnabled: true }))).toBe(false)
+  })
+})
+
+describe("hasPayAsYouGoSetup", () => {
+  it("requires a Dodo reusable payment setup", () => {
+    expect(
+      hasPayAsYouGoSetup(
+        billing({ billingProvider: "dodo", hasPaymentMethod: true })
+      )
+    ).toBe(true)
+    expect(
+      hasPayAsYouGoSetup(
+        billing({ billingProvider: "stripe", hasPaymentMethod: true })
+      )
+    ).toBe(false)
+  })
+})
+
+describe("isLegacySubscription", () => {
+  it("detects legacy Stripe subscription accounts", () => {
+    expect(isLegacySubscription(billing({ mode: "legacy_subscription" }))).toBe(
+      true
+    )
+    expect(isLegacySubscription(billing({ billingProvider: "stripe" }))).toBe(
+      true
+    )
+  })
+})
+
+describe("shouldShowFreeMessageCountdown", () => {
+  it("shows for unpaid users without pay-as-you-go setup", () => {
+    expect(shouldShowFreeMessageCountdown(billing())).toBe(true)
+  })
+
+  it("hides for users with credits, pay-as-you-go setup, or legacy billing", () => {
+    expect(
+      shouldShowFreeMessageCountdown(billing({ creditBalanceUsd: 5 }))
+    ).toBe(false)
+    expect(
+      shouldShowFreeMessageCountdown(
+        billing({ billingProvider: "dodo", hasPaymentMethod: true })
+      )
+    ).toBe(false)
+    expect(
+      shouldShowFreeMessageCountdown(billing({ mode: "legacy_subscription" }))
+    ).toBe(false)
   })
 })
