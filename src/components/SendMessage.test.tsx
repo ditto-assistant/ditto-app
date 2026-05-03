@@ -1767,7 +1767,7 @@ describe("SendMessage", () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vi.fn mock calls need any for dynamic callback invocation
         any
       >
-      const toolCalls = [{ id: "tc-1", name: "search", args: {} }]
+      const toolCalls = [{ id: "tc-1", name: "search", args: "{}" }]
       promptArgs.onToolCalls(toolCalls)
 
       expect(mockAddToolCalls).toHaveBeenCalledWith(toolCalls)

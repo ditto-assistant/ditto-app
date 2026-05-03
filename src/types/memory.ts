@@ -14,7 +14,7 @@ export type ContentTypeV2 = StoredContentType
 export interface ToolCallData {
   id: string
   name: string
-  args: Record<string, unknown> | string
+  args: string
   rawArguments?: string // Raw streaming text before JSON parsing
 }
 

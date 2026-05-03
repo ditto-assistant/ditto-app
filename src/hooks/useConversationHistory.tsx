@@ -698,7 +698,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             toolCall: {
               id: toolCallData.id!,
               name: toolCallData.name || "",
-              args: {},
+              args: "",
               rawArguments: initialArgs,
             },
           })
@@ -730,12 +730,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
                   string,
                   unknown
                 >
-                toolCall.args = toolCallArgs
               } catch {
                 // Keep rawArguments if parsing fails
               }
-            } else if (toolCall?.args && typeof toolCall.args !== "string") {
-              toolCallArgs = toolCall.args
+            } else if (toolCall?.args) {
+              try {
+                toolCallArgs = JSON.parse(toolCall.args) as Record<
+                  string,
+                  unknown
+                >
+              } catch {
+                // Keep default empty args if stored args are malformed.
+              }
             }
             break
           }

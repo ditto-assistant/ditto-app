@@ -334,9 +334,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       // Fall back to store-backed rawArguments or parsed args
                       const raw = part.toolCall!.rawArguments
                       if (raw) return raw
-                      return typeof args === "string"
-                        ? args
-                        : JSON.stringify(args, null, 2)
+                      return args
                     })()}
                   </pre>
                 </div>

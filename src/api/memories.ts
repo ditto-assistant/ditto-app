@@ -12,16 +12,11 @@ export type { Memory } from "@/types/memory"
 // Zod schemas for ContentV2 (replaces z.any() — see issue #901)
 // ============================================================================
 
-const ToolCallArgsSchema = z
-  .union([z.record(z.string(), z.unknown()), z.string()])
-  .optional()
-  .default({})
-
 const ToolCallDataSchema = z
   .object({
     id: z.string().optional().default(""),
     name: z.string().optional().default(""),
-    args: ToolCallArgsSchema,
+    args: z.string().optional().default(""),
     rawArguments: z.string().optional(),
   })
   .passthrough()
