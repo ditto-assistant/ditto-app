@@ -4,6 +4,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -33,7 +34,7 @@ const DEFAULT_BUDGET_CENTS = 2000 // $20
 
 interface RangeFieldProps {
   label: string
-  helpText: string
+  options: readonly number[]
   valueCents: () => number
   setValueCents: (cents: number) => void
   minCents: number
@@ -46,9 +47,33 @@ interface RangeFieldProps {
 const RangeField: Component<RangeFieldProps> = (props) => {
   const valueAsUsd = () => (props.valueCents() / 100).toFixed(2)
   return (
-    <label class="flex flex-col gap-1 text-sm">
-      <span class="font-medium text-foreground">{props.label}</span>
-      <div class="relative">
+    <div class="space-y-2 text-sm">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-medium text-foreground">{props.label}</span>
+        <span class="font-mono text-sm text-primary">
+          {formatCentsAsUsd(props.valueCents())}
+        </span>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <For each={props.options}>
+          {(option) => (
+            <button
+              type="button"
+              class={`rounded-md border px-2 py-2 text-sm transition-colors ${
+                props.valueCents() === option
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-muted/35 hover:bg-muted"
+              }`}
+              disabled={props.disabled}
+              onClick={() => props.setValueCents(option)}
+            >
+              {formatCentsAsUsd(option)}
+            </button>
+          )}
+        </For>
+      </div>
+      <label class="relative block">
+        <span class="sr-only">Custom {props.label.toLowerCase()}</span>
         <span class="absolute inset-y-0 left-3 flex items-center text-muted-foreground">
           $
         </span>
@@ -64,14 +89,13 @@ const RangeField: Component<RangeFieldProps> = (props) => {
             const cents = parseUsdToCents(e.currentTarget.value)
             if (cents !== null) props.setValueCents(cents)
           }}
-          class="pl-7"
+          class="h-9 pl-7"
         />
-      </div>
-      <span class="text-xs text-muted-foreground">{props.helpText}</span>
+      </label>
       <Show when={props.errorText?.()}>
         <span class="text-xs text-destructive">{props.errorText?.()}</span>
       </Show>
-    </label>
+    </div>
   )
 }
 
@@ -99,6 +123,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
     DEFAULT_THRESHOLD_CENTS
   )
   const [budgetCents, setBudgetCents] = createSignal(DEFAULT_BUDGET_CENTS)
+  const [detailsOpen, setDetailsOpen] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
   const [settingUpPayment, setSettingUpPayment] = createSignal(false)
 
@@ -121,6 +146,8 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
     !!billing()?.autoTopupEnabled && !hasPayAsYouGoSetup()
   const autoTopupSupported = () => !!billing()?.autoTopupSupported
   const monthlySpentCents = () => billing()?.autoTopupMonthlySpentCents ?? 0
+  const remainingBudgetCents = () =>
+    Math.max(0, budgetCents() - monthlySpentCents())
   const spentPercent = createMemo(() => {
     const cap = budgetCents()
     if (cap <= 0) return 0
@@ -256,93 +283,73 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
         </div>
       </Show>
 
-      <div class="rounded-md border p-3 flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <div class="font-medium text-foreground text-sm">
-            Auto-topup{" "}
-            <Show
-              when={isSetupIncomplete()}
-              fallback={
-                <Show when={enabled()} fallback="off">
-                  on
+      <div class="flex flex-col gap-3 rounded-md border p-4">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="font-medium text-foreground">
+                <Show when={enabled()} fallback="Manual top-ups">
+                  Auto top-up on
                 </Show>
-              }
-            >
-              setup incomplete
-            </Show>
-          </div>
-          <p class="text-xs text-muted-foreground">
-            <Show
-              when={autoTopupSupported()}
-              fallback="Manual credit top-ups are available for this account."
-            >
-              <Show
-                when={hasPayAsYouGoSetup()}
-                fallback={
-                  <Show
-                    when={isSetupIncomplete()}
-                    fallback="Set up pay as you go before auto-topup can run."
-                  >
-                    Finish setting up payments before auto-topup can run.
-                  </Show>
-                }
-              >
-                We'll use your saved payment method when your balance gets low.
+              </div>
+              <Show when={isSetupIncomplete()}>
+                <span class="rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-300">
+                  setup needed
+                </span>
               </Show>
-            </Show>
-          </p>
+            </div>
+            <p class="mt-1 text-sm text-muted-foreground">
+              <Show
+                when={autoTopupSupported()}
+                fallback="Manual credit top-ups are available for this account."
+              >
+                <Show
+                  when={hasPayAsYouGoSetup()}
+                  fallback={
+                    <Show
+                      when={isSetupIncomplete()}
+                      fallback="Set up pay as you go before auto-topup can run."
+                    >
+                      Finish setting up payments before auto-topup can run.
+                    </Show>
+                  }
+                >
+                  {formatCentsAsUsd(amountCents())} refills at{" "}
+                  {formatCentsAsUsd(thresholdCents())}. Monthly cap:{" "}
+                  {formatCentsAsUsd(budgetCents())}.
+                </Show>
+              </Show>
+            </p>
+          </div>
+          <Switch
+            checked={enabled()}
+            onChange={handleToggle}
+            aria-label="Enable auto-topup"
+            disabled={saving() || settingUpPayment() || !autoTopupSupported()}
+          />
         </div>
-        <Switch
-          checked={enabled()}
-          onChange={handleToggle}
-          aria-label="Enable auto-topup"
-          disabled={saving() || settingUpPayment() || !autoTopupSupported()}
-        />
-      </div>
 
-      <div class="grid gap-3 md:grid-cols-3">
-        <RangeField
-          label="Top up amount"
-          helpText={`${formatCentsAsUsd(AUTOTOPUP_AMOUNT_MIN_CENTS)}–${formatCentsAsUsd(AUTOTOPUP_AMOUNT_MAX_CENTS)}`}
-          valueCents={amountCents}
-          setValueCents={setAmountCents}
-          minCents={AUTOTOPUP_AMOUNT_MIN_CENTS}
-          maxCents={AUTOTOPUP_AMOUNT_MAX_CENTS}
-          disabled={saving()}
-          errorText={amountError}
-        />
-        <RangeField
-          label="When credits drop below"
-          helpText={`${formatCentsAsUsd(AUTOTOPUP_THRESHOLD_MIN_CENTS)}–${formatCentsAsUsd(AUTOTOPUP_THRESHOLD_MAX_CENTS)}`}
-          valueCents={thresholdCents}
-          setValueCents={setThresholdCents}
-          minCents={AUTOTOPUP_THRESHOLD_MIN_CENTS}
-          maxCents={AUTOTOPUP_THRESHOLD_MAX_CENTS}
-          disabled={saving()}
-          errorText={thresholdError}
-        />
-        <RangeField
-          label="Monthly cap"
-          helpText={`${formatCentsAsUsd(AUTOTOPUP_BUDGET_MIN_CENTS)}–${formatCentsAsUsd(AUTOTOPUP_BUDGET_MAX_CENTS)}`}
-          valueCents={budgetCents}
-          setValueCents={setBudgetCents}
-          minCents={AUTOTOPUP_BUDGET_MIN_CENTS}
-          maxCents={AUTOTOPUP_BUDGET_MAX_CENTS}
-          disabled={saving()}
-          errorText={budgetError}
-        />
-      </div>
-
-      <div class="flex flex-col gap-2 rounded-md border p-3">
-        <div class="flex items-center justify-between text-sm">
-          <span class="text-muted-foreground">Spent this period</span>
-          <span class="font-mono font-semibold">
-            {formatCentsAsUsd(monthlySpentCents())} of{" "}
-            {formatCentsAsUsd(budgetCents())}
-          </span>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-xs uppercase tracking-wide text-muted-foreground">
+              Remaining this month
+            </div>
+            <div class="mt-0.5 font-mono text-lg font-semibold">
+              {formatCentsAsUsd(remainingBudgetCents())}
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setDetailsOpen((open) => !open)}
+          >
+            {detailsOpen() ? "Hide controls" : "Adjust limits"}
+          </Button>
         </div>
+
         <div
-          class="h-2 w-full rounded-full bg-muted overflow-hidden"
+          class="h-2 w-full overflow-hidden rounded-full bg-muted"
           role="progressbar"
           aria-valuenow={spentPercent()}
           aria-valuemin={0}
@@ -356,23 +363,58 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
         </div>
       </div>
 
-      <div class="flex justify-end">
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => persist()}
-          disabled={
-            saving() ||
-            settingUpPayment() ||
-            hasErrors() ||
-            !autoTopupSupported()
-          }
-        >
-          <Show when={saving()} fallback={<>Save auto-topup</>}>
-            Saving…
-          </Show>
-        </Button>
-      </div>
+      <Show when={detailsOpen()}>
+        <div class="grid gap-5 md:grid-cols-3">
+          <RangeField
+            label="Top up amount"
+            options={[500, 1000, 2000]}
+            valueCents={amountCents}
+            setValueCents={setAmountCents}
+            minCents={AUTOTOPUP_AMOUNT_MIN_CENTS}
+            maxCents={AUTOTOPUP_AMOUNT_MAX_CENTS}
+            disabled={saving()}
+            errorText={amountError}
+          />
+          <RangeField
+            label="Trigger"
+            options={[100, 200, 500]}
+            valueCents={thresholdCents}
+            setValueCents={setThresholdCents}
+            minCents={AUTOTOPUP_THRESHOLD_MIN_CENTS}
+            maxCents={AUTOTOPUP_THRESHOLD_MAX_CENTS}
+            disabled={saving()}
+            errorText={thresholdError}
+          />
+          <RangeField
+            label="Monthly cap"
+            options={[2000, 5000, 10000]}
+            valueCents={budgetCents}
+            setValueCents={setBudgetCents}
+            minCents={AUTOTOPUP_BUDGET_MIN_CENTS}
+            maxCents={AUTOTOPUP_BUDGET_MAX_CENTS}
+            disabled={saving()}
+            errorText={budgetError}
+          />
+        </div>
+
+        <div class="flex justify-end">
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => persist()}
+            disabled={
+              saving() ||
+              settingUpPayment() ||
+              hasErrors() ||
+              !autoTopupSupported()
+            }
+          >
+            <Show when={saving()} fallback={<>Save auto-topup</>}>
+              Saving…
+            </Show>
+          </Button>
+        </div>
+      </Show>
 
       <Show when={!hasPayAsYouGoSetup() && autoTopupSupported()}>
         <div class="flex justify-end">

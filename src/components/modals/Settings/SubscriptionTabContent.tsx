@@ -734,10 +734,14 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                               </Badge>
                             </div>
                             <p class="text-sm text-muted-foreground">
-                              Your account is still on the older subscription
-                              system. Pay as you go with auto top-up. No more
-                              running out of tokens, and you only pay for what
-                              you use.
+                              <Show
+                                when={hasPayAsYouGoSetup()}
+                                fallback="Move to pay as you go when you are ready. Your legacy subscription stays active until you cancel it."
+                              >
+                                You&apos;ve set up pay as you go. You can now
+                                cancel your legacy subscription when you&apos;re
+                                ready.
+                              </Show>
                             </p>
                             <Show
                               when={
@@ -787,7 +791,12 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                             </Show>
                             <ManageSubscriptionForm>
                               <Button type="submit" variant="outline" size="sm">
-                                Manage Subscription
+                                <Show
+                                  when={hasPayAsYouGoSetup()}
+                                  fallback="Manage subscription"
+                                >
+                                  Cancel legacy subscription
+                                </Show>
                               </Button>
                             </ManageSubscriptionForm>
                           </div>
@@ -800,13 +809,14 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                         !isNativePlatform() && billingData()?.autoTopupSupported
                       }
                     >
-                      <div class="rounded-md border p-4">
-                        <div class="mb-3">
-                          <div class="font-medium">Auto-topup</div>
-                          <p class="mt-1 text-sm text-muted-foreground">
-                            Automatically refill your balance when it gets low,
-                            up to a monthly cap you control.
-                          </p>
+                      <div class="space-y-3">
+                        <div class="flex items-center justify-between gap-3">
+                          <div>
+                            <div class="font-medium">Auto top-up</div>
+                            <p class="mt-1 text-sm text-muted-foreground">
+                              Set a refill amount, trigger, and monthly cap.
+                            </p>
+                          </div>
                         </div>
                         <AutoTopupSettings embedded />
                       </div>
