@@ -1,5 +1,6 @@
 import { ArrowLeft, User } from "lucide-solid"
 import { For } from "solid-js"
+import PersonalityTraitProgressBar from "@/components/PersonalityTraitProgressBar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -138,12 +139,12 @@ const MBTIResults = (props: MBTIResultsProps) => {
                       </span>
                     </div>
                   </div>
-                  <div class="h-3 bg-muted rounded-full overflow-hidden">
-                    <div
-                      class="h-full bg-[var(--construction-purple)] rounded-full transition-all"
-                      style={{ width: `${details.strength}%` }}
-                    />
-                  </div>
+                  <PersonalityTraitProgressBar
+                    value={details.strength}
+                    label={`${getDimensionName(dimId)}: ${details.strength}% ${details.preference}`}
+                    trackClass="h-3 bg-muted rounded-full overflow-hidden"
+                    fillClass="h-full bg-[var(--construction-purple)] rounded-full transition-all"
+                  />
                 </div>
               )}
             </For>
