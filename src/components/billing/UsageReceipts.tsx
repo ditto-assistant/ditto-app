@@ -54,11 +54,13 @@ const totalUsage = (receipt: ReceiptLineItem) => {
 
 interface UsageReceiptsProps {
   framed?: boolean
+  embedded?: boolean
 }
 
 const UsageReceipts: Component<UsageReceiptsProps> = (props) => {
   const [page, setPage] = createSignal(1)
   const framed = () => props.framed ?? true
+  const embedded = () => props.embedded ?? false
   const receiptsQuery = useDittoQuery({
     queryKey: ["usage-receipts", page()],
     url: (userId) =>
@@ -73,19 +75,26 @@ const UsageReceipts: Component<UsageReceiptsProps> = (props) => {
   const hasNext = () => items().length >= PAGE_SIZE
 
   return (
-    <div class={cn(framed() ? "rounded-md border p-4" : "p-4")}>
+    <div
+      class={cn(
+        framed() ? "rounded-md border p-4" : "px-4 pb-4 pt-3",
+        embedded() && "pt-2"
+      )}
+    >
       <div class="mb-3 flex items-center justify-between gap-3">
-        <div>
-          <div class="font-medium">Usage Receipts</div>
-          <p class="mt-1 text-sm text-muted-foreground">
-            Itemized usage by prompt or action.
-          </p>
-        </div>
+        <Show when={!embedded()}>
+          <div>
+            <div class="font-medium">Usage Receipts</div>
+            <p class="mt-1 text-sm text-muted-foreground">
+              Itemized usage by prompt or action.
+            </p>
+          </div>
+        </Show>
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          class="h-8 w-8 shrink-0"
+          class={cn("h-8 w-8 shrink-0", embedded() && "ml-auto")}
           onClick={() => receiptsQuery.refetch()}
           aria-label="Refresh usage receipts"
           title="Refresh usage receipts"
@@ -166,7 +175,7 @@ const UsageReceiptGroup: Component<{ item: ReceiptGroupItem }> = (props) => {
   const memoryViewer = useMemoryViewer()
   const item = () => props.item
   const grouped = () => !!item().memoryPairId
-  const title = () => (grouped() ? "Prompt action" : "Ungrouped receipt")
+  const title = () => (grouped() ? "Prompt" : "Usage event")
   const occurredAt = () => formatTimestamp(item().occurredAt)
 
   return (

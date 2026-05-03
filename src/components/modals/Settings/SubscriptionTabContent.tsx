@@ -904,7 +904,7 @@ const BillingLedgerTabs: Component<{ showPayments: boolean }> = (props) => {
             <div class="border-b px-4 py-3">
               <BillingLedgerHeader />
             </div>
-            <UsageReceipts framed={false} />
+            <UsageReceipts framed={false} embedded />
           </>
         }
       >
@@ -920,25 +920,25 @@ const BillingLedgerTabs: Component<{ showPayments: boolean }> = (props) => {
                   value="payments"
                   class="h-8 rounded px-3 text-sm text-muted-foreground transition-colors hover:text-foreground data-selected:bg-background data-selected:text-foreground data-selected:shadow-sm"
                 >
-                  Billing History
+                  Payments
                 </TabsTrigger>
                 <TabsTrigger
                   value="usage"
                   class="h-8 rounded px-3 text-sm text-muted-foreground transition-colors hover:text-foreground data-selected:bg-background data-selected:text-foreground data-selected:shadow-sm"
                 >
-                  Usage Receipts
+                  Usage
                 </TabsTrigger>
               </TabsList>
             </div>
           </div>
           <TabsContent value="payments" class="focus-visible:outline-none">
             <Show when={activeTab() === "payments"}>
-              <BillingHistory framed={false} />
+              <BillingHistory framed={false} embedded />
             </Show>
           </TabsContent>
           <TabsContent value="usage" class="focus-visible:outline-none">
             <Show when={activeTab() === "usage"}>
-              <UsageReceipts framed={false} />
+              <UsageReceipts framed={false} embedded />
             </Show>
           </TabsContent>
         </Tabs>
@@ -951,7 +951,7 @@ const BillingLedgerHeader: Component = () => (
   <div>
     <h3 class="text-sm font-medium">Billing activity</h3>
     <p class="mt-1 text-sm text-muted-foreground">
-      Payments and usage stay separate so each list can keep its own history.
+      Separate payment and usage histories.
     </p>
   </div>
 )

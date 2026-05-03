@@ -57,12 +57,14 @@ const SOURCE_LABELS: Record<string, string> = {
 
 interface BillingHistoryProps {
   framed?: boolean
+  embedded?: boolean
 }
 
 const BillingHistory: Component<BillingHistoryProps> = (props) => {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const framed = () => props.framed ?? true
+  const embedded = () => props.embedded ?? false
   let lastProfileSyncSignature = ""
   const historyQuery = useDittoQuery({
     queryKey: "billing-history",
@@ -90,19 +92,26 @@ const BillingHistory: Component<BillingHistoryProps> = (props) => {
   })
 
   return (
-    <div class={cn(framed() ? "rounded-md border p-4" : "p-4")}>
+    <div
+      class={cn(
+        framed() ? "rounded-md border p-4" : "px-4 pb-4 pt-3",
+        embedded() && "pt-2"
+      )}
+    >
       <div class="mb-3 flex items-center justify-between gap-3">
-        <div>
-          <div class="font-medium">Billing History</div>
-          <p class="mt-1 text-sm text-muted-foreground">
-            Payments, top-ups, and invoices.
-          </p>
-        </div>
+        <Show when={!embedded()}>
+          <div>
+            <div class="font-medium">Billing History</div>
+            <p class="mt-1 text-sm text-muted-foreground">
+              Payments, top-ups, and invoices.
+            </p>
+          </div>
+        </Show>
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          class="h-8 w-8 shrink-0"
+          class={cn("h-8 w-8 shrink-0", embedded() && "ml-auto")}
           onClick={() => historyQuery.refetch()}
           aria-label="Refresh billing history"
           title="Refresh billing history"

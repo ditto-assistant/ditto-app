@@ -22,11 +22,7 @@ export function isLegacySubscription(billing?: Billing | null): boolean {
 
 export function hasPayAsYouGoSetup(billing?: Billing | null): boolean {
   if (!billing) return false
-  return (
-    billing.hasPayAsYouGoSetup ||
-    billing.hasDodoPaymentMethod ||
-    (billing.billingProvider === "dodo" && billing.hasPaymentMethod)
-  )
+  return billing.hasPayAsYouGoSetup
 }
 
 export function hasLiveModeAccess(billing?: Billing | null): boolean {
