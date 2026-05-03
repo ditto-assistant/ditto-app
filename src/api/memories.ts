@@ -12,7 +12,7 @@ export type { Memory } from "@/types/memory"
 // Zod schemas for ContentV2 (replaces z.any() — see issue #901)
 // ============================================================================
 
-const ContentStringSchema = z.unknown().transform((value): string => {
+function stringifyContentValue(value: unknown): string {
   if (value == null) return ""
   if (typeof value === "string") return value
   if (
@@ -29,7 +29,7 @@ const ContentStringSchema = z.unknown().transform((value): string => {
   } catch {
     return String(value)
   }
-})
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
@@ -77,9 +77,11 @@ const ToolCallDataSchema = z
 const ToolCallResponseSchema = z
   .object({
     id: z.string().optional().default(""),
-    output: ContentStringSchema,
+    output: z.unknown().optional().transform(stringifyContentValue),
   })
   .passthrough()
+
+const OptionalContentStringSchema = z.string().optional().default("")
 
 /** Validates ContentV2 objects from the backend. Uses z.string() for `type`
  *  to stay forward-compatible with new content types (audio MIME types, etc).
@@ -87,7 +89,7 @@ const ToolCallResponseSchema = z
 export const ContentV2Schema: z.ZodType<ContentV2> = z
   .object({
     type: z.string() as z.ZodType<StoredContentType>,
-    content: ContentStringSchema,
+    content: OptionalContentStringSchema,
     toolCall: ToolCallDataSchema.optional(),
     toolCallResponse: ToolCallResponseSchema.optional(),
     annotations: z.unknown().optional(),

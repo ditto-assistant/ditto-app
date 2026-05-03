@@ -280,50 +280,6 @@ describe("MemorySchema", () => {
     expect(result.output?.[1].toolCallResponse?.output).toBe(`{"items":[]}`)
   })
 
-  it("parses legacy object-backed tool content shapes", () => {
-    const memory = makeMemory({
-      output: [
-        {
-          type: "tool_call",
-          content: {
-            toolName: "search_web",
-            toolInput: { query: "Spark Pluging" },
-          },
-          toolCall: {
-            id: "call-2",
-            name: "search_web",
-            args: { query: "Spark Pluging" },
-          },
-        },
-        {
-          type: "tool_result",
-          content: {
-            toolName: "search_web",
-            toolOutput: { results: ["a", "b"] },
-          },
-          toolCallResponse: {
-            id: "call-2",
-            output: { results: ["a", "b"] },
-          },
-        },
-      ],
-    })
-
-    const result = MemorySchema.parse(memory)
-    expect(result.output?.[0].content).toBe(
-      `{"toolName":"search_web","toolInput":{"query":"Spark Pluging"}}`
-    )
-    expect(result.output?.[0].toolCall?.args).toEqual({
-      query: "Spark Pluging",
-    })
-    expect(result.output?.[1].content).toBe(
-      `{"toolName":"search_web","toolOutput":{"results":["a","b"]}}`
-    )
-    expect(result.output?.[1].toolCallResponse?.output).toBe(
-      `{"results":["a","b"]}`
-    )
-  })
-
   it("rejects missing required field: id", () => {
     const { id: _, ...memory } = makeMemory()
     const result = MemorySchema.safeParse(memory)
