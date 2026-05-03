@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { User } from "@/api/userSchema"
 import {
   hasBillingAccess,
+  hasLiveModeAccess,
   hasPayAsYouGoSetup,
   hasPendingTopup,
   isLegacySubscription,
@@ -98,6 +99,32 @@ describe("hasPayAsYouGoSetup", () => {
         })
       )
     ).toBe(true)
+  })
+})
+
+describe("hasLiveModeAccess", () => {
+  it("does not allow free-message-only users into live mode", () => {
+    expect(hasLiveModeAccess(billing({ freeMessagesRemaining: 30 }))).toBe(
+      false
+    )
+  })
+
+  it("allows live mode with any credit balance", () => {
+    expect(hasLiveModeAccess(billing({ creditBalanceUsd: 0.01 }))).toBe(true)
+  })
+
+  it("allows live mode after pay-as-you-go setup even with no balance", () => {
+    expect(
+      hasLiveModeAccess(
+        billing({ billingProvider: "dodo", hasPayAsYouGoSetup: true })
+      )
+    ).toBe(true)
+  })
+
+  it("allows live mode for legacy subscriptions", () => {
+    expect(hasLiveModeAccess(billing({ mode: "legacy_subscription" }))).toBe(
+      true
+    )
   })
 })
 

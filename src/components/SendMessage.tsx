@@ -79,6 +79,7 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
+import { hasLiveModeAccess } from "@/lib/billing-state"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
@@ -341,6 +342,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
   const billing = createMemo(() => user.data?.billing)
+  const liveModeAvailable = createMemo(() => hasLiveModeAccess(billing()))
   const topupPending = createMemo(() => !!billing()?.autoTopupPending)
   const pendingTopupAmount = createMemo(() =>
     formatCentsAsUsd(billing()?.autoTopupPendingAmountCents ?? 0)
@@ -1888,7 +1890,11 @@ export default function SendMessage(props: SendMessageProps) {
                             if (isSimulator) return gate()
                             liveMode.startLiveMode()
                           }}
-                          disabled={isUploading() || isWaitingForResponse()}
+                          disabled={
+                            isUploading() ||
+                            isWaitingForResponse() ||
+                            !liveModeAvailable()
+                          }
                           aria-label="Live mode"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
@@ -1901,7 +1907,9 @@ export default function SendMessage(props: SendMessageProps) {
                           ? "Uploading files..."
                           : isWaitingForResponse()
                             ? "Waiting for response..."
-                            : "Live mode"}
+                            : liveModeAvailable()
+                              ? "Live mode"
+                              : "Add credits or set up pay as you go to use live mode"}
                       </TooltipContent>
                     </Tooltip>
 

@@ -12,6 +12,7 @@ import { BASE_URL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
 import { useUser } from "@/hooks/useUser"
+import { hasLiveModeAccess } from "@/lib/billing-state"
 
 type LiveModeState =
   | "idle"
@@ -235,14 +236,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       return
     }
 
-    // Show tasteful notice for users without paid model access
     const user = userQuery.data
-    if (user && user.billing.modelAccessTier === 0) {
-      toast.info("Live mode will use your credit balance", {
+    if (user && !hasLiveModeAccess(user.billing)) {
+      toast.error("Live mode requires credits or pay as you go", {
         description:
-          "If your free messages are gone, this session will draw from your available credits.",
+          "Free messages are for text chat. Add credits or set up pay as you go to use live mode.",
         duration: 5000,
       })
+      return
     }
 
     setState("connecting")

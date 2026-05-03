@@ -29,6 +29,15 @@ export function hasPayAsYouGoSetup(billing?: Billing | null): boolean {
   )
 }
 
+export function hasLiveModeAccess(billing?: Billing | null): boolean {
+  if (!billing) return false
+  return (
+    billing.creditBalanceUsd > 0 ||
+    hasPayAsYouGoSetup(billing) ||
+    isLegacySubscription(billing)
+  )
+}
+
 export function hasPendingTopup(billing?: Billing | null): boolean {
   if (!billing) return false
   return billing.autoTopupPending
