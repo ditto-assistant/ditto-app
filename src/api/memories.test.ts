@@ -275,7 +275,7 @@ describe("MemorySchema", () => {
 
     const result = MemorySchema.parse(memory)
     expect(result.output?.[0].content).toBe("")
-    expect(result.output?.[0].toolCall?.args).toEqual({ query: "ditto" })
+    expect(result.output?.[0].toolCall?.args).toBe(`{"query":"ditto"}`)
     expect(result.output?.[1].content).toBe("")
     expect(result.output?.[1].toolCallResponse?.output).toBe(`{"items":[]}`)
   })

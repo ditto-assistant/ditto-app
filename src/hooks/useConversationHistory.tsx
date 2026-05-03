@@ -734,7 +734,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               } catch {
                 // Keep rawArguments if parsing fails
               }
-            } else if (toolCall?.args) {
+            } else if (toolCall?.args && typeof toolCall.args !== "string") {
               toolCallArgs = toolCall.args
             }
             break

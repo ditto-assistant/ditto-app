@@ -199,7 +199,7 @@ describe("SingleMemorySchema (via fetchSingleMemory)", () => {
     if (!result.success) throw result.error
     expect(result.data.output).toHaveLength(2)
     expect(result.data.output?.[0].content).toBe("")
-    expect(result.data.output?.[0].toolCall?.args).toEqual({ query: "ditto" })
+    expect(result.data.output?.[0].toolCall?.args).toBe(`{"query":"ditto"}`)
     expect(result.data.output?.[1].toolCallResponse?.output).toBe(
       `{"items":[]}`
     )

@@ -12,48 +12,19 @@ export type { Memory } from "@/types/memory"
 // Zod schemas for ContentV2 (replaces z.any() — see issue #901)
 // ============================================================================
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value)
-}
-
-function parseToolCallArgs(value: unknown): {
-  args: Record<string, unknown>
-  rawArguments?: string
-} {
-  if (isRecord(value)) return { args: value }
-
-  if (typeof value !== "string") return { args: {} }
-
-  const trimmed = value.trim()
-  if (!trimmed) return { args: {}, rawArguments: value }
-
-  try {
-    const parsed = JSON.parse(trimmed)
-    if (isRecord(parsed)) return { args: parsed }
-  } catch {
-    // Preserve malformed or streaming argument text for display.
-  }
-
-  return { args: {}, rawArguments: value }
-}
+const ToolCallArgsSchema = z
+  .union([z.record(z.string(), z.unknown()), z.string()])
+  .optional()
+  .default({})
 
 const ToolCallDataSchema = z
   .object({
     id: z.string().optional().default(""),
     name: z.string().optional().default(""),
-    args: z.unknown().optional(),
+    args: ToolCallArgsSchema,
     rawArguments: z.string().optional(),
   })
   .passthrough()
-  .transform(({ args, rawArguments, ...toolCall }) => {
-    const parsed = parseToolCallArgs(args)
-
-    return {
-      ...toolCall,
-      args: parsed.args,
-      rawArguments: rawArguments ?? parsed.rawArguments,
-    }
-  })
 
 const ToolCallResponseSchema = z
   .object({
