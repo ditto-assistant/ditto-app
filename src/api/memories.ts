@@ -12,7 +12,7 @@ export type { Memory } from "@/types/memory"
 // Zod schemas for ContentV2 (replaces z.any() — see issue #901)
 // ============================================================================
 
-function stringifyContentValue(value: unknown): string {
+const ContentStringSchema = z.unknown().transform((value): string => {
   if (value == null) return ""
   if (typeof value === "string") return value
   if (
@@ -29,7 +29,7 @@ function stringifyContentValue(value: unknown): string {
   } catch {
     return String(value)
   }
-}
+})
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
@@ -77,7 +77,7 @@ const ToolCallDataSchema = z
 const ToolCallResponseSchema = z
   .object({
     id: z.string().optional().default(""),
-    output: z.unknown().optional().transform(stringifyContentValue),
+    output: ContentStringSchema,
   })
   .passthrough()
 
@@ -87,7 +87,7 @@ const ToolCallResponseSchema = z
 export const ContentV2Schema: z.ZodType<ContentV2> = z
   .object({
     type: z.string() as z.ZodType<StoredContentType>,
-    content: z.unknown().optional().transform(stringifyContentValue),
+    content: ContentStringSchema,
     toolCall: ToolCallDataSchema.optional(),
     toolCallResponse: ToolCallResponseSchema.optional(),
     annotations: z.unknown().optional(),
