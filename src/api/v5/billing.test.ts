@@ -13,6 +13,7 @@ import {
   createCheckoutSession,
   currentBillingRedirects,
   listBillingHistory,
+  parseGoDate,
 } from "./billing"
 
 describe("v5 billing API", () => {
@@ -93,5 +94,14 @@ describe("v5 billing API", () => {
     expect(result.payments[0].createdAt).toBeInstanceOf(Date)
     expect(result.payments[0].status).toBe("payment.cancelled")
     expect(result.payments[0].errorMessage).toBe("")
+  })
+
+  it("parses Go RFC3339 dates from API or persisted query data", () => {
+    const fromAPI = parseGoDate("2026-05-02T19:22:19Z")
+    const fromQueryPersistence = parseGoDate(fromAPI.toISOString())
+
+    expect(fromAPI).toBeInstanceOf(Date)
+    expect(fromAPI.toISOString()).toBe("2026-05-02T19:22:19.000Z")
+    expect(fromQueryPersistence.toISOString()).toBe("2026-05-02T19:22:19.000Z")
   })
 })

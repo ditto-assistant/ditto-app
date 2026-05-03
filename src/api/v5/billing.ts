@@ -19,6 +19,16 @@ export const AutoTopupConfigResponseSchema = z.object({
   monthlySpentCents: z.number(),
 })
 
+export const GoDateSchema = z.preprocess((value) => {
+  if (value instanceof Date) return value
+  if (typeof value === "string" || typeof value === "number") {
+    return new Date(value)
+  }
+  return value
+}, z.date())
+
+export const parseGoDate = (value: unknown): Date => GoDateSchema.parse(value)
+
 export const BillingPaymentSchema = z.object({
   id: z.number(),
   paymentProvider: z.enum(["dodo", "stripe"]),
@@ -37,8 +47,8 @@ export const BillingPaymentSchema = z.object({
   checkoutSessionId: z.string().optional().default(""),
   errorCode: z.string().optional().default(""),
   errorMessage: z.string().optional().default(""),
-  createdAt: z.coerce.date(),
-  updatedAt: z.coerce.date(),
+  createdAt: GoDateSchema,
+  updatedAt: GoDateSchema,
 })
 
 export const BillingHistoryResponseSchema = z.object({

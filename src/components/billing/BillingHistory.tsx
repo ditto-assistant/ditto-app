@@ -3,6 +3,7 @@ import { Component, For, Match, Show, Switch } from "solid-js"
 import {
   BillingHistoryResponseSchema,
   type BillingPayment,
+  parseGoDate,
 } from "@/api/v5/billing"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -116,6 +117,7 @@ interface BillingHistoryRowProps {
 
 const BillingHistoryRow: Component<BillingHistoryRowProps> = (props) => {
   const payment = () => props.payment
+  const createdAt = () => parseGoDate(payment().createdAt)
   const amount = () => {
     const charged = payment().chargedAmountCents
     const nominal = payment().amountCents
@@ -129,7 +131,7 @@ const BillingHistoryRow: Component<BillingHistoryRowProps> = (props) => {
       day: "numeric",
       hour: "numeric",
       minute: "2-digit",
-    }).format(payment().createdAt)
+    }).format(createdAt())
 
   return (
     <div class="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
@@ -160,9 +162,7 @@ const BillingHistoryRow: Component<BillingHistoryRowProps> = (props) => {
       </div>
       <div class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
         <Clock3 class="h-3.5 w-3.5" />
-        <time dateTime={payment().createdAt.toISOString()}>
-          {formattedDate()}
-        </time>
+        <time dateTime={createdAt().toISOString()}>{formattedDate()}</time>
       </div>
     </div>
   )
