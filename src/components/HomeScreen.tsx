@@ -1,12 +1,16 @@
 import { useQueryClient } from "@tanstack/solid-query"
+import { CheckCircle2, Sparkles } from "lucide-solid"
 import {
   createEffect,
   createMemo,
   createSignal,
+  For,
+  JSX,
   onCleanup,
   onMount,
   Show,
 } from "solid-js"
+import { Portal } from "solid-js/web"
 import { toast } from "sonner-solid"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -24,8 +28,35 @@ import { useTOSCheck } from "@/hooks/useTOSCheck"
 import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
+import { formatCentsAsUsd } from "@/lib/money"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
+
+const BILLING_CONFETTI_COLORS = [
+  "#d9a441",
+  "#10b981",
+  "#60a5fa",
+  "#f97316",
+  "#e879f9",
+  "#f8fafc",
+]
+
+const BILLING_CONFETTI_PIECES = Array.from({ length: 38 }, (_, index) => ({
+  color: BILLING_CONFETTI_COLORS[index % BILLING_CONFETTI_COLORS.length],
+  delayMs: (index * 37) % 460,
+  driftPx: (index % 2 === 0 ? 1 : -1) * (38 + ((index * 17) % 150)),
+  durationMs: 1280 + ((index * 43) % 520),
+  heightPx: index % 3 === 0 ? 12 : 8,
+  leftPercent: 6 + ((index * 23) % 88),
+  radius: index % 4 === 0 ? "999px" : "2px",
+  rotateDeg: (index % 2 === 0 ? 1 : -1) * (180 + ((index * 31) % 420)),
+  widthPx: index % 3 === 0 ? 5 : 9,
+}))
+
+interface BillingTopupSuccessState {
+  amountCents?: number
+  key: number
+}
 
 export default function HomeScreen() {
   const modal = useModal()
@@ -35,6 +66,29 @@ export default function HomeScreen() {
   const userQuery = useUser()
   const queryClient = useQueryClient()
   let billingPollInterval: number | undefined
+  let billingTopupSuccessSequence = 0
+  let previousBillingSnapshot:
+    | { balanceUsd: number; pending: boolean; pendingAmountCents: number }
+    | undefined
+  const [billingTopupSuccess, setBillingTopupSuccess] =
+    createSignal<BillingTopupSuccessState | null>(null)
+
+  const showBillingTopupSuccess = (amountCents?: number) => {
+    const normalizedAmount =
+      amountCents !== undefined && amountCents > 0 ? amountCents : undefined
+
+    setBillingTopupSuccess({
+      amountCents: normalizedAmount,
+      key: ++billingTopupSuccessSequence,
+    })
+
+    toast.success(
+      normalizedAmount
+        ? `${formatCentsAsUsd(normalizedAmount)} credits added. Ready to chat.`
+        : "Credits added. Ready to chat.",
+      { duration: 4000 }
+    )
+  }
 
   // Onboarding overlay state (scoped per-user; synced with backend flag)
   const userId = () => user()?.uid
@@ -87,6 +141,31 @@ export default function HomeScreen() {
     }, 2500)
   })
 
+  createEffect(() => {
+    const billing = userQuery.data?.billing
+    if (!billing) return
+
+    const nextSnapshot = {
+      balanceUsd: billing.creditBalanceUsd,
+      pending: !!billing.autoTopupPending,
+      pendingAmountCents: billing.autoTopupPendingAmountCents ?? 0,
+    }
+    const previous = previousBillingSnapshot
+    previousBillingSnapshot = nextSnapshot
+
+    if (!previous?.pending || nextSnapshot.pending) return
+    if (nextSnapshot.balanceUsd <= previous.balanceUsd) return
+
+    const balanceDeltaCents = Math.round(
+      (nextSnapshot.balanceUsd - previous.balanceUsd) * 100
+    )
+    showBillingTopupSuccess(
+      previous.pendingAmountCents > 0
+        ? previous.pendingAmountCents
+        : balanceDeltaCents
+    )
+  })
+
   onCleanup(() => {
     if (billingPollInterval) window.clearInterval(billingPollInterval)
   })
@@ -120,7 +199,7 @@ export default function HomeScreen() {
     // (invalidation already happened above). No separate modal any more.
     if (tokenSuccess === "true" || topupSuccess === "true") {
       track("subscription", { action: "purchase_success", context: "checkout" })
-      toast.success("Credits added. Ready to chat.", { duration: 4000 })
+      showBillingTopupSuccess()
       return
     }
     // Handle modal opening from URL params
@@ -243,6 +322,89 @@ export default function HomeScreen() {
           billing={userQuery.data?.billing}
         />
       </Show>
+
+      <Show when={billingTopupSuccess()} keyed>
+        {(success) => (
+          <BillingTopupSuccess
+            amountCents={success.amountCents}
+            onDone={() => {
+              if (billingTopupSuccess()?.key === success.key) {
+                setBillingTopupSuccess(null)
+              }
+            }}
+          />
+        )}
+      </Show>
     </>
+  )
+}
+
+interface BillingTopupSuccessProps {
+  amountCents?: number
+  onDone: () => void
+}
+
+function BillingTopupSuccess(props: BillingTopupSuccessProps) {
+  let timeoutId: number | undefined
+
+  onMount(() => {
+    timeoutId = window.setTimeout(props.onDone, 2600)
+  })
+
+  onCleanup(() => {
+    if (timeoutId) window.clearTimeout(timeoutId)
+  })
+
+  return (
+    <Portal>
+      <div
+        class="billing-topup-success pointer-events-none fixed inset-0 z-[10000] overflow-hidden"
+        aria-live="polite"
+        aria-label="Credits added"
+      >
+        <For each={BILLING_CONFETTI_PIECES}>
+          {(piece) => (
+            <span
+              class="billing-confetti-piece"
+              style={
+                {
+                  "--billing-confetti-delay": `${piece.delayMs}ms`,
+                  "--billing-confetti-drift": `${piece.driftPx}px`,
+                  "--billing-confetti-duration": `${piece.durationMs}ms`,
+                  "--billing-confetti-height": `${piece.heightPx}px`,
+                  "--billing-confetti-left": `${piece.leftPercent}%`,
+                  "--billing-confetti-radius": piece.radius,
+                  "--billing-confetti-rotate": `${piece.rotateDeg}deg`,
+                  "--billing-confetti-width": `${piece.widthPx}px`,
+                  "background-color": piece.color,
+                } as JSX.CSSProperties
+              }
+            />
+          )}
+        </For>
+
+        <div class="billing-topup-success-card pointer-events-none fixed left-1/2 top-24 flex -translate-x-1/2 items-center gap-3 rounded-md border border-amber-400/40 bg-background/95 px-4 py-3 text-foreground shadow-2xl shadow-amber-950/30 backdrop-blur-md">
+          <span class="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-300">
+            <CheckCircle2 class="h-5 w-5" />
+          </span>
+          <span class="min-w-0">
+            <span class="flex items-center gap-1.5 text-sm font-semibold">
+              Credits added
+              <Sparkles class="h-3.5 w-3.5 text-amber-300" />
+            </span>
+            <span class="block text-xs text-muted-foreground">
+              <Show
+                when={props.amountCents}
+                fallback="Auto top-up succeeded. You can keep chatting."
+              >
+                {(amountCents) =>
+                  `${formatCentsAsUsd(amountCents())} top-up succeeded.`
+                }
+              </Show>
+            </span>
+          </span>
+        </div>
+      </div>
+    </Portal>
   )
 }

@@ -197,3 +197,63 @@
     transform: translateY(-22px);
   }
 }
+
+@keyframes billingConfettiFall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -16vh, 0) rotate(0deg) scale(0.85);
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--billing-confetti-drift), 72vh, 0)
+      rotate(var(--billing-confetti-rotate)) scale(1);
+  }
+}
+
+@keyframes billingTopupSuccessPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.94);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.98);
+  }
+}
+
+.billing-confetti-piece {
+  position: absolute;
+  top: 0;
+  left: var(--billing-confetti-left);
+  width: var(--billing-confetti-width);
+  height: var(--billing-confetti-height);
+  border-radius: var(--billing-confetti-radius);
+  opacity: 0;
+  animation: billingConfettiFall var(--billing-confetti-duration)
+    cubic-bezier(0.18, 0.7, 0.28, 1) var(--billing-confetti-delay) forwards;
+}
+
+.billing-topup-success-card {
+  animation: billingTopupSuccessPop 2.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .billing-confetti-piece {
+    display: none;
+  }
+
+  .billing-topup-success-card {
+    animation: none;
+  }
+}
