@@ -261,15 +261,17 @@ const TopBar: Component = () => {
           </Show>
         </div>
 
-        {/* Right - Artifacts + Search + Memories (Brain hidden on narrow screens) */}
+        {/* Right - Artifacts appears only when there is no widescreen sidebar. */}
         <TopBarButtonGroup>
-          <TopBarIconButton
-            icon={Briefcase}
-            tooltip="Artifacts"
-            onClick={handleArtifactsClick}
-            ariaLabel="Open artifacts"
-            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-          />
+          <Show when={isWidescreen() === false}>
+            <TopBarIconButton
+              icon={Briefcase}
+              tooltip="Artifacts"
+              onClick={handleArtifactsClick}
+              ariaLabel="Open artifacts"
+              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+            />
+          </Show>
           <TopBarIconButton
             icon={Search}
             tooltip={`Search (${modKey}K)`}
