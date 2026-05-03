@@ -55,9 +55,14 @@ const SOURCE_LABELS: Record<string, string> = {
   auto_topup: "Auto top-up",
 }
 
-const BillingHistory: Component = () => {
+interface BillingHistoryProps {
+  framed?: boolean
+}
+
+const BillingHistory: Component<BillingHistoryProps> = (props) => {
   const queryClient = useQueryClient()
   const { user } = useAuth()
+  const framed = () => props.framed ?? true
   let lastProfileSyncSignature = ""
   const historyQuery = useDittoQuery({
     queryKey: "billing-history",
@@ -85,12 +90,12 @@ const BillingHistory: Component = () => {
   })
 
   return (
-    <div class="rounded-md border p-4">
+    <div class={cn(framed() ? "rounded-md border p-4" : "p-4")}>
       <div class="mb-3 flex items-center justify-between gap-3">
         <div>
           <div class="font-medium">Billing History</div>
           <p class="mt-1 text-sm text-muted-foreground">
-            Recent payment status for credit purchases and auto top-ups.
+            Payments, top-ups, and invoices.
           </p>
         </div>
         <Button

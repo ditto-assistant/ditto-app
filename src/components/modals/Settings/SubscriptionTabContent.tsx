@@ -41,6 +41,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useAuth } from "@/hooks/useAuth"
 import { getErrorMessage } from "@/types/errors"
 import { useFontSize } from "@/hooks/useFontSize"
@@ -820,16 +821,12 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                       </div>
                     </Show>
 
-                    <Show
-                      when={
+                    <BillingLedgerTabs
+                      showPayments={
                         billingData()?.billingProvider === "dodo" ||
                         billingData()?.checkoutProvider === "dodo"
                       }
-                    >
-                      <BillingHistory />
-                    </Show>
-
-                    <UsageReceipts />
+                    />
 
                     <div class="rounded-md border p-4">
                       <div class="font-medium">Need Help?</div>
@@ -888,3 +885,73 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
 }
 
 export default SubscriptionTabContent
+
+type BillingLedgerTab = "payments" | "usage"
+
+const BillingLedgerTabs: Component<{ showPayments: boolean }> = (props) => {
+  const [activeTab, setActiveTab] = createSignal<BillingLedgerTab>(
+    props.showPayments ? "payments" : "usage"
+  )
+  const hasPayments = () => props.showPayments
+  const tabCount = () => (hasPayments() ? 2 : 1)
+
+  return (
+    <section class="rounded-md border">
+      <Show
+        when={tabCount() > 1}
+        fallback={
+          <>
+            <div class="border-b px-4 py-3">
+              <BillingLedgerHeader />
+            </div>
+            <UsageReceipts framed={false} />
+          </>
+        }
+      >
+        <Tabs
+          value={activeTab()}
+          onChange={(value) => setActiveTab(value as BillingLedgerTab)}
+        >
+          <div class="border-b px-4 py-3">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <BillingLedgerHeader />
+              <TabsList class="inline-flex shrink-0 rounded-md border bg-muted/30 p-0.5">
+                <TabsTrigger
+                  value="payments"
+                  class="h-8 rounded px-3 text-sm text-muted-foreground transition-colors hover:text-foreground data-selected:bg-background data-selected:text-foreground data-selected:shadow-sm"
+                >
+                  Billing History
+                </TabsTrigger>
+                <TabsTrigger
+                  value="usage"
+                  class="h-8 rounded px-3 text-sm text-muted-foreground transition-colors hover:text-foreground data-selected:bg-background data-selected:text-foreground data-selected:shadow-sm"
+                >
+                  Usage Receipts
+                </TabsTrigger>
+              </TabsList>
+            </div>
+          </div>
+          <TabsContent value="payments" class="focus-visible:outline-none">
+            <Show when={activeTab() === "payments"}>
+              <BillingHistory framed={false} />
+            </Show>
+          </TabsContent>
+          <TabsContent value="usage" class="focus-visible:outline-none">
+            <Show when={activeTab() === "usage"}>
+              <UsageReceipts framed={false} />
+            </Show>
+          </TabsContent>
+        </Tabs>
+      </Show>
+    </section>
+  )
+}
+
+const BillingLedgerHeader: Component = () => (
+  <div>
+    <h3 class="text-sm font-medium">Billing activity</h3>
+    <p class="mt-1 text-sm text-muted-foreground">
+      Payments and usage stay separate so each list can keep its own history.
+    </p>
+  </div>
+)

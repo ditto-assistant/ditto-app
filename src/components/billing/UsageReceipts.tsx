@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { formatCentsAsUsd } from "@/lib/money"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { cn } from "@/lib/utils"
 
 const PAGE_SIZE = 50
 const DITTO_TOKENS_PER_DOLLAR = 1_000_000_000
@@ -51,8 +52,13 @@ const totalUsage = (receipt: ReceiptLineItem) => {
   return parts.join(" / ")
 }
 
-const UsageReceipts: Component = () => {
+interface UsageReceiptsProps {
+  framed?: boolean
+}
+
+const UsageReceipts: Component<UsageReceiptsProps> = (props) => {
   const [page, setPage] = createSignal(1)
+  const framed = () => props.framed ?? true
   const receiptsQuery = useDittoQuery({
     queryKey: ["usage-receipts", page()],
     url: (userId) =>
@@ -67,12 +73,12 @@ const UsageReceipts: Component = () => {
   const hasNext = () => items().length >= PAGE_SIZE
 
   return (
-    <div class="rounded-md border p-4">
+    <div class={cn(framed() ? "rounded-md border p-4" : "p-4")}>
       <div class="mb-3 flex items-center justify-between gap-3">
         <div>
           <div class="font-medium">Usage Receipts</div>
           <p class="mt-1 text-sm text-muted-foreground">
-            Itemized usage grouped by prompt or action.
+            Itemized usage by prompt or action.
           </p>
         </div>
         <Button
