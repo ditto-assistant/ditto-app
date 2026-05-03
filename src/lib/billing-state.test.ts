@@ -73,17 +73,25 @@ describe("hasBillingAccess", () => {
 })
 
 describe("hasPayAsYouGoSetup", () => {
-  it("requires a Dodo reusable payment setup", () => {
+  it("uses the backend subscription setup flag", () => {
     expect(
       hasPayAsYouGoSetup(
         billing({ billingProvider: "dodo", hasPayAsYouGoSetup: true })
       )
     ).toBe(true)
+  })
+
+  it("does not treat a saved payment method as active pay-as-you-go setup", () => {
     expect(
       hasPayAsYouGoSetup(
         billing({ billingProvider: "dodo", hasPaymentMethod: true })
       )
-    ).toBe(true)
+    ).toBe(false)
+    expect(
+      hasPayAsYouGoSetup(
+        billing({ billingProvider: "dodo", hasDodoPaymentMethod: true })
+      )
+    ).toBe(false)
     expect(
       hasPayAsYouGoSetup(
         billing({ billingProvider: "stripe", hasPaymentMethod: true })
@@ -98,7 +106,7 @@ describe("hasPayAsYouGoSetup", () => {
           mode: "legacy_subscription",
         })
       )
-    ).toBe(true)
+    ).toBe(false)
   })
 })
 
@@ -150,7 +158,7 @@ describe("shouldShowFreeMessageCountdown", () => {
     ).toBe(false)
     expect(
       shouldShowFreeMessageCountdown(
-        billing({ billingProvider: "dodo", hasPaymentMethod: true })
+        billing({ billingProvider: "dodo", hasPayAsYouGoSetup: true })
       )
     ).toBe(false)
     expect(
