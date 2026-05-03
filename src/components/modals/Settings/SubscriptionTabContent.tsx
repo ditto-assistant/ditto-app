@@ -6,6 +6,7 @@ import {
   GoogleAuthProvider,
   linkWithPopup,
   OAuthProvider,
+  TwitterAuthProvider,
   unlink,
 } from "firebase/auth"
 import {
@@ -45,7 +46,7 @@ import { useUserAvatar } from "@/hooks/useUserAvatar"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
 import { hasPayAsYouGoSetup as billingHasPayAsYouGoSetup } from "@/lib/billing-state"
-import { SiApple, SiGithub, SiGoogle } from "@/lib/brand-icons"
+import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { isNativePlatform } from "@/lib/platform"
 import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
@@ -351,6 +352,12 @@ const AUTH_PROVIDERS = [
     name: "Google",
     icon: SiGoogle,
     provider: () => new GoogleAuthProvider(),
+  },
+  {
+    id: "twitter.com",
+    name: "X",
+    icon: SiTwitter,
+    provider: () => new TwitterAuthProvider(),
   },
   {
     id: "github.com",

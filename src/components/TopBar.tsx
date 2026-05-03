@@ -10,8 +10,8 @@ import {
   Menu,
   MessageSquare,
   Pencil,
-  Plus,
   Search,
+  Settings as SettingsIcon,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -48,7 +48,7 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
-const { isMac, modKey } = getPlatformInfo()
+const { modKey } = getPlatformInfo()
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
@@ -59,6 +59,9 @@ const TopBar: Component = () => {
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
   const [searchOpen, setSearchOpen] = createSignal(false)
+  const [searchAnchorRef, setSearchAnchorRef] = createSignal<
+    HTMLElement | undefined
+  >(undefined)
   let searchButtonRef: HTMLButtonElement | undefined
 
   const activeSession = createMemo(() => {
@@ -78,12 +81,6 @@ const TopBar: Component = () => {
     if (!session) return
     track("threads", { action: "open_edit", entry: "topbar" })
     setEditingSession(session)
-    modal.createOpenHandler(ModalIdEnum.newThread)()
-  }
-
-  const handleNewThread = () => {
-    track("threads", { action: "open_create", entry: "topbar" })
-    setEditingSession(null)
     modal.createOpenHandler(ModalIdEnum.newThread)()
   }
 
@@ -108,14 +105,27 @@ const TopBar: Component = () => {
   // Search button handler: open quick search modal
   const handleSearchClick = () => {
     track("search", { action: "view", entry: "nav" })
+    setSearchAnchorRef(searchButtonRef)
     setSearchOpen(true)
   }
 
   // Global keyboard shortcuts via TanStack Hotkeys.
-  // Search/help stay out of text inputs, while settings/new-agent remain available during typing.
-  createHotkey("Mod+K", () => setSearchOpen((open) => !open), {
-    ignoreInputs: true,
-  })
+  // Quick search remains available while typing so keyboard-first users can switch agents from the composer.
+  createHotkey(
+    "Mod+K",
+    () => {
+      setSearchOpen((open) => {
+        if (open) return false
+
+        track("search", { action: "view", entry: "keyboard_shortcut" })
+        setSearchAnchorRef(undefined)
+        return true
+      })
+    },
+    {
+      ignoreInputs: false,
+    }
+  )
   createHotkey(
     { key: "/", shift: true },
     () => modal.createOpenHandler(ModalIdEnum.keyboardShortcuts)(),
@@ -149,9 +159,8 @@ const TopBar: Component = () => {
     <header
       role="banner"
       class={cn(
-        "top-bar w-full border-b border-border shadow-sm shadow-paper",
-        "px-4 py-4 relative z-10"
-        // No transition or height changes - fixed height to prevent layout shift
+        "top-bar w-full border-b border-border",
+        "px-4 h-[var(--header-height)] flex items-center relative z-10"
       )}
       style={{
         background: "var(--header-background, var(--background))",
@@ -173,10 +182,13 @@ const TopBar: Component = () => {
           />
           <Show when={isWidescreen()}>
             <TopBarIconButton
-              icon={Plus}
-              tooltip={`New agent (${isMac ? "⌥" : "Alt+"}N)`}
-              onClick={handleNewThread}
-              ariaLabel="Create new agent"
+              icon={SettingsIcon}
+              tooltip="Settings (Mod+,)"
+              onClick={() => {
+                track("settings", { action: "view", entry: "topbar" })
+                modal.createOpenHandler(ModalIdEnum.settings)()
+              }}
+              ariaLabel="Open settings"
               iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
             />
           </Show>
@@ -266,15 +278,17 @@ const TopBar: Component = () => {
           </Show>
         </div>
 
-        {/* Right - Artifacts + Search + Memories (Brain hidden on narrow screens) */}
+        {/* Right - Artifacts appears only when there is no widescreen sidebar. */}
         <TopBarButtonGroup>
-          <TopBarIconButton
-            icon={Briefcase}
-            tooltip="Artifacts"
-            onClick={handleArtifactsClick}
-            ariaLabel="Open artifacts"
-            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-          />
+          <Show when={isWidescreen() === false}>
+            <TopBarIconButton
+              icon={Briefcase}
+              tooltip="Artifacts"
+              onClick={handleArtifactsClick}
+              ariaLabel="Open artifacts"
+              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+            />
+          </Show>
           <TopBarIconButton
             icon={Search}
             tooltip={`Search (${modKey}K)`}
@@ -309,7 +323,7 @@ const TopBar: Component = () => {
         <QuickSearch
           isOpen={searchOpen()}
           onClose={() => setSearchOpen(false)}
-          anchorRef={searchButtonRef}
+          anchorRef={searchAnchorRef()}
         />
       </Portal>
     </header>
@@ -329,6 +343,7 @@ interface TopBarIconButtonProps {
   initialTabId?: string
   onClick?: () => void // Optional custom click handler (overrides modal behavior)
   showChevron?: "left" | "right" // Show chevron indicator (for widescreen sidebar toggle)
+  customClass?: string
 }
 
 const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
@@ -366,7 +381,8 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
             // Widescreen sidebar toggle: wider button with chevron
             props.showChevron
               ? "w-14 rounded-l-full rounded-r-lg gap-0.5"
-              : "w-10 rounded-full"
+              : "w-10 rounded-full",
+            props.customClass
           )}
         >
           <Icon class={iconClass()} />

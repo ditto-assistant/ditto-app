@@ -71,7 +71,7 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
           <div class="flex items-center gap-4">
             <span class="inline-flex items-center gap-1.5 font-bold">
               <Hash class="h-3.5 w-3.5 text-[var(--construction-purple)]" />
-              <span class="text-[var(--construction-purple)]">
+              <span class="text-[var(--construction-purple-text)]">
                 {formatCount(totalMemoryCount)}
               </span>{" "}
               memories
@@ -95,7 +95,7 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
                 variant="ghost"
                 size="sm"
                 onClick={() => props.onViewExternalMemories?.()}
-                class="h-6 px-2 text-[10px] gap-1 text-[var(--construction-blue)] hover:text-[var(--construction-blue)] font-bold"
+                class="h-6 px-2 text-[10px] gap-1 text-[var(--construction-blue-text)] hover:text-[var(--construction-blue-text)] font-bold"
                 aria-label="Browse external memories"
               >
                 <Plug2 class="h-3 w-3" />
@@ -194,7 +194,7 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
                 <Button
                   variant="ghost"
                   size="sm"
-                  class="w-full bg-card shadow-paper border-none ring-1 ring-border rounded-xl font-bold text-[var(--construction-blue)]"
+                  class="w-full bg-card shadow-paper border-none ring-1 ring-border rounded-xl font-bold text-[var(--construction-blue-text)]"
                   onClick={() => setDisplayCount((c) => c + LOAD_MORE_COUNT)}
                 >
                   <ChevronDown class="h-3.5 w-3.5 mr-1.5" />

@@ -16,12 +16,15 @@ import {
   Folder,
   FolderOpen,
   Loader2,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   Save,
   Search,
   SplitSquareHorizontal,
   Trash2,
+  Volume2,
   X,
 } from "lucide-solid"
 import {
@@ -37,7 +40,10 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import type { AgentArtifact } from "@/api/agentArtifacts"
+import type {
+  AgentArtifact,
+  AgentArtifactAttachment,
+} from "@/api/agentArtifacts"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
@@ -59,6 +65,7 @@ import {
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
 } from "@/hooks/useArtifactViewer"
+import { useAuth } from "@/hooks/useAuth"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -69,17 +76,22 @@ import {
   filenameWithExtension,
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
+import {
+  type ArtifactWorkspaceFilter as ArtifactFilter,
+  type ArtifactWorkspaceState,
+  artifactWorkspaceStateEquals,
+  artifactWorkspaceStateKey,
+  defaultArtifactWorkspaceState,
+  normalizeArtifactWorkspaceState,
+  readArtifactWorkspaceStates,
+  type ArtifactWorkspaceViewMode as ViewMode,
+  type ArtifactWorkspaceScreen as WorkspaceScreen,
+  writeArtifactWorkspaceStates,
+} from "@/lib/artifactWorkspaceState"
+import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
-type ArtifactFilter =
-  | "all"
-  | "markdown"
-  | "attachment"
-  | "image_generation"
-  | "bookmark"
-type ViewMode = "preview" | "edit"
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
-type WorkspaceScreen = "browser" | "viewer"
 type ArtifactTreeNode =
   | {
       type: "folder"
@@ -159,6 +171,21 @@ const draftSignatureFor = (
   })
 
 const imageFileTypes = new Set(["png", "jpg", "jpeg", "webp", "gif"])
+const audioFileTypes = new Set([
+  "aac",
+  "flac",
+  "m4a",
+  "mp3",
+  "mp4",
+  "mpga",
+  "oga",
+  "ogg",
+  "opus",
+  "pcm",
+  "wav",
+  "weba",
+  "webm",
+])
 
 const artifactExtension = (artifact: AgentArtifact) => {
   const source = artifact.originalFilename || artifact.path || artifact.title
@@ -180,6 +207,17 @@ const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.fileType.toLowerCase() === "pdf" ||
   artifactExtension(artifact) === "pdf"
 
+const isAudioArtifact = (artifact: AgentArtifact) => {
+  const contentType = artifact.contentType.toLowerCase()
+  const fileType = artifact.fileType.toLowerCase()
+  return (
+    contentType.startsWith("audio/") ||
+    fileType.startsWith("audio/") ||
+    audioFileTypes.has(fileType) ||
+    audioFileTypes.has(artifactExtension(artifact))
+  )
+}
+
 const isMarkdownArtifact = (artifact: AgentArtifact) =>
   artifact.editable ||
   artifact.artifactType === "markdown" ||
@@ -194,6 +232,12 @@ const getArtifactPreviewURL = (artifact: AgentArtifact) =>
 
 const getArtifactOpenURL = (artifact: AgentArtifact) =>
   artifact.downloadURL || artifact.fileURL || artifact.previewURL
+
+const getAttachmentPreviewURL = (attachment?: AgentArtifactAttachment | null) =>
+  attachment?.previewURL || attachment?.url || attachment?.fileURL || ""
+
+const getAttachmentOpenURL = (attachment?: AgentArtifactAttachment | null) =>
+  attachment?.url || attachment?.fileURL || attachment?.previewURL || ""
 
 const shouldShowLineCount = (artifact: AgentArtifact) =>
   !isBookmarkArtifact(artifact) && isMarkdownArtifact(artifact)
@@ -213,6 +257,7 @@ const canCopyArtifactValue = (artifact: AgentArtifact) =>
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return BookmarkCheck
+  if (isAudioArtifact(artifact)) return Volume2
   if (isImageArtifact(artifact)) return FileImage
   if (artifact.fileType === "markdown") return FileText
   return File
@@ -224,6 +269,7 @@ const getArtifactKindLabel = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "image_generation") return "Generated image"
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
+  if (isAudioArtifact(artifact)) return "Audio"
   if (artifact.artifactType === "attachment") {
     return artifact.fileType === "markdown"
       ? "Markdown attachment"
@@ -363,6 +409,7 @@ export const ArtifactsWorkspace: Component<{
   onOpenWorkspace?: () => void
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
+  const { user: authUser } = useAuth()
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
   const agentId = () => activeThreadId() ?? "main"
@@ -374,12 +421,59 @@ export const ArtifactsWorkspace: Component<{
     )
   }
 
-  const [selectedArtifactId, setSelectedArtifactId] = createSignal<
-    string | null
-  >(null)
-  const [searchQuery, setSearchQuery] = createSignal("")
-  const [filter, setFilter] = createSignal<ArtifactFilter>("all")
-  const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
+  const [workspaceStates, setWorkspaceStates] = createSignal<
+    Record<string, ArtifactWorkspaceState>
+  >(readArtifactWorkspaceStates())
+  const workspaceStateKey = () =>
+    artifactWorkspaceStateKey(authUser()?.uid, agentId())
+  const workspaceState = createMemo(
+    () =>
+      workspaceStates()[workspaceStateKey()] ?? defaultArtifactWorkspaceState()
+  )
+  const updateWorkspaceState = (
+    next:
+      | Partial<ArtifactWorkspaceState>
+      | ((state: ArtifactWorkspaceState) => ArtifactWorkspaceState)
+  ) => {
+    const key = workspaceStateKey()
+    setWorkspaceStates((currentStates) => {
+      const currentState = currentStates[key] ?? defaultArtifactWorkspaceState()
+      const nextState = normalizeArtifactWorkspaceState(
+        typeof next === "function"
+          ? next(currentState)
+          : { ...currentState, ...next }
+      )
+      if (artifactWorkspaceStateEquals(currentState, nextState)) {
+        return currentStates
+      }
+
+      const nextStates = { ...currentStates, [key]: nextState }
+      writeArtifactWorkspaceStates(nextStates)
+      return nextStates
+    })
+  }
+  const selectedArtifactId = () => workspaceState().selectedArtifactId
+  const setSelectedArtifactId = (id: string | null) =>
+    updateWorkspaceState({ selectedArtifactId: id?.trim() || null })
+  const filter = () => workspaceState().filter
+  const setFilter = (value: ArtifactFilter) =>
+    updateWorkspaceState({ filter: value })
+  const viewMode = () => workspaceState().viewMode
+  const setViewMode = (value: ViewMode) =>
+    updateWorkspaceState({ viewMode: value })
+  const workspaceScreen = () => workspaceState().workspaceScreen
+  const setWorkspaceScreen = (value: WorkspaceScreen) =>
+    updateWorkspaceState({ workspaceScreen: value })
+  const [searchQueries, setSearchQueries] = createSignal<
+    Record<string, string>
+  >({})
+  const searchQuery = () => searchQueries()[workspaceStateKey()] ?? ""
+  const setSearchQuery = (value: string) => {
+    const key = workspaceStateKey()
+    setSearchQueries((current) =>
+      current[key] === value ? current : { ...current, [key]: value }
+    )
+  }
   const [showCreateForm, setShowCreateForm] = createSignal(false)
   const [createPath, setCreatePath] = createSignal("")
   const [createTitle, setCreateTitle] = createSignal("")
@@ -404,8 +498,6 @@ export const ArtifactsWorkspace: Component<{
       ? true
       : window.matchMedia("(min-width: 768px)").matches
   )
-  const [workspaceScreen, setWorkspaceScreen] =
-    createSignal<WorkspaceScreen>("browser")
   const [expandedFolders, setExpandedFolders] = createSignal<
     Record<string, boolean>
   >({})
@@ -451,7 +543,7 @@ export const ArtifactsWorkspace: Component<{
     if (!id) return false
     const artifact = selectedArtifactFromList()
     if (!artifact) return true
-    return canReadArtifactContent(artifact)
+    return canReadArtifactContent(artifact) || isAudioArtifact(artifact)
   })
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
@@ -463,7 +555,9 @@ export const ArtifactsWorkspace: Component<{
   const isReaderMode = () => props.variant === "reader"
   const usesSinglePaneFlow = () =>
     props.context === "sidebar" || isReaderMode() || !isWideViewport()
-  const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
+  const shouldAutoSelectFirstItem = createMemo(
+    () => !usesSinglePaneFlow() && !!selectedArtifactId()
+  )
   const createArtifact = useCreateAgentArtifact()
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
@@ -1084,7 +1178,7 @@ export const ArtifactsWorkspace: Component<{
               "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
               "bg-muted border border-border shadow-inner",
               "placeholder:text-muted-foreground/70",
-              "focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary",
+              "focus:outline-none focus:border-construction-gold focus:ring-0",
               "transition-all"
             )}
           />
@@ -1099,8 +1193,8 @@ export const ArtifactsWorkspace: Component<{
                 class={cn(
                   "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
                   filter() === option.id
-                    ? "border-blue-400/60 bg-blue-500/15 text-blue-200"
-                    : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                    ? "bg-accent text-foreground border-construction-gold/50 shadow-sm"
+                    : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                 )}
               >
                 {option.label}
@@ -1308,13 +1402,13 @@ export const ArtifactsWorkspace: Component<{
                     <div class="flex items-center gap-2 text-xs text-muted-foreground">
                       <Show when={usesSinglePaneFlow() && !isReaderMode()}>
                         <Button
-                          size="icon"
+                          size="sm"
                           variant="ghost"
-                          class="mr-1 h-8 w-8 shrink-0"
+                          class="mr-1 h-8 shrink-0"
                           onClick={() => setWorkspaceScreen("browser")}
-                          aria-label="Back to artifact browser"
                         >
                           <ArrowLeft class="h-4 w-4" />
+                          <span>Back</span>
                         </Button>
                       </Show>
                       <ArtifactIcon class="h-4 w-4 text-primary" />
@@ -1364,30 +1458,30 @@ export const ArtifactsWorkspace: Component<{
 
                   <div class="flex flex-wrap items-center gap-2">
                     <Show when={artifact.editable && !isReaderMode()}>
-                      <div class="inline-flex rounded-md border border-border bg-muted/20 p-0.5">
+                      <div class="inline-flex items-center gap-1 rounded-none border-b border-border/50 pb-1">
                         <button
                           type="button"
                           onClick={() => setViewMode("preview")}
                           class={cn(
-                            "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                            "px-3 py-1 text-xs font-bold transition-all border-b-2",
                             viewMode() === "preview"
-                              ? "bg-background text-foreground shadow-sm"
-                              : "text-muted-foreground hover:text-foreground"
+                              ? "border-primary text-foreground brightness-110"
+                              : "border-transparent text-muted-foreground hover:text-foreground hover:brightness-105"
                           )}
                         >
-                          Preview
+                          PREVIEW
                         </button>
                         <button
                           type="button"
                           onClick={() => setViewMode("edit")}
                           class={cn(
-                            "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                            "px-3 py-1 text-xs font-bold transition-all border-b-2",
                             viewMode() === "edit"
-                              ? "bg-background text-foreground shadow-sm"
-                              : "text-muted-foreground hover:text-foreground"
+                              ? "border-primary text-foreground brightness-110"
+                              : "border-transparent text-muted-foreground hover:text-foreground hover:brightness-105"
                           )}
                         >
-                          Edit
+                          EDIT
                         </button>
                       </div>
                       <Button
@@ -1476,13 +1570,13 @@ export const ArtifactsWorkspace: Component<{
                     </Show>
                     <Show when={getArtifactOpenURL(artifact)}>
                       <Button
-                        size="icon"
+                        size="sm"
                         variant="ghost"
-                        class="h-8 w-8"
+                        class="h-8 shrink-0"
                         onClick={() => openDownload(artifact)}
-                        aria-label="Open artifact file"
                       >
                         <ExternalLink class="h-4 w-4" />
+                        <span>Open</span>
                       </Button>
                     </Show>
                     <Show when={canOpenSourceMemory(artifact)}>
@@ -1585,6 +1679,7 @@ export const ArtifactsWorkspace: Component<{
                   readError={readQuery.error}
                   viewMode={isReaderMode() ? "preview" : viewMode()}
                   content={draftContent()}
+                  attachment={selectedRead()?.attachment}
                   setContent={setDraftContent}
                   onSave={handleSave}
                   canEdit={
@@ -1605,10 +1700,7 @@ export const ArtifactsWorkspace: Component<{
 
   return (
     <div
-      class={cn(
-        "flex h-full min-h-0 flex-col overflow-hidden bg-background",
-        props.context === "sidebar" && "border-t border-border"
-      )}
+      class={cn("flex h-full min-h-0 flex-col overflow-hidden bg-background")}
     >
       <Show
         when={usesSinglePaneFlow()}
@@ -1805,10 +1897,10 @@ const ArtifactTreeList: Component<{
                     <Show
                       when={expanded()}
                       fallback={
-                        <Folder class="h-4 w-4 shrink-0 text-blue-400" />
+                        <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
                       }
                     >
-                      <FolderOpen class="h-4 w-4 shrink-0 text-blue-400" />
+                      <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
                     </Show>
                     <span class="min-w-0 flex-1 truncate">{folder.name}</span>
                     <span class="text-xs font-normal text-muted-foreground">
@@ -1856,7 +1948,7 @@ const SavedItemListItem: Component<{
       class={cn(
         "w-full rounded-md border p-3 text-left transition-colors",
         props.selected
-          ? "border-blue-400/60 bg-blue-500/15"
+          ? "border-[var(--construction-blue)]/30 bg-[var(--construction-blue-light)] shadow-sm"
           : "border-transparent hover:border-border hover:bg-muted/40"
       )}
       style={{ "padding-left": `${0.75 + (props.indent ?? 0) * 0.75}rem` }}
@@ -1871,7 +1963,7 @@ const SavedItemListItem: Component<{
               class={cn(
                 "mt-0.5 rounded-md border p-1.5",
                 props.selected
-                  ? "border-blue-400/40 bg-blue-500/15 text-blue-300"
+                  ? "border-primary/30 bg-primary/5 text-primary"
                   : "border-border bg-muted/30 text-muted-foreground"
               )}
             >
@@ -1924,8 +2016,8 @@ const BookmarkArtifactBody: Component<{ artifact: AgentArtifact }> = (
       <div class="mx-auto max-w-3xl space-y-4 lg:max-w-none">
         <Show when={userMessage()}>
           <section class="rounded-md border border-border bg-card p-5">
-            <div class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-300">
-              <div class="h-px w-8 bg-blue-400/50" />
+            <div class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--construction-blue-text)]">
+              <div class="h-px w-8 bg-[var(--construction-blue)]/40" />
               You
             </div>
             <MarkdownRenderer class="artifact-markdown-preview">
@@ -1975,12 +2067,190 @@ const ArtifactListSkeleton: Component = () => (
   </div>
 )
 
+const ArtifactAudioPreview: Component<{
+  url: string
+  openURL: string
+  filename: string
+}> = (props) => {
+  const [isPlaying, setIsPlaying] = createSignal(false)
+  const [currentTime, setCurrentTime] = createSignal(0)
+  const [duration, setDuration] = createSignal(0)
+  const [hasPlaybackError, setHasPlaybackError] = createSignal(false)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let audioRef!: HTMLAudioElement
+
+  createEffect(() => {
+    const audio = audioRef
+    if (!audio) return
+
+    const syncDuration = () =>
+      setDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
+    const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
+    const handlePlay = () => {
+      setHasPlaybackError(false)
+      setIsPlaying(true)
+    }
+    const handlePause = () => setIsPlaying(false)
+    const handleEnded = () => {
+      setIsPlaying(false)
+      setCurrentTime(0)
+    }
+    const handleError = () => {
+      setIsPlaying(false)
+      setHasPlaybackError(true)
+    }
+
+    audio.addEventListener("durationchange", syncDuration)
+    audio.addEventListener("loadedmetadata", syncDuration)
+    audio.addEventListener("timeupdate", handleTimeUpdate)
+    audio.addEventListener("play", handlePlay)
+    audio.addEventListener("pause", handlePause)
+    audio.addEventListener("ended", handleEnded)
+    audio.addEventListener("error", handleError)
+
+    onCleanup(() => {
+      audio.removeEventListener("durationchange", syncDuration)
+      audio.removeEventListener("loadedmetadata", syncDuration)
+      audio.removeEventListener("timeupdate", handleTimeUpdate)
+      audio.removeEventListener("play", handlePlay)
+      audio.removeEventListener("pause", handlePause)
+      audio.removeEventListener("ended", handleEnded)
+      audio.removeEventListener("error", handleError)
+    })
+  })
+
+  createEffect(
+    on(
+      () => props.url,
+      () => {
+        setIsPlaying(false)
+        setCurrentTime(0)
+        setDuration(0)
+        setHasPlaybackError(false)
+        audioRef?.load()
+      }
+    )
+  )
+
+  const progressPercent = () =>
+    duration() > 0 ? Math.min((currentTime() / duration()) * 100, 100) : 0
+
+  const handlePlayPause = async () => {
+    const audio = audioRef
+    if (!audio) return
+
+    if (isPlaying()) {
+      audio.pause()
+      return
+    }
+
+    try {
+      setHasPlaybackError(false)
+      await audio.play()
+    } catch (error) {
+      console.error("Failed to play audio artifact:", error)
+      setHasPlaybackError(true)
+    }
+  }
+
+  const handleSeek = (
+    event: InputEvent & { currentTarget: HTMLInputElement }
+  ) => {
+    const audio = audioRef
+    if (!audio || duration() <= 0) return
+
+    const nextTime = (parseFloat(event.currentTarget.value) / 100) * duration()
+    audio.currentTime = nextTime
+    setCurrentTime(nextTime)
+  }
+
+  return (
+    <div class="flex h-full min-h-0 flex-col bg-muted/10 p-4 sm:p-6">
+      <div class="mx-auto flex min-h-full w-full max-w-3xl items-center">
+        <section class="w-full rounded-md border border-border bg-card p-4 shadow-sm sm:p-6">
+          <div class="flex min-w-0 items-start gap-4">
+            <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary">
+              <Volume2 class="h-6 w-6" />
+            </div>
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-base font-semibold">{props.filename}</p>
+              <p class="mt-1 text-xs text-muted-foreground">Audio attachment</p>
+            </div>
+          </div>
+
+          <audio ref={audioRef} src={props.url} preload="metadata" />
+
+          <div class="mt-6 flex items-center gap-3">
+            <Button
+              size="icon"
+              variant="outline"
+              class="h-11 w-11 shrink-0 rounded-full"
+              onClick={() => {
+                void handlePlayPause()
+              }}
+              aria-label={isPlaying() ? "Pause audio" : "Play audio"}
+            >
+              <Show when={isPlaying()} fallback={<Play class="h-5 w-5" />}>
+                <Pause class="h-5 w-5" />
+              </Show>
+            </Button>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <span class="w-10 text-right text-xs tabular-nums text-muted-foreground">
+                  {formatMediaTime(currentTime())}
+                </span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  value={progressPercent()}
+                  onInput={handleSeek}
+                  disabled={duration() <= 0}
+                  class="h-2 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  style={{
+                    background: `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPercent()}%, var(--muted) ${progressPercent()}%, var(--muted) 100%)`,
+                  }}
+                  aria-label="Audio progress"
+                />
+                <span class="w-10 text-xs tabular-nums text-muted-foreground">
+                  {formatMediaTime(duration())}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <Show when={hasPlaybackError()}>
+            <p class="mt-3 text-xs text-destructive">
+              This audio file could not be played inline. Open it in a browser
+              tab to try the original file.
+            </p>
+          </Show>
+
+          <div class="mt-5 flex justify-end">
+            <Button
+              variant="outline"
+              onClick={() =>
+                window.open(props.openURL, "_blank", "noopener,noreferrer")
+              }
+            >
+              <ExternalLink class="h-4 w-4" />
+              Open file
+            </Button>
+          </div>
+        </section>
+      </div>
+    </div>
+  )
+}
+
 const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
   readError: Error | null
   viewMode: ViewMode
   content: string
+  attachment?: AgentArtifactAttachment
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   canEdit: boolean
@@ -1995,6 +2265,10 @@ const ArtifactBody: Component<{
     props.artifact.title ||
     props.artifact.path ||
     "Artifact"
+  const audioURL = () => getAttachmentPreviewURL(props.attachment) || openURL()
+  const audioOpenURL = () =>
+    getAttachmentOpenURL(props.attachment) || openURL() || audioURL()
+  const audioFilename = () => props.attachment?.filename || filename()
 
   return (
     <Switch>
@@ -2137,9 +2411,37 @@ const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
+      <Match when={isAudioArtifact(props.artifact) && audioURL()}>
+        <ArtifactAudioPreview
+          url={audioURL()}
+          openURL={audioOpenURL()}
+          filename={audioFilename()}
+        />
+      </Match>
+      <Match when={isAudioArtifact(props.artifact) && props.readLoading}>
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading audio attachment
+        </div>
+      </Match>
+      <Match when={isAudioArtifact(props.artifact) && props.readError}>
+        <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+          <AlertCircle class="h-8 w-8 text-destructive" />
+          <div>
+            <p class="text-sm font-medium">Audio did not load</p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              The artifact metadata is available, but Ditto could not fetch a
+              playable audio URL.
+            </p>
+          </div>
+        </div>
+      </Match>
       <Match when={openURL()}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-4 p-8 text-center">
-          <FileImage class="h-12 w-12 text-primary" />
+          {(() => {
+            const PreviewIcon = getArtifactIcon(props.artifact)
+            return <PreviewIcon class="h-12 w-12 text-primary" />
+          })()}
           <div>
             <p class="text-sm font-medium">{props.artifact.title}</p>
             <p class="mt-1 text-xs text-muted-foreground">

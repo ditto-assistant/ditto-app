@@ -269,6 +269,7 @@ export default defineConfig({
       { find: "@", replacement: resolve(__dirname, "src") },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
+    dedupe: ["solid-js", "@tanstack/solid-query"],
   },
   publicDir: "public",
   server: {
@@ -290,9 +291,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 1100,
   },
   optimizeDeps: {
-    // Exclude packages with JSX that need Solid's transform
-    exclude: ["@solidjs/router", "@kobalte/core"],
-    // Include CommonJS packages that need ESM conversion
-    include: ["debug"],
+    // Include all primary Solid dependencies for consistent optimization
+    include: ["debug", "@tanstack/solid-query"],
   },
 })

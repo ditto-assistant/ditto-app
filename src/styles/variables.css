@@ -35,7 +35,7 @@
   --spacing-xl: 32px;
 
   /* Layout variables */
-  --header-height: 60px;
+  --header-height: 72px;
   --footer-height: 70px;
   --scrollbar-width: 8px;
   --spinner-size: 16px;
@@ -50,7 +50,9 @@
   --brass-deep: oklch(46% 0.105 75);
   --plum: oklch(32% 0.08 340);
   --bone: oklch(92% 0.018 85);
-  --night: oklch(18% 0.03 260);
+  --night-ground: oklch(18% 0.03 260);
+  --night-paper: oklch(22% 0.032 260);
+  --night-paper-accent: oklch(26% 0.028 260);
 
   --background: var(--paper);
   --foreground: var(--ink);
@@ -162,11 +164,16 @@
     0 4px 16px -4px color-mix(in oklch, var(--ink) 8%, transparent);
 
   /* Muted construction-paper roles used by existing components */
-  --construction-red: var(--destructive);
+  --construction-red: #dd776d;
   --construction-gold: var(--brass);
-  --construction-green: var(--status-positive);
-  --construction-blue: var(--plum);
-  --construction-purple: var(--plum);
+  --construction-green: #79bd82;
+  --construction-blue: #c8bbe6;
+  --construction-purple: #c8bbe6;
+  --construction-red-text: oklch(35% 0.1 25);
+  --construction-gold-text: oklch(35% 0.08 75);
+  --construction-green-text: oklch(35% 0.08 145);
+  --construction-blue-text: var(--plum);
+  --construction-purple-text: var(--plum);
   --construction-yellow: var(--brass);
   --construction-red-light: oklch(93% 0.035 28);
   --construction-gold-light: oklch(93% 0.04 82);
@@ -216,25 +223,25 @@
     Paper Night from the landing brief: ink-blue ground, bone text, sparse
     brass lamp emphasis. No neon blue, no glass effects.
   */
-  --background: var(--night);
+  --background: var(--night-ground);
   --foreground: var(--bone);
-  --card: oklch(22% 0.032 260);
+  --card: var(--night-paper);
   --card-foreground: var(--bone);
   --popover: oklch(23% 0.035 260);
   --popover-foreground: var(--bone);
   --primary: oklch(74% 0.12 75);
   --primary-rgb: 209, 158, 55;
   --primary-hover: oklch(80% 0.115 75);
-  --primary-foreground: var(--night);
-  --secondary: oklch(27% 0.03 260);
+  --primary-foreground: var(--night-ground);
+  --secondary: var(--night-paper-accent);
   --secondary-foreground: var(--bone);
-  --muted: oklch(26% 0.028 260);
+  --muted: var(--night-paper-accent);
   --more-muted: oklch(24% 0.026 260);
   --muted-foreground: oklch(76% 0.018 85);
   --accent: oklch(30% 0.035 260);
   --accent-foreground: var(--bone);
   --destructive: oklch(68% 0.13 28);
-  --destructive-foreground: var(--night);
+  --destructive-foreground: var(--night-ground);
   --border: oklch(35% 0.03 260);
   --border-strong: oklch(46% 0.035 260);
   --border-dark: oklch(14% 0.025 260);
@@ -248,11 +255,11 @@
   --status-danger: var(--destructive);
   --status-danger-foreground: var(--destructive-foreground);
 
-  --sidebar: oklch(20% 0.03 260);
+  --sidebar: var(--night-ground);
   --sidebar-foreground: var(--bone);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(26% 0.03 260);
+  --sidebar-accent: var(--night-paper-accent);
   --sidebar-accent-foreground: var(--bone);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
@@ -315,11 +322,16 @@
     0 2px 8px -2px color-mix(in oklch, var(--border-dark) 38%, transparent),
     0 4px 16px -4px color-mix(in oklch, var(--border-dark) 30%, transparent);
 
-  --construction-red: var(--destructive);
+  --construction-red: #dd776d;
   --construction-gold: var(--primary);
-  --construction-green: var(--status-positive);
-  --construction-blue: oklch(78% 0.065 300);
-  --construction-purple: oklch(78% 0.065 300);
+  --construction-green: #79bd82;
+  --construction-blue: #c8bbe6;
+  --construction-purple: #c8bbe6;
+  --construction-red-text: #dd776d;
+  --construction-gold-text: var(--primary);
+  --construction-green-text: #79bd82;
+  --construction-blue-text: #c8bbe6;
+  --construction-purple-text: #c8bbe6;
   --construction-yellow: var(--primary);
   --construction-red-light: oklch(32% 0.045 28);
   --construction-gold-light: oklch(31% 0.04 78);
@@ -405,6 +417,11 @@
   --color-construction-green: var(--construction-green);
   --color-construction-blue: var(--construction-blue);
   --color-construction-purple: var(--construction-purple);
+  --color-construction-red-text: var(--construction-red-text);
+  --color-construction-gold-text: var(--construction-gold-text);
+  --color-construction-green-text: var(--construction-green-text);
+  --color-construction-blue-text: var(--construction-blue-text);
+  --color-construction-purple-text: var(--construction-purple-text);
   --color-construction-yellow: var(--construction-yellow);
   --color-construction-red-light: var(--construction-red-light);
   --color-construction-gold-light: var(--construction-gold-light);

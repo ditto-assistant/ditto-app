@@ -3,8 +3,8 @@ import {
   Briefcase,
   ChevronRight,
   GripVertical,
-  Network,
-  UserCheck,
+  Share2,
+  User,
 } from "lucide-solid"
 import {
   createEffect,
@@ -428,7 +428,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       }}
                       aria-label="Show memories dashboard"
                     >
-                      <Brain class="h-3.5 w-3.5" />
+                      <Brain />
                       <span>Dashboard</span>
                     </button>
                     <button
@@ -447,7 +447,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       }}
                       aria-label="Show memory graph"
                     >
-                      <Network class="h-3.5 w-3.5" />
+                      <Share2 />
                       <span>Graph</span>
                     </button>
                     <button
@@ -466,7 +466,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       }}
                       aria-label="Show artifacts"
                     >
-                      <Briefcase class="h-3.5 w-3.5" />
+                      <Briefcase />
                       <span>Artifacts</span>
                     </button>
                     <button
@@ -485,7 +485,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       }}
                       aria-label="Show personality insights"
                     >
-                      <UserCheck class="h-3.5 w-3.5" />
+                      <User />
                       <span>Personality</span>
                     </button>
                   </div>

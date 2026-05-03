@@ -15,6 +15,7 @@ import {
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
+  TwitterAuthProvider,
   type User,
 } from "firebase/auth"
 import { AlertCircle, Eye, EyeOff } from "lucide-solid"
@@ -28,7 +29,7 @@ import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
-import { SiApple, SiGithub, SiGoogle } from "@/lib/brand-icons"
+import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
 import { getPlatformInfo } from "@/lib/platform"
 
@@ -52,6 +53,19 @@ const copyToClipboard = async (value: string) => {
   }
 
   await navigator.clipboard.writeText(value)
+}
+
+const credentialFromProviderError = (error: FirebaseError, method: string) => {
+  switch (method) {
+    case "google":
+      return GoogleAuthProvider.credentialFromError(error)
+    case "github":
+      return GithubAuthProvider.credentialFromError(error)
+    case "twitter":
+      return TwitterAuthProvider.credentialFromError(error)
+    default:
+      return OAuthProvider.credentialFromError(error)
+  }
 }
 
 type PasswordInputProps = {
@@ -331,7 +345,7 @@ const Login = () => {
       error instanceof FirebaseError &&
       error.code === "auth/account-exists-with-different-credential"
     ) {
-      const credential = OAuthProvider.credentialFromError(error)
+      const credential = credentialFromProviderError(error, method)
       if (credential) {
         setPendingCred(credential)
         const conflictEmail =
@@ -420,6 +434,31 @@ const Login = () => {
     }
   }
 
+  const handleTwitterSignIn = async () => {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        // Twitter uses OAuth 1.0a, which means the Firebase credential
+        // needs BOTH the access token AND its secret — unlike Google/GitHub
+        // (OAuth 2.0) which only need a single token.
+        const result = await FirebaseAuthentication.signInWithTwitter()
+        const accessToken = result.credential?.accessToken
+        const secret = result.credential?.secret
+        if (!accessToken || !secret) {
+          throw new Error(
+            "Twitter sign-in failed: missing access token or secret"
+          )
+        }
+        const credential = TwitterAuthProvider.credential(accessToken, secret)
+        const { user } = await signInWithCredential(auth, credential)
+        await handlePostSocialSignIn(user, "twitter")
+      } catch (error) {
+        handleSocialSignInError(error, "twitter")
+      }
+    } else {
+      await handleSocialSignIn(new TwitterAuthProvider(), "twitter")
+    }
+  }
+
   const handleAppleSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
       try {
@@ -454,7 +493,7 @@ const Login = () => {
   // Sign-in provider order by platform:
   // - Mac OS / iOS: Apple first (native platform ecosystem)
   // - Android / default: Google first
-  // - GitHub is always third
+  // - X and GitHub always come after the primary pair, with X above GitHub
   // Platform info is cached for the session, so compute once at render time.
   const { isIOS, isMac } = getPlatformInfo()
   // The "or continue with" divider above already provides that context,
@@ -472,6 +511,12 @@ const Login = () => {
     ariaLabel: "Continue with Google",
     onClick: handleGoogleSignIn,
   }
+  const twitterOption = {
+    icon: SiTwitter,
+    label: "X",
+    ariaLabel: "Continue with X",
+    onClick: handleTwitterSignIn,
+  }
   const githubOption = {
     icon: SiGithub,
     label: "GitHub",
@@ -480,8 +525,8 @@ const Login = () => {
   }
   const signInOptions =
     isIOS || isMac
-      ? [appleOption, googleOption, githubOption]
-      : [googleOption, appleOption, githubOption]
+      ? [appleOption, googleOption, twitterOption, githubOption]
+      : [googleOption, appleOption, twitterOption, githubOption]
 
   const handleResendVerification = async () => {
     if (!auth.currentUser) {
