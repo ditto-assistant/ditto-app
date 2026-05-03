@@ -62,12 +62,41 @@ export interface AssessmentAnswer {
 // Assessment answers as sorted array
 export type AssessmentAnswers = AssessmentAnswer[]
 
+export interface PersonalityDeltaChange {
+  key: string
+  label: string
+  current: number
+  previous: number
+  delta: number
+}
+
+export interface PersonalityDelta {
+  summary: string
+  changes: PersonalityDeltaChange[]
+}
+
+export interface PersonalityAssessmentHistoryEntry {
+  assessmentId: string
+  sessionId: string
+  runId?: string
+  runStatus?: string
+  messageCount?: number
+  completedAt?: string
+  startedAt?: string
+  updatedAt?: string
+  delta?: PersonalityDelta
+}
+
 // Main personality assessment interface
 export interface PersonalityAssessment {
   assessment_id: string
   session_id: string
+  run_id?: string
   name: string
   description: string
+  insight_summary?: string
+  insights?: string[]
+  delta?: PersonalityDelta
   completed_at: string | null
   results: AssessmentResults
   answers: AssessmentAnswers
