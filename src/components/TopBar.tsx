@@ -404,6 +404,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   const userQuery = useUser()
   const modal = useModal()
   const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
+  const [dismissedTopupNotice, setDismissedTopupNotice] = createSignal("")
 
   // Native shells do not currently expose the external billing redirect here.
   if (isNativePlatform()) return null
@@ -432,6 +433,14 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     return b.creditBalanceUsd > 0 || hasPayAsYouGoSetup(b)
   })
   const topupPending = () => hasPendingTopup(billing())
+  const topupNoticeKey = () =>
+    billing()?.autoTopupPendingStartedAt?.toISOString() ??
+    String(billing()?.autoTopupPendingAmountCents ?? "")
+  const shouldShowTopupNotice = () => {
+    const b = billing()
+    if (!hasPendingTopup(b) || !b || b.creditBalanceUsd <= 0) return false
+    return topupNoticeKey() !== dismissedTopupNotice()
+  }
 
   const freeMessagesRemaining = () =>
     Math.max(0, billing()?.freeMessagesRemaining ?? 0)
@@ -538,7 +547,14 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
             </Tooltip>
           }
         >
-          <Popover>
+          <Popover
+            open={shouldShowTopupNotice() ? true : undefined}
+            onOpenChange={(open) => {
+              if (!open && shouldShowTopupNotice()) {
+                setDismissedTopupNotice(topupNoticeKey())
+              }
+            }}
+          >
             <PopoverTrigger asChild>
               <Button
                 type="button"
@@ -553,45 +569,76 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
             </PopoverTrigger>
             <PopoverPortal>
               <PopoverContent class="w-64 p-3" align="end">
-                <div class="flex flex-col gap-2">
-                  <div>
-                    <div class="text-xs uppercase tracking-wide text-muted-foreground">
-                      Credit balance
+                <Show
+                  when={hasPendingTopup(b()) && b().creditBalanceUsd > 0}
+                  fallback={
+                    <div class="flex flex-col gap-2">
+                      <div>
+                        <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                          Credit balance
+                        </div>
+                        <div class="text-lg font-semibold font-mono">
+                          {formatUsd(b().creditBalanceUsd)}
+                        </div>
+                        <p class="text-xs text-muted-foreground mt-1">
+                          Remaining credits. Auto top-up is{" "}
+                          {b().autoTopupEnabled ? "on" : "off"}.
+                        </p>
+                      </div>
+                      <div class="flex flex-col gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="default"
+                          onClick={handleAddCredits}
+                        >
+                          Add credits
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            track("subscription", {
+                              action: "view",
+                              context: "settings",
+                              entry: "topbar_popover",
+                            })
+                            openSettingsBilling()
+                          }}
+                        >
+                          Manage billing
+                        </Button>
+                      </div>
                     </div>
-                    <div class="text-lg font-semibold font-mono">
-                      {formatUsd(b().creditBalanceUsd)}
+                  }
+                >
+                  <div class="flex flex-col gap-3">
+                    <div class="flex items-start gap-3">
+                      <div class="mt-0.5 rounded-full bg-primary/15 p-1.5 text-primary">
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                      </div>
+                      <div class="min-w-0">
+                        <div class="font-semibold">Adding credits</div>
+                        <p class="mt-1 text-sm text-muted-foreground">
+                          {formatUsd(
+                            (b().autoTopupPendingAmountCents ?? 0) / 100
+                          )}{" "}
+                          is processing. You can keep chatting while the payment
+                          finishes.
+                        </p>
+                      </div>
                     </div>
-                    <p class="text-xs text-muted-foreground mt-1">
-                      Remaining credits. Auto top-up is{" "}
-                      {b().autoTopupEnabled ? "on" : "off"}.
-                    </p>
-                  </div>
-                  <div class="flex flex-col gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="default"
-                      onClick={handleAddCredits}
-                    >
-                      Add credits
-                    </Button>
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => {
-                        track("subscription", {
-                          action: "view",
-                          context: "settings",
-                          entry: "topbar_popover",
-                        })
-                        openSettingsBilling()
-                      }}
+                      onClick={() => setDismissedTopupNotice(topupNoticeKey())}
                     >
-                      Manage billing
+                      Dismiss
                     </Button>
                   </div>
-                </div>
+                </Show>
               </PopoverContent>
             </PopoverPortal>
           </Popover>

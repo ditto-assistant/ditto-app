@@ -346,10 +346,11 @@ export default function SendMessage(props: SendMessageProps) {
     formatCentsAsUsd(billing()?.autoTopupPendingAmountCents ?? 0)
   )
   const showSalesPitch = createMemo(() => {
-    if (paymentError() || user.isLoading) return paymentError()
+    const balance = user.data?.balance ?? 1_000_000_000
+    if (paymentError() || user.isLoading) return paymentError() && balance <= 0
     const freeRemaining = billing()?.freeMessagesRemaining ?? 0
     if (freeRemaining > 0) return false
-    return topupPending() || (user.data?.balance ?? 1_000_000_000) <= 0
+    return balance <= 0
   })
 
   createEffect(() => {
@@ -1559,8 +1560,8 @@ export default function SendMessage(props: SendMessageProps) {
                       </Show>
                     }
                   >
-                    Auto top-up is adding {pendingTopupAmount()} in credits. You
-                    can keep chatting as soon as the payment clears.
+                    Adding {pendingTopupAmount()} in credits. Chat will unlock
+                    when the payment finishes.
                   </Show>
                 </CardContent>
                 <Show when={!isNativePlatform()}>

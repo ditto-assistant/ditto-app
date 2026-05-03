@@ -1,5 +1,6 @@
 import { AlertTriangle, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
+import { createCheckoutSession } from "@/api/v5/billing"
 import { Button } from "@/components/ui/button"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
@@ -44,6 +45,7 @@ interface PaymentFailureBannerProps {
  */
 const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
   const [dismissedAt, setDismissedAt] = createSignal(readDismissedAt())
+  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
   const { createOpenHandler } = useModal()
   const openSettingsBilling = createOpenHandler(ModalId.settings, "general")
   const openTopUpModal = createOpenHandler(ModalId.tokenCheckout)
@@ -74,6 +76,28 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
     track("billing", { action: "dismiss", context: "payment_failed_banner" })
   }
 
+  const setupPayAsYouGo = async () => {
+    track("billing", {
+      action: "update_card",
+      context: "payment_failed_banner",
+    })
+    if (
+      props.billingMode === "legacy_subscription" ||
+      props.billingProvider === "stripe"
+    ) {
+      openSettingsBilling()
+      return
+    }
+    setSettingUpPayAsYouGo(true)
+    try {
+      const session = await createCheckoutSession(500, "auto_topup_setup")
+      window.location.href = session.checkoutUrl
+    } catch {
+      setSettingUpPayAsYouGo(false)
+      openSettingsBilling()
+    }
+  }
+
   return (
     <Show when={shouldShow()}>
       <div
@@ -82,40 +106,34 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
       >
         <AlertTriangle class="h-4 w-4 shrink-0 text-destructive" />
         <div class="flex-1 min-w-0 text-sm text-foreground">
-          Last payment didn't go through. Add credits or update billing to keep
-          chatting.
+          Payment failed. Choose a different card or buy credits one time.
         </div>
         <Show when={!isNativePlatform()}>
-          <Button
-            type="button"
-            size="sm"
-            variant="default"
-            onClick={async () => {
-              track("billing", {
-                action: "update_card",
-                context: "payment_failed_banner",
-              })
-              if (
-                props.billingMode === "legacy_subscription" ||
-                props.billingProvider === "stripe"
-              ) {
-                openSettingsBilling()
-                return
-              }
-              if (props.billingProvider === "dodo") {
-                openTopUpModal()
-                return
-              }
-              openSettingsBilling()
-            }}
-          >
-            <Show
-              when={props.billingProvider === "dodo"}
-              fallback="Update billing"
+          <div class="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              disabled={settingUpPayAsYouGo()}
+              onClick={setupPayAsYouGo}
             >
-              Add credits
-            </Show>
-          </Button>
+              Set up pay as you go with a different card
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                track("billing", {
+                  action: "buy_credits",
+                  context: "payment_failed_banner",
+                })
+                openTopUpModal()
+              }}
+            >
+              Buy credits one time
+            </Button>
+          </div>
         </Show>
         <button
           type="button"
