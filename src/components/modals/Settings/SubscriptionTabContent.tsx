@@ -254,14 +254,14 @@ const LinkedAccountsCard: Component = () => {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Linked Accounts</CardTitle>
-      </CardHeader>
-      <CardContent class="space-y-3">
+    <section class="border-t pt-6">
+      <div class="mb-5 flex items-center justify-between">
+        <h3 class="text-sm font-semibold">Linked Accounts</h3>
+      </div>
+      <div class="divide-y divide-border/70">
         {/* Email/password provider */}
         <Show when={hasPasswordProvider()}>
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-4 py-3">
             <div class="flex items-center gap-3">
               <Mail class="h-5 w-5 text-muted-foreground" />
               <div>
@@ -280,7 +280,7 @@ const LinkedAccountsCard: Component = () => {
           {(provider) => {
             const Icon = provider.icon
             return (
-              <div class="flex items-center justify-between">
+              <div class="flex items-center justify-between gap-4 py-3">
                 <div class="flex items-center gap-3">
                   <Icon class="h-5 w-5" />
                   <div>
@@ -331,8 +331,8 @@ const LinkedAccountsCard: Component = () => {
             )
           }}
         </For>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   )
 }
 
@@ -506,27 +506,25 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
           const displayName = authUser().displayName
 
           return (
-            <div class="p-4 space-y-6 h-full flex flex-col">
+            <div class="p-4 h-full flex flex-col">
               <Show when={showAccount()}>
-                {/* Profile Section */}
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Profile</CardTitle>
-                  </CardHeader>
-                  <CardContent class="space-y-4">
-                    <div class="flex flex-wrap items-center justify-between gap-3">
-                      <div class="flex items-center gap-3">
+                <div class="mx-auto flex w-full max-w-5xl flex-1 flex-col px-2">
+                  {/* Profile Section */}
+                  <section class="pb-6 pt-2">
+                    <h3 class="mb-5 text-sm font-semibold">Profile</h3>
+                    <div class="flex flex-wrap items-center justify-between gap-4">
+                      <div class="flex min-w-0 items-center gap-3">
                         <img
                           src={userAvatar || undefined}
                           alt="User Avatar"
-                          class="h-10 w-10 rounded-full"
+                          class="h-10 w-10 shrink-0 rounded-full"
                         />
-                        <div class="flex flex-col">
+                        <div class="min-w-0">
                           <Show
                             when={isEditingName() && userData()}
                             fallback={
                               <div class="flex items-center gap-2">
-                                <span class="font-medium">
+                                <span class="truncate font-medium">
                                   {userData()?.firstName && userData()?.lastName
                                     ? `${userData()!.firstName} ${userData()!.lastName}`
                                     : displayName || "No Name"}
@@ -551,7 +549,7 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                             />
                           </Show>
                           <Show when={!isEditingName()}>
-                            <span class="text-sm text-muted-foreground">
+                            <span class="block truncate text-sm text-muted-foreground">
                               {email}
                             </span>
                           </Show>
@@ -566,11 +564,11 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                         Log Out
                       </Button>
                     </div>
-                  </CardContent>
-                </Card>
+                  </section>
 
-                {/* Linked Accounts Section */}
-                <LinkedAccountsCard />
+                  {/* Linked Accounts Section */}
+                  <LinkedAccountsCard />
+                </div>
               </Show>
 
               {/* Display Section */}

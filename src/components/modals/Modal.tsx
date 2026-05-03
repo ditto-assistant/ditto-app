@@ -595,7 +595,7 @@ export default function Modal({
                         class={cn(
                           "modal-tab hover:bg-muted/50 data-selected:bg-muted data-selected:shadow-none transition-colors",
                           sidebarTabs
-                            ? "h-10 w-full justify-start rounded-md px-3 data-selected:border-l-2 data-selected:border-primary"
+                            ? "h-10 w-full justify-start rounded-md px-3 data-selected:ring-1 data-selected:ring-border/70"
                             : "h-full rounded-t-md rounded-b-none px-4 data-selected:border-b-2 data-selected:border-primary",
                           tab.customClass === "danger" && "text-destructive",
                           locked && "premium-tab relative"
