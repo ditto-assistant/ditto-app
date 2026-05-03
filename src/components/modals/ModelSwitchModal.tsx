@@ -25,6 +25,7 @@ import {
   groupIntoFamilies,
   ModelFamily,
 } from "@/lib/model-families"
+import { hasBillingAccess } from "@/lib/billing-state"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
@@ -88,8 +89,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     userQuery.data?.billing.modelAccessTier ?? userQuery.data?.planTier ?? 0
   const currentModelName = () => modelPrefs.preferences?.mainModel
   const isAccessible = (tier: number) => tier <= userTier()
-  const hasPaymentMethod = () =>
-    userQuery.data?.billing.hasPaymentMethod ?? false
+  const userHasBillingAccess = () => hasBillingAccess(userQuery.data?.billing)
   const creditBalanceUsd = () => userQuery.data?.billing.creditBalanceUsd ?? 0
 
   const families = createMemo(() => {
@@ -137,7 +137,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     props.onClose()
     // Users without billing go straight to hosted checkout; users with billing
     // fall back to the Settings tab so they can see which tier they need.
-    if (!hasPaymentMethod() && !isNativePlatform()) {
+    if (!userHasBillingAccess() && !isNativePlatform()) {
       openTopUpModal()
       return
     }
@@ -226,7 +226,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       family={family}
                       currentModelName={currentModelName()}
                       userTier={userTier()}
-                      hasPaymentMethod={hasPaymentMethod()}
+                      hasBillingAccess={userHasBillingAccess()}
                       creditBalanceUsd={creditBalanceUsd()}
                       isPending={modelPrefs.isPending}
                       pendingModel={modelPrefs.pendingModel}
@@ -287,13 +287,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
                   <span>
                     <Show
-                      when={!hasPaymentMethod()}
-                      fallback={<>Upgrade to unlock stronger models.</>}
+                      when={!userHasBillingAccess()}
+                      fallback={<>Add credits to unlock stronger models.</>}
                     >
-                      Set up billing to unlock every model.
+                      Add credits to unlock more models.
                     </Show>
                   </span>
-                  <Show when={!hasPaymentMethod() && !isNativePlatform()}>
+                  <Show when={!isNativePlatform()}>
                     <button
                       type="button"
                       class="underline underline-offset-2 font-medium text-primary hover:no-underline"
@@ -302,7 +302,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         openTopUpModal()
                       }}
                     >
-                      Set up billing
+                      Add credits
                     </button>
                   </Show>
                 </div>
@@ -342,7 +342,7 @@ interface FamilyRowProps {
   family: ModelFamily
   currentModelName: string | undefined
   userTier: number
-  hasPaymentMethod: boolean
+  hasBillingAccess: boolean
   creditBalanceUsd: number
   isPending: boolean
   pendingModel: string | undefined
@@ -507,7 +507,7 @@ function FamilyRow(props: FamilyRowProps) {
           >
             <div class="mt-0.5 text-[11px] text-muted-foreground">
               <Show
-                when={!props.hasPaymentMethod}
+                when={!props.hasBillingAccess}
                 fallback={<>Upgrade required</>}
               >
                 Requires billing

@@ -17,6 +17,7 @@ import { useTOSCheck } from "@/hooks/useTOSCheck"
 import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
+import { hasBillingAccess } from "@/lib/billing-state"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
@@ -203,7 +204,7 @@ export default function HomeScreen() {
         <OnboardingOverlay
           onDismiss={onboarding.dismiss}
           planTier={userQuery.data?.planTier ?? 0}
-          hasPaymentMethod={userQuery.data?.billing.hasPaymentMethod ?? false}
+          hasBillingAccess={hasBillingAccess(userQuery.data?.billing)}
         />
       </Show>
     </>

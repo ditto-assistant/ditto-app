@@ -45,8 +45,8 @@ interface OnboardingOverlayProps {
   onDismiss: (source: OnboardingDismissSource) => void
   /** User's current plan tier. Used for future tier-aware messaging. */
   planTier?: number
-  /** Whether billing is already configured (suppresses the "Set up billing" CTA). */
-  hasPaymentMethod?: boolean
+  /** Whether billing is already configured (suppresses the billing CTA). */
+  hasBillingAccess?: boolean
 }
 
 /**
@@ -78,7 +78,7 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
   }
 
   const showBillingCTA = () =>
-    !isNativePlatform() && props.hasPaymentMethod !== true
+    !isNativePlatform() && props.hasBillingAccess !== true
 
   return (
     <Dialog
@@ -133,8 +133,8 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             denominated in dollars.
           </p>
           <p class="text-xs text-muted-foreground">
-            Set up billing with $5 in credits and a $5 auto top-up increment. No
-            subscription required.
+            Add credits when you are ready to keep chatting. No subscription
+            required.
           </p>
         </div>
 
@@ -144,13 +144,10 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             <Button
               class="w-full"
               onClick={handleSetupBilling}
-              aria-label="Add $5 credits and set up billing"
+              aria-label="Add $5 credits"
               disabled={settingUpBilling()}
             >
-              <Show
-                when={settingUpBilling()}
-                fallback={<>Add $5 credits and set up billing</>}
-              >
+              <Show when={settingUpBilling()} fallback={<>Add $5 credits</>}>
                 Opening…
               </Show>
             </Button>

@@ -106,7 +106,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
     if (userQuery.isLoading) return
     const billing = userQuery.data?.billing
     if (!billing) return
-    setEnabled(billing.autoTopupEnabled)
+    setEnabled(billing.autoTopupEnabled && billing.hasPaymentMethod)
     setAmountCents(billing.autoTopupAmountCents || DEFAULT_AMOUNT_CENTS)
     setThresholdCents(
       billing.autoTopupThresholdCents || DEFAULT_THRESHOLD_CENTS
@@ -116,6 +116,8 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
 
   const billing = () => userQuery.data?.billing
   const hasPaymentMethod = () => !!billing()?.hasPaymentMethod
+  const isSetupIncomplete = () =>
+    !!billing()?.autoTopupEnabled && !hasPaymentMethod()
   const autoTopupSupported = () => !!billing()?.autoTopupSupported
   const monthlySpentCents = () => billing()?.autoTopupMonthlySpentCents ?? 0
   const spentPercent = createMemo(() => {
@@ -229,7 +231,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
       // Revert to last server snapshot on failure.
       const billing = userQuery.data?.billing
       if (billing) {
-        setEnabled(billing.autoTopupEnabled)
+        setEnabled(billing.autoTopupEnabled && billing.hasPaymentMethod)
         setAmountCents(billing.autoTopupAmountCents)
         setThresholdCents(billing.autoTopupThresholdCents)
         setBudgetCents(billing.autoTopupMonthlyBudgetCents)
@@ -255,8 +257,15 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
         <div class="min-w-0">
           <div class="font-medium text-foreground text-sm">
             Auto-topup{" "}
-            <Show when={enabled()} fallback="off">
-              on
+            <Show
+              when={isSetupIncomplete()}
+              fallback={
+                <Show when={enabled()} fallback="off">
+                  on
+                </Show>
+              }
+            >
+              setup incomplete
             </Show>
           </div>
           <p class="text-xs text-muted-foreground">
@@ -266,7 +275,14 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
             >
               <Show
                 when={hasPaymentMethod()}
-                fallback="Set up payments with Dodo checkout to enable auto-topup."
+                fallback={
+                  <Show
+                    when={isSetupIncomplete()}
+                    fallback="Set up payments with Dodo checkout to enable auto-topup."
+                  >
+                    Finish setting up payments before auto-topup can run.
+                  </Show>
+                }
               >
                 We'll use your Dodo payment method when your balance gets low.
               </Show>
@@ -346,7 +362,8 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
             saving() ||
             settingUpPayment() ||
             hasErrors() ||
-            !autoTopupSupported()
+            !autoTopupSupported() ||
+            !hasPaymentMethod()
           }
         >
           <Show when={saving()} fallback={<>Save auto-topup</>}>

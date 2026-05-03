@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest"
+import type { User } from "@/api/userSchema"
+import { hasBillingAccess } from "@/lib/billing-state"
+
+function billing(overrides: Partial<User["billing"]> = {}): User["billing"] {
+  return {
+    mode: "free",
+    creditBalanceUsd: 0,
+    hasPaymentMethod: false,
+    autoTopupEnabled: false,
+    autoTopupSupported: true,
+    autoTopupAmountCents: 500,
+    autoTopupThresholdCents: 200,
+    autoTopupMonthlyBudgetCents: 2000,
+    autoTopupMonthlySpentCents: 0,
+    modelAccessTier: 0,
+    dailyMessagesUsed: 0,
+    dailyMessageLimit: 0,
+    freeMessagesUsed: 0,
+    freeMessageLimit: 30,
+    freeMessagesRemaining: 30,
+    billingProvider: "none",
+    billingPortalProvider: "none",
+    checkoutProvider: "dodo",
+    ...overrides,
+  }
+}
+
+describe("hasBillingAccess", () => {
+  it("is false for an unpaid free account", () => {
+    expect(hasBillingAccess(billing())).toBe(false)
+  })
+
+  it("is true when prepaid credits exist without a stored payment method", () => {
+    expect(hasBillingAccess(billing({ creditBalanceUsd: 20.53 }))).toBe(true)
+  })
+
+  it("does not treat prepaid mode without spendable access as billing access", () => {
+    expect(hasBillingAccess(billing({ mode: "prepaid_manual" }))).toBe(false)
+    expect(hasBillingAccess(billing({ mode: "prepaid_auto" }))).toBe(false)
+  })
+
+  it("is true for paid model access and legacy subscriptions", () => {
+    expect(hasBillingAccess(billing({ modelAccessTier: 3 }))).toBe(true)
+    expect(hasBillingAccess(billing({ mode: "legacy_subscription" }))).toBe(
+      true
+    )
+  })
+
+  it("is true when a reusable payment method exists", () => {
+    expect(hasBillingAccess(billing({ hasPaymentMethod: true }))).toBe(true)
+  })
+
+  it("does not treat broken auto-topup state as billing access by itself", () => {
+    expect(hasBillingAccess(billing({ autoTopupEnabled: true }))).toBe(false)
+  })
+})

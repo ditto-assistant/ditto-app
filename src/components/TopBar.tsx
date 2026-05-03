@@ -35,6 +35,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
+import { hasBillingAccess } from "@/lib/billing-state"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
@@ -384,7 +385,7 @@ const TopBarButtonGroup: Component<TopBarButtonGroupProps> = (props) => {
 }
 
 // ---------------------------------------------------------------------------
-// Billing control: "Set up billing" chip or credit balance popover
+// Billing control: "Add credits" chip or credit balance popover
 // ---------------------------------------------------------------------------
 
 interface BillingTopBarControlProps {
@@ -447,7 +448,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     <Show when={billing()}>
       {(b) => (
         <Show
-          when={b().hasPaymentMethod}
+          when={hasBillingAccess(b())}
           fallback={
             <Tooltip>
               <TooltipTrigger asChild>
@@ -465,7 +466,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                   aria-label={
                     isApproachingFreeMessageLimit()
                       ? "Add credits"
-                      : "Set up billing"
+                      : "Add credits"
                   }
                   class="h-9 gap-1.5 px-3"
                 >
@@ -474,7 +475,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                     <span class="text-xs font-medium">
                       {isApproachingFreeMessageLimit()
                         ? "Add credits"
-                        : "Set up billing"}
+                        : "Add credits"}
                     </span>
                   </Show>
                 </Button>
@@ -482,7 +483,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
               <TooltipContent side="bottom">
                 <Show
                   when={isApproachingFreeMessageLimit()}
-                  fallback="Set up billing to unlock every model"
+                  fallback="Add credits to unlock more models"
                 >
                   Your free messages are almost used — add credits to keep
                   going.
