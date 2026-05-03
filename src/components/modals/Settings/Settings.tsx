@@ -1,9 +1,11 @@
 // External dependencies
 import {
+  CreditCard,
   Crown,
   KeyRound,
   LayoutGrid,
   MemoryStick,
+  Palette,
   Server,
   Settings as SettingsIcon,
   Skull,
@@ -95,10 +97,19 @@ export default function Settings() {
     })
   }
 
-  // Create the combined general and subscription tab content
-  const generalTabContent = (
+  const accountTabContent = (
     <div class="h-full">
-      <SubscriptionTabContent />
+      <SubscriptionTabContent section="account" />
+    </div>
+  )
+  const appearanceTabContent = (
+    <div class="h-full">
+      <SubscriptionTabContent section="appearance" />
+    </div>
+  )
+  const billingTabContent = (
+    <div class="h-full">
+      <SubscriptionTabContent section="billing" />
     </div>
   )
 
@@ -127,8 +138,20 @@ export default function Settings() {
     {
       id: "general",
       label: "Account",
-      content: generalTabContent,
+      content: accountTabContent,
       icon: <Crown size={16} />,
+    },
+    {
+      id: "appearance",
+      label: "Appearance",
+      content: appearanceTabContent,
+      icon: <Palette size={16} />,
+    },
+    {
+      id: "billing",
+      label: "Billing",
+      content: billingTabContent,
+      icon: <CreditCard size={16} />,
     },
     {
       id: "apps",
@@ -190,6 +213,7 @@ export default function Settings() {
       persistTabKey="settings:lastTab"
       fixedCentered={isWidescreen()}
       initialSize={{ width: 1300, height: 850 }}
+      sidebarTabs={isWidescreen()}
     />
   )
 }

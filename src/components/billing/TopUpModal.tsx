@@ -22,7 +22,7 @@ interface TopUpModalProps {
   onClose: () => void
   /** Pre-selected top-up amount in cents. Defaults to $5. */
   defaultAmountCents?: number
-  /** Metadata source for the Dodo checkout session. */
+  /** Metadata source for the checkout session. */
   source?: CheckoutSessionSource
 }
 
@@ -30,7 +30,7 @@ interface TopUpModalProps {
  * In-app top-up flow.
  *
  * User picks a preset or types a custom amount ($5-$500). The backend creates
- * a Dodo checkout session and we redirect to its hosted checkout URL.
+ * a hosted checkout session and we redirect to its checkout URL.
  */
 const TopUpModal: Component<TopUpModalProps> = (props) => {
   const userQuery = useUser()

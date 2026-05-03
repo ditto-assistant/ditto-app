@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 // ---------------------------------------------------------------------------
@@ -45,6 +46,7 @@ export const BillingPaymentSchema = z.object({
   chargedAmountCents: z.number(),
   chargedCurrency: z.string().optional().default(""),
   checkoutSessionId: z.string().optional().default(""),
+  invoiceDownloadUrl: z.string().optional().default(""),
   errorCode: z.string().optional().default(""),
   errorMessage: z.string().optional().default(""),
   createdAt: GoDateSchema,
@@ -55,10 +57,54 @@ export const BillingHistoryResponseSchema = z.object({
   payments: z.array(BillingPaymentSchema),
 })
 
+export const BillingPortalSessionResponseSchema = z.object({
+  url: z.string().url(),
+})
+
+export const ReceiptLineItemSchema = z.object({
+  id: z.number(),
+  serviceName: z.string().optional().default(""),
+  provider: z.string().optional().default(""),
+  serviceType: z.string().optional().default(""),
+  timestamp: z.string().optional().default(""),
+  inputTokens: z.number().nullable().optional(),
+  outputTokens: z.number().nullable().optional(),
+  totalTokens: z.number().nullable().optional(),
+  dittoTokenCost: z.number().nullable().optional(),
+  numImages: z.number().nullable().optional(),
+  numSearches: z.number().nullable().optional(),
+  numApiCalls: z.number().nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).optional().default({}),
+})
+
+export const ReceiptGroupItemSchema = z.object({
+  id: z.string(),
+  groupId: z.string().optional().default(""),
+  memoryPairId: z.string().optional().default(""),
+  occurredAt: z.string().optional().default(""),
+  receiptCount: z.number(),
+  totalDittoTokenCost: z.number(),
+  receipts: z.array(ReceiptLineItemSchema),
+})
+
+export const ReceiptGroupsResponseSchema = z.object({
+  items: z.array(ReceiptGroupItemSchema),
+  page: z.number(),
+  nextPage: z.number(),
+  prevPage: z.number().optional().default(0),
+  pageSize: z.number(),
+})
+
 export type CheckoutSession = z.infer<typeof CheckoutSessionResponseSchema>
 export type AutoTopupConfig = z.infer<typeof AutoTopupConfigResponseSchema>
 export type BillingPayment = z.infer<typeof BillingPaymentSchema>
 export type BillingHistory = z.infer<typeof BillingHistoryResponseSchema>
+export type BillingPortalSession = z.infer<
+  typeof BillingPortalSessionResponseSchema
+>
+export type ReceiptLineItem = z.infer<typeof ReceiptLineItemSchema>
+export type ReceiptGroupItem = z.infer<typeof ReceiptGroupItemSchema>
+export type ReceiptGroupsResponse = z.infer<typeof ReceiptGroupsResponseSchema>
 export type AutoTopupConfigUpdate = {
   enabled?: boolean
   amountCents?: number
@@ -105,7 +151,7 @@ export const currentBillingRedirects = (): CheckoutSessionRedirects => ({
 
 /**
  * Create a provider-neutral hosted checkout session for a one-off top-up.
- * New pay-as-you-go billing uses Dodo; callers redirect to `checkoutUrl`.
+ * Callers redirect to `checkoutUrl`.
  */
 export function createCheckoutSession(
   amountCents: number,
@@ -119,6 +165,14 @@ export function createCheckoutSession(
       method: "POST",
       body: { amountCents, source, ...redirects },
     }
+  )
+}
+
+export function createBillingPortalSession() {
+  return fetchDittoAPIOrThrow(
+    (userId) => `/api/v5/users/${userId}/billing/portal-session`,
+    BillingPortalSessionResponseSchema,
+    { method: "POST" }
   )
 }
 
@@ -143,7 +197,7 @@ export function updateAutoTopupConfig(partial: AutoTopupConfigUpdate) {
 }
 
 /**
- * Return the authenticated user's recent Dodo billing payment statuses.
+ * Return the authenticated user's recent billing payment statuses.
  * `purchases` remains success-only; this history includes processing,
  * cancelled, failed, and succeeded payment rows for user-facing status.
  */
@@ -153,4 +207,23 @@ export function listBillingHistory(limit = 20) {
       `/api/v5/users/${userId}/billing/history?limit=${encodeURIComponent(limit)}`,
     BillingHistoryResponseSchema
   )
+}
+
+export function listReceiptGroups(page = 1, pageSize = 50) {
+  return fetchDittoAPIOrThrow(
+    (userId) =>
+      `/api/v5/users/${userId}/receipts?page=${encodeURIComponent(page)}&pageSize=${encodeURIComponent(pageSize)}`,
+    ReceiptGroupsResponseSchema
+  )
+}
+
+export async function downloadBillingInvoice(paymentId: string): Promise<Blob> {
+  const response = await fetchWithDittoHeaders(
+    (userId) =>
+      `/api/v5/users/${userId}/billing/payments/${encodeURIComponent(paymentId)}/invoice`
+  )
+  if (!response.ok) {
+    throw new Error("Invoice is not available yet.")
+  }
+  return response.blob()
 }

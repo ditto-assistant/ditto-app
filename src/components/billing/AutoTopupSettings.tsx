@@ -85,8 +85,8 @@ interface AutoTopupSettingsProps {
  *
  * Reads current state from `useUser().billing` (already part of the user
  * profile) and saves via the v5 PATCH `/billing/autotopup` endpoint. When the
- * user toggles auto-topup on without a Dodo payment method, we send them
- * through Dodo checkout to set one up.
+ * user toggles auto-topup on without a saved payment method, we send them
+ * through checkout to set one up.
  */
 const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
   const userQuery = useUser()
@@ -281,13 +281,13 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
                 fallback={
                   <Show
                     when={isSetupIncomplete()}
-                    fallback="Set up payments with Dodo checkout to enable auto-topup."
+                    fallback="Set up pay as you go before auto-topup can run."
                   >
                     Finish setting up payments before auto-topup can run.
                   </Show>
                 }
               >
-                We'll use your Dodo payment method when your balance gets low.
+                We'll use your saved payment method when your balance gets low.
               </Show>
             </Show>
           </p>

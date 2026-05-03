@@ -13,9 +13,14 @@ import {
   Search,
   Settings as SettingsIcon,
 } from "lucide-solid"
+import { useQueryClient } from "@tanstack/solid-query"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
-import { createCheckoutSession } from "@/api/v5/billing"
+import {
+  createBillingPortalSession,
+  createCheckoutSession,
+  updateAutoTopupConfig,
+} from "@/api/v5/billing"
 import QuickSearch from "@/components/QuickSearch"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,6 +29,7 @@ import {
   PopoverPortal,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { Switch } from "@/components/ui/switch"
 import {
   Tooltip,
   TooltipContent,
@@ -47,6 +53,7 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
+import { toast } from "sonner-solid"
 
 const { modKey } = getPlatformInfo()
 
@@ -418,8 +425,11 @@ interface BillingTopBarControlProps {
 
 const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   const userQuery = useUser()
+  const queryClient = useQueryClient()
   const modal = useModal()
   const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
+  const [savingAutoTopup, setSavingAutoTopup] = createSignal(false)
+  const [openingBillingPortal, setOpeningBillingPortal] = createSignal(false)
   const [dismissedTopupNotice, setDismissedTopupNotice] = createSignal("")
 
   // Native shells do not currently expose the external billing redirect here.
@@ -438,7 +448,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
 
   const openSettingsBilling = modal.createOpenHandler(
     ModalIdEnum.settings,
-    "general"
+    "billing"
   )
   const openTopUpModal = modal.createOpenHandler(ModalIdEnum.tokenCheckout)
 
@@ -506,6 +516,51 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
       entry: "topbar_threshold",
     })
     openTopUpModal()
+  }
+
+  const refetchBilling = () => {
+    queryClient.invalidateQueries({ queryKey: ["billing-history"] })
+    userQuery.refetch?.()
+  }
+
+  const handleToggleAutoTopup = async (enabled: boolean) => {
+    if (savingAutoTopup()) return
+    const b = billing()
+    if (!hasPayAsYouGoSetup(b)) {
+      await handleSetupPayAsYouGo()
+      return
+    }
+    setSavingAutoTopup(true)
+    try {
+      await updateAutoTopupConfig({ enabled })
+      toast.success(enabled ? "Auto top-up enabled." : "Auto top-up disabled.")
+      refetchBilling()
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not update auto top-up."
+      )
+    } finally {
+      setSavingAutoTopup(false)
+    }
+  }
+
+  const handleManagePayAsYouGo = async () => {
+    if (openingBillingPortal()) return
+    const b = billing()
+    if (!hasPayAsYouGoSetup(b)) {
+      await handleSetupPayAsYouGo()
+      return
+    }
+    setOpeningBillingPortal(true)
+    try {
+      const session = await createBillingPortalSession()
+      window.location.href = session.url
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not open billing."
+      )
+      setOpeningBillingPortal(false)
+    }
   }
 
   return (
@@ -602,6 +657,20 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                         </p>
                       </div>
                       <div class="flex flex-col gap-1.5">
+                        <div class="flex items-center justify-between rounded-md border px-3 py-2">
+                          <div class="min-w-0">
+                            <div class="text-sm font-medium">Auto top-up</div>
+                            <p class="text-xs text-muted-foreground">
+                              Refill when your balance gets low.
+                            </p>
+                          </div>
+                          <Switch
+                            checked={!!b().autoTopupEnabled}
+                            disabled={savingAutoTopup() || topupPending()}
+                            onChange={handleToggleAutoTopup}
+                            aria-label="Toggle auto top-up"
+                          />
+                        </div>
                         <Button
                           type="button"
                           size="sm"
@@ -614,6 +683,20 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                           type="button"
                           size="sm"
                           variant="outline"
+                          onClick={handleManagePayAsYouGo}
+                          disabled={openingBillingPortal()}
+                        >
+                          <Show
+                            when={openingBillingPortal()}
+                            fallback="Manage pay as you go"
+                          >
+                            Opening...
+                          </Show>
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
                           onClick={() => {
                             track("subscription", {
                               action: "view",
@@ -623,7 +706,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                             openSettingsBilling()
                           }}
                         >
-                          Manage billing
+                          Billing settings
                         </Button>
                       </div>
                     </div>

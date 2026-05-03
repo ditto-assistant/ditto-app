@@ -1,9 +1,25 @@
-import { AlertCircle, Clock3, ReceiptText, RefreshCw } from "lucide-solid"
+import {
+  AlertCircle,
+  Clock3,
+  Download,
+  Loader2,
+  ReceiptText,
+  RefreshCw,
+} from "lucide-solid"
 import { useQueryClient } from "@tanstack/solid-query"
-import { Component, createEffect, For, Match, Show, Switch } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import {
   BillingHistoryResponseSchema,
   type BillingPayment,
+  downloadBillingInvoice,
   parseGoDate,
 } from "@/api/v5/billing"
 import { Badge } from "@/components/ui/badge"
@@ -13,6 +29,7 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
 import { formatCentsAsUsd } from "@/lib/money"
 import { useAuth } from "@/hooks/useAuth"
+import { toast } from "sonner-solid"
 
 const STATUS_LABELS: Record<BillingPayment["status"], string> = {
   "payment.processing": "Processing",
@@ -73,7 +90,7 @@ const BillingHistory: Component = () => {
         <div>
           <div class="font-medium">Billing History</div>
           <p class="mt-1 text-sm text-muted-foreground">
-            Recent Dodo payment status for credit purchases and auto top-ups.
+            Recent payment status for credit purchases and auto top-ups.
           </p>
         </div>
         <Button
@@ -116,7 +133,7 @@ const BillingHistory: Component = () => {
         <Match when={payments().length === 0}>
           <div class="flex items-center gap-3 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
             <ReceiptText class="h-4 w-4 shrink-0" />
-            <span>No Dodo payments recorded yet.</span>
+            <span>No payments recorded yet.</span>
           </div>
         </Match>
         <Match when={payments().length > 0}>
@@ -136,6 +153,7 @@ interface BillingHistoryRowProps {
 }
 
 const BillingHistoryRow: Component<BillingHistoryRowProps> = (props) => {
+  const [downloadingInvoice, setDownloadingInvoice] = createSignal(false)
   const payment = () => props.payment
   const createdAt = () => parseGoDate(payment().createdAt)
   const amount = () => {
@@ -152,6 +170,30 @@ const BillingHistoryRow: Component<BillingHistoryRowProps> = (props) => {
       hour: "numeric",
       minute: "2-digit",
     }).format(createdAt())
+  const canDownloadInvoice = () =>
+    payment().status === "payment.succeeded" && !!payment().providerPaymentId
+
+  const handleDownloadInvoice = async () => {
+    if (!canDownloadInvoice() || downloadingInvoice()) return
+    setDownloadingInvoice(true)
+    try {
+      const blob = await downloadBillingInvoice(payment().providerPaymentId)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement("a")
+      anchor.href = url
+      anchor.download = `ditto-invoice-${payment().providerPaymentId}.pdf`
+      document.body.append(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Invoice download failed."
+      )
+    } finally {
+      setDownloadingInvoice(false)
+    }
+  }
 
   return (
     <div class="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
@@ -167,8 +209,6 @@ const BillingHistoryRow: Component<BillingHistoryRowProps> = (props) => {
         </div>
         <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span>{sourceLabel()}</span>
-          <span aria-hidden="true">/</span>
-          <span>{payment().paymentProvider.toUpperCase()}</span>
           <Show when={payment().chargedCurrency}>
             <span aria-hidden="true">/</span>
             <span>{payment().chargedCurrency.toUpperCase()}</span>
@@ -180,9 +220,29 @@ const BillingHistoryRow: Component<BillingHistoryRowProps> = (props) => {
           </div>
         </Show>
       </div>
-      <div class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-        <Clock3 class="h-3.5 w-3.5" />
-        <time dateTime={createdAt().toISOString()}>{formattedDate()}</time>
+      <div class="flex shrink-0 items-center gap-2">
+        <Show when={canDownloadInvoice()}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="h-8 gap-1 px-2 text-xs"
+            onClick={handleDownloadInvoice}
+            disabled={downloadingInvoice()}
+          >
+            <Show
+              when={downloadingInvoice()}
+              fallback={<Download class="h-3.5 w-3.5" />}
+            >
+              <Loader2 class="h-3.5 w-3.5 animate-spin" />
+            </Show>
+            Invoice
+          </Button>
+        </Show>
+        <div class="flex items-center gap-1 text-xs text-muted-foreground">
+          <Clock3 class="h-3.5 w-3.5" />
+          <time dateTime={createdAt().toISOString()}>{formattedDate()}</time>
+        </div>
       </div>
     </div>
   )

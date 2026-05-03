@@ -24,9 +24,13 @@ import {
 import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
 import { toast } from "sonner-solid"
 import type { User } from "@/api/userSchema"
-import { createCheckoutSession } from "@/api/v5/billing"
+import {
+  createBillingPortalSession,
+  createCheckoutSession,
+} from "@/api/v5/billing"
 import AutoTopupSettings from "@/components/billing/AutoTopupSettings"
 import BillingHistory from "@/components/billing/BillingHistory"
+import UsageReceipts from "@/components/billing/UsageReceipts"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
 import { ModeToggle } from "@/components/mode-toggle"
@@ -367,11 +371,18 @@ const AUTH_PROVIDERS = [
   },
 ] as const
 
-const SubscriptionTabContent: Component = () => {
+interface SubscriptionTabContentProps {
+  section?: "all" | "account" | "appearance" | "billing"
+}
+
+const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
+  props
+) => {
   // Don't destructure solid-query results - access properties directly to maintain reactivity
   const userQuery = useUser()
   const [isEditingName, setIsEditingName] = createSignal(false)
   const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
+  const [openingPayAsYouGo, setOpeningPayAsYouGo] = createSignal(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
   const { createCloseHandler, createOpenHandler } = useModal()
@@ -425,6 +436,24 @@ const SubscriptionTabContent: Component = () => {
     }
   }
 
+  const openPayAsYouGoManagement = async () => {
+    if (openingPayAsYouGo()) return
+    if (!hasPayAsYouGoSetup()) {
+      await startPayAsYouGoSetup()
+      return
+    }
+    setOpeningPayAsYouGo(true)
+    try {
+      const session = await createBillingPortalSession()
+      window.location.href = session.url
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to open billing."
+      )
+      setOpeningPayAsYouGo(false)
+    }
+  }
+
   const errorMessage = () => {
     const error = userQuery.error
     if (error instanceof Error) {
@@ -432,6 +461,12 @@ const SubscriptionTabContent: Component = () => {
     }
     return "An error occurred while loading your billing information. Please try again."
   }
+  const showAccount = () =>
+    !props.section || props.section === "all" || props.section === "account"
+  const showAppearance = () =>
+    !props.section || props.section === "all" || props.section === "appearance"
+  const showBilling = () =>
+    !props.section || props.section === "all" || props.section === "billing"
 
   return (
     <Switch>
@@ -472,302 +507,339 @@ const SubscriptionTabContent: Component = () => {
 
           return (
             <div class="p-4 space-y-6 h-full flex flex-col">
-              {/* Profile Section */}
-              <Card>
-                <CardHeader>
-                  <CardTitle>Profile</CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-4">
-                  <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-3">
-                      <img
-                        src={userAvatar || undefined}
-                        alt="User Avatar"
-                        class="h-10 w-10 rounded-full"
-                      />
-                      <div class="flex flex-col">
-                        <Show
-                          when={isEditingName() && userData()}
-                          fallback={
-                            <div class="flex items-center gap-2">
-                              <span class="font-medium">
-                                {userData()?.firstName && userData()?.lastName
-                                  ? `${userData()!.firstName} ${userData()!.lastName}`
-                                  : displayName || "No Name"}
-                              </span>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setIsEditingName(true)}
-                                class="h-6 w-6 p-0"
-                                title="Edit Name"
-                                aria-label="Edit display name"
-                              >
-                                <Edit3 class="h-3 w-3" />
-                              </Button>
-                            </div>
-                          }
-                        >
-                          <NameEditForm
-                            user={{ ...userData()!, uid, displayName }}
-                            onCancel={() => setIsEditingName(false)}
-                            onSuccess={() => setIsEditingName(false)}
-                          />
-                        </Show>
-                        <Show when={!isEditingName()}>
-                          <span class="text-sm text-muted-foreground">
-                            {email}
-                          </span>
-                        </Show>
+              <Show when={showAccount()}>
+                {/* Profile Section */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Profile</CardTitle>
+                  </CardHeader>
+                  <CardContent class="space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <div class="flex items-center gap-3">
+                        <img
+                          src={userAvatar || undefined}
+                          alt="User Avatar"
+                          class="h-10 w-10 rounded-full"
+                        />
+                        <div class="flex flex-col">
+                          <Show
+                            when={isEditingName() && userData()}
+                            fallback={
+                              <div class="flex items-center gap-2">
+                                <span class="font-medium">
+                                  {userData()?.firstName && userData()?.lastName
+                                    ? `${userData()!.firstName} ${userData()!.lastName}`
+                                    : displayName || "No Name"}
+                                </span>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setIsEditingName(true)}
+                                  class="h-6 w-6 p-0"
+                                  title="Edit Name"
+                                  aria-label="Edit display name"
+                                >
+                                  <Edit3 class="h-3 w-3" />
+                                </Button>
+                              </div>
+                            }
+                          >
+                            <NameEditForm
+                              user={{ ...userData()!, uid, displayName }}
+                              onCancel={() => setIsEditingName(false)}
+                              onSuccess={() => setIsEditingName(false)}
+                            />
+                          </Show>
+                          <Show when={!isEditingName()}>
+                            <span class="text-sm text-muted-foreground">
+                              {email}
+                            </span>
+                          </Show>
+                        </div>
                       </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleLogout}
+                      >
+                        <LogOut class="h-4 w-4 mr-2" />
+                        Log Out
+                      </Button>
                     </div>
-                    <Button variant="outline" size="sm" onClick={handleLogout}>
-                      <LogOut class="h-4 w-4 mr-2" />
-                      Log Out
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+                  </CardContent>
+                </Card>
 
-              {/* Linked Accounts Section */}
-              <LinkedAccountsCard />
+                {/* Linked Accounts Section */}
+                <LinkedAccountsCard />
+              </Show>
 
               {/* Display Section */}
-              <Card>
-                <CardHeader>
-                  <CardTitle>Display</CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-6">
-                  <div class="flex items-center justify-between">
-                    <span class="font-medium">Theme</span>
-                    <ModeToggle />
-                  </div>
-                  <div class="flex flex-col gap-2">
-                    <span class="font-medium">Font Size</span>
-                    <div class="flex gap-2">
-                      <For each={FONT_SIZE_OPTIONS}>
-                        {(size) => (
-                          <button
-                            onClick={() =>
-                              setFontSize(size as "small" | "medium" | "large")
-                            }
-                            aria-pressed={fontSize() === size}
-                            class={`px-3 py-1.5 rounded-md text-sm transition-colors ${
-                              fontSize() === size
-                                ? "bg-(--font-size-selector-selected) text-(--font-size-selector-selected-text) hover:opacity-90"
-                                : "bg-(--font-size-selector-unselected) text-(--font-size-selector-unselected-text) hover:bg-(--font-size-selector-unselected-hover)"
-                            }`}
-                          >
-                            {size.charAt(0).toUpperCase() + size.slice(1)}
-                          </button>
-                        )}
-                      </For>
+              <Show when={showAppearance()}>
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Display</CardTitle>
+                  </CardHeader>
+                  <CardContent class="space-y-6">
+                    <div class="flex items-center justify-between">
+                      <span class="font-medium">Theme</span>
+                      <ModeToggle />
                     </div>
-                  </div>
-                  <EnterKeyBehaviorSelector />
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>Billing</CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-5">
-                  <div class="grid gap-3 md:grid-cols-3">
-                    <div class="rounded-md border p-3">
-                      <div class="text-xs uppercase tracking-wide text-muted-foreground">
-                        Credit Balance
-                      </div>
-                      <div class="mt-1 text-2xl font-semibold">
-                        {formatUsd(billingData()?.creditBalanceUsd ?? 0)}
-                      </div>
-                      <div class="mt-1 text-xs text-muted-foreground">
-                        Credits are denominated in dollars and deducted as you
-                        chat.
-                      </div>
-                      <Show when={autoTopupPending()}>
-                        <div class="mt-2 flex items-center gap-1.5 text-xs text-primary">
-                          <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                          Topping up{" "}
-                          {formatUsd(
-                            (billingData()?.autoTopupPendingAmountCents ?? 0) /
-                              100
+                    <div class="flex flex-col gap-2">
+                      <span class="font-medium">Font Size</span>
+                      <div class="flex gap-2">
+                        <For each={FONT_SIZE_OPTIONS}>
+                          {(size) => (
+                            <button
+                              onClick={() =>
+                                setFontSize(
+                                  size as "small" | "medium" | "large"
+                                )
+                              }
+                              aria-pressed={fontSize() === size}
+                              class={`px-3 py-1.5 rounded-md text-sm transition-colors ${
+                                fontSize() === size
+                                  ? "bg-(--font-size-selector-selected) text-(--font-size-selector-selected-text) hover:opacity-90"
+                                  : "bg-(--font-size-selector-unselected) text-(--font-size-selector-unselected-text) hover:bg-(--font-size-selector-unselected-hover)"
+                              }`}
+                            >
+                              {size.charAt(0).toUpperCase() + size.slice(1)}
+                            </button>
                           )}
+                        </For>
+                      </div>
+                    </div>
+                    <EnterKeyBehaviorSelector />
+                  </CardContent>
+                </Card>
+              </Show>
+
+              <Show when={showBilling()}>
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Billing</CardTitle>
+                  </CardHeader>
+                  <CardContent class="space-y-5">
+                    <div class="grid gap-3 md:grid-cols-3">
+                      <div class="rounded-md border p-3">
+                        <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                          Credit Balance
                         </div>
-                      </Show>
-                    </div>
-                    <div class="rounded-md border p-3">
-                      <div class="text-xs uppercase tracking-wide text-muted-foreground">
-                        Free Messages
-                      </div>
-                      <div class="mt-1 text-2xl font-semibold">
-                        {billingData()?.freeMessagesUsed ?? 0} /{" "}
-                        {billingData()?.freeMessageLimit ?? 30}
-                      </div>
-                      <div class="mt-1 text-xs text-muted-foreground">
-                        {billingData()?.freeMessagesRemaining ?? 30} free
-                        messages remaining.
-                      </div>
-                    </div>
-                    <div class="rounded-md border p-3">
-                      <div class="text-xs uppercase tracking-wide text-muted-foreground">
-                        Model Access
-                      </div>
-                      <div class="mt-1 text-2xl font-semibold">
-                        Tier {billingData()?.modelAccessTier ?? 0}
-                      </div>
-                      <div class="mt-1 text-xs text-muted-foreground">
-                        Higher tiers unlock more capable models.
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="rounded-md border p-4">
-                    <div class="flex flex-wrap items-start justify-between gap-3">
-                      <div class="space-y-1">
-                        <div class="font-medium">How credits work</div>
-                        <p class="text-sm text-muted-foreground">
-                          Start with 30 free messages. After that, pay as you go
-                          with credits denominated in dollars.
-                        </p>
-                        <p class="text-sm text-muted-foreground">
-                          Add credits when you are ready to keep chatting. No
-                          subscription required.
-                        </p>
-                      </div>
-                      <Show when={!isNativePlatform()}>
-                        <Button
-                          variant="default"
-                          size="sm"
-                          onClick={() => {
-                            track("subscription", {
-                              action: "view",
-                              context: "topup_modal",
-                              entry: "settings",
-                            })
-                            openTopUpModal()
-                          }}
-                        >
-                          Add Credits
-                        </Button>
-                      </Show>
-                    </div>
-                  </div>
-
-                  <Show when={isLegacySubscriber()}>
-                    <div class="rounded-md border border-amber-500/40 bg-amber-500/8 p-4">
-                      <div class="flex flex-col gap-3">
-                        <div>
-                          <div class="mb-1 flex items-center gap-2">
-                            <span class="font-medium">Legacy Subscription</span>
-                            <Badge class="rounded px-2 bg-amber-500/20 text-amber-700 dark:text-amber-300">
-                              Tier {userData()?.planTier ?? 0}
-                            </Badge>
+                        <div class="mt-1 text-2xl font-semibold">
+                          {formatUsd(billingData()?.creditBalanceUsd ?? 0)}
+                        </div>
+                        <div class="mt-1 text-xs text-muted-foreground">
+                          Credits are denominated in dollars and deducted as you
+                          chat.
+                        </div>
+                        <Show when={autoTopupPending()}>
+                          <div class="mt-2 flex items-center gap-1.5 text-xs text-primary">
+                            <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                            Topping up{" "}
+                            {formatUsd(
+                              (billingData()?.autoTopupPendingAmountCents ??
+                                0) / 100
+                            )}
                           </div>
-                          <p class="text-sm text-muted-foreground">
-                            Your account is still on the older subscription
-                            system. Pay as you go with auto top-up. No more
-                            running out of tokens, and you only pay for what you
-                            use.
-                          </p>
-                          <Show
-                            when={
-                              userData()?.cancelAtPeriodEnd &&
-                              userData()?.currentPeriodEnd &&
-                              new Date(userData()!.currentPeriodEnd!) >
-                                new Date()
-                            }
-                          >
-                            <div class="mt-2 text-xs text-amber-700 dark:text-amber-300">
-                              Ends on{" "}
-                              {new Date(
-                                userData()!.currentPeriodEnd!
-                              ).toLocaleDateString()}
-                            </div>
-                          </Show>
+                        </Show>
+                      </div>
+                      <div class="rounded-md border p-3">
+                        <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                          Free Messages
                         </div>
-                        <div class="flex flex-wrap items-center gap-2">
-                          <Show
-                            when={hasPayAsYouGoSetup()}
-                            fallback={
-                              <Button
-                                type="button"
-                                variant="default"
-                                size="sm"
-                                onClick={startPayAsYouGoSetup}
-                                disabled={settingUpPayAsYouGo()}
-                              >
-                                <Show
-                                  when={settingUpPayAsYouGo()}
-                                  fallback={
-                                    <>
-                                      <CreditCard class="mr-2 h-4 w-4" />
-                                      Set up pay as you go
-                                    </>
-                                  }
-                                >
-                                  <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-                                  Opening checkout...
-                                </Show>
-                              </Button>
-                            }
-                          >
-                            <Badge class="rounded px-2 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                              Pay as you go ready
-                            </Badge>
-                          </Show>
-                          <ManageSubscriptionForm>
-                            <Button type="submit" variant="outline" size="sm">
-                              Manage Subscription
-                            </Button>
-                          </ManageSubscriptionForm>
+                        <div class="mt-1 text-2xl font-semibold">
+                          {billingData()?.freeMessagesUsed ?? 0} /{" "}
+                          {billingData()?.freeMessageLimit ?? 30}
+                        </div>
+                        <div class="mt-1 text-xs text-muted-foreground">
+                          {billingData()?.freeMessagesRemaining ?? 30} free
+                          messages remaining.
+                        </div>
+                      </div>
+                      <div class="rounded-md border p-3">
+                        <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                          Model Access
+                        </div>
+                        <div class="mt-1 text-2xl font-semibold">
+                          Tier {billingData()?.modelAccessTier ?? 0}
+                        </div>
+                        <div class="mt-1 text-xs text-muted-foreground">
+                          Higher tiers unlock more capable models.
                         </div>
                       </div>
                     </div>
-                  </Show>
 
-                  <Show
-                    when={
-                      !isNativePlatform() && billingData()?.autoTopupSupported
-                    }
-                  >
                     <div class="rounded-md border p-4">
-                      <div class="mb-3">
-                        <div class="font-medium">Auto-topup</div>
-                        <p class="mt-1 text-sm text-muted-foreground">
-                          Automatically refill your balance when it gets low, up
-                          to a monthly cap you control.
-                        </p>
+                      <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div class="space-y-1">
+                          <div class="font-medium">How credits work</div>
+                          <p class="text-sm text-muted-foreground">
+                            Start with 30 free messages. After that, pay as you
+                            go with credits denominated in dollars.
+                          </p>
+                          <p class="text-sm text-muted-foreground">
+                            Add credits when you are ready to keep chatting. No
+                            subscription required.
+                          </p>
+                        </div>
+                        <Show when={!isNativePlatform()}>
+                          <div class="flex flex-wrap gap-2">
+                            <Button
+                              variant="default"
+                              size="sm"
+                              onClick={() => {
+                                track("subscription", {
+                                  action: "view",
+                                  context: "topup_modal",
+                                  entry: "settings",
+                                })
+                                openTopUpModal()
+                              }}
+                            >
+                              Add Credits
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={openPayAsYouGoManagement}
+                              disabled={
+                                settingUpPayAsYouGo() || openingPayAsYouGo()
+                              }
+                            >
+                              <Show
+                                when={openingPayAsYouGo()}
+                                fallback={
+                                  hasPayAsYouGoSetup()
+                                    ? "Manage pay as you go"
+                                    : "Set up pay as you go"
+                                }
+                              >
+                                Opening...
+                              </Show>
+                            </Button>
+                          </div>
+                        </Show>
                       </div>
-                      <AutoTopupSettings embedded />
                     </div>
-                  </Show>
 
-                  <Show
-                    when={
-                      billingData()?.billingProvider === "dodo" ||
-                      billingData()?.checkoutProvider === "dodo"
-                    }
-                  >
-                    <BillingHistory />
-                  </Show>
+                    <Show when={isLegacySubscriber()}>
+                      <div class="rounded-md border border-amber-500/40 bg-amber-500/8 p-4">
+                        <div class="flex flex-col gap-3">
+                          <div>
+                            <div class="mb-1 flex items-center gap-2">
+                              <span class="font-medium">
+                                Legacy Subscription
+                              </span>
+                              <Badge class="rounded px-2 bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                                Tier {userData()?.planTier ?? 0}
+                              </Badge>
+                            </div>
+                            <p class="text-sm text-muted-foreground">
+                              Your account is still on the older subscription
+                              system. Pay as you go with auto top-up. No more
+                              running out of tokens, and you only pay for what
+                              you use.
+                            </p>
+                            <Show
+                              when={
+                                userData()?.cancelAtPeriodEnd &&
+                                userData()?.currentPeriodEnd &&
+                                new Date(userData()!.currentPeriodEnd!) >
+                                  new Date()
+                              }
+                            >
+                              <div class="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                                Ends on{" "}
+                                {new Date(
+                                  userData()!.currentPeriodEnd!
+                                ).toLocaleDateString()}
+                              </div>
+                            </Show>
+                          </div>
+                          <div class="flex flex-wrap items-center gap-2">
+                            <Show
+                              when={hasPayAsYouGoSetup()}
+                              fallback={
+                                <Button
+                                  type="button"
+                                  variant="default"
+                                  size="sm"
+                                  onClick={startPayAsYouGoSetup}
+                                  disabled={settingUpPayAsYouGo()}
+                                >
+                                  <Show
+                                    when={settingUpPayAsYouGo()}
+                                    fallback={
+                                      <>
+                                        <CreditCard class="mr-2 h-4 w-4" />
+                                        Set up pay as you go
+                                      </>
+                                    }
+                                  >
+                                    <Loader2 class="mr-2 h-4 w-4 animate-spin" />
+                                    Opening checkout...
+                                  </Show>
+                                </Button>
+                              }
+                            >
+                              <Badge class="rounded px-2 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                Pay as you go ready
+                              </Badge>
+                            </Show>
+                            <ManageSubscriptionForm>
+                              <Button type="submit" variant="outline" size="sm">
+                                Manage Subscription
+                              </Button>
+                            </ManageSubscriptionForm>
+                          </div>
+                        </div>
+                      </div>
+                    </Show>
 
-                  <div class="rounded-md border p-4">
-                    <div class="font-medium">Need Help?</div>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                      Questions about charges, credits, or account access should
-                      go to{" "}
-                      <a
-                        href="mailto:support@heyditto.ai"
-                        class="underline underline-offset-4"
-                      >
-                        support@heyditto.ai
-                      </a>
-                      .
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
+                    <Show
+                      when={
+                        !isNativePlatform() && billingData()?.autoTopupSupported
+                      }
+                    >
+                      <div class="rounded-md border p-4">
+                        <div class="mb-3">
+                          <div class="font-medium">Auto-topup</div>
+                          <p class="mt-1 text-sm text-muted-foreground">
+                            Automatically refill your balance when it gets low,
+                            up to a monthly cap you control.
+                          </p>
+                        </div>
+                        <AutoTopupSettings embedded />
+                      </div>
+                    </Show>
+
+                    <Show
+                      when={
+                        billingData()?.billingProvider === "dodo" ||
+                        billingData()?.checkoutProvider === "dodo"
+                      }
+                    >
+                      <BillingHistory />
+                    </Show>
+
+                    <UsageReceipts />
+
+                    <div class="rounded-md border p-4">
+                      <div class="font-medium">Need Help?</div>
+                      <p class="mt-1 text-sm text-muted-foreground">
+                        Questions about charges, credits, or account access
+                        should go to{" "}
+                        <a
+                          href="mailto:support@heyditto.ai"
+                          class="underline underline-offset-4"
+                        >
+                          support@heyditto.ai
+                        </a>
+                        .
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Show>
 
               <Show when={isNativePlatform()}>
                 <div class="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40 px-4 py-3 text-center">
