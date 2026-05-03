@@ -639,30 +639,35 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
               </Button>
             </PopoverTrigger>
             <PopoverPortal>
-              <PopoverContent class="w-64 p-3" align="end">
+              <PopoverContent class="w-[20rem] p-0" align="end">
                 <Show
                   when={hasPendingTopup(b()) && b().creditBalanceUsd > 0}
                   fallback={
-                    <div class="flex flex-col gap-2">
-                      <div>
-                        <div class="text-xs uppercase tracking-wide text-muted-foreground">
-                          Credit balance
+                    <div class="flex flex-col">
+                      <div class="flex items-start justify-between gap-4 border-b px-4 py-3">
+                        <div class="min-w-0">
+                          <div class="text-[0.7rem] font-medium uppercase tracking-wide text-muted-foreground">
+                            Credit balance
+                          </div>
+                          <p class="mt-1 text-xs leading-5 text-muted-foreground">
+                            {b().autoTopupEnabled
+                              ? "Auto top-up is on."
+                              : "Auto top-up is off."}
+                          </p>
                         </div>
-                        <div class="text-lg font-semibold font-mono">
+                        <div class="shrink-0 text-right text-xl font-semibold font-mono tabular-nums">
                           {formatUsd(b().creditBalanceUsd)}
                         </div>
-                        <p class="text-xs text-muted-foreground mt-1">
-                          Remaining credits. Auto top-up is{" "}
-                          {b().autoTopupEnabled ? "on" : "off"}.
-                        </p>
                       </div>
-                      <div class="flex flex-col gap-1.5">
-                        <div class="flex items-center justify-between rounded-md border px-3 py-2">
-                          <div class="min-w-0">
-                            <div class="text-sm font-medium">Auto top-up</div>
-                            <p class="text-xs text-muted-foreground">
-                              Refill when your balance gets low.
-                            </p>
+                      <div class="flex flex-col gap-2 px-3 py-3">
+                        <div class="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2.5">
+                          <div class="min-w-0 space-y-0.5">
+                            <div class="text-sm font-medium leading-none">
+                              Auto top-up
+                            </div>
+                            <div class="text-xs text-muted-foreground">
+                              Refill when credits run low
+                            </div>
                           </div>
                           <Switch
                             checked={!!b().autoTopupEnabled}
@@ -676,6 +681,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                           size="sm"
                           variant="default"
                           onClick={handleAddCredits}
+                          class="h-9"
                         >
                           Add credits
                         </Button>
@@ -685,6 +691,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                           variant="outline"
                           onClick={handleManagePayAsYouGo}
                           disabled={openingBillingPortal()}
+                          class="h-9"
                         >
                           <Show
                             when={openingBillingPortal()}
