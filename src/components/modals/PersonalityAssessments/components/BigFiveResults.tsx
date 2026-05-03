@@ -1,10 +1,11 @@
 import { ArrowLeft, TrendingUp } from "lucide-solid"
-import { For } from "solid-js"
+import { For, Show } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { AssessmentAnswer } from "../types/assessmentTypes"
 import AnswerCardViewer from "./AnswerCardViewer"
+import { cn } from "@/lib/utils"
 
 interface BigFiveResults {
   dimension_scores: {
@@ -21,7 +22,8 @@ interface BigFiveResults {
 interface BigFiveResultsProps {
   results: BigFiveResults
   answers: AssessmentAnswer[]
-  onBack: () => void
+  onBack?: () => void
+  embedded?: boolean
 }
 
 const BigFiveResults = (props: BigFiveResultsProps) => {
@@ -52,25 +54,45 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
   }
 
   return (
-    <div class="flex flex-col h-full p-4 bg-background text-foreground">
-      <div class="flex items-center gap-4 mb-6">
-        <Button
-          variant="outline"
-          onClick={props.onBack}
-          class="flex items-center gap-2"
-        >
-          <ArrowLeft class="h-4 w-4" />
-          Back
-        </Button>
+    <div
+      class={cn(
+        "flex flex-col bg-background text-foreground",
+        props.embedded ? "p-0 bg-transparent" : "h-full p-4"
+      )}
+    >
+      <div
+        class={cn("flex items-center gap-4", props.embedded ? "mb-4" : "mb-6")}
+      >
+        <Show when={props.onBack}>
+          <Button
+            variant="outline"
+            onClick={props.onBack}
+            class="flex items-center gap-2"
+          >
+            <ArrowLeft class="h-4 w-4" />
+            Back
+          </Button>
+        </Show>
         <div class="flex items-center gap-2">
           <TrendingUp class="h-5 w-5 text-[var(--construction-red-text)]" />
-          <h2 class="text-xl font-semibold">Big Five Personality Results</h2>
+          <h2
+            class={cn("font-semibold", props.embedded ? "text-lg" : "text-xl")}
+          >
+            Big Five Personality Results
+          </h2>
         </div>
       </div>
 
-      <div class="flex-1 overflow-y-auto space-y-6">
+      <div
+        class={cn(
+          "flex-1",
+          props.embedded
+            ? "space-y-3 overflow-visible"
+            : "overflow-y-auto space-y-6"
+        )}
+      >
         {/* Summary */}
-        <Card>
+        <Card class={cn(props.embedded && "bg-secondary/20 shadow-none")}>
           <CardHeader>
             <CardTitle class="text-lg">Personality Summary</CardTitle>
           </CardHeader>
@@ -82,7 +104,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         </Card>
 
         {/* Dimension Scores */}
-        <Card>
+        <Card class={cn(props.embedded && "bg-secondary/20 shadow-none")}>
           <CardHeader>
             <CardTitle class="text-lg">Dimension Scores</CardTitle>
           </CardHeader>
@@ -117,7 +139,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         </Card>
 
         {/* Detailed Descriptions */}
-        <Card>
+        <Card class={cn(props.embedded && "bg-secondary/20 shadow-none")}>
           <CardHeader>
             <CardTitle class="text-lg">Detailed Analysis</CardTitle>
           </CardHeader>

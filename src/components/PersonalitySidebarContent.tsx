@@ -282,29 +282,27 @@ export default function PersonalitySidebarContent() {
 
   // Render selected assessment detail - uses the same result components as mobile
   const renderAssessmentDetail = (assessment: PersonalityAssessment) => {
-    const handleBack = () => setSelectedAssessment(null)
-
     return (
       <Switch>
         <Match when={assessment.assessment_id === "big-five"}>
           <BigFiveResults
             results={assessment.results as BigFiveResultsType}
             answers={assessment.answers}
-            onBack={handleBack}
+            embedded
           />
         </Match>
         <Match when={assessment.assessment_id === "disc"}>
           <DISCResults
             results={assessment.results as DISCResultsType}
             answers={assessment.answers}
-            onBack={handleBack}
+            embedded
           />
         </Match>
         <Match when={assessment.assessment_id === "mbti"}>
           <MBTIResults
             results={assessment.results as MBTIResultsType}
             answers={assessment.answers}
-            onBack={handleBack}
+            embedded
           />
         </Match>
       </Switch>
@@ -426,7 +424,7 @@ export default function PersonalitySidebarContent() {
 
             {/* Assessments list */}
             <Match when={personalityQuery.assessments.length > 0}>
-              <div class="space-y-3">
+              <div class="space-y-4">
                 {/* Last sync info */}
                 <Show when={lastSyncStatus()?.lastSyncTime}>
                   <div class="text-xs text-muted-foreground mb-2">
@@ -436,7 +434,7 @@ export default function PersonalitySidebarContent() {
                 </Show>
 
                 <Card class="border-0 shadow-paper bg-card ring-1 ring-border overflow-hidden">
-                  <CardContent class="p-4 space-y-3">
+                  <CardContent class="p-5 space-y-4">
                     <div class="flex items-start justify-between gap-3">
                       <div class="min-w-0">
                         <div class="text-sm font-bold text-foreground">
@@ -480,184 +478,196 @@ export default function PersonalitySidebarContent() {
                   </CardContent>
                 </Card>
 
-                {/* Assessment cards */}
-                <For each={personalityQuery.assessments}>
-                  {(assessment) => {
-                    const config = ASSESSMENT_CONFIG[assessment.assessment_id]
-                    const IconComponent = getAssessmentIcon(
-                      assessment.assessment_id
-                    )
+                <div class="space-y-3">
+                  {/* Assessment cards */}
+                  <For each={personalityQuery.assessments}>
+                    {(assessment) => {
+                      const config = ASSESSMENT_CONFIG[assessment.assessment_id]
+                      const IconComponent = getAssessmentIcon(
+                        assessment.assessment_id
+                      )
 
-                    return (
-                      <Card
-                        class={cn(
-                          "border-0 shadow-paper pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
-                          config?.bgColor,
-                          selectedAssessment()?.assessment_id ===
-                            assessment.assessment_id && "ring-2 ring-primary"
-                        )}
-                        onClick={() => setSelectedAssessment(assessment)}
-                      >
-                        {/* Gradient accent bar */}
-                        <div
+                      return (
+                        <Card
                           class={cn(
-                            "h-1 w-full bg-linear-to-r",
-                            config?.gradient
+                            "border-0 shadow-paper pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
+                            config?.bgColor,
+                            selectedAssessment()?.assessment_id ===
+                              assessment.assessment_id && "ring-2 ring-primary"
                           )}
-                        />
-                        <CardContent class="p-4">
-                          <div class="flex items-start gap-3">
-                            {/* Icon */}
-                            <div
-                              class={cn(
-                                "p-2.5 rounded-xl text-primary-foreground shadow-sm shrink-0 mt-0.5",
-                                config?.iconBg
-                              )}
-                            >
-                              <IconComponent class="h-5 w-5" />
-                            </div>
-
-                            {/* Content */}
-                            <div class="flex-1 min-w-0">
-                              <div class="flex items-center justify-between mb-2">
-                                <div>
-                                  <div class="font-semibold text-sm text-foreground">
-                                    {config?.label || assessment.name}
-                                  </div>
-                                  <div class="text-xs text-muted-foreground">
-                                    {config?.subtitle}
-                                  </div>
-                                </div>
-                                <ChevronRight class="h-4 w-4 text-muted-foreground shrink-0" />
+                          onClick={() => setSelectedAssessment(assessment)}
+                        >
+                          {/* Gradient accent bar */}
+                          <div
+                            class={cn(
+                              "h-1 w-full bg-linear-to-r",
+                              config?.gradient
+                            )}
+                          />
+                          <CardContent class="p-4">
+                            <div class="flex items-start gap-3">
+                              {/* Icon */}
+                              <div
+                                class={cn(
+                                  "p-2.5 rounded-xl text-primary-foreground shadow-sm shrink-0 mt-0.5",
+                                  config?.iconBg
+                                )}
+                              >
+                                <IconComponent class="h-5 w-5" />
                               </div>
 
-                              <Show when={assessment.insight_summary}>
-                                <p class="mb-3 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                                  {assessment.insight_summary}
-                                </p>
-                              </Show>
-
-                              <Show when={assessment.delta?.changes?.length}>
-                                <div class="mb-3 flex flex-wrap gap-1.5">
-                                  <For each={assessment.delta!.changes}>
-                                    {(change) => (
-                                      <Badge
-                                        variant="secondary"
-                                        class="border-0 bg-secondary text-secondary-foreground text-[11px]"
-                                      >
-                                        {change.label}{" "}
-                                        {formatDeltaValue(change.delta)}
-                                      </Badge>
-                                    )}
-                                  </For>
-                                </div>
-                              </Show>
-
-                              {/* Big Five Stats */}
-                              <Show
-                                when={assessment.assessment_id === "big-five"}
-                              >
-                                {(() => {
-                                  const results =
-                                    assessment.results as BigFiveResultsType
-                                  const scores = Object.entries(
-                                    results.dimension_scores || {}
-                                  )
-                                    .sort(([, a], [, b]) => b.score - a.score)
-                                    .slice(0, 3)
-                                  return (
-                                    <div class="space-y-2 mt-2">
-                                      <For each={scores}>
-                                        {([, dim]) => (
-                                          <div class="flex items-center gap-2 min-w-0">
-                                            <span class="text-xs text-muted-foreground w-24 shrink-0 truncate">
-                                              {compactDimensionName(dim.name)}
-                                            </span>
-                                            <div class="flex-1 h-2 bg-secondary/30 rounded-full overflow-hidden min-w-8">
-                                              <div
-                                                class="h-full bg-[var(--construction-red)] rounded-full transition-all duration-500"
-                                                style={{
-                                                  width: `${(dim.score / 5) * 100}%`,
-                                                }}
-                                              />
-                                            </div>
-                                            <span class="text-xs text-[var(--construction-red)] w-8 text-right shrink-0">
-                                              {dim.score.toFixed(1)}
-                                            </span>
-                                          </div>
-                                        )}
-                                      </For>
+                              {/* Content */}
+                              <div class="flex-1 min-w-0">
+                                <div class="flex items-center justify-between mb-2">
+                                  <div>
+                                    <div class="font-semibold text-sm text-foreground">
+                                      {config?.label || assessment.name}
                                     </div>
-                                  )
-                                })()}
-                              </Show>
+                                    <div class="text-xs text-muted-foreground">
+                                      {config?.subtitle}
+                                    </div>
+                                  </div>
+                                  <ChevronRight class="h-4 w-4 text-muted-foreground shrink-0" />
+                                </div>
 
-                              {/* DISC Stats */}
-                              <Show when={assessment.assessment_id === "disc"}>
-                                {(() => {
-                                  const results =
-                                    assessment.results as DISCResultsType
-                                  return (
-                                    <div class="flex flex-wrap gap-1.5">
-                                      <Badge
-                                        variant="secondary"
-                                        class="bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-0 text-xs shadow-sm font-medium"
-                                      >
-                                        <Heart class="h-3 w-3 mr-1" />
-                                        {results.primary_style?.name ||
-                                          "Primary"}
-                                      </Badge>
-                                      <Show when={results.secondary_style}>
+                                <Show when={assessment.insight_summary}>
+                                  <p class="mb-3 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                                    {assessment.insight_summary}
+                                  </p>
+                                </Show>
+
+                                <Show when={assessment.delta?.changes?.length}>
+                                  <div class="mb-3 flex flex-wrap gap-1.5">
+                                    <For each={assessment.delta!.changes}>
+                                      {(change) => (
+                                        <Badge
+                                          variant="secondary"
+                                          class="border-0 bg-secondary text-secondary-foreground text-[11px]"
+                                        >
+                                          {change.label}{" "}
+                                          {formatDeltaValue(change.delta)}
+                                        </Badge>
+                                      )}
+                                    </For>
+                                  </div>
+                                </Show>
+
+                                {/* Big Five Stats */}
+                                <Show
+                                  when={assessment.assessment_id === "big-five"}
+                                >
+                                  {(() => {
+                                    const results =
+                                      assessment.results as BigFiveResultsType
+                                    const scores = Object.entries(
+                                      results.dimension_scores || {}
+                                    )
+                                      .sort(([, a], [, b]) => b.score - a.score)
+                                      .slice(0, 3)
+                                    return (
+                                      <div class="space-y-2 mt-2">
+                                        <For each={scores}>
+                                          {([, dim]) => (
+                                            <div class="flex items-center gap-2 min-w-0">
+                                              <span class="text-xs text-muted-foreground w-24 shrink-0 truncate">
+                                                {compactDimensionName(dim.name)}
+                                              </span>
+                                              <div class="flex-1 h-2 bg-secondary/30 rounded-full overflow-hidden min-w-8">
+                                                <div
+                                                  class="h-full bg-[var(--construction-red)] rounded-full transition-all duration-500"
+                                                  style={{
+                                                    width: `${(dim.score / 5) * 100}%`,
+                                                  }}
+                                                />
+                                              </div>
+                                              <span class="text-xs text-[var(--construction-red)] w-8 text-right shrink-0">
+                                                {dim.score.toFixed(1)}
+                                              </span>
+                                            </div>
+                                          )}
+                                        </For>
+                                      </div>
+                                    )
+                                  })()}
+                                </Show>
+
+                                {/* DISC Stats */}
+                                <Show
+                                  when={assessment.assessment_id === "disc"}
+                                >
+                                  {(() => {
+                                    const results =
+                                      assessment.results as DISCResultsType
+                                    return (
+                                      <div class="flex flex-wrap gap-1.5">
                                         <Badge
                                           variant="secondary"
                                           class="bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-0 text-xs shadow-sm font-medium"
                                         >
-                                          {results.secondary_style?.name}
+                                          <Heart class="h-3 w-3 mr-1" />
+                                          {results.primary_style?.name ||
+                                            "Primary"}
                                         </Badge>
-                                      </Show>
-                                    </div>
-                                  )
-                                })()}
-                              </Show>
-
-                              {/* MBTI Stats */}
-                              <Show when={assessment.assessment_id === "mbti"}>
-                                {(() => {
-                                  const results =
-                                    assessment.results as MBTIResultsType
-                                  const dimensionDetails =
-                                    results.dimension_details || {}
-                                  const avgStrength =
-                                    Object.values(dimensionDetails).reduce(
-                                      (sum, d) => sum + d.strength,
-                                      0
-                                    ) /
-                                    Math.max(
-                                      Object.values(dimensionDetails).length,
-                                      1
+                                        <Show when={results.secondary_style}>
+                                          <Badge
+                                            variant="secondary"
+                                            class="bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-0 text-xs shadow-sm font-medium"
+                                          >
+                                            {results.secondary_style?.name}
+                                          </Badge>
+                                        </Show>
+                                      </div>
                                     )
-                                  return (
-                                    <div class="flex items-center gap-2">
-                                      <Badge
-                                        variant="secondary"
-                                        class="bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)] border-0 font-bold shadow-sm"
-                                      >
-                                        {results.personality_type || "—"}
-                                      </Badge>
-                                      <span class="text-xs text-muted-foreground font-medium">
-                                        {Math.round(avgStrength)}% clarity
-                                      </span>
-                                    </div>
-                                  )
-                                })()}
-                              </Show>
+                                  })()}
+                                </Show>
+
+                                {/* MBTI Stats */}
+                                <Show
+                                  when={assessment.assessment_id === "mbti"}
+                                >
+                                  {(() => {
+                                    const results =
+                                      assessment.results as MBTIResultsType
+                                    const dimensionDetails =
+                                      results.dimension_details || {}
+                                    const avgStrength =
+                                      Object.values(dimensionDetails).reduce(
+                                        (sum, d) => sum + d.strength,
+                                        0
+                                      ) /
+                                      Math.max(
+                                        Object.values(dimensionDetails).length,
+                                        1
+                                      )
+                                    return (
+                                      <div class="flex items-center gap-2">
+                                        <Badge
+                                          variant="secondary"
+                                          class="bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)] border-0 font-bold shadow-sm"
+                                        >
+                                          {results.personality_type || "—"}
+                                        </Badge>
+                                        <span class="text-xs text-muted-foreground font-medium">
+                                          {Math.round(avgStrength)}% clarity
+                                        </span>
+                                      </div>
+                                    )
+                                  })()}
+                                </Show>
+                              </div>
                             </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    )
-                  }}
-                </For>
+                          </CardContent>
+                        </Card>
+                      )
+                    }}
+                  </For>
+                </div>
+
+                <Show when={selectedOrLatestAssessment()}>
+                  <section class="mt-5 border-t border-border pt-5">
+                    {renderAssessmentDetail(selectedOrLatestAssessment()!)}
+                  </section>
+                </Show>
 
                 <Show when={personalityQuery.history.length > 0}>
                   <Card class="border-0 shadow-paper bg-card ring-1 ring-border">
@@ -713,12 +723,6 @@ export default function PersonalitySidebarContent() {
                       </div>
                     </CardContent>
                   </Card>
-                </Show>
-
-                <Show when={selectedOrLatestAssessment()}>
-                  <div class="mt-4 rounded-xl border border-border bg-card overflow-hidden shadow-paper">
-                    {renderAssessmentDetail(selectedOrLatestAssessment()!)}
-                  </div>
                 </Show>
 
                 {/* Update button */}

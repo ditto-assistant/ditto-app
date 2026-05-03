@@ -1,8 +1,9 @@
 import { ArrowLeft, Award } from "lucide-solid"
-import { For } from "solid-js"
+import { For, Show } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { cn } from "@/lib/utils"
 import { AssessmentAnswer } from "../types/assessmentTypes"
 import AnswerCardViewer from "./AnswerCardViewer"
 
@@ -31,7 +32,8 @@ interface DISCResults {
 interface DISCResultsProps {
   results: DISCResults
   answers: AssessmentAnswer[]
-  onBack: () => void
+  onBack?: () => void
+  embedded?: boolean
 }
 
 const DISCResults = (props: DISCResultsProps) => {
@@ -59,25 +61,45 @@ const DISCResults = (props: DISCResultsProps) => {
   }
 
   return (
-    <div class="flex flex-col h-full p-4 bg-background text-foreground">
-      <div class="flex items-center gap-4 mb-6">
-        <Button
-          variant="outline"
-          onClick={props.onBack}
-          class="flex items-center gap-2"
-        >
-          <ArrowLeft class="h-4 w-4" />
-          Back
-        </Button>
+    <div
+      class={cn(
+        "flex flex-col bg-background text-foreground",
+        props.embedded ? "p-0 bg-transparent" : "h-full p-4"
+      )}
+    >
+      <div
+        class={cn("flex items-center gap-4", props.embedded ? "mb-4" : "mb-6")}
+      >
+        <Show when={props.onBack}>
+          <Button
+            variant="outline"
+            onClick={props.onBack}
+            class="flex items-center gap-2"
+          >
+            <ArrowLeft class="h-4 w-4" />
+            Back
+          </Button>
+        </Show>
         <div class="flex items-center gap-2">
           <Award class="h-5 w-5 text-[var(--construction-green-text)]" />
-          <h2 class="text-xl font-semibold">DISC Personality Results</h2>
+          <h2
+            class={cn("font-semibold", props.embedded ? "text-lg" : "text-xl")}
+          >
+            DISC Personality Results
+          </h2>
         </div>
       </div>
 
-      <div class="flex-1 overflow-y-auto space-y-6">
+      <div
+        class={cn(
+          "flex-1",
+          props.embedded
+            ? "space-y-3 overflow-visible"
+            : "overflow-y-auto space-y-6"
+        )}
+      >
         {/* Profile Summary */}
-        <Card>
+        <Card class={cn(props.embedded && "bg-secondary/20 shadow-none")}>
           <CardHeader>
             <CardTitle class="text-lg">Your DISC Profile</CardTitle>
           </CardHeader>
@@ -92,8 +114,13 @@ const DISCResults = (props: DISCResultsProps) => {
         </Card>
 
         {/* Primary and Secondary Styles */}
-        <div class="grid md:grid-cols-2 gap-4">
-          <Card>
+        <div
+          class={cn(
+            "grid gap-4",
+            props.embedded ? "md:grid-cols-1" : "md:grid-cols-2"
+          )}
+        >
+          <Card class={cn(props.embedded && "bg-secondary/20 shadow-none")}>
             <CardHeader>
               <div class="flex items-center gap-2">
                 <Badge
@@ -115,7 +142,7 @@ const DISCResults = (props: DISCResultsProps) => {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card class={cn(props.embedded && "bg-secondary/20 shadow-none")}>
             <CardHeader>
               <div class="flex items-center gap-2">
                 <Badge
@@ -139,7 +166,7 @@ const DISCResults = (props: DISCResultsProps) => {
         </div>
 
         {/* Dimension Scores */}
-        <Card>
+        <Card class={cn(props.embedded && "bg-secondary/20 shadow-none")}>
           <CardHeader>
             <CardTitle class="text-lg">Dimension Breakdown</CardTitle>
           </CardHeader>
