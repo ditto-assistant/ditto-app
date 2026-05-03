@@ -169,6 +169,42 @@ describe("SingleMemorySchema (via fetchSingleMemory)", () => {
     expect(result.success).toBe(true)
   })
 
+  it("schema accepts backend tool output without content fields", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+    await fetchSingleMemory("pair-1")
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    const data = {
+      id: "m1",
+      timestamp: "2026-01-15T10:30:00Z",
+      output: [
+        {
+          type: "tool_call",
+          toolCall: {
+            id: "call-1",
+            name: "search_memories",
+            args: `{"query":"ditto"}`,
+          },
+        },
+        {
+          type: "tool_result",
+          toolCallResponse: {
+            id: "call-1",
+            output: { items: [] },
+          },
+        },
+      ],
+    }
+    const result = schema.safeParse(data)
+    if (!result.success) throw result.error
+    expect(result.data.output).toHaveLength(2)
+    expect(result.data.output?.[0].content).toBe("")
+    expect(result.data.output?.[0].toolCall?.args).toEqual({ query: "ditto" })
+    expect(result.data.output?.[1].toolCallResponse?.output).toBe(
+      `{"items":[]}`
+    )
+  })
+
   it("schema accepts seedMemories as optional", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
     await fetchSingleMemory("pair-1")

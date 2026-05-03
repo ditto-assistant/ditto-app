@@ -12,32 +12,91 @@ export type { Memory } from "@/types/memory"
 // Zod schemas for ContentV2 (replaces z.any() — see issue #901)
 // ============================================================================
 
-const ToolCallDataSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  args: z.record(z.string(), z.unknown()),
-  rawArguments: z.string().optional(),
-})
+function stringifyContentValue(value: unknown): string {
+  if (value == null) return ""
+  if (typeof value === "string") return value
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  ) {
+    return String(value)
+  }
 
-const ToolCallResponseSchema = z.object({
-  id: z.string(),
-  output: z.string(),
-})
+  try {
+    const serialized = JSON.stringify(value)
+    return typeof serialized === "string" ? serialized : String(value)
+  } catch {
+    return String(value)
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value)
+}
+
+function parseToolCallArgs(value: unknown): {
+  args: Record<string, unknown>
+  rawArguments?: string
+} {
+  if (isRecord(value)) return { args: value }
+
+  if (typeof value !== "string") return { args: {} }
+
+  const trimmed = value.trim()
+  if (!trimmed) return { args: {}, rawArguments: value }
+
+  try {
+    const parsed = JSON.parse(trimmed)
+    if (isRecord(parsed)) return { args: parsed }
+  } catch {
+    // Preserve malformed or streaming argument text for display.
+  }
+
+  return { args: {}, rawArguments: value }
+}
+
+const ToolCallDataSchema = z
+  .object({
+    id: z.string().optional().default(""),
+    name: z.string().optional().default(""),
+    args: z.unknown().optional(),
+    rawArguments: z.string().optional(),
+  })
+  .passthrough()
+  .transform(({ args, rawArguments, ...toolCall }) => {
+    const parsed = parseToolCallArgs(args)
+
+    return {
+      ...toolCall,
+      args: parsed.args,
+      rawArguments: rawArguments ?? parsed.rawArguments,
+    }
+  })
+
+const ToolCallResponseSchema = z
+  .object({
+    id: z.string().optional().default(""),
+    output: z.unknown().optional().transform(stringifyContentValue),
+  })
+  .passthrough()
 
 /** Validates ContentV2 objects from the backend. Uses z.string() for `type`
  *  to stay forward-compatible with new content types (audio MIME types, etc).
  *  Cast to ZodType<ContentV2> so downstream schemas infer the correct type. */
-export const ContentV2Schema: z.ZodType<ContentV2> = z.object({
-  type: z.string() as z.ZodType<StoredContentType>,
-  content: z.string(),
-  toolCall: ToolCallDataSchema.optional(),
-  toolCallResponse: ToolCallResponseSchema.optional(),
-  annotations: z.unknown().optional(),
-  id: z.string().optional(),
-  originalFilename: z.string().optional(),
-  alt: z.string().optional(),
-  isStreaming: z.boolean().optional(),
-})
+export const ContentV2Schema: z.ZodType<ContentV2> = z
+  .object({
+    type: z.string() as z.ZodType<StoredContentType>,
+    content: z.unknown().optional().transform(stringifyContentValue),
+    toolCall: ToolCallDataSchema.optional(),
+    toolCallResponse: ToolCallResponseSchema.optional(),
+    annotations: z.unknown().optional(),
+    id: z.string().optional(),
+    originalFilename: z.string().optional(),
+    alt: z.string().optional(),
+    isStreaming: z.boolean().optional(),
+  })
+  .passthrough()
 
 // ============================================================================
 // V3 Memories API
