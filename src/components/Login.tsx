@@ -55,6 +55,19 @@ const copyToClipboard = async (value: string) => {
   await navigator.clipboard.writeText(value)
 }
 
+const credentialFromProviderError = (error: FirebaseError, method: string) => {
+  switch (method) {
+    case "google":
+      return GoogleAuthProvider.credentialFromError(error)
+    case "github":
+      return GithubAuthProvider.credentialFromError(error)
+    case "twitter":
+      return TwitterAuthProvider.credentialFromError(error)
+    default:
+      return OAuthProvider.credentialFromError(error)
+  }
+}
+
 type PasswordInputProps = {
   value: string
   onChange: (e: Event & { currentTarget: HTMLInputElement }) => void
@@ -332,7 +345,7 @@ const Login = () => {
       error instanceof FirebaseError &&
       error.code === "auth/account-exists-with-different-credential"
     ) {
-      const credential = OAuthProvider.credentialFromError(error)
+      const credential = credentialFromProviderError(error, method)
       if (credential) {
         setPendingCred(credential)
         const conflictEmail =
