@@ -1559,8 +1559,8 @@ export default function SendMessage(props: SendMessageProps) {
                       </Show>
                     }
                   >
-                    Auto top-up is processing {pendingTopupAmount()} in credits.
-                    Chat will unlock as soon as Dodo confirms the payment.
+                    Auto top-up is adding {pendingTopupAmount()} in credits. You
+                    can keep chatting as soon as the payment clears.
                   </Show>
                 </CardContent>
                 <Show when={!isNativePlatform()}>

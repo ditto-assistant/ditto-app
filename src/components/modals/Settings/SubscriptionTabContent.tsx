@@ -44,6 +44,7 @@ import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
+import { hasPayAsYouGoSetup as billingHasPayAsYouGoSetup } from "@/lib/billing-state"
 import { SiApple, SiGithub, SiGoogle } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { isNativePlatform } from "@/lib/platform"
@@ -381,7 +382,7 @@ const SubscriptionTabContent: Component = () => {
   const userData = () => userQuery.data
   const billingData = () => userQuery.data?.billing
   const isLegacySubscriber = () => billingData()?.mode === "legacy_subscription"
-  const hasPayAsYouGoSetup = () => !!billingData()?.hasDodoPaymentMethod
+  const hasPayAsYouGoSetup = () => billingHasPayAsYouGoSetup(billingData())
   const autoTopupPending = () => !!billingData()?.autoTopupPending
   const formatUsd = (amount: number) =>
     new Intl.NumberFormat("en-US", {

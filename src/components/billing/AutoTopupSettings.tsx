@@ -24,6 +24,7 @@ import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { hasPayAsYouGoSetup as billingHasPayAsYouGoSetup } from "@/lib/billing-state"
 import { formatCentsAsUsd, parseUsdToCents } from "@/lib/money"
 
 const DEFAULT_AMOUNT_CENTS = 500 // $5
@@ -106,7 +107,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
     if (userQuery.isLoading) return
     const billing = userQuery.data?.billing
     if (!billing) return
-    setEnabled(billing.autoTopupEnabled && billing.hasDodoPaymentMethod)
+    setEnabled(billing.autoTopupEnabled && billingHasPayAsYouGoSetup(billing))
     setAmountCents(billing.autoTopupAmountCents || DEFAULT_AMOUNT_CENTS)
     setThresholdCents(
       billing.autoTopupThresholdCents || DEFAULT_THRESHOLD_CENTS
@@ -115,9 +116,9 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
   })
 
   const billing = () => userQuery.data?.billing
-  const hasDodoPaymentMethod = () => !!billing()?.hasDodoPaymentMethod
+  const hasPayAsYouGoSetup = () => billingHasPayAsYouGoSetup(billing())
   const isSetupIncomplete = () =>
-    !!billing()?.autoTopupEnabled && !hasDodoPaymentMethod()
+    !!billing()?.autoTopupEnabled && !hasPayAsYouGoSetup()
   const autoTopupSupported = () => !!billing()?.autoTopupSupported
   const monthlySpentCents = () => billing()?.autoTopupMonthlySpentCents ?? 0
   const spentPercent = createMemo(() => {
@@ -159,7 +160,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
       toast.error("Auto-topup is not available for this billing provider.")
       return
     }
-    if (next && !hasDodoPaymentMethod()) {
+    if (next && !hasPayAsYouGoSetup()) {
       void startPaymentSetup()
       return
     }
@@ -231,7 +232,9 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
       // Revert to last server snapshot on failure.
       const billing = userQuery.data?.billing
       if (billing) {
-        setEnabled(billing.autoTopupEnabled && billing.hasDodoPaymentMethod)
+        setEnabled(
+          billing.autoTopupEnabled && billingHasPayAsYouGoSetup(billing)
+        )
         setAmountCents(billing.autoTopupAmountCents)
         setThresholdCents(billing.autoTopupThresholdCents)
         setBudgetCents(billing.autoTopupMonthlyBudgetCents)
@@ -274,7 +277,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
               fallback="Manual credit top-ups are available for this account."
             >
               <Show
-                when={hasDodoPaymentMethod()}
+                when={hasPayAsYouGoSetup()}
                 fallback={
                   <Show
                     when={isSetupIncomplete()}
@@ -362,8 +365,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
             saving() ||
             settingUpPayment() ||
             hasErrors() ||
-            !autoTopupSupported() ||
-            !hasDodoPaymentMethod()
+            !autoTopupSupported()
           }
         >
           <Show when={saving()} fallback={<>Save auto-topup</>}>
@@ -372,7 +374,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
         </Button>
       </div>
 
-      <Show when={!hasDodoPaymentMethod() && autoTopupSupported()}>
+      <Show when={!hasPayAsYouGoSetup() && autoTopupSupported()}>
         <div class="flex justify-end">
           <Button
             type="button"

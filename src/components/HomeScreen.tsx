@@ -28,6 +28,7 @@ import { useTOSCheck } from "@/hooks/useTOSCheck"
 import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
+import { hasPayAsYouGoSetup } from "@/lib/billing-state"
 import { formatCentsAsUsd } from "@/lib/money"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
@@ -118,11 +119,13 @@ export default function HomeScreen() {
 
   createEffect(() => {
     const billing = userQuery.data?.billing
-    const shouldPoll =
-      !!billing?.autoTopupPending ||
-      (!!billing?.autoTopupEnabled &&
-        billing.mode === "prepaid_auto" &&
-        billing.creditBalanceUsd <= 0)
+    const thresholdUsd = (billing?.autoTopupThresholdCents ?? 0) / 100
+    const belowAutoTopupThreshold =
+      !!billing?.autoTopupEnabled &&
+      hasPayAsYouGoSetup(billing) &&
+      thresholdUsd > 0 &&
+      billing.creditBalanceUsd <= thresholdUsd
+    const shouldPoll = !!billing?.autoTopupPending || belowAutoTopupThreshold
 
     if (billingPollInterval) {
       window.clearInterval(billingPollInterval)
