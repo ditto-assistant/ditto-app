@@ -2,10 +2,50 @@ import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
 // Import shared types
-import type { Memory } from "@/types/memory"
+import type { ContentV2, Memory } from "@/types/memory"
+import type { StoredContentType } from "@/types/content"
 
 // Re-export types for backwards compatibility
 export type { Memory } from "@/types/memory"
+
+// ============================================================================
+// Zod schemas for ContentV2 (replaces z.any() — see issue #901)
+// ============================================================================
+
+const ToolCallDataSchema = z
+  .object({
+    id: z.string().optional().default(""),
+    name: z.string().optional().default(""),
+    args: z.string().optional().default(""),
+    rawArguments: z.string().optional(),
+  })
+  .passthrough()
+
+const ToolCallResponseSchema = z
+  .object({
+    id: z.string().optional().default(""),
+    output: z.string().optional().default(""),
+  })
+  .passthrough()
+
+const OptionalContentStringSchema = z.string().optional().default("")
+
+/** Validates ContentV2 objects from the backend. Uses z.string() for `type`
+ *  to stay forward-compatible with new content types (audio MIME types, etc).
+ *  Cast to ZodType<ContentV2> so downstream schemas infer the correct type. */
+export const ContentV2Schema: z.ZodType<ContentV2> = z
+  .object({
+    type: z.string() as z.ZodType<StoredContentType>,
+    content: OptionalContentStringSchema,
+    toolCall: ToolCallDataSchema.optional(),
+    toolCallResponse: ToolCallResponseSchema.optional(),
+    annotations: z.unknown().optional(),
+    id: z.string().optional(),
+    originalFilename: z.string().optional(),
+    alt: z.string().optional(),
+    isStreaming: z.boolean().optional(),
+  })
+  .passthrough()
 
 // ============================================================================
 // V3 Memories API
@@ -19,8 +59,8 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   depth: z.number().optional().default(0),
   similarity: z.number().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
-  input: z.array(z.any()).optional(),
-  output: z.array(z.any()).optional(),
+  input: z.array(ContentV2Schema).optional(),
+  output: z.array(ContentV2Schema).optional(),
   seedMemories: z
     .array(
       z.object({

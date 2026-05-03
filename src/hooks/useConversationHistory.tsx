@@ -744,7 +744,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             toolCall: {
               id: toolCallData.id!,
               name: toolCallData.name || "",
-              args: {},
+              args: "",
               rawArguments: initialArgs,
             },
           })
@@ -776,12 +776,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
                   string,
                   unknown
                 >
-                toolCall.args = toolCallArgs
               } catch {
                 // Keep rawArguments if parsing fails
               }
             } else if (toolCall?.args) {
-              toolCallArgs = toolCall.args
+              try {
+                toolCallArgs = JSON.parse(toolCall.args) as Record<
+                  string,
+                  unknown
+                >
+              } catch {
+                // Keep default empty args if stored args are malformed.
+              }
             }
             break
           }
@@ -823,6 +829,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           // Auto-collapse the tool call now that result is created
           const toolCall = output[toolCallIndex]?.toolCall
           if (toolCall) {
+            if (!toolCall.args && toolCall.rawArguments) {
+              toolCall.args = toolCall.rawArguments
+            }
             toolCall.rawArguments = undefined
           }
         }
@@ -964,6 +973,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           ) {
             // Mark tool call as collapsed by removing rawArguments (signals completion)
             if (outputItem.toolCall) {
+              if (
+                !outputItem.toolCall.args &&
+                outputItem.toolCall.rawArguments
+              ) {
+                outputItem.toolCall.args = outputItem.toolCall.rawArguments
+              }
               outputItem.toolCall.rawArguments = undefined
             }
             break

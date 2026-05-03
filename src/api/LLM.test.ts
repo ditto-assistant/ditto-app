@@ -777,8 +777,8 @@ describe("prompt SSE events", () => {
   it("invokes onToolCalls with array of tool call info", async () => {
     const onToolCalls = vi.fn()
     const toolCalls: ToolCallInfo[] = [
-      { id: "tc-1", name: "web_search", args: { query: "test" } },
-      { id: "tc-2", name: "code_run", args: { code: "console.log(1)" } },
+      { id: "tc-1", name: "web_search", args: `{"query":"test"}` },
+      { id: "tc-2", name: "code_run", args: `{"code":"console.log(1)"}` },
     ]
     simulateSSE([
       { event: "tool.calls", data: JSON.stringify({ data: toolCalls }) },
@@ -1003,7 +1003,7 @@ describe("prompt complex scenarios", () => {
       {
         event: "tool.calls",
         data: JSON.stringify({
-          data: [{ id: "tc-1", name: "search", args: { q: "test" } }],
+          data: [{ id: "tc-1", name: "search", args: `{"q":"test"}` }],
         }),
       },
       {
