@@ -190,7 +190,7 @@ describe("SingleMemorySchema (via fetchSingleMemory)", () => {
           type: "tool_result",
           toolCallResponse: {
             id: "call-1",
-            output: { items: [] },
+            output: `{"items":[]}`,
           },
         },
       ],
