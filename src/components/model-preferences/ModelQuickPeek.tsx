@@ -28,7 +28,7 @@ export const ModelQuickPeek: Component<ModelQuickPeekProps> = (props) => {
   }
 
   const provider = () => props.model.provider.toLowerCase() as Vendor
-  const vendorColor = () => VENDOR_COLORS[provider()] || "#666"
+  const vendorColor = () => VENDOR_COLORS[provider()] || "var(--primary)"
 
   const isLLMModel = () => "attachableImageCount" in props.model
   const imageCount = () =>
@@ -47,10 +47,11 @@ export const ModelQuickPeek: Component<ModelQuickPeekProps> = (props) => {
           {/* Header: Class badge + Image capability */}
           <div class="flex items-center justify-between gap-2">
             <Badge
-              class="text-[10px] uppercase tracking-wider font-semibold"
+              class="text-[10px] uppercase tracking-wider font-semibold border"
               style={{
-                "background-color": vendorColor(),
-                color: "white",
+                "background-color": "var(--muted)",
+                "border-color": vendorColor(),
+                color: "var(--foreground)",
               }}
             >
               {props.model.characterClass}

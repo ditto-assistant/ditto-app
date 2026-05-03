@@ -1,0 +1,244 @@
+import { route } from "../lib/router"
+
+interface Artifact {
+  id: string
+  agentId: string
+  path: string
+  title: string
+  artifactType: string
+  fileType: string
+  contentType: string
+  content?: string
+  downloadURL?: string
+  revision: number
+  editable: boolean
+  sizeBytes: number
+  totalLines: number
+  messageRole?: string
+  contentIndex?: number
+  createdAt: string
+  updatedAt: string
+  metadata?: Record<string, unknown>
+}
+
+const now = "2026-04-29T18:45:00Z"
+
+const contents = new Map<string, string>([
+  [
+    "artifact-study-plan",
+    `# Finals Study Plan
+
+## This week
+- Review distributed systems lecture 7
+- Rework the Paxos problem set
+- Finish ML project evaluation notes
+
+## Open questions
+- Should the recommender baseline use implicit or explicit ratings?
+- Ask Ditto to compare NDCG and MAP examples before the writeup.`,
+  ],
+  [
+    "artifact-ml-notes",
+    `# Music Recommender Notes
+
+Collaborative filtering is still the most defensible baseline. The current plan is to keep the model simple, document cold-start behavior, and use content features only as a fallback.
+
+## Metrics
+- NDCG@10 for ranking quality
+- MAP for comparison with prior papers
+- Coverage so the playlist output does not collapse to popular tracks`,
+  ],
+])
+
+const artifacts: Artifact[] = [
+  {
+    id: "artifact-study-plan",
+    agentId: "main",
+    path: "notes/finals-study-plan.md",
+    title: "Finals Study Plan",
+    artifactType: "markdown",
+    fileType: "markdown",
+    contentType: "text/markdown",
+    revision: 3,
+    editable: true,
+    sizeBytes: contents.get("artifact-study-plan")!.length,
+    totalLines: contents.get("artifact-study-plan")!.split("\n").length,
+    messageRole: "output",
+    contentIndex: 0,
+    createdAt: now,
+    updatedAt: now,
+  },
+  {
+    id: "artifact-ml-notes",
+    agentId: "main",
+    path: "projects/music-recommender/notes.md",
+    title: "Music Recommender Notes",
+    artifactType: "markdown",
+    fileType: "markdown",
+    contentType: "text/markdown",
+    revision: 1,
+    editable: true,
+    sizeBytes: contents.get("artifact-ml-notes")!.length,
+    totalLines: contents.get("artifact-ml-notes")!.split("\n").length,
+    createdAt: now,
+    updatedAt: now,
+  },
+  {
+    id: "artifact-diagram",
+    agentId: "main",
+    path: "messages/output-1/recommender-architecture.png",
+    title: "Recommender Architecture",
+    artifactType: "image_generation",
+    fileType: "png",
+    contentType: "image/png",
+    downloadURL: "https://placehold.co/1200x800/png?text=Architecture",
+    revision: 1,
+    editable: false,
+    sizeBytes: 428512,
+    totalLines: 0,
+    messageRole: "output",
+    contentIndex: 1,
+    createdAt: now,
+    updatedAt: now,
+  },
+]
+
+const visibleArtifacts = (agentId: string) =>
+  artifacts.filter((artifact) => artifact.agentId === (agentId || "main"))
+
+const toListArtifact = (artifact: Artifact) => ({
+  ...artifact,
+  content: "",
+})
+
+function listArtifacts(url: URL, agentId: string) {
+  const artifactType = url.searchParams.get("artifactType") ?? ""
+  const path = url.searchParams.get("path") ?? ""
+  const maxItems = Number(url.searchParams.get("maxItems") ?? "50")
+  const filtered = visibleArtifacts(agentId).filter((artifact) => {
+    if (artifactType && artifact.artifactType !== artifactType) return false
+    if (path && artifact.path !== path) return false
+    return true
+  })
+  const limit = Number.isFinite(maxItems) ? Math.min(maxItems, 100) : 50
+  const page = filtered.slice(0, limit)
+  return Response.json({
+    artifacts: page.map(toListArtifact),
+    limit,
+    total: filtered.length,
+    truncated: page.length < filtered.length,
+  })
+}
+
+function getArtifact(agentId: string, artifactId: string) {
+  return visibleArtifacts(agentId).find(
+    (artifact) => artifact.id === artifactId
+  )
+}
+
+export function getSimulatorArtifactForPresentation(
+  agentId: string,
+  artifactId: string
+) {
+  const artifact = getArtifact(agentId, artifactId)
+  return artifact ? toListArtifact(artifact) : null
+}
+
+export function registerArtifactRoutes() {
+  route("GET", "/api/v5/agents/:agent_id/artifacts", (_req, url, params) => {
+    return listArtifacts(url, params.agent_id)
+  })
+
+  route(
+    "POST",
+    "/api/v5/agents/:agent_id/artifacts",
+    async (req, _url, params) => {
+      const body = await req.json().catch(() => ({}))
+      const content = String(body.content ?? "")
+      const artifact: Artifact = {
+        id: `artifact-${Date.now()}`,
+        agentId: params.agent_id || "main",
+        path: String(body.path ?? "untitled.md"),
+        title: String(body.title || body.path || "Untitled"),
+        artifactType: "markdown",
+        fileType: "markdown",
+        contentType: "text/markdown",
+        revision: 1,
+        editable: true,
+        sizeBytes: content.length,
+        totalLines: content ? content.split("\n").length : 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        metadata: body.metadata ?? {},
+      }
+      artifacts.unshift(artifact)
+      contents.set(artifact.id, content)
+      return Response.json(artifact, { status: 201 })
+    }
+  )
+
+  route(
+    "GET",
+    "/api/v5/agents/:agent_id/artifacts/:artifact_id",
+    (_req, _url, params) => {
+      const artifact = getArtifact(params.agent_id, params.artifact_id)
+      if (!artifact) {
+        return Response.json({ error: "not found" }, { status: 404 })
+      }
+      const content = contents.get(artifact.id) ?? ""
+      return Response.json({
+        artifact: toListArtifact(artifact),
+        startLine: content ? 1 : 0,
+        endLine: content ? content.split("\n").length : 0,
+        totalLines: content ? content.split("\n").length : 0,
+        totalBytes: content.length,
+        revision: artifact.revision,
+        truncated: false,
+        logicalLineWrapping: false,
+        maxDisplayLineBytes: 2000,
+        content,
+      })
+    }
+  )
+
+  route(
+    "PATCH",
+    "/api/v5/agents/:agent_id/artifacts/:artifact_id",
+    async (req, _url, params) => {
+      const artifact = getArtifact(params.agent_id, params.artifact_id)
+      if (!artifact) {
+        return Response.json({ error: "not found" }, { status: 404 })
+      }
+      const body = await req.json().catch(() => ({}))
+      if (body.path) artifact.path = String(body.path)
+      if (body.title) artifact.title = String(body.title)
+      if (body.content !== undefined) {
+        const content = String(body.content)
+        contents.set(artifact.id, content)
+        artifact.sizeBytes = content.length
+        artifact.totalLines = content ? content.split("\n").length : 0
+      }
+      artifact.revision += 1
+      artifact.updatedAt = new Date().toISOString()
+      return Response.json(toListArtifact(artifact))
+    }
+  )
+
+  route(
+    "DELETE",
+    "/api/v5/agents/:agent_id/artifacts/:artifact_id",
+    (_req, _url, params) => {
+      const index = artifacts.findIndex(
+        (artifact) =>
+          artifact.agentId === params.agent_id &&
+          artifact.id === params.artifact_id
+      )
+      if (index === -1) {
+        return Response.json({ error: "not found" }, { status: 404 })
+      }
+      contents.delete(artifacts[index].id)
+      artifacts.splice(index, 1)
+      return new Response(null, { status: 204 })
+    }
+  )
+}

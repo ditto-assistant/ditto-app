@@ -45,14 +45,14 @@ const MBTIResults = (props: MBTIResultsProps) => {
       case "s":
       case "t":
       case "j":
-        return "bg-blue-100 text-blue-800 border-blue-200"
+        return "bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)] border-[var(--construction-blue)]/20 shadow-sm"
       case "i":
       case "n":
       case "f":
       case "p":
-        return "bg-purple-100 text-purple-800 border-purple-200"
+        return "bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)] border-[var(--construction-purple)]/20 shadow-sm"
       default:
-        return "bg-gray-100 text-gray-800 border-gray-200"
+        return "bg-muted text-muted-foreground border-border"
     }
   }
 
@@ -66,15 +66,15 @@ const MBTIResults = (props: MBTIResultsProps) => {
     const typePattern = type.substring(1, 3)
 
     if (analysts.includes(typePattern))
-      return "bg-green-100 text-green-800 border-green-200"
+      return "bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-[var(--construction-green)]/20 shadow-sm"
     if (diplomats.includes(typePattern))
-      return "bg-purple-100 text-purple-800 border-purple-200"
+      return "bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)] border-[var(--construction-purple)]/20 shadow-sm"
     if (sentinels.includes(typePattern))
-      return "bg-blue-100 text-blue-800 border-blue-200"
+      return "bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)] border-[var(--construction-blue)]/20 shadow-sm"
     if (explorers.includes(typePattern))
-      return "bg-orange-100 text-orange-800 border-orange-200"
+      return "bg-[var(--construction-gold-light)] text-[var(--construction-gold)] border-[var(--construction-gold)]/20 shadow-sm"
 
-    return "bg-gray-100 text-gray-800 border-gray-200"
+    return "bg-muted text-muted-foreground border-border"
   }
 
   return (
@@ -89,7 +89,7 @@ const MBTIResults = (props: MBTIResultsProps) => {
           Back
         </Button>
         <div class="flex items-center gap-2">
-          <User class="h-5 w-5 text-purple-600" />
+          <User class="h-5 w-5 text-[var(--construction-purple-text)]" />
           <h2 class="text-xl font-semibold">MBTI Personality Results</h2>
         </div>
       </div>
@@ -140,7 +140,7 @@ const MBTIResults = (props: MBTIResultsProps) => {
                   </div>
                   <div class="h-3 bg-muted rounded-full overflow-hidden">
                     <div
-                      class="h-full bg-purple-500 rounded-full transition-all"
+                      class="h-full bg-[var(--construction-purple)] rounded-full transition-all"
                       style={{ width: `${details.strength}%` }}
                     />
                   </div>

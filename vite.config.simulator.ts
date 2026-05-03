@@ -89,17 +89,6 @@ export default defineConfig({
   },
   optimizeDeps: {
     exclude: ["@solidjs/router", "@kobalte/core"],
-    include: [
-      "debug",
-      "extend",
-      "bail",
-      "is-plain-obj",
-      "trough",
-      "vfile",
-      "unified",
-      "micromark",
-      "style-to-object",
-      "inline-style-parser",
-    ],
+    include: ["debug"],
   },
 })

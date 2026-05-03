@@ -26,18 +26,18 @@ const formatDescription = (text: string): string => {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-// SPEED_COLORS for matching the original implementation
+// Meter colors are theme-aware to keep model details readable in both themes.
 const SPEED_COLORS: Record<number, string> = {
-  1: "#ED4245",
-  2: "#FAA61A",
-  3: "#43B581",
-  4: "#FFD700",
-  5: "linear-gradient(45deg, #FF0000, #FF7F00, #FFFF00, #00FF00, #0000FF, #4B0082, #8F00FF)",
-  6: "#FFD700",
-  7: "#FFD700",
-  8: "#FFD700",
-  9: "#FFD700",
-  10: "#FFD700",
+  1: "var(--destructive)",
+  2: "var(--status-warning)",
+  3: "var(--status-positive)",
+  4: "var(--primary)",
+  5: "var(--primary)",
+  6: "var(--primary)",
+  7: "var(--primary)",
+  8: "var(--primary)",
+  9: "var(--primary)",
+  10: "var(--primary)",
 }
 
 // Function to get model stats
@@ -46,15 +46,15 @@ const getModelStats = (model: LLMModel | ImageModel) => {
     {
       name: "Speed",
       value: model.speedLevel,
-      color: SPEED_COLORS[model.speedLevel] || "#4285F4",
+      color: SPEED_COLORS[model.speedLevel] || "var(--primary)",
     },
     {
       name: "Intelligence",
       value: model.intelligenceLevel,
-      color: "#4285F4",
+      color: "var(--primary)",
     },
-    { name: "Creativity", value: model.creativityLevel, color: "#F472B6" },
-    { name: "Stamina", value: model.staminaLevel, color: "#8B5CF6" },
+    { name: "Creativity", value: model.creativityLevel, color: "var(--plum)" },
+    { name: "Stamina", value: model.staminaLevel, color: "var(--brass)" },
   ]
 }
 
@@ -127,12 +127,13 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               <DialogTitle class="flex items-center justify-between">
                 <span class="text-xl">{model().displayName}</span>
                 <Badge
-                  class="ml-2"
+                  class="ml-2 border"
                   style={{
-                    "background-color":
+                    "background-color": "var(--muted)",
+                    "border-color":
                       VENDOR_COLORS[model().provider.toLowerCase() as Vendor] ||
-                      "#999",
-                    color: "white",
+                      "var(--primary)",
+                    color: "var(--foreground)",
                   }}
                 >
                   {model().provider}

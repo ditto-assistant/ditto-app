@@ -45,7 +45,6 @@ import {
   usePersonalityJobStatus,
   usePersonalityLastSync,
 } from "@/hooks/usePersonalitySyncStatus"
-import { formatShortDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
 interface LastSyncStatus {
@@ -71,26 +70,27 @@ const ASSESSMENT_CONFIG: Record<
   "big-five": {
     label: "Big Five",
     subtitle: "Core personality traits",
-    gradient: "from-blue-500 to-cyan-500",
-    bgColor: "bg-blue-950/40",
-    iconBg: "bg-blue-500/20",
-    textColor: "text-blue-400",
+    gradient: "from-[var(--construction-red)] to-[var(--construction-red)]",
+    bgColor: "bg-card", // Solid light paper sheet
+    iconBg: "bg-[var(--construction-red)]",
+    textColor: "text-primary-foreground",
   },
   disc: {
     label: "DISC",
     subtitle: "Communication style",
-    gradient: "from-emerald-500 to-teal-500",
-    bgColor: "bg-emerald-950/40",
-    iconBg: "bg-emerald-500/20",
-    textColor: "text-emerald-400",
+    gradient: "from-[var(--construction-green)] to-[var(--construction-green)]",
+    bgColor: "bg-card",
+    iconBg: "bg-[var(--construction-green)]",
+    textColor: "text-primary-foreground",
   },
   mbti: {
     label: "MBTI",
     subtitle: "Personality type",
-    gradient: "from-purple-500 to-pink-500",
-    bgColor: "bg-purple-950/40",
-    iconBg: "bg-purple-500/20",
-    textColor: "text-purple-400",
+    gradient:
+      "from-[var(--construction-purple)] to-[var(--construction-purple)]",
+    bgColor: "bg-card",
+    iconBg: "bg-[var(--construction-purple)]",
+    textColor: "text-primary-foreground",
   },
 }
 
@@ -125,6 +125,35 @@ const compactDimensionName = (name: string): string => {
     default:
       return name
   }
+}
+
+const formatSidebarLastUpdated = (
+  dateString: string | null,
+  fallback = "Never"
+): string => {
+  if (!dateString) return fallback
+
+  const date = new Date(dateString)
+  if (Number.isNaN(date.getTime())) return fallback
+
+  const options: Intl.DateTimeFormatOptions = {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+  }
+
+  if (date.getFullYear() !== new Date().getFullYear()) {
+    options.year = "numeric"
+  }
+
+  return new Intl.DateTimeFormat("en-US", options).format(date)
+}
+
+const formatHoursUntilNextSync = (hours: number | null | undefined): string => {
+  if (typeof hours !== "number" || !Number.isFinite(hours)) return "24h"
+  if (hours <= 0) return "soon"
+
+  return `${Math.max(1, Math.round(hours))}h`
 }
 
 export default function PersonalitySidebarContent() {
@@ -309,20 +338,26 @@ export default function PersonalitySidebarContent() {
 
             {/* Syncing indicator */}
             <Show when={isSyncing()}>
-              <div class="mb-4">
-                <Card class="border-border bg-linear-to-r from-purple-500/10 to-pink-500/10">
+              <div class="mb-6">
+                <Card class="border-0 shadow-paper bg-card ring-1 ring-border overflow-hidden">
+                  <div class="h-1 w-full bg-[var(--construction-purple)] animate-pulse" />
                   <CardContent class="p-4">
-                    <div class="flex items-center gap-3">
-                      <div class="relative">
-                        <Spinner size="md" />
-                        <Brain class="absolute inset-0 m-auto h-4 w-4 text-primary" />
+                    <div class="flex items-center gap-4">
+                      <div class="relative shrink-0">
+                        <div class="h-12 w-12 rounded-xl bg-[var(--construction-purple)] flex items-center justify-center text-primary-foreground shadow-sm">
+                          <Brain class="h-6 w-6" />
+                        </div>
+                        <div class="absolute -top-1 -right-1">
+                          <Spinner size="xs" />
+                        </div>
                       </div>
                       <div class="flex-1 min-w-0">
-                        <h3 class="font-medium text-sm text-foreground">
-                          Analyzing...
+                        <h3 class="font-bold text-sm text-foreground">
+                          Ditto is Learning...
                         </h3>
                         <p class="text-xs text-muted-foreground truncate">
-                          {syncStatus() || "Learning from your conversations"}
+                          {syncStatus() ||
+                            "Analyzing your recent conversations"}
                         </p>
                       </div>
                     </div>
@@ -335,8 +370,8 @@ export default function PersonalitySidebarContent() {
             <Switch
               fallback={
                 <div class="text-center py-8">
-                  <div class="w-16 h-16 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Brain class="h-8 w-8 text-white" />
+                  <div class="w-16 h-16 bg-primary rounded-full flex items-center justify-center mx-auto mb-4">
+                    <Brain class="h-8 w-8 text-primary-foreground" />
                   </div>
                   <h3 class="font-bold text-foreground mb-2">
                     Help Ditto Know You
@@ -350,7 +385,6 @@ export default function PersonalitySidebarContent() {
                     <Button
                       onClick={handleStartAssessment}
                       disabled={!lastSyncStatus()?.canSync}
-                      class="bg-linear-to-r from-purple-500 to-pink-500 text-white"
                     >
                       <Sparkles class="h-4 w-4 mr-2" />
                       Start Analysis
@@ -389,7 +423,9 @@ export default function PersonalitySidebarContent() {
                   <Show when={lastSyncStatus()?.lastSyncTime}>
                     <div class="text-xs text-muted-foreground mb-2">
                       Last updated:{" "}
-                      {formatShortDateTime(lastSyncStatus()!.lastSyncTime!)}
+                      {formatSidebarLastUpdated(
+                        lastSyncStatus()!.lastSyncTime!
+                      )}
                     </div>
                   </Show>
 
@@ -404,7 +440,7 @@ export default function PersonalitySidebarContent() {
                       return (
                         <Card
                           class={cn(
-                            "border-0 cursor-pointer transition-all hover:scale-[1.02] hover:shadow-lg overflow-hidden",
+                            "border-0 shadow-paper pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
                             config?.bgColor
                           )}
                           onClick={() => setSelectedAssessment(assessment)}
@@ -421,13 +457,11 @@ export default function PersonalitySidebarContent() {
                               {/* Icon */}
                               <div
                                 class={cn(
-                                  "p-2 rounded-lg shrink-0",
+                                  "p-2.5 rounded-xl text-primary-foreground shadow-sm shrink-0 mt-0.5",
                                   config?.iconBg
                                 )}
                               >
-                                <IconComponent
-                                  class={cn("h-5 w-5", config?.textColor)}
-                                />
+                                <IconComponent class="h-5 w-5" />
                               </div>
 
                               {/* Content */}
@@ -457,22 +491,22 @@ export default function PersonalitySidebarContent() {
                                       .sort(([, a], [, b]) => b.score - a.score)
                                       .slice(0, 3)
                                     return (
-                                      <div class="space-y-1.5">
+                                      <div class="space-y-2 mt-2">
                                         <For each={scores}>
                                           {([, dim]) => (
                                             <div class="flex items-center gap-2 min-w-0">
                                               <span class="text-xs text-muted-foreground w-24 shrink-0 truncate">
                                                 {compactDimensionName(dim.name)}
                                               </span>
-                                              <div class="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden min-w-8">
+                                              <div class="flex-1 h-2 bg-secondary/30 rounded-full overflow-hidden min-w-8">
                                                 <div
-                                                  class="h-full bg-linear-to-r from-blue-400 to-cyan-400 rounded-full"
+                                                  class="h-full bg-[var(--construction-red)] rounded-full transition-all duration-500"
                                                   style={{
                                                     width: `${(dim.score / 5) * 100}%`,
                                                   }}
                                                 />
                                               </div>
-                                              <span class="text-xs text-blue-400 w-8 text-right shrink-0">
+                                              <span class="text-xs text-[var(--construction-red)] w-8 text-right shrink-0">
                                                 {dim.score.toFixed(1)}
                                               </span>
                                             </div>
@@ -494,7 +528,7 @@ export default function PersonalitySidebarContent() {
                                       <div class="flex flex-wrap gap-1.5">
                                         <Badge
                                           variant="secondary"
-                                          class="bg-emerald-500/20 text-emerald-300 border-0 text-xs"
+                                          class="bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-0 text-xs shadow-sm font-medium"
                                         >
                                           <Heart class="h-3 w-3 mr-1" />
                                           {results.primary_style?.name ||
@@ -503,7 +537,7 @@ export default function PersonalitySidebarContent() {
                                         <Show when={results.secondary_style}>
                                           <Badge
                                             variant="secondary"
-                                            class="bg-teal-500/20 text-teal-300 border-0 text-xs"
+                                            class="bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-0 text-xs shadow-sm font-medium"
                                           >
                                             {results.secondary_style?.name}
                                           </Badge>
@@ -535,11 +569,11 @@ export default function PersonalitySidebarContent() {
                                       <div class="flex items-center gap-2">
                                         <Badge
                                           variant="secondary"
-                                          class="bg-purple-500/30 text-purple-200 border-0 font-bold"
+                                          class="bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)] border-0 font-bold shadow-sm"
                                         >
                                           {results.personality_type || "—"}
                                         </Badge>
-                                        <span class="text-xs text-muted-foreground">
+                                        <span class="text-xs text-muted-foreground font-medium">
                                           {Math.round(avgStrength)}% clarity
                                         </span>
                                       </div>
@@ -557,16 +591,22 @@ export default function PersonalitySidebarContent() {
                   {/* Update button */}
                   <Show when={hasEnoughMessages() && !isSyncing()}>
                     <Button
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
                       onClick={handleStartAssessment}
                       disabled={!lastSyncStatus()?.canSync}
-                      class="w-full mt-4"
+                      class={cn(
+                        "w-full mt-6 py-5 rounded-xl border-none shadow-paper bg-card",
+                        "text-[var(--construction-purple-text)] font-bold tracking-tight",
+                        "hover:-translate-y-0.5 hover:shadow-lg hover:bg-transparent transition-all"
+                      )}
                     >
                       <Sparkles class="h-4 w-4 mr-2" />
                       {lastSyncStatus()?.canSync
-                        ? "Update Analysis"
-                        : `Available in ${lastSyncStatus()?.hoursUntilNextSync}h`}
+                        ? "Update Ditto's Understanding"
+                        : `Available in ${formatHoursUntilNextSync(
+                            lastSyncStatus()?.hoursUntilNextSync
+                          )}`}
                     </Button>
                   </Show>
                 </div>

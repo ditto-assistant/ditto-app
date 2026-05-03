@@ -35,6 +35,22 @@ export function registerConversationRoutes() {
   )
 
   route(
+    "GET",
+    "/api/v2/users/:user_id/conversations/:conversation_id",
+    (_req, _url, params, scenario) => {
+      const conversation = (scenario.conversations ?? []).find(
+        (item: any) => item.id === params.conversation_id
+      )
+      if (conversation) return Response.json(conversation)
+
+      const memory = scenario.memories?.[params.conversation_id]?.[0]
+      if (memory) return Response.json(memory)
+
+      return Response.json({ error: "not found" }, { status: 404 })
+    }
+  )
+
+  route(
     "DELETE",
     "/api/v4/users/:user_id/conversations/:conversation_id",
     () => {

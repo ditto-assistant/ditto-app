@@ -6,6 +6,8 @@
 import anthropicSvg from "@lobehub/icons-static-svg/icons/anthropic.svg?raw"
 import appleSvg from "@lobehub/icons-static-svg/icons/apple.svg?raw"
 import bytedanceSvg from "@lobehub/icons-static-svg/icons/bytedance.svg?raw"
+import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
+import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
 import deepseekSvg from "@lobehub/icons-static-svg/icons/deepseek.svg?raw"
 import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
 import githubSvg from "@lobehub/icons-static-svg/icons/github.svg?raw"
@@ -82,6 +84,8 @@ export const SiTwitter = createLobeIcon(twitterSvg, "X")
 // AI provider icons (companies)
 export const SiOpenai = createLobeIcon(openaiSvg, "OpenAI")
 export const SiAnthropic = createLobeIcon(anthropicSvg, "Anthropic")
+export const SiClaude = createLobeIcon(claudeSvg, "Claude")
+export const SiCursor = createLobeIcon(cursorSvg, "Cursor")
 export const SiGoogle = createLobeIcon(googleSvg, "Google")
 export const SiX = createLobeIcon(xaiSvg, "xAI")
 export const SiMistral = createLobeIcon(mistralSvg, "Mistral")

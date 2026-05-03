@@ -54,7 +54,7 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
       {/* Backdrop */}
       <div
         class={cn(
-          "fixed inset-0 z-[100] bg-black/50 transition-opacity duration-300",
+          "fixed inset-0 z-[100] bg-background/80 transition-opacity duration-300",
           props.open
             ? "opacity-100 pointer-events-auto"
             : "opacity-0 pointer-events-none"
@@ -82,7 +82,7 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
         }}
         role={props.open ? "dialog" : undefined}
         aria-modal={props.open ? "true" : undefined}
-        aria-label={props.open ? "Threads and settings" : undefined}
+        aria-label={props.open ? "Agents and settings" : undefined}
         aria-hidden={!props.open}
         inert={!props.open}
       >

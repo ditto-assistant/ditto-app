@@ -41,7 +41,7 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
         "grid grid-cols-[1fr_90px_80px] md:grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-3 items-center min-h-14 border-b cursor-pointer transition-all",
         "hover:bg-muted/50",
         (props.isSelected || props.isPending) &&
-          "bg-primary/15 border-l-4 border-l-primary pl-[calc(1rem-4px)]",
+          "bg-primary/15 ring-1 ring-primary/25",
         (props.isSelected || props.isPending) && "dark:bg-primary/25",
         !isAccessible() && "opacity-70"
       )}
@@ -55,12 +55,14 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
             style={{
               "background-color":
                 VENDOR_COLORS[props.model.provider.toLowerCase() as Vendor] ||
-                "#999",
+                "var(--muted)",
             }}
           >
             <Show
               when={!props.isPending}
-              fallback={<Loader2 class="w-4 h-4 animate-spin text-white" />}
+              fallback={
+                <Loader2 class="w-4 h-4 animate-spin text-primary-foreground" />
+              }
             >
               {getModelIcon(
                 props.model.displayName,

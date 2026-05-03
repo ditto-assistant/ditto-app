@@ -1,18 +1,18 @@
 import {
   ArrowLeft,
   Brain,
+  Briefcase,
   ChevronLeft,
   ChevronRight,
   LucideIcon,
   Menu,
   Pencil,
-  Plus,
   Search,
+  Settings as SettingsIcon,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
-import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -31,11 +31,10 @@ import { getPlatformInfo } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
-const { isMac, modKey } = getPlatformInfo()
+const { modKey } = getPlatformInfo()
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
-  const { effectiveTheme } = useTheme()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { sidebarOpen, setSidebarOpen } = useMemoryNetwork()
   const { setMobileDrawerOpen } = useSettingsSidebar()
@@ -43,6 +42,9 @@ const TopBar: Component = () => {
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
   const [searchOpen, setSearchOpen] = createSignal(false)
+  const [searchAnchorRef, setSearchAnchorRef] = createSignal<
+    HTMLElement | undefined
+  >(undefined)
   let searchButtonRef: HTMLButtonElement | undefined
 
   const activeSession = createMemo(() => {
@@ -50,7 +52,7 @@ const TopBar: Component = () => {
     if (!id) return null
     return sessions().find((s) => s.id === id) ?? null
   })
-  const activeThreadName = () => activeSession()?.title || "Thread"
+  const activeThreadName = () => activeSession()?.title || "Agent"
 
   const handleBackToMain = () => {
     track("threads", { action: "switch", context: "main", entry: "topbar" })
@@ -65,10 +67,9 @@ const TopBar: Component = () => {
     modal.createOpenHandler(ModalIdEnum.newThread)()
   }
 
-  const handleNewThread = () => {
-    track("threads", { action: "open_create", entry: "topbar" })
-    setEditingSession(null)
-    modal.createOpenHandler(ModalIdEnum.newThread)()
+  const handleArtifactsClick = () => {
+    track("artifacts", { action: "view", entry: "topbar" })
+    modal.createOpenHandler(ModalIdEnum.artifacts, "artifacts")()
   }
 
   // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
@@ -87,14 +88,27 @@ const TopBar: Component = () => {
   // Search button handler: open quick search modal
   const handleSearchClick = () => {
     track("search", { action: "view", entry: "nav" })
+    setSearchAnchorRef(searchButtonRef)
     setSearchOpen(true)
   }
 
   // Global keyboard shortcuts via TanStack Hotkeys.
-  // Search/help stay out of text inputs, while settings/new-thread remain available during typing.
-  createHotkey("Mod+K", () => setSearchOpen((open) => !open), {
-    ignoreInputs: true,
-  })
+  // Quick search remains available while typing so keyboard-first users can switch agents from the composer.
+  createHotkey(
+    "Mod+K",
+    () => {
+      setSearchOpen((open) => {
+        if (open) return false
+
+        track("search", { action: "view", entry: "keyboard_shortcut" })
+        setSearchAnchorRef(undefined)
+        return true
+      })
+    },
+    {
+      ignoreInputs: false,
+    }
+  )
   createHotkey(
     { key: "/", shift: true },
     () => modal.createOpenHandler(ModalIdEnum.keyboardShortcuts)(),
@@ -128,15 +142,11 @@ const TopBar: Component = () => {
     <header
       role="banner"
       class={cn(
-        "top-bar w-full backdrop-blur-md border-b border-border/50",
-        "px-4 py-4 relative z-10"
-        // No transition or height changes - fixed height to prevent layout shift
+        "top-bar w-full border-b border-border",
+        "px-4 h-[var(--header-height)] flex items-center relative z-10"
       )}
       style={{
-        background:
-          effectiveTheme() === "light"
-            ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgba(255, 255, 255, 0.95)"
-            : "rgba(18, 18, 18, 0.9)",
+        background: "var(--header-background, var(--background))",
       }}
     >
       <nav
@@ -151,20 +161,23 @@ const TopBar: Component = () => {
             onClick={handleSettingsClick}
             ariaLabel="Open menu"
             data-modal-return-focus-default="true"
-            iconClass="h-5 w-5 text-black dark:text-green-400 group-hover:text-gray-800 dark:group-hover:text-green-300 transition-colors"
+            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
           />
           <Show when={isWidescreen()}>
             <TopBarIconButton
-              icon={Plus}
-              tooltip={`New thread (${isMac ? "⌥" : "Alt+"}N)`}
-              onClick={handleNewThread}
-              ariaLabel="Create new thread"
-              iconClass="h-5 w-5 text-black dark:text-emerald-400 group-hover:text-gray-800 dark:group-hover:text-emerald-300 transition-colors"
+              icon={SettingsIcon}
+              tooltip="Settings (Mod+,)"
+              onClick={() => {
+                track("settings", { action: "view", entry: "topbar" })
+                modal.createOpenHandler(ModalIdEnum.settings)()
+              }}
+              ariaLabel="Open settings"
+              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
             />
           </Show>
         </TopBarButtonGroup>
 
-        {/* Center - Brand / Thread indicator */}
+        {/* Center - Brand / agent indicator */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
           <Show
             when={activeSession()}
@@ -180,27 +193,23 @@ const TopBar: Component = () => {
                       aria-label="Back to home"
                       title="Home"
                     >
-                      <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
+                      <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                     </button>
-                    <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-muted/60 border border-border/50">
+                    <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-card border border-border shadow-sm shadow-paper">
                       <img
-                        src="/icons/clear/ditto-icon-192x192.png"
+                        src="/assets/originals/paperditto.svg"
                         alt="Ditto logo"
                         class="h-5 w-5"
                       />
                       <span class="text-sm font-medium text-foreground">
-                        Main Thread
+                        Main Agent
                       </span>
                     </div>
                   </div>
                 }
               >
-                {/* Branded header when home screen is showing */}
-                <img
-                  src="/assets/logos/heyditto-icon-words-128.png"
-                  alt="Hey Ditto"
-                  class="h-8"
-                />
+                {/* Empty center when home screen is showing (no agent title) */}
+                <span class="hidden" />
               </Show>
             }
           >
@@ -213,21 +222,23 @@ const TopBar: Component = () => {
                     size="icon"
                     class="h-7 w-7 rounded-full"
                     onClick={handleBackToMain}
-                    aria-label="Back to main thread"
+                    aria-label="Back to main agent"
                   >
-                    <ArrowLeft class="h-3.5 w-3.5 text-muted-foreground" />
+                    <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">Back to main</TooltipContent>
+                <TooltipContent side="bottom">
+                  Back to main agent
+                </TooltipContent>
               </Tooltip>
-              {/* Thread badge */}
-              <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20">
+              {/* Agent badge */}
+              <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-construction-blue-light border border-construction-blue/30 shadow-sm shadow-paper">
                 <img
-                  src="/icons/clear/ditto-icon-192x192.png"
+                  src="/assets/originals/paperditto.svg"
                   alt=""
                   class="h-5 w-5"
                 />
-                <span class="text-sm font-medium text-primary truncate max-w-[120px] sm:max-w-[200px]">
+                <span class="text-sm font-bold text-construction-blue truncate max-w-[120px] sm:max-w-[200px]">
                   {activeThreadName()}
                 </span>
               </div>
@@ -239,19 +250,26 @@ const TopBar: Component = () => {
                     size="icon"
                     class="h-7 w-7 rounded-full"
                     onClick={handleEditThread}
-                    aria-label="Edit thread"
+                    aria-label="Edit agent"
                   >
-                    <Pencil class="h-3 w-3 text-muted-foreground" />
+                    <Pencil class="h-3 w-3 text-primary" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">Edit thread</TooltipContent>
+                <TooltipContent side="bottom">Edit agent</TooltipContent>
               </Tooltip>
             </div>
           </Show>
         </div>
 
-        {/* Right - Search + Memories (Brain hidden on narrow screens) */}
+        {/* Right - Artifacts + Search + Memories (Brain hidden on narrow screens) */}
         <TopBarButtonGroup>
+          <TopBarIconButton
+            icon={Briefcase}
+            tooltip="Artifacts"
+            onClick={handleArtifactsClick}
+            ariaLabel="Open artifacts"
+            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+          />
           <TopBarIconButton
             icon={Search}
             tooltip={`Search (${modKey}K)`}
@@ -260,7 +278,7 @@ const TopBar: Component = () => {
             buttonRef={(el) => {
               searchButtonRef = el
             }}
-            iconClass="h-5 w-5 text-black dark:text-amber-400 group-hover:text-gray-800 dark:group-hover:text-amber-300 transition-colors"
+            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
           />
           {/* Brain button - widescreen only, with chevron indicator to show it controls sidebar */}
           <Show when={isWidescreen()}>
@@ -273,7 +291,7 @@ const TopBar: Component = () => {
                   ? "Close memories sidebar"
                   : "Open memories sidebar"
               }
-              iconClass="h-5 w-5 text-black dark:text-cyan-400 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors"
+              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
               showChevron={sidebarOpen() ? "left" : "right"}
             />
           </Show>
@@ -285,7 +303,7 @@ const TopBar: Component = () => {
         <QuickSearch
           isOpen={searchOpen()}
           onClose={() => setSearchOpen(false)}
-          anchorRef={searchButtonRef}
+          anchorRef={searchAnchorRef()}
         />
       </Portal>
     </header>
@@ -305,6 +323,7 @@ interface TopBarIconButtonProps {
   initialTabId?: string
   onClick?: () => void // Optional custom click handler (overrides modal behavior)
   showChevron?: "left" | "right" // Show chevron indicator (for widescreen sidebar toggle)
+  customClass?: string
 }
 
 const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
@@ -336,22 +355,22 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
             props["data-modal-return-focus-default"]
           }
           class={cn(
-            "h-10 p-0 border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50",
-            "hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80",
-            "transition-all group",
-            "bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent",
+            "h-10 p-0 border-none ring-1 ring-border shadow-sm shadow-paper",
+            "hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md",
+            "bg-card hover:bg-card/95 focus:bg-card/95 transition-all group",
             // Widescreen sidebar toggle: wider button with chevron
             props.showChevron
               ? "w-14 rounded-l-full rounded-r-lg gap-0.5"
-              : "w-10 rounded-full"
+              : "w-10 rounded-full",
+            props.customClass
           )}
         >
           <Icon class={iconClass()} />
           <Show when={props.showChevron === "right"}>
-            <ChevronRight class="h-3 w-3 -ml-0.5 text-black/60 dark:text-cyan-400/70 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors" />
+            <ChevronRight class="h-3 w-3 -ml-0.5 text-primary/70 group-hover:opacity-80 transition-opacity" />
           </Show>
           <Show when={props.showChevron === "left"}>
-            <ChevronLeft class="h-3 w-3 -ml-0.5 text-black/60 dark:text-cyan-400/70 group-hover:text-gray-800 dark:group-hover:text-cyan-300 transition-colors" />
+            <ChevronLeft class="h-3 w-3 -ml-0.5 text-primary/70 group-hover:opacity-80 transition-opacity" />
           </Show>
         </Button>
       </TooltipTrigger>

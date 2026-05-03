@@ -1,4 +1,12 @@
-import { Hash, Loader2, MessageSquare, Network, Search, X } from "lucide-solid"
+import {
+  Bot,
+  Hash,
+  Loader2,
+  MessageSquare,
+  Network,
+  Search,
+  X,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -9,8 +17,10 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
+import { createHotkeys } from "@tanstack/solid-hotkeys"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { useComposeContext } from "@/contexts/ComposeContext"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { setRequestedDashboardView } from "@/hooks/useHomeScreen"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
@@ -38,8 +48,26 @@ type QuickSearchThreadResult = Pick<Session, "title" | "type" | "updatedAt"> & {
   description?: string
 }
 
+type QuickSearchNavigationResult =
+  | {
+      key: string
+      type: "thread"
+      thread: QuickSearchThreadResult
+    }
+  | {
+      key: string
+      type: "subject"
+      subject: Subject
+    }
+  | {
+      key: string
+      type: "memory"
+      memory: Memory
+    }
+
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
+  const { focusMainInput } = useComposeContext()
   const { viewSubject } = useSubjectViewer()
   const { showMemoryNetwork } = useMemoryNetwork()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
@@ -47,6 +75,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const [inputValue, setInputValue] = createSignal("")
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | null>(null)
+  const [selectedResultIndex, setSelectedResultIndex] = createSignal(-1)
   let panelRef: HTMLDivElement | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -56,7 +85,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     const mainThread: QuickSearchThreadResult = {
       id: null,
-      title: "Main Thread",
+      title: "Main Agent",
       type: "chat",
       updatedAt: "",
       description: "All conversations",
@@ -80,6 +109,39 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     })
   })
 
+  const visibleThreadResults = createMemo(() => threadResults().slice(0, 6))
+
+  const visibleSubjectResults = createMemo(() =>
+    unifiedSearch.subjects.slice(0, 6)
+  )
+
+  const visibleMemoryResults = createMemo(() =>
+    [...unifiedSearch.memories]
+      .sort(
+        (a, b) =>
+          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      )
+      .slice(0, 5)
+  )
+
+  const navigationResults = createMemo<QuickSearchNavigationResult[]>(() => [
+    ...visibleThreadResults().map((thread) => ({
+      key: getThreadResultKey(thread),
+      type: "thread" as const,
+      thread,
+    })),
+    ...visibleSubjectResults().map((subject) => ({
+      key: getSubjectResultKey(subject),
+      type: "subject" as const,
+      subject,
+    })),
+    ...visibleMemoryResults().map((memory) => ({
+      key: getMemoryResultKey(memory),
+      type: "memory" as const,
+      memory,
+    })),
+  ])
+
   // Focus input when opened
   createEffect(
     on(
@@ -89,6 +151,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           requestAnimationFrame(() => inputRef()?.focus())
         } else {
           setInputValue("")
+          setSelectedResultIndex(-1)
           unifiedSearch.clear()
         }
       }
@@ -119,8 +182,38 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     })
   })
 
+  createEffect(() => {
+    const resultCount = navigationResults().length
+
+    setSelectedResultIndex((currentIndex) => {
+      if (resultCount === 0) return -1
+      if (currentIndex < 0) return 0
+      return Math.min(currentIndex, resultCount - 1)
+    })
+  })
+
+  createEffect(() => {
+    if (!props.isOpen || selectedResultIndex() < 0) return
+
+    const selectedResult = navigationResults()[selectedResultIndex()]
+    if (!selectedResult) return
+
+    requestAnimationFrame(() => {
+      const selectedElement = panelRef?.querySelector<HTMLElement>(
+        "[data-quick-search-result][data-selected='true']"
+      )
+
+      selectedElement?.scrollIntoView({ block: "nearest" })
+    })
+  })
+
+  onCleanup(() => {
+    clearTimeout(debounceTimer)
+  })
+
   const handleInput = (value: string) => {
     setInputValue(value)
+    setSelectedResultIndex(value.trim() ? 0 : -1)
     clearTimeout(debounceTimer)
     if (!value.trim()) {
       unifiedSearch.clear()
@@ -152,6 +245,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     track("quick_search", { action: "thread_click" })
     props.onClose()
     setActiveThreadId(thread.id)
+    focusMainInput()
   }
 
   const handleShowGraph = (subject: Subject) => {
@@ -167,16 +261,93 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     showMemoryNetwork(memory)
   }
 
-  const hasResults = () =>
-    threadResults().length > 0 ||
-    unifiedSearch.subjects.length > 0 ||
-    unifiedSearch.memories.length > 0
+  const hasResults = () => navigationResults().length > 0
+
+  const isSelectedResult = (key: string) =>
+    navigationResults()[selectedResultIndex()]?.key === key
+
+  const selectResultByKey = (key: string) => {
+    const resultIndex = navigationResults().findIndex(
+      (result) => result.key === key
+    )
+    if (resultIndex >= 0) {
+      setSelectedResultIndex(resultIndex)
+    }
+  }
+
+  const moveSelection = (delta: number) => {
+    const resultCount = navigationResults().length
+    if (resultCount === 0) return
+
+    setSelectedResultIndex((currentIndex) => {
+      const safeIndex = currentIndex < 0 ? 0 : currentIndex
+      return (safeIndex + delta + resultCount) % resultCount
+    })
+  }
+
+  const activateSelectedResult = () => {
+    const selectedResult =
+      navigationResults()[selectedResultIndex()] ?? navigationResults()[0]
+    if (!selectedResult) return
+
+    if (selectedResult.type === "thread") {
+      handleThreadClick(selectedResult.thread)
+      return
+    }
+
+    if (selectedResult.type === "subject") {
+      handleSubjectClick(selectedResult.subject)
+      return
+    }
+
+    handleMemoryClick(selectedResult.memory)
+  }
+
+  const prepareSearchHotkeyEvent = (event: KeyboardEvent) => {
+    if (event.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    return true
+  }
+
+  createHotkeys(
+    () => [
+      {
+        hotkey: "ArrowDown",
+        callback: (event) => {
+          if (!prepareSearchHotkeyEvent(event)) return
+          moveSelection(1)
+        },
+      },
+      {
+        hotkey: "ArrowUp",
+        callback: (event) => {
+          if (!prepareSearchHotkeyEvent(event)) return
+          moveSelection(-1)
+        },
+      },
+      {
+        hotkey: "Enter",
+        callback: (event) => {
+          if (!prepareSearchHotkeyEvent(event)) return
+          activateSelectedResult()
+        },
+      },
+    ],
+    () => ({
+      enabled: props.isOpen,
+      ignoreInputs: false,
+      preventDefault: false,
+      stopPropagation: false,
+      target: inputRef(),
+    })
+  )
 
   return (
     <Show when={props.isOpen}>
       {/* Backdrop */}
       <div
-        class="fixed inset-0 z-50 bg-black/20 dark:bg-black/40 backdrop-blur-[2px]"
+        class="fixed inset-0 z-50 bg-foreground/10 backdrop-blur-[1px]"
         onClick={props.onClose}
         aria-hidden="true"
       />
@@ -208,7 +379,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <input
               ref={setInputRef}
               type="text"
-              placeholder="Search threads, memories, and subjects..."
+              placeholder="Search agents, memories, and subjects..."
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
               class={cn(
@@ -216,7 +387,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 "placeholder:text-muted-foreground/60",
                 "focus:outline-none"
               )}
-              aria-label="Search threads, memories, and subjects"
+              aria-label="Search agents, memories, and subjects"
+              aria-activedescendant={
+                navigationResults()[selectedResultIndex()]?.key
+              }
             />
             <Show when={unifiedSearch.isSearching}>
               <Loader2 class="h-4 w-4 text-muted-foreground animate-spin" />
@@ -234,7 +408,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
             <Show when={!inputValue().trim()}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                Search your threads, memories, and subjects
+                Search your agents, memories, and subjects
               </div>
             </Show>
 
@@ -251,141 +425,191 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               </div>
             </Show>
 
-            {/* Threads */}
-            <Show when={threadResults().length > 0}>
+            {/* Agents */}
+            <Show when={visibleThreadResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
                 <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
-                  Threads ({threadResults().length})
+                  Agents ({threadResults().length})
                 </div>
                 <div class="space-y-0.5">
-                  <For each={threadResults().slice(0, 6)}>
-                    {(thread) => (
-                      <button
-                        onClick={() => handleThreadClick(thread)}
-                        class={cn(
-                          "w-full min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
-                          "hover:bg-amber-100/60 dark:hover:bg-amber-900/20",
-                          "transition-colors text-left cursor-pointer",
-                          activeThreadId() === thread.id &&
-                            "bg-amber-100/70 dark:bg-amber-900/25"
-                        )}
-                        aria-current={
-                          activeThreadId() === thread.id ? "true" : undefined
-                        }
-                      >
-                        <MessageSquare class="h-3.5 w-3.5 text-amber-500/70 dark:text-amber-400/60 shrink-0" />
-                        <div class="flex-1 min-w-0">
-                          <div class="text-sm text-foreground truncate">
-                            {thread.title || "Untitled Thread"}
-                          </div>
-                          <Show
-                            when={thread.updatedAt}
-                            fallback={
-                              <div class="text-[10px] text-muted-foreground mt-0.5">
-                                {thread.description}
-                              </div>
-                            }
-                          >
-                            <div class="text-[10px] text-muted-foreground mt-0.5">
-                              {formatTimestamp(thread.updatedAt)}
+                  <For each={visibleThreadResults()}>
+                    {(thread) => {
+                      const resultKey = getThreadResultKey(thread)
+                      const selected = () => isSelectedResult(resultKey)
+                      const highlighted = () =>
+                        selected() || activeThreadId() === thread.id
+
+                      return (
+                        <button
+                          id={resultKey}
+                          data-quick-search-result="true"
+                          data-selected={selected() ? "true" : undefined}
+                          onClick={() => handleThreadClick(thread)}
+                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          class={cn(
+                            "w-full min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
+                            "transition-all text-left cursor-pointer border border-transparent",
+                            highlighted()
+                              ? "bg-[var(--construction-blue-light)] border-[var(--construction-blue)]/20 shadow-sm"
+                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                          )}
+                          aria-current={
+                            activeThreadId() === thread.id ? "true" : undefined
+                          }
+                        >
+                          <Bot
+                            class={cn(
+                              "h-3.5 w-3.5 shrink-0",
+                              highlighted()
+                                ? "text-[var(--construction-blue-text)]"
+                                : "text-primary/70"
+                            )}
+                          />
+                          <div class="flex-1 min-w-0">
+                            <div
+                              class={cn(
+                                "text-sm truncate",
+                                highlighted()
+                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                  : "text-foreground"
+                              )}
+                            >
+                              {thread.title || "Untitled Agent"}
                             </div>
+                            <Show
+                              when={thread.updatedAt}
+                              fallback={
+                                <div class="text-[10px] text-muted-foreground mt-0.5">
+                                  {thread.description}
+                                </div>
+                              }
+                            >
+                              <div class="text-[10px] text-muted-foreground mt-0.5">
+                                {formatTimestamp(thread.updatedAt)}
+                              </div>
+                            </Show>
+                          </div>
+                          <Show when={thread.type === "external"}>
+                            <Badge
+                              variant="outline"
+                              class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
+                            >
+                              External
+                            </Badge>
                           </Show>
-                        </div>
-                        <Show when={thread.type === "external"}>
-                          <Badge
-                            variant="outline"
-                            class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
-                          >
-                            External
-                          </Badge>
-                        </Show>
-                      </button>
-                    )}
+                        </button>
+                      )
+                    }}
                   </For>
                 </div>
               </div>
             </Show>
 
             {/* Subjects */}
-            <Show when={unifiedSearch.subjects.length > 0}>
+            <Show when={visibleSubjectResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
                 <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
                   Subjects ({unifiedSearch.subjects.length})
                 </div>
                 <div class="space-y-0.5">
-                  <For each={unifiedSearch.subjects.slice(0, 6)}>
-                    {(subject) => (
-                      <div class="flex items-center gap-1 min-w-0">
-                        <button
-                          onClick={() => handleSubjectClick(subject)}
-                          class={cn(
-                            "flex-1 min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
-                            "hover:bg-violet-100/60 dark:hover:bg-violet-900/20",
-                            "transition-colors text-left group cursor-pointer"
-                          )}
-                        >
-                          <Hash class="h-3.5 w-3.5 text-violet-500/60 dark:text-violet-400/50 shrink-0" />
-                          <span class="text-sm text-foreground truncate">
-                            {subject.subjectText}
-                          </span>
-                          <Show when={subject.pairCount}>
-                            <Badge
-                              variant="outline"
-                              class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
+                  <For each={visibleSubjectResults()}>
+                    {(subject) => {
+                      const resultKey = getSubjectResultKey(subject)
+                      const selected = () => isSelectedResult(resultKey)
+
+                      return (
+                        <div class="flex items-center gap-1 min-w-0">
+                          <button
+                            id={resultKey}
+                            data-quick-search-result="true"
+                            data-selected={selected() ? "true" : undefined}
+                            onClick={() => handleSubjectClick(subject)}
+                            onMouseEnter={() => selectResultByKey(resultKey)}
+                            class={cn(
+                              "flex-1 min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
+                              "transition-all text-left group cursor-pointer border border-transparent",
+                              selected()
+                                ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
+                                : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                            )}
+                          >
+                            <Hash class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 shrink-0" />
+                            <span
+                              class={cn(
+                                "text-sm truncate group-hover:text-[var(--construction-blue-text)]",
+                                selected()
+                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                  : "text-foreground"
+                              )}
                             >
-                              {subject.pairCount}
-                            </Badge>
-                          </Show>
-                        </button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          class="h-7 w-7 shrink-0"
-                          onClick={() => handleShowGraph(subject)}
-                          aria-label={`Show graph for ${subject.subjectText}`}
-                          title="Show graph"
-                        >
-                          <Network class="h-3.5 w-3.5 text-muted-foreground" />
-                        </Button>
-                      </div>
-                    )}
+                              {subject.subjectText}
+                            </span>
+                            <Show when={subject.pairCount}>
+                              <Badge
+                                variant="outline"
+                                class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
+                              >
+                                {subject.pairCount}
+                              </Badge>
+                            </Show>
+                          </button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            class="h-7 w-7 shrink-0 hover:text-[var(--construction-blue-text)]"
+                            onClick={() => handleShowGraph(subject)}
+                            aria-label={`Show graph for ${subject.subjectText}`}
+                            title="Show graph"
+                          >
+                            <Network class="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      )
+                    }}
                   </For>
                 </div>
               </div>
             </Show>
 
             {/* Memories */}
-            <Show when={unifiedSearch.memories.length > 0}>
+            <Show when={visibleMemoryResults().length > 0}>
               <div class="px-3 pt-3 pb-3">
                 <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
                   Memories ({unifiedSearch.memories.length})
                 </div>
                 <div class="space-y-0.5">
-                  <For
-                    each={[...unifiedSearch.memories]
-                      .sort(
-                        (a, b) =>
-                          new Date(b.timestamp).getTime() -
-                          new Date(a.timestamp).getTime()
-                      )
-                      .slice(0, 5)}
-                  >
+                  <For each={visibleMemoryResults()}>
                     {(memory) => {
+                      const resultKey = getMemoryResultKey(memory)
+                      const selected = () => isSelectedResult(resultKey)
                       const { prompt: promptText } = getMemoryText(memory)
                       const prompt = promptText?.substring(0, 100) || "Memory"
                       return (
                         <div class="flex items-center gap-1 min-w-0">
                           <button
+                            id={resultKey}
+                            data-quick-search-result="true"
+                            data-selected={selected() ? "true" : undefined}
                             onClick={() => handleMemoryClick(memory)}
+                            onMouseEnter={() => selectResultByKey(resultKey)}
                             class={cn(
                               "flex-1 min-w-0 flex items-start gap-2 px-2.5 py-2 rounded-lg",
-                              "hover:bg-cyan-100/60 dark:hover:bg-cyan-900/20",
-                              "transition-colors text-left cursor-pointer"
+                              "transition-all text-left cursor-pointer border border-transparent",
+                              selected()
+                                ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
+                                : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
                             )}
                           >
-                            <MessageSquare class="h-3.5 w-3.5 text-cyan-500/60 dark:text-cyan-400/50 mt-0.5 shrink-0" />
+                            <MessageSquare class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 mt-0.5 shrink-0" />
                             <div class="flex-1 min-w-0">
-                              <div class="text-sm text-foreground truncate">
+                              <div
+                                class={cn(
+                                  "text-sm truncate",
+                                  selected()
+                                    ? "text-[var(--construction-blue-text)] font-semibold"
+                                    : "text-foreground"
+                                )}
+                              >
                                 {prompt}
                               </div>
                               <Show when={memory.timestamp}>
@@ -400,12 +624,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           <Button
                             variant="ghost"
                             size="icon"
-                            class="h-7 w-7 shrink-0"
+                            class="h-7 w-7 shrink-0 hover:text-[var(--construction-blue-text)]"
                             onClick={() => handleShowMemoryGraph(memory)}
                             aria-label="Show memory graph"
                             title="Show graph"
                           >
-                            <Network class="h-3.5 w-3.5 text-muted-foreground" />
+                            <Network class="h-3.5 w-3.5" />
                           </Button>
                         </div>
                       )
@@ -448,4 +672,16 @@ function formatTimestamp(ts: string): string {
     month: "short",
     day: "numeric",
   })
+}
+
+function getThreadResultKey(thread: QuickSearchThreadResult) {
+  return `quick-search-thread-${thread.id ?? "main"}`
+}
+
+function getSubjectResultKey(subject: Subject) {
+  return `quick-search-subject-${subject.id}`
+}
+
+function getMemoryResultKey(memory: Memory) {
+  return `quick-search-memory-${memory.id}`
 }

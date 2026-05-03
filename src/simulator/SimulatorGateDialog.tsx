@@ -98,8 +98,8 @@ export const SimulatorGateProvider: Component<SimulatorGateProviderProps> = (
             display: "flex",
             "align-items": "center",
             "justify-content": "center",
-            "background-color": "rgba(0, 0, 0, 0.6)",
-            "backdrop-filter": "blur(4px)",
+            "background-color":
+              "color-mix(in oklch, var(--background) 72%, transparent)",
             animation: "simulator-gate-fade-in 0.15s ease-out",
           }}
           onClick={hideGate}
@@ -110,14 +110,14 @@ export const SimulatorGateProvider: Component<SimulatorGateProviderProps> = (
           {/* Card */}
           <div
             style={{
-              background: "#2d2d2d",
-              border: "1px solid rgba(255, 255, 255, 0.1)",
+              background: "var(--popover)",
+              border: "1px solid var(--border)",
               "border-radius": "12px",
               padding: "28px 24px 20px",
               "max-width": "340px",
               width: "90%",
               "text-align": "center",
-              "box-shadow": "0 16px 48px rgba(0, 0, 0, 0.4)",
+              "box-shadow": "var(--shadow-paper)",
               animation: "simulator-gate-scale-in 0.15s ease-out",
             }}
             onClick={(e) => e.stopPropagation()}
@@ -127,7 +127,7 @@ export const SimulatorGateProvider: Component<SimulatorGateProviderProps> = (
                 margin: "0 0 8px",
                 "font-size": "18px",
                 "font-weight": "600",
-                color: "#f1f3f5",
+                color: "var(--foreground)",
               }}
             >
               Want to try this?
@@ -138,7 +138,7 @@ export const SimulatorGateProvider: Component<SimulatorGateProviderProps> = (
                 margin: "0 0 24px",
                 "font-size": "14px",
                 "line-height": "1.5",
-                color: "#adb5bd",
+                color: "var(--muted-foreground)",
               }}
             >
               This feature is available in the full Ditto app. Sign up free to
@@ -158,9 +158,8 @@ export const SimulatorGateProvider: Component<SimulatorGateProviderProps> = (
                   padding: "10px 20px",
                   "border-radius": "8px",
                   border: "none",
-                  background:
-                    "linear-gradient(135deg, #3684c9 0%, #2563eb 100%)",
-                  color: "#ffffff",
+                  background: "var(--primary)",
+                  color: "var(--primary-foreground)",
                   "font-size": "14px",
                   "font-weight": "600",
                   cursor: "pointer",
@@ -184,17 +183,17 @@ export const SimulatorGateProvider: Component<SimulatorGateProviderProps> = (
                   "border-radius": "8px",
                   border: "none",
                   background: "transparent",
-                  color: "#adb5bd",
+                  color: "var(--muted-foreground)",
                   "font-size": "14px",
                   "font-weight": "500",
                   cursor: "pointer",
                   transition: "color 0.15s ease",
                 }}
                 onMouseEnter={(e) => {
-                  e.currentTarget.style.color = "#f1f3f5"
+                  e.currentTarget.style.color = "var(--foreground)"
                 }}
                 onMouseLeave={(e) => {
-                  e.currentTarget.style.color = "#adb5bd"
+                  e.currentTarget.style.color = "var(--muted-foreground)"
                 }}
                 onClick={hideGate}
               >

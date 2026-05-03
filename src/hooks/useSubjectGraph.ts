@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createEffect } from "solid-js"
 import { getTopMemorySubjects, TopMemorySubjectsResponse } from "@/api/memories"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 
 // Query keys for consistent caching
 export const subjectGraphKeys = {

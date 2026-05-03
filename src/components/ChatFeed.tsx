@@ -362,7 +362,7 @@ const OnboardingEmptyState: Component = () => {
       <div class="onboarding-welcome">
         <div class="onboarding-avatar" aria-hidden="true">
           <img
-            src="/icons/round/ditto-avatar-192x192.png"
+            src="/assets/originals/paperditto.svg"
             alt=""
             width={64}
             height={64}
@@ -394,8 +394,8 @@ const OnboardingEmptyState: Component = () => {
 }
 
 // ----------------------------------------------------------------------------
-// ThreadEmptyState - Shown when a new thread has no messages yet.
-// Fetches dynamic starter prompts from the backend based on thread context.
+// AgentEmptyState - Shown when a new agent has no messages yet.
+// Fetches dynamic starter prompts from the backend based on agent context.
 // Unlike OnboardingEmptyState, this acknowledges the user's existing memories.
 // ----------------------------------------------------------------------------
 
@@ -410,7 +410,7 @@ const ThreadEmptyState: Component = () => {
     return sessions().find((s) => s.id === threadId) ?? null
   })
 
-  const threadTitle = createMemo(() => activeSession()?.title || "New Thread")
+  const threadTitle = createMemo(() => activeSession()?.title || "New Agent")
 
   // Fetch dynamic starter prompts from the backend
   const [dynamicPrompts] = createResource(
@@ -443,7 +443,7 @@ const ThreadEmptyState: Component = () => {
       <div class="onboarding-welcome">
         <div class="onboarding-avatar" aria-hidden="true">
           <img
-            src="/icons/round/ditto-avatar-192x192.png"
+            src="/assets/originals/paperditto.svg"
             alt=""
             width={64}
             height={64}
@@ -451,7 +451,7 @@ const ThreadEmptyState: Component = () => {
         </div>
         <h2 class="onboarding-title">{threadTitle()}</h2>
         <p class="onboarding-subtitle">
-          All your memories from every thread are available here. Let's dive in!
+          All your memories from every agent are available here. Let's dive in!
         </p>
         <Switch>
           <Match when={dynamicPrompts.loading}>

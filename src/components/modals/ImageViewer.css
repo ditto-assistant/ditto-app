@@ -42,18 +42,17 @@
   display: flex;
   gap: 0.75rem; /* Increased gap for better touch targets */
   padding: 0.75rem; /* More padding for easier tapping */
-  background-color: rgba(0, 0, 0, 0.6);
+  background-color: var(--overlay-background);
   border-radius: 12px; /* Larger radius for modern look */
-  backdrop-filter: blur(8px); /* Stronger blur for better visibility */
   transition: all 0.2s ease;
   z-index: 10;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); /* Add shadow for better visibility */
+  box-shadow: var(--shadow-paper);
 }
 
 .image-control-button {
-  background: rgba(255, 255, 255, 0.15);
+  background: color-mix(in oklch, var(--overlay-foreground) 16%, transparent);
   border: none;
-  color: white;
+  color: var(--overlay-foreground);
   cursor: pointer;
   padding: 0.75rem; /* More padding for easier tapping */
   border-radius: 8px; /* Larger radius */
@@ -174,15 +173,15 @@
   justify-content: center;
   gap: 1rem;
   padding: 1rem;
-  background: rgba(0, 0, 0, 0.8);
-  color: white;
+  background: var(--overlay-background-strong);
+  color: var(--overlay-foreground);
   z-index: 10;
 }
 
 .pdf-nav {
-  background: rgba(255, 255, 255, 0.2);
+  background: color-mix(in oklch, var(--overlay-foreground) 18%, transparent);
   border: none;
-  color: white;
+  color: var(--overlay-foreground);
   cursor: pointer;
   padding: 0.5rem;
   border-radius: 6px;
@@ -277,10 +276,9 @@
   align-items: center;
   gap: 1.5rem;
   width: 100%;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--overlay-background);
   padding: 1.5rem;
   border-radius: 12px;
-  backdrop-filter: blur(8px);
 }
 
 .audio-progress-container {
@@ -288,7 +286,7 @@
   align-items: center;
   gap: 1rem;
   width: 100%;
-  color: white;
+  color: var(--overlay-foreground);
 }
 
 .audio-progress {
@@ -364,9 +362,9 @@
 }
 
 .media-control-button {
-  background: rgba(255, 255, 255, 0.15);
+  background: color-mix(in oklch, var(--overlay-foreground) 16%, transparent);
   border: none;
-  color: white;
+  color: var(--overlay-foreground);
   cursor: pointer;
   padding: 0.75rem;
   border-radius: 8px;
