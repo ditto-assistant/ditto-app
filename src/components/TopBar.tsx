@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
+  Loader2,
   LucideIcon,
   Menu,
   MessageSquare,
@@ -39,6 +40,7 @@ import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
 import {
   hasPayAsYouGoSetup,
+  hasPendingTopup,
   isLegacySubscription,
   shouldShowFreeMessageCountdown,
 } from "@/lib/billing-state"
@@ -426,8 +428,10 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   const shouldShowBalance = createMemo(() => {
     const b = billing()
     if (!b) return false
+    if (hasPendingTopup(b) && b.creditBalanceUsd <= 0) return false
     return b.creditBalanceUsd > 0 || hasPayAsYouGoSetup(b)
   })
+  const topupPending = () => hasPendingTopup(billing())
 
   const freeMessagesRemaining = () =>
     Math.max(0, billing()?.freeMessagesRemaining ?? 0)
@@ -439,6 +443,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   }
   const setupButtonLabel = () => {
     const b = billing()
+    if (hasPendingTopup(b)) return "Topping up"
     if (shouldShowFreeMessageCountdown(b)) {
       return `${freeMessagesRemaining()} free left`
     }
@@ -454,6 +459,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
       entry: "topbar",
     })
     const b = billing()
+    if (hasPendingTopup(b)) return
     if (hasPayAsYouGoSetup(b)) {
       openTopUpModal()
       return
@@ -491,14 +497,21 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                   variant={freeMessagesCritical() ? "destructive" : "default"}
                   onClick={handleSetupPayAsYouGo}
                   aria-label={setupButtonLabel()}
-                  disabled={settingUpPayAsYouGo()}
+                  disabled={settingUpPayAsYouGo() || topupPending()}
                   class="h-9 gap-1.5 px-3"
                 >
                   <Show
-                    when={shouldShowFreeMessageCountdown(b())}
-                    fallback={<CreditCard class="h-4 w-4" />}
+                    when={topupPending()}
+                    fallback={
+                      <Show
+                        when={shouldShowFreeMessageCountdown(b())}
+                        fallback={<CreditCard class="h-4 w-4" />}
+                      >
+                        <MessageSquare class="h-4 w-4" />
+                      </Show>
+                    }
                   >
-                    <MessageSquare class="h-4 w-4" />
+                    <Loader2 class="h-4 w-4 animate-spin" />
                   </Show>
                   <Show when={props.isWidescreen} fallback={null}>
                     <span class="text-xs font-medium">
@@ -511,9 +524,11 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                 <Show
                   when={shouldShowFreeMessageCountdown(b())}
                   fallback={
-                    isLegacySubscription(b())
-                      ? "Move your legacy subscription to pay as you go."
-                      : "Set up pay as you go for automatic credit refills."
+                    hasPendingTopup(b())
+                      ? "Auto top-up is processing. Chat will unlock when credits arrive."
+                      : isLegacySubscription(b())
+                        ? "Move your legacy subscription to pay as you go."
+                        : "Set up pay as you go for automatic credit refills."
                   }
                 >
                   {freeMessagesRemaining()} of {freeMessagesLimit()} free

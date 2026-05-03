@@ -1,5 +1,6 @@
 import { AlertCircle, Clock3, ReceiptText, RefreshCw } from "lucide-solid"
-import { Component, For, Match, Show, Switch } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
+import { Component, createEffect, For, Match, Show, Switch } from "solid-js"
 import {
   BillingHistoryResponseSchema,
   type BillingPayment,
@@ -11,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
 import { formatCentsAsUsd } from "@/lib/money"
+import { useAuth } from "@/hooks/useAuth"
 
 const STATUS_LABELS: Record<BillingPayment["status"], string> = {
   "payment.processing": "Processing",
@@ -37,15 +39,33 @@ const SOURCE_LABELS: Record<string, string> = {
 }
 
 const BillingHistory: Component = () => {
+  const queryClient = useQueryClient()
+  const { user } = useAuth()
+  let lastProfileSyncSignature = ""
   const historyQuery = useDittoQuery({
     queryKey: "billing-history",
     url: (userId) => `/api/v5/users/${userId}/billing/history?limit=20`,
     schema: BillingHistoryResponseSchema,
-    staleTime: 15 * 1000,
+    staleTime: 5 * 1000,
+    refetchInterval: 5 * 1000,
     refetchOnWindowFocus: true,
   })
 
   const payments = () => historyQuery.data?.payments ?? []
+
+  createEffect(() => {
+    const signature = payments()
+      .map(
+        (payment) =>
+          `${payment.id}:${payment.status}:${parseGoDate(payment.updatedAt).getTime()}`
+      )
+      .join("|")
+    if (!signature || signature === lastProfileSyncSignature) return
+    lastProfileSyncSignature = signature
+    const uid = user()?.uid
+    if (!uid) return
+    queryClient.invalidateQueries({ queryKey: ["user", uid] })
+  })
 
   return (
     <div class="rounded-md border p-4">

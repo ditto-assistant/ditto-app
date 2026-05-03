@@ -25,6 +25,11 @@ export function hasPayAsYouGoSetup(billing?: Billing | null): boolean {
   return billing.billingProvider === "dodo" && billing.hasPaymentMethod
 }
 
+export function hasPendingTopup(billing?: Billing | null): boolean {
+  if (!billing) return false
+  return billing.autoTopupPending
+}
+
 export function shouldShowFreeMessageCountdown(
   billing?: Billing | null
 ): boolean {

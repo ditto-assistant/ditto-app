@@ -1,5 +1,12 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createMemo, createSignal, onMount, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -27,6 +34,7 @@ export default function HomeScreen() {
   const { user } = useAuth()
   const userQuery = useUser()
   const queryClient = useQueryClient()
+  let billingPollInterval: number | undefined
 
   // Onboarding overlay state (scoped per-user; synced with backend flag)
   const userId = () => user()?.uid
@@ -53,6 +61,35 @@ export default function HomeScreen() {
 
   // Prefetch lazy-loaded modal chunks after app is interactive
   onMount(() => prefetchModals())
+
+  createEffect(() => {
+    const billing = userQuery.data?.billing
+    const shouldPoll =
+      !!billing?.autoTopupPending ||
+      (!!billing?.autoTopupEnabled &&
+        billing.mode === "prepaid_auto" &&
+        billing.creditBalanceUsd <= 0)
+
+    if (billingPollInterval) {
+      window.clearInterval(billingPollInterval)
+      billingPollInterval = undefined
+    }
+    if (!shouldPoll) return
+
+    billingPollInterval = window.setInterval(() => {
+      const uid = user()?.uid
+      userQuery.refetch()
+      if (uid) {
+        queryClient.invalidateQueries({
+          queryKey: ["billing-history", uid],
+        })
+      }
+    }, 2500)
+  })
+
+  onCleanup(() => {
+    if (billingPollInterval) window.clearInterval(billingPollInterval)
+  })
 
   // Handle URL parameters for opening modals - runs once on mount
   // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues

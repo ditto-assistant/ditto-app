@@ -13,6 +13,7 @@ import {
   Check,
   Edit3,
   Link,
+  Loader2,
   LogOut,
   Mail,
   Unlink,
@@ -377,6 +378,7 @@ const SubscriptionTabContent: Component = () => {
   const userData = () => userQuery.data
   const billingData = () => userQuery.data?.billing
   const isLegacySubscriber = () => billingData()?.mode === "legacy_subscription"
+  const autoTopupPending = () => !!billingData()?.autoTopupPending
   const formatUsd = (amount: number) =>
     new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -549,6 +551,16 @@ const SubscriptionTabContent: Component = () => {
                         Credits are denominated in dollars and deducted as you
                         chat.
                       </div>
+                      <Show when={autoTopupPending()}>
+                        <div class="mt-2 flex items-center gap-1.5 text-xs text-primary">
+                          <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                          Topping up{" "}
+                          {formatUsd(
+                            (billingData()?.autoTopupPendingAmountCents ?? 0) /
+                              100
+                          )}
+                        </div>
+                      </Show>
                     </div>
                     <div class="rounded-md border p-3">
                       <div class="text-xs uppercase tracking-wide text-muted-foreground">

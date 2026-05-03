@@ -3,6 +3,7 @@ import type { User } from "@/api/userSchema"
 import {
   hasBillingAccess,
   hasPayAsYouGoSetup,
+  hasPendingTopup,
   isLegacySubscription,
   shouldShowFreeMessageCountdown,
 } from "@/lib/billing-state"
@@ -18,6 +19,8 @@ function billing(overrides: Partial<User["billing"]> = {}): User["billing"] {
     autoTopupThresholdCents: 200,
     autoTopupMonthlyBudgetCents: 2000,
     autoTopupMonthlySpentCents: 0,
+    autoTopupPending: false,
+    autoTopupPendingAmountCents: 0,
     modelAccessTier: 0,
     dailyMessagesUsed: 0,
     dailyMessageLimit: 0,
@@ -58,6 +61,11 @@ describe("hasBillingAccess", () => {
 
   it("does not treat broken auto-topup state as billing access by itself", () => {
     expect(hasBillingAccess(billing({ autoTopupEnabled: true }))).toBe(false)
+  })
+
+  it("detects pending auto top-up attempts", () => {
+    expect(hasPendingTopup(billing())).toBe(false)
+    expect(hasPendingTopup(billing({ autoTopupPending: true }))).toBe(true)
   })
 })
 

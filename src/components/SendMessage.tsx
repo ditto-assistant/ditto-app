@@ -82,6 +82,7 @@ import { track } from "@/lib/analytics"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import { formatCentsAsUsd } from "@/lib/money"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 import {
@@ -339,11 +340,24 @@ export default function SendMessage(props: SendMessageProps) {
   const hasCamera = () => cameraInfo().hasCamera
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
+  const billing = createMemo(() => user.data?.billing)
+  const topupPending = createMemo(() => !!billing()?.autoTopupPending)
+  const pendingTopupAmount = createMemo(() =>
+    formatCentsAsUsd(billing()?.autoTopupPendingAmountCents ?? 0)
+  )
   const showSalesPitch = createMemo(() => {
     if (paymentError() || user.isLoading) return paymentError()
-    const freeRemaining = user.data?.billing?.freeMessagesRemaining ?? 0
+    const freeRemaining = billing()?.freeMessagesRemaining ?? 0
     if (freeRemaining > 0) return false
-    return (user.data?.balance ?? 1_000_000_000) <= 0
+    return topupPending() || (user.data?.balance ?? 1_000_000_000) <= 0
+  })
+
+  createEffect(() => {
+    const b = billing()
+    if (!paymentError() || !b) return
+    if (b.autoTopupPending || b.creditBalanceUsd > 0) {
+      setPaymentError(false)
+    }
   })
 
   // Free-tier composer character limit. Only applies when billing mode is
@@ -1506,48 +1520,77 @@ export default function SendMessage(props: SendMessageProps) {
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    Add credits to keep chatting
+                    <Show
+                      when={topupPending()}
+                      fallback="Add credits to keep chatting"
+                    >
+                      Topping up credits
+                    </Show>
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
                   <Show
-                    when={!isNativePlatform()}
+                    when={topupPending()}
                     fallback={
-                      <>
-                        Visit{" "}
-                        <a
-                          href={DITTO_SUBSCRIBE_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="text-primary underline"
-                        >
-                          heyditto.ai
-                        </a>{" "}
-                        in your browser to add credits.
-                      </>
+                      <Show
+                        when={!isNativePlatform()}
+                        fallback={
+                          <>
+                            Visit{" "}
+                            <a
+                              href={DITTO_SUBSCRIBE_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="text-primary underline"
+                            >
+                              heyditto.ai
+                            </a>{" "}
+                            in your browser to add credits.
+                          </>
+                        }
+                      >
+                        <>
+                          Free messages or prepaid credits are used up. Add
+                          credits to keep using{" "}
+                          <Badge variant="outline" class="font-medium ml-1">
+                            {preferences.preferences?.mainModel || ""}
+                          </Badge>
+                        </>
+                      </Show>
                     }
                   >
-                    <>
-                      Free messages or prepaid credits are used up. Add credits
-                      to keep using{" "}
-                      <Badge variant="outline" class="font-medium ml-1">
-                        {preferences.preferences?.mainModel || ""}
-                      </Badge>
-                    </>
+                    Auto top-up is processing {pendingTopupAmount()} in credits.
+                    Chat will unlock as soon as Dodo confirms the payment.
                   </Show>
                 </CardContent>
                 <Show when={!isNativePlatform()}>
                   <CardFooter class="p-3 pt-0">
-                    <Button
-                      type="button"
-                      variant="default"
-                      size="sm"
-                      class="w-full justify-start"
-                      onClick={openTopUpModal}
+                    <Show
+                      when={topupPending()}
+                      fallback={
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="sm"
+                          class="w-full justify-start"
+                          onClick={openTopUpModal}
+                        >
+                          <CreditCard class="mr-2 h-4 w-4" />
+                          Add credits
+                        </Button>
+                      }
                     >
-                      <CreditCard class="mr-2 h-4 w-4" />
-                      Add credits
-                    </Button>
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        class="w-full justify-start"
+                        disabled
+                      >
+                        <Loader2 class="mr-2 h-4 w-4 animate-spin" />
+                        Topping up credits
+                      </Button>
+                    </Show>
                   </CardFooter>
                 </Show>
               </Card>
