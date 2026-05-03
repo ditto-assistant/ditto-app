@@ -500,7 +500,92 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { keys: [] },
+      body: {
+        keys: [
+          {
+            id: 1,
+            name: "codex app",
+            createdAt: "2026-04-28T14:30:00.000Z",
+            lastUsedAt: simulatorTimestamp,
+            revokedAt: null,
+          },
+          {
+            id: 2,
+            name: "gemini cli",
+            createdAt: "2026-04-14T09:15:00.000Z",
+            lastUsedAt: "2026-04-19T18:00:00.000Z",
+            revokedAt: null,
+          },
+          {
+            id: 3,
+            name: "Romanee HeyDitto",
+            createdAt: "2026-03-10T11:00:00.000Z",
+            lastUsedAt: "2026-04-02T16:45:00.000Z",
+            revokedAt: null,
+          },
+          {
+            id: 4,
+            name: "testing heyditto 3rd party",
+            createdAt: "2026-02-22T13:00:00.000Z",
+            lastUsedAt: "2026-03-15T21:30:00.000Z",
+            revokedAt: null,
+          },
+          {
+            id: 5,
+            name: "nanoclaw",
+            createdAt: "2026-02-13T10:30:00.000Z",
+            lastUsedAt: "2026-04-29T12:00:00.000Z",
+            revokedAt: null,
+          },
+          {
+            id: 6,
+            name: "claude",
+            createdAt: "2026-02-10T08:00:00.000Z",
+            lastUsedAt: "2026-04-28T20:00:00.000Z",
+            revokedAt: null,
+          },
+        ],
+      },
+    }
+  }
+
+  if (path === "/api/v2/mcp/servers") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        servers: [
+          {
+            id: "sim-mcp-server-1",
+            user_id: SIMULATOR_USER_ID,
+            name: "Romanee HeyDitto",
+            description: "Romanee's memories",
+            transport: "sse",
+            config: { url: "https://api.heyditto.ai/mcp/sse" },
+            enabled: false,
+            created_at: "2026-03-10T11:00:00.000Z",
+            updated_at: "2026-04-02T16:45:00.000Z",
+            last_used_at: null,
+            metadata: {},
+          },
+        ],
+      },
+    }
+  }
+
+  if (/^\/api\/v2\/mcp\/servers\/[^/]+\/tools$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tools: [
+          {
+            name: "fetch_memories",
+            description: "Fetch relevant memories from Ditto.",
+            inputSchema: {},
+          },
+        ],
+      },
     }
   }
 
