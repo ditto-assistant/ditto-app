@@ -11,6 +11,7 @@ import {
 import {
   AlertCircle,
   Check,
+  CreditCard,
   Edit3,
   Link,
   Loader2,
@@ -22,6 +23,7 @@ import {
 import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
 import { toast } from "sonner-solid"
 import type { User } from "@/api/userSchema"
+import { createCheckoutSession } from "@/api/v5/billing"
 import AutoTopupSettings from "@/components/billing/AutoTopupSettings"
 import BillingHistory from "@/components/billing/BillingHistory"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
@@ -361,6 +363,7 @@ const SubscriptionTabContent: Component = () => {
   // Don't destructure solid-query results - access properties directly to maintain reactivity
   const userQuery = useUser()
   const [isEditingName, setIsEditingName] = createSignal(false)
+  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
   const { createCloseHandler, createOpenHandler } = useModal()
@@ -378,6 +381,7 @@ const SubscriptionTabContent: Component = () => {
   const userData = () => userQuery.data
   const billingData = () => userQuery.data?.billing
   const isLegacySubscriber = () => billingData()?.mode === "legacy_subscription"
+  const hasPayAsYouGoSetup = () => !!billingData()?.hasDodoPaymentMethod
   const autoTopupPending = () => !!billingData()?.autoTopupPending
   const formatUsd = (amount: number) =>
     new Intl.NumberFormat("en-US", {
@@ -389,6 +393,28 @@ const SubscriptionTabContent: Component = () => {
 
   const handleRetry = () => {
     userQuery.refetch?.()
+  }
+
+  const startPayAsYouGoSetup = async () => {
+    if (settingUpPayAsYouGo()) return
+
+    setSettingUpPayAsYouGo(true)
+    try {
+      const session = await createCheckoutSession(500, "auto_topup_setup")
+      track("billing", {
+        action: "legacy_pay_as_you_go_checkout",
+        amount_cents: "500",
+        provider: session.provider,
+      })
+      window.location.href = session.checkoutUrl
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Failed to start pay as you go checkout."
+      )
+      setSettingUpPayAsYouGo(false)
+    }
   }
 
   const errorMessage = () => {
@@ -653,6 +679,35 @@ const SubscriptionTabContent: Component = () => {
                           </Show>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
+                          <Show
+                            when={hasPayAsYouGoSetup()}
+                            fallback={
+                              <Button
+                                type="button"
+                                variant="default"
+                                size="sm"
+                                onClick={startPayAsYouGoSetup}
+                                disabled={settingUpPayAsYouGo()}
+                              >
+                                <Show
+                                  when={settingUpPayAsYouGo()}
+                                  fallback={
+                                    <>
+                                      <CreditCard class="mr-2 h-4 w-4" />
+                                      Set up pay as you go
+                                    </>
+                                  }
+                                >
+                                  <Loader2 class="mr-2 h-4 w-4 animate-spin" />
+                                  Opening checkout...
+                                </Show>
+                              </Button>
+                            }
+                          >
+                            <Badge class="rounded px-2 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                              Pay as you go ready
+                            </Badge>
+                          </Show>
                           <ManageSubscriptionForm>
                             <Button type="submit" variant="outline" size="sm">
                               Manage Subscription
@@ -665,8 +720,7 @@ const SubscriptionTabContent: Component = () => {
 
                   <Show
                     when={
-                      !isNativePlatform() &&
-                      billingData()?.billingProvider === "dodo"
+                      !isNativePlatform() && billingData()?.autoTopupSupported
                     }
                   >
                     <div class="rounded-md border p-4">

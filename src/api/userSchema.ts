@@ -30,6 +30,7 @@ const BillingSchema = z.object({
   ]),
   creditBalanceUsd: z.number(),
   hasPaymentMethod: z.boolean(),
+  hasDodoPaymentMethod: z.boolean().optional().default(false),
   autoTopupEnabled: z.boolean(),
   autoTopupSupported: z.boolean().optional().default(false),
   autoTopupAmountCents: z.number(),

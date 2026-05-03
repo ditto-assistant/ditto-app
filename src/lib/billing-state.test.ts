@@ -13,6 +13,7 @@ function billing(overrides: Partial<User["billing"]> = {}): User["billing"] {
     mode: "free",
     creditBalanceUsd: 0,
     hasPaymentMethod: false,
+    hasDodoPaymentMethod: false,
     autoTopupEnabled: false,
     autoTopupSupported: true,
     autoTopupAmountCents: 500,
@@ -81,6 +82,16 @@ describe("hasPayAsYouGoSetup", () => {
         billing({ billingProvider: "stripe", hasPaymentMethod: true })
       )
     ).toBe(false)
+    expect(
+      hasPayAsYouGoSetup(
+        billing({
+          billingProvider: "stripe",
+          hasPaymentMethod: true,
+          hasDodoPaymentMethod: true,
+          mode: "legacy_subscription",
+        })
+      )
+    ).toBe(true)
   })
 })
 
