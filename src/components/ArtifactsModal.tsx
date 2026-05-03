@@ -65,6 +65,7 @@ import {
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
 } from "@/hooks/useArtifactViewer"
+import { useAuth } from "@/hooks/useAuth"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -75,18 +76,22 @@ import {
   filenameWithExtension,
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
+import {
+  type ArtifactWorkspaceFilter as ArtifactFilter,
+  type ArtifactWorkspaceState,
+  artifactWorkspaceStateEquals,
+  artifactWorkspaceStateKey,
+  defaultArtifactWorkspaceState,
+  normalizeArtifactWorkspaceState,
+  readArtifactWorkspaceStates,
+  type ArtifactWorkspaceViewMode as ViewMode,
+  type ArtifactWorkspaceScreen as WorkspaceScreen,
+  writeArtifactWorkspaceStates,
+} from "@/lib/artifactWorkspaceState"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
-type ArtifactFilter =
-  | "all"
-  | "markdown"
-  | "attachment"
-  | "image_generation"
-  | "bookmark"
-type ViewMode = "preview" | "edit"
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
-type WorkspaceScreen = "browser" | "viewer"
 type ArtifactTreeNode =
   | {
       type: "folder"
@@ -404,6 +409,7 @@ export const ArtifactsWorkspace: Component<{
   onOpenWorkspace?: () => void
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
+  const { user: authUser } = useAuth()
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
   const agentId = () => activeThreadId() ?? "main"
@@ -415,12 +421,59 @@ export const ArtifactsWorkspace: Component<{
     )
   }
 
-  const [selectedArtifactId, setSelectedArtifactId] = createSignal<
-    string | null
-  >(null)
-  const [searchQuery, setSearchQuery] = createSignal("")
-  const [filter, setFilter] = createSignal<ArtifactFilter>("all")
-  const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
+  const [workspaceStates, setWorkspaceStates] = createSignal<
+    Record<string, ArtifactWorkspaceState>
+  >(readArtifactWorkspaceStates())
+  const workspaceStateKey = () =>
+    artifactWorkspaceStateKey(authUser()?.uid, agentId())
+  const workspaceState = createMemo(
+    () =>
+      workspaceStates()[workspaceStateKey()] ?? defaultArtifactWorkspaceState()
+  )
+  const updateWorkspaceState = (
+    next:
+      | Partial<ArtifactWorkspaceState>
+      | ((state: ArtifactWorkspaceState) => ArtifactWorkspaceState)
+  ) => {
+    const key = workspaceStateKey()
+    setWorkspaceStates((currentStates) => {
+      const currentState = currentStates[key] ?? defaultArtifactWorkspaceState()
+      const nextState = normalizeArtifactWorkspaceState(
+        typeof next === "function"
+          ? next(currentState)
+          : { ...currentState, ...next }
+      )
+      if (artifactWorkspaceStateEquals(currentState, nextState)) {
+        return currentStates
+      }
+
+      const nextStates = { ...currentStates, [key]: nextState }
+      writeArtifactWorkspaceStates(nextStates)
+      return nextStates
+    })
+  }
+  const selectedArtifactId = () => workspaceState().selectedArtifactId
+  const setSelectedArtifactId = (id: string | null) =>
+    updateWorkspaceState({ selectedArtifactId: id?.trim() || null })
+  const filter = () => workspaceState().filter
+  const setFilter = (value: ArtifactFilter) =>
+    updateWorkspaceState({ filter: value })
+  const viewMode = () => workspaceState().viewMode
+  const setViewMode = (value: ViewMode) =>
+    updateWorkspaceState({ viewMode: value })
+  const workspaceScreen = () => workspaceState().workspaceScreen
+  const setWorkspaceScreen = (value: WorkspaceScreen) =>
+    updateWorkspaceState({ workspaceScreen: value })
+  const [searchQueries, setSearchQueries] = createSignal<
+    Record<string, string>
+  >({})
+  const searchQuery = () => searchQueries()[workspaceStateKey()] ?? ""
+  const setSearchQuery = (value: string) => {
+    const key = workspaceStateKey()
+    setSearchQueries((current) =>
+      current[key] === value ? current : { ...current, [key]: value }
+    )
+  }
   const [showCreateForm, setShowCreateForm] = createSignal(false)
   const [createPath, setCreatePath] = createSignal("")
   const [createTitle, setCreateTitle] = createSignal("")
@@ -445,8 +498,6 @@ export const ArtifactsWorkspace: Component<{
       ? true
       : window.matchMedia("(min-width: 768px)").matches
   )
-  const [workspaceScreen, setWorkspaceScreen] =
-    createSignal<WorkspaceScreen>("browser")
   const [expandedFolders, setExpandedFolders] = createSignal<
     Record<string, boolean>
   >({})
@@ -504,7 +555,9 @@ export const ArtifactsWorkspace: Component<{
   const isReaderMode = () => props.variant === "reader"
   const usesSinglePaneFlow = () =>
     props.context === "sidebar" || isReaderMode() || !isWideViewport()
-  const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
+  const shouldAutoSelectFirstItem = createMemo(
+    () => !usesSinglePaneFlow() && !!selectedArtifactId()
+  )
   const createArtifact = useCreateAgentArtifact()
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
