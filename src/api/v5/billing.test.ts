@@ -10,7 +10,9 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 import {
   BillingHistoryResponseSchema,
   CheckoutSessionResponseSchema,
+  createBillingPortalSession,
   createCheckoutSession,
+  currentBillingPortalReturnURL,
   currentBillingRedirects,
   listBillingHistory,
   parseGoDate,
@@ -70,6 +72,31 @@ describe("v5 billing API", () => {
       cancelUrl:
         "http://localhost:3000/?openModal=settings&openTab=account&topupCanceled=true",
     })
+  })
+
+  it("passes current-origin return URL when creating portal sessions", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({
+      url: "https://billing.dodopayments.com/portal/session",
+    })
+
+    await createBillingPortalSession()
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    const [urlBuilder, _schema, options] =
+      mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(urlBuilder("user-123")).toBe(
+      "/api/v5/users/user-123/billing/portal-session"
+    )
+    expect(options.body).toEqual({
+      returnUrl:
+        "http://localhost:3000/?openModal=settings&openTab=account&portalReturn=true",
+    })
+  })
+
+  it("builds portal return URL from the current browser origin", () => {
+    expect(currentBillingPortalReturnURL()).toBe(
+      "http://localhost:3000/?openModal=settings&openTab=account&portalReturn=true"
+    )
   })
 
   it("parses Dodo payment statuses", () => {

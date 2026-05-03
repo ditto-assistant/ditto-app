@@ -131,7 +131,9 @@ export const AUTOTOPUP_THRESHOLD_MAX_CENTS = 2000 // $20
 export const AUTOTOPUP_BUDGET_MIN_CENTS = 500 // $5
 export const AUTOTOPUP_BUDGET_MAX_CENTS = 50000 // $500
 
-const billingRedirectURL = (param: "topupSuccess" | "topupCanceled") => {
+const billingRedirectURL = (
+  param: "topupSuccess" | "topupCanceled" | "portalReturn"
+) => {
   const url = new URL("/", window.location.origin)
   url.searchParams.set("openModal", "settings")
   url.searchParams.set("openTab", "account")
@@ -143,6 +145,9 @@ export const currentBillingRedirects = (): CheckoutSessionRedirects => ({
   returnUrl: billingRedirectURL("topupSuccess"),
   cancelUrl: billingRedirectURL("topupCanceled"),
 })
+
+export const currentBillingPortalReturnURL = () =>
+  billingRedirectURL("portalReturn")
 
 // ---------------------------------------------------------------------------
 // API functions — wrap fetchDittoAPIOrThrow so callers get plain Promises
@@ -168,11 +173,16 @@ export function createCheckoutSession(
   )
 }
 
-export function createBillingPortalSession() {
+export function createBillingPortalSession(
+  returnUrl = currentBillingPortalReturnURL()
+) {
   return fetchDittoAPIOrThrow(
     (userId) => `/api/v5/users/${userId}/billing/portal-session`,
     BillingPortalSessionResponseSchema,
-    { method: "POST" }
+    {
+      method: "POST",
+      body: { returnUrl },
+    }
   )
 }
 
