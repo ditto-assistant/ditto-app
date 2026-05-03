@@ -9,7 +9,6 @@ import {
   Settings as SettingsIcon,
   Skull,
   SlidersHorizontal,
-  Volume2,
 } from "lucide-solid"
 import { toast } from "sonner-solid"
 // Internal utilities & hooks
@@ -101,9 +100,11 @@ export default function Settings() {
       <SubscriptionTabContent section="account" />
     </div>
   )
-  const appearanceTabContent = (
-    <div class="h-full">
+  const personalizationTabContent = (
+    <div class="h-full overflow-auto">
       <SubscriptionTabContent section="appearance" />
+      <div class="mx-4 border-t" />
+      <VoiceSettingsContent />
     </div>
   )
   const billingTabContent = (
@@ -149,8 +150,8 @@ export default function Settings() {
     },
     {
       id: "appearance",
-      label: "Appearance",
-      content: appearanceTabContent,
+      label: "Personalization",
+      content: personalizationTabContent,
       icon: <Palette size={16} />,
     },
     {
@@ -176,12 +177,6 @@ export default function Settings() {
       label: "Memory",
       content: <MemoryControlsModal />,
       icon: <MemoryStick size={16} />,
-    },
-    {
-      id: "voice",
-      label: "Voice",
-      content: <VoiceSettingsContent />,
-      icon: <Volume2 size={16} />,
     },
     {
       id: "mcp",
