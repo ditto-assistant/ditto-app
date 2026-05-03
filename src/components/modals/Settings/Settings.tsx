@@ -6,7 +6,6 @@ import {
   LayoutGrid,
   MemoryStick,
   Palette,
-  Server,
   Settings as SettingsIcon,
   Skull,
   SlidersHorizontal,
@@ -112,6 +111,13 @@ export default function Settings() {
       <SubscriptionTabContent section="billing" />
     </div>
   )
+  const mcpTabContent = (
+    <div class="h-full overflow-auto">
+      <MCPKeysTabContent />
+      <div class="mx-4 border-t" />
+      <MCPServersTabContent />
+    </div>
+  )
 
   // Create the tab content for the danger zone
   const dangerTabContent = (
@@ -179,15 +185,9 @@ export default function Settings() {
     },
     {
       id: "mcp",
-      label: "MCP Keys",
-      content: <MCPKeysTabContent />,
+      label: "MCP",
+      content: mcpTabContent,
       icon: <KeyRound size={16} />,
-    },
-    {
-      id: "mcp-servers",
-      label: "MCP Servers",
-      content: <MCPServersTabContent />,
-      icon: <Server size={16} />,
     },
     {
       id: "danger",
