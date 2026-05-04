@@ -182,9 +182,16 @@ export default function HomeScreen() {
     const openTab = urlParams.get("openTab")
     const tokenSuccess = urlParams.get("tokenSuccess")
     const topupSuccess = urlParams.get("topupSuccess")
+    const payAsYouGoSuccess = urlParams.get("payAsYouGoSuccess")
     const portalReturn = urlParams.get("portalReturn")
     // Exit early if no params to process
-    if (!openModalParam && !tokenSuccess && !topupSuccess && !portalReturn) {
+    if (
+      !openModalParam &&
+      !tokenSuccess &&
+      !topupSuccess &&
+      !payAsYouGoSuccess &&
+      !portalReturn
+    ) {
       return
     }
     // Clear URL parameters using non-reactive history API
@@ -194,6 +201,7 @@ export default function HomeScreen() {
       portalReturn ||
       tokenSuccess === "true" ||
       topupSuccess === "true" ||
+      payAsYouGoSuccess === "true" ||
       urlParams.get("success") === "true"
     ) {
       queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
@@ -203,6 +211,14 @@ export default function HomeScreen() {
     if (tokenSuccess === "true" || topupSuccess === "true") {
       track("subscription", { action: "purchase_success", context: "checkout" })
       showBillingTopupSuccess()
+      return
+    }
+    if (payAsYouGoSuccess === "true") {
+      track("subscription", {
+        action: "pay_as_you_go_setup_success",
+        context: "checkout",
+      })
+      toast.success("Pay as you go is ready.", { duration: 4000 })
       return
     }
     // Handle modal opening from URL params

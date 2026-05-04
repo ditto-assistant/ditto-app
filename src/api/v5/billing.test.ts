@@ -21,10 +21,19 @@ import {
 describe("v5 billing API", () => {
   beforeEach(() => {
     mockFetchDittoAPIOrThrow.mockReset()
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: {
+          origin: "http://localhost:3000",
+        },
+      },
+    })
   })
 
   afterEach(() => {
     vi.clearAllMocks()
+    Reflect.deleteProperty(globalThis, "window")
   })
 
   it("calls the billing history endpoint with a limit", async () => {
@@ -59,9 +68,9 @@ describe("v5 billing API", () => {
       amountCents: 500,
       source: "auto_topup_setup",
       returnUrl:
-        "http://localhost:3000/?openModal=settings&openTab=account&topupSuccess=true",
+        "http://localhost:3000/?openModal=settings&openTab=account&payAsYouGoSuccess=true",
       cancelUrl:
-        "http://localhost:3000/?openModal=settings&openTab=account&topupCanceled=true",
+        "http://localhost:3000/?openModal=settings&openTab=account&payAsYouGoCanceled=true",
     })
   })
 
@@ -71,6 +80,15 @@ describe("v5 billing API", () => {
         "http://localhost:3000/?openModal=settings&openTab=account&topupSuccess=true",
       cancelUrl:
         "http://localhost:3000/?openModal=settings&openTab=account&topupCanceled=true",
+    })
+  })
+
+  it("builds pay as you go setup redirects separately from credit top-ups", () => {
+    expect(currentBillingRedirects("auto_topup_setup")).toEqual({
+      returnUrl:
+        "http://localhost:3000/?openModal=settings&openTab=account&payAsYouGoSuccess=true",
+      cancelUrl:
+        "http://localhost:3000/?openModal=settings&openTab=account&payAsYouGoCanceled=true",
     })
   })
 

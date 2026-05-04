@@ -132,7 +132,12 @@ export const AUTOTOPUP_BUDGET_MIN_CENTS = 500 // $5
 export const AUTOTOPUP_BUDGET_MAX_CENTS = 50000 // $500
 
 const billingRedirectURL = (
-  param: "topupSuccess" | "topupCanceled" | "portalReturn"
+  param:
+    | "topupSuccess"
+    | "topupCanceled"
+    | "payAsYouGoSuccess"
+    | "payAsYouGoCanceled"
+    | "portalReturn"
 ) => {
   const url = new URL("/", window.location.origin)
   url.searchParams.set("openModal", "settings")
@@ -141,10 +146,19 @@ const billingRedirectURL = (
   return url.toString()
 }
 
-export const currentBillingRedirects = (): CheckoutSessionRedirects => ({
-  returnUrl: billingRedirectURL("topupSuccess"),
-  cancelUrl: billingRedirectURL("topupCanceled"),
-})
+export const currentBillingRedirects = (
+  source: CheckoutSessionSource = "manual"
+): CheckoutSessionRedirects => {
+  const isPayAsYouGoSetup = source === "auto_topup_setup"
+  return {
+    returnUrl: billingRedirectURL(
+      isPayAsYouGoSetup ? "payAsYouGoSuccess" : "topupSuccess"
+    ),
+    cancelUrl: billingRedirectURL(
+      isPayAsYouGoSetup ? "payAsYouGoCanceled" : "topupCanceled"
+    ),
+  }
+}
 
 export const currentBillingPortalReturnURL = () =>
   billingRedirectURL("portalReturn")
@@ -161,7 +175,7 @@ export const currentBillingPortalReturnURL = () =>
 export function createCheckoutSession(
   amountCents: number,
   source: CheckoutSessionSource = "manual",
-  redirects: CheckoutSessionRedirects = currentBillingRedirects()
+  redirects: CheckoutSessionRedirects = currentBillingRedirects(source)
 ) {
   return fetchDittoAPIOrThrow(
     (userId) => `/api/v5/users/${userId}/billing/checkout-session`,

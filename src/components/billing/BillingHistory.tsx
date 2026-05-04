@@ -173,6 +173,9 @@ const BillingHistoryRow: Component<BillingHistoryRowProps> = (props) => {
   const amount = () => {
     const charged = payment().chargedAmountCents
     const nominal = payment().amountCents
+    if (payment().source === "auto_topup_setup") {
+      return formatCentsAsUsd(charged)
+    }
     return formatCentsAsUsd(charged > 0 ? charged : nominal)
   }
   const sourceLabel = () =>
@@ -185,7 +188,9 @@ const BillingHistoryRow: Component<BillingHistoryRowProps> = (props) => {
       minute: "2-digit",
     }).format(createdAt())
   const canDownloadInvoice = () =>
-    payment().status === "payment.succeeded" && !!payment().providerPaymentId
+    payment().status === "payment.succeeded" &&
+    payment().chargedAmountCents > 0 &&
+    !!payment().providerPaymentId
 
   const handleDownloadInvoice = async () => {
     if (!canDownloadInvoice() || downloadingInvoice()) return
