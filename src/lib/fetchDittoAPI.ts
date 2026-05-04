@@ -1,5 +1,5 @@
 import { z, ZodType } from "zod"
-import { BASE_URL } from "@/firebaseConfig"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
 import {
   AuthRequiredError,
@@ -59,7 +59,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       typeof url === "string"
         ? url.startsWith("http")
           ? url
-          : `${BASE_URL}${url}`
+          : `${getAPIBaseURL()}${url}`
         : url
     const response = await fetchWithDittoHeaders(resolvedUrl, {
       method: options.method ?? "GET",

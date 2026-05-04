@@ -1,6 +1,7 @@
 // External dependencies
 import {
   Crown,
+  FlaskConical,
   KeyRound,
   LayoutGrid,
   MemoryStick,
@@ -16,6 +17,7 @@ import { deleteUserAccount } from "@/api/userContent"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
+import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
@@ -30,6 +32,10 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
+import {
+  DEV_API_BASE_LOCAL_STORAGE_KEY,
+  isDevAPIBaseSelectionEnabled,
+} from "@/lib/apiBase"
 
 export default function Settings() {
   const { signOut, user } = useAuth()
@@ -41,7 +47,7 @@ export default function Settings() {
 
   const handleLogout = () => {
     // Preserve keys that should survive logout (user prefs and local-only data)
-    const keysToPreserve = ["hasSeenTOS"]
+    const keysToPreserve = ["hasSeenTOS", DEV_API_BASE_LOCAL_STORAGE_KEY]
     const preserved: Record<string, string> = {}
     for (const key of keysToPreserve) {
       const value = localStorage.getItem(key)
@@ -166,6 +172,16 @@ export default function Settings() {
       content: <MCPServersTabContent />,
       icon: <Server size={16} />,
     },
+    ...(isDevAPIBaseSelectionEnabled()
+      ? [
+          {
+            id: "dev",
+            label: "Dev",
+            content: <DevTabContent />,
+            icon: <FlaskConical size={16} />,
+          },
+        ]
+      : []),
     {
       id: "danger",
       label: "Danger Zone",
