@@ -5,7 +5,6 @@ import {
   Copy,
   EllipsisVertical,
   Loader2,
-  MessageSquarePlus,
   Network,
   ThumbsDown,
   ThumbsUp,
@@ -59,37 +58,24 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   // Show toast with option to add comment after feedback is submitted
   const showFeedbackToast = (type: FeedbackType) => {
     const isLike = type === "like"
-    const toastId = toast.success(
-      <div class="flex items-center justify-between gap-3 w-full">
-        <div class="flex items-center gap-2">
-          {isLike ? (
-            <ThumbsUp class="h-4 w-4 text-green-500" />
-          ) : (
-            <ThumbsDown class="h-4 w-4 text-red-500" />
-          )}
-          <span>Thanks for your feedback!</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          class="h-7 px-2 text-xs hover:bg-background/20"
-          onClick={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            toast.dismiss(toastId)
-            requestAnimationFrame(() => {
-              setCommentDialogType(type)
-              setCommentDialogOpen(true)
-            })
-          }}
-        >
-          <MessageSquarePlus class="h-3.5 w-3.5 mr-1" />
-          Add comment
-        </Button>
-      </div>,
+    let toastId: string | number | undefined
+    toastId = toast.success(
+      isLike ? "Thanks for the thumbs up!" : "Thanks for the thumbs down!",
       {
         duration: 5000,
         dismissible: true,
+        action: {
+          label: "Add comment",
+          onClick: (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            if (toastId !== undefined) {
+              toast.dismiss(toastId)
+            }
+            setCommentDialogType(type)
+            setTimeout(() => setCommentDialogOpen(true), 0)
+          },
+        },
       }
     )
   }
