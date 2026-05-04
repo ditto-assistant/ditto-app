@@ -14,7 +14,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
-import { formatCentsAsUsd } from "@/lib/money"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
 
@@ -22,8 +21,36 @@ const PAGE_SIZE = 50
 const DITTO_TOKENS_PER_DOLLAR = 1_000_000_000
 
 const formatDittoTokenCost = (cost?: number | null) => {
-  if (!cost) return "$0.00"
-  return formatCentsAsUsd(Math.round((cost / DITTO_TOKENS_PER_DOLLAR) * 100))
+  if (!cost) return "$0"
+  const dollars = cost / DITTO_TOKENS_PER_DOLLAR
+  if (dollars >= 0.01) {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(dollars)
+  }
+  if (dollars >= 0.000001) {
+    return `$${dollars.toFixed(6)}`
+  }
+  return `$${dollars.toExponential(2)}`
+}
+
+const formatMicroCents = (cost?: number | null) => {
+  if (!cost) return ""
+  const microCents = cost / 1_000
+  if (microCents >= 100) return `${Math.round(microCents)} microcents`
+  if (microCents >= 1) return `${microCents.toFixed(1)} microcents`
+  return `${microCents.toFixed(3)} microcents`
+}
+
+const formatDuration = (seconds?: number | null) => {
+  if (!seconds) return ""
+  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)}s`
+  const minutes = Math.floor(seconds / 60)
+  const remainder = Math.round(seconds % 60)
+  return `${minutes}m ${remainder}s`
 }
 
 const formatTimestamp = (value?: string) => {
@@ -46,6 +73,17 @@ const providerLabel = (receipt: ReceiptLineItem) =>
 const totalUsage = (receipt: ReceiptLineItem) => {
   const parts = []
   if (receipt.totalTokens) parts.push(`${receipt.totalTokens} tokens`)
+  if (receipt.inputMediaTokens)
+    parts.push(`${receipt.inputMediaTokens} input media`)
+  if (receipt.outputAudioTokens)
+    parts.push(`${receipt.outputAudioTokens} output audio`)
+  if (receipt.cachedInputTokens || receipt.cachedInputMediaTokens) {
+    const cached =
+      (receipt.cachedInputTokens ?? 0) + (receipt.cachedInputMediaTokens ?? 0)
+    parts.push(`${cached} cached`)
+  }
+  if (receipt.callDurationSeconds)
+    parts.push(formatDuration(receipt.callDurationSeconds))
   if (receipt.numImages) parts.push(`${receipt.numImages} images`)
   if (receipt.numSearches) parts.push(`${receipt.numSearches} searches`)
   if (receipt.numApiCalls) parts.push(`${receipt.numApiCalls} API calls`)
@@ -237,7 +275,14 @@ const UsageReceiptLine: Component<{ receipt: ReceiptLineItem }> = (props) => {
         </Show>
       </div>
       <div class="shrink-0 font-mono text-sm">
-        {formatDittoTokenCost(receipt().dittoTokenCost)}
+        <div>{formatDittoTokenCost(receipt().dittoTokenCost)}</div>
+        <Show when={formatMicroCents(receipt().dittoTokenCost)}>
+          {(microCents) => (
+            <div class="mt-0.5 text-right text-[11px] text-muted-foreground">
+              {microCents()}
+            </div>
+          )}
+        </Show>
       </div>
     </div>
   )

@@ -7,6 +7,9 @@ import { useLiveMode } from "@/contexts/LiveModeContext"
 import { cn } from "@/lib/utils"
 
 function formatUsd(amount: number) {
+  if (amount > 0 && amount < 0.01) {
+    return `$${amount.toFixed(6)}`
+  }
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
