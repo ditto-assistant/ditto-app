@@ -1,5 +1,5 @@
 import { User } from "firebase/auth"
-import { BASE_URL } from "@/firebaseConfig"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { APP_VERSION, getDeviceID } from "./deviceId"
 import { auth } from "./firebase"
 import { getPlatformString } from "./platform"
@@ -52,7 +52,7 @@ export async function fetchWithDittoHeaders(
     const token = await user.getIdToken()
     headers.set("Authorization", `Bearer ${token}`)
     headers.set("X-Email", user.email ?? "")
-    url = `${BASE_URL}${urlOrBuilder(user.uid)}`
+    url = `${getAPIBaseURL()}${urlOrBuilder(user.uid)}`
   } else {
     url = urlOrBuilder
     if (user) {

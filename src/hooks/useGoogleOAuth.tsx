@@ -3,7 +3,7 @@ import { createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { exchangeGoogleCode, getGoogleAuthURL } from "@/api/apps"
 import { useAuth } from "@/hooks/useAuth"
-import { BASE_URL } from "@/firebaseConfig"
+import { getAPIBaseURL } from "@/firebaseConfig"
 
 /**
  * Hook for managing the Google OAuth popup flow.
@@ -49,7 +49,7 @@ export function useGoogleOAuth() {
         // Only accept messages from our own origin or the backend
         if (
           event.origin !== window.location.origin &&
-          event.origin !== BASE_URL
+          event.origin !== getAPIBaseURL()
         ) {
           return
         }

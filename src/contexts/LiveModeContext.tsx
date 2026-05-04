@@ -9,7 +9,7 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { track } from "@/lib/analytics"
-import { BASE_URL } from "@/firebaseConfig"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
 import { useThreads } from "@/hooks/useThreads"
@@ -288,7 +288,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       })
 
       // Build WebSocket URL
-      const wsBase = BASE_URL.replace(/^http/, "ws")
+      const wsBase = getAPIBaseURL().replace(/^http/, "ws")
       const wsUrl = `${wsBase}/api/v2/realtime/ws?token=${encodeURIComponent(token)}`
 
       ws = new WebSocket(wsUrl)

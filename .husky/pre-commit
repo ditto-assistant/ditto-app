@@ -1,3 +1,5 @@
 # Run oxlint and oxfmt check
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$PATH"
+
 oxlint || exit 1
 oxfmt --check || exit 1

@@ -1,4 +1,4 @@
-import { BASE_URL } from "@/firebaseConfig"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 const shouldFetchWithDittoHeaders = (url: string) => {
@@ -7,7 +7,7 @@ const shouldFetchWithDittoHeaders = (url: string) => {
 
   try {
     const targetURL = new URL(url, window.location.href)
-    const apiURL = new URL(BASE_URL, window.location.href)
+    const apiURL = new URL(getAPIBaseURL(), window.location.href)
     return (
       targetURL.origin === window.location.origin ||
       targetURL.origin === apiURL.origin
