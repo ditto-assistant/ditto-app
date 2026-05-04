@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { BASE_URL } from "@/firebaseConfig"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 const GoogleAccountSchema = z.object({
@@ -43,7 +43,7 @@ export async function updateGoogleSettings(
   settings: GoogleSettingsUpdate
 ): Promise<GoogleStatus> {
   const res = await fetchWithDittoHeaders(
-    `${BASE_URL}/api/v4/users/${userId}/google/settings`,
+    `${getAPIBaseURL()}/api/v4/users/${userId}/google/settings`,
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -63,7 +63,7 @@ export async function getGoogleAuthURL(
   redirectUri: string
 ): Promise<string> {
   const res = await fetchWithDittoHeaders(
-    `${BASE_URL}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
+    `${getAPIBaseURL()}/api/v4/users/${userId}/google/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
   )
   if (!res.ok) {
     const text = await res.text()
@@ -79,7 +79,7 @@ export async function exchangeGoogleCode(
   redirectUri: string
 ): Promise<void> {
   const res = await fetchWithDittoHeaders(
-    `${BASE_URL}/api/v4/users/${userId}/google/callback`,
+    `${getAPIBaseURL()}/api/v4/users/${userId}/google/callback`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -97,7 +97,7 @@ export async function disconnectGoogleAccount(
   accountId: string
 ): Promise<void> {
   const res = await fetchWithDittoHeaders(
-    `${BASE_URL}/api/v4/users/${userId}/google/accounts/${accountId}`,
+    `${getAPIBaseURL()}/api/v4/users/${userId}/google/accounts/${accountId}`,
     { method: "DELETE" }
   )
   if (!res.ok) {
@@ -112,7 +112,7 @@ export async function updateGoogleAccount(
   update: GoogleAccountUpdate
 ): Promise<GoogleAccount> {
   const res = await fetchWithDittoHeaders(
-    `${BASE_URL}/api/v4/users/${userId}/google/accounts/${accountId}`,
+    `${getAPIBaseURL()}/api/v4/users/${userId}/google/accounts/${accountId}`,
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },

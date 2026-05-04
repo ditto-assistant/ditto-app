@@ -13,7 +13,7 @@ import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { BASE_URL } from "@/firebaseConfig"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { Subject } from "@/types/common"
 import { Memory } from "@/types/memory"
 import { track } from "@/lib/analytics"
@@ -94,7 +94,7 @@ export function NewThreadModal() {
     setIsLoadingItems(true)
     try {
       const res = await fetchWithDittoHeaders(
-        `${BASE_URL}/api/v4/users/${uid}/thought-trains`
+        `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`
       )
       if (!res.ok) return
       const data = (await res.json()) as {
@@ -166,7 +166,7 @@ export function NewThreadModal() {
         // If no thought train exists yet but user added items, create one
         if (uid && !ttId && allItems().length > 0) {
           const createRes = await fetchWithDittoHeaders(
-            `${BASE_URL}/api/v4/users/${uid}/thought-trains`,
+            `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -190,7 +190,7 @@ export function NewThreadModal() {
           // Session metadata may reference a thought train from a different
           // environment (staging vs prod share the same S3 bucket).
           const verifyRes = await fetchWithDittoHeaders(
-            `${BASE_URL}/api/v4/users/${uid}/thought-trains`
+            `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`
           )
           let trainExists = false
           if (verifyRes.ok) {
@@ -205,7 +205,7 @@ export function NewThreadModal() {
           // Recreate thought train if it doesn't exist in this environment
           if (!trainExists) {
             const createRes = await fetchWithDittoHeaders(
-              `${BASE_URL}/api/v4/users/${uid}/thought-trains`,
+              `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`,
               {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -230,7 +230,7 @@ export function NewThreadModal() {
           for (const [refId, itemId] of originalItemIds()) {
             if (!currentRefIds.has(refId)) {
               await fetchWithDittoHeaders(
-                `${BASE_URL}/api/v4/users/${uid}/thought-trains/${ttId}/items/${itemId}`,
+                `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items/${itemId}`,
                 { method: "DELETE" }
               )
             }
@@ -239,7 +239,7 @@ export function NewThreadModal() {
           for (const item of allItems()) {
             if (!originalItemIds().has(item.referenceId)) {
               await fetchWithDittoHeaders(
-                `${BASE_URL}/api/v4/users/${uid}/thought-trains/${ttId}/items`,
+                `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items`,
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },

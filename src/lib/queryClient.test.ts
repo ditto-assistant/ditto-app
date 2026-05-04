@@ -147,9 +147,9 @@ describe("persistOptions", () => {
     expect(persistOptions.persister).toBeDefined()
   })
 
-  it("persister key is set to ditto-solid-query", async () => {
+  it("persister key includes the active API base", async () => {
     await freshImport()
-    expect(capturedKey).toBe("ditto-solid-query")
+    expect(capturedKey).toBe("ditto-solid-query:http-localhost-3400")
   })
 })
 

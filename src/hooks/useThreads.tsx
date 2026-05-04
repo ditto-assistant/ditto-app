@@ -14,7 +14,7 @@ import {
   UpdateSessionParams,
 } from "@/api/sessions"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { BASE_URL } from "@/firebaseConfig"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -75,7 +75,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
     const res = await fetchWithDittoHeaders(
-      `${BASE_URL}/api/v3/users/${uid}/sessions`,
+      `${getAPIBaseURL()}/api/v3/users/${uid}/sessions`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -98,7 +98,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
     await fetchWithDittoHeaders(
-      `${BASE_URL}/api/v3/users/${uid}/sessions/${sessionId}`,
+      `${getAPIBaseURL()}/api/v3/users/${uid}/sessions/${sessionId}`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -126,7 +126,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
     await fetchWithDittoHeaders(
-      `${BASE_URL}/api/v3/users/${uid}/sessions/${sessionId}`,
+      `${getAPIBaseURL()}/api/v3/users/${uid}/sessions/${sessionId}`,
       {
         method: "DELETE",
       }
