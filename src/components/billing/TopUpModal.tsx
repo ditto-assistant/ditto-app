@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { hasPayAsYouGoSetup } from "@/lib/billing-state"
 import { formatCentsAsUsd, parseUsdToCents } from "@/lib/money"
 import { cn } from "@/lib/utils"
 
@@ -42,6 +43,7 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
   )
   const [customUsd, setCustomUsd] = createSignal("")
   const [redirecting, setRedirecting] = createSignal(false)
+  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
   const [paymentError, setPaymentError] = createSignal<string | null>(null)
 
   const customCentsParsed = createMemo<number | null>(() => {
@@ -78,7 +80,7 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
   })
 
   const handleClose = () => {
-    if (redirecting()) return
+    if (redirecting() || settingUpPayAsYouGo()) return
     props.onClose()
   }
 
@@ -122,6 +124,31 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
     }
   }
 
+  const handlePayAsYouGoSetup = async () => {
+    if (redirecting() || settingUpPayAsYouGo()) return
+    track("billing", {
+      action: "pay_as_you_go_setup_continue",
+      entry: "topup_modal",
+    })
+    setPaymentError(null)
+    setSettingUpPayAsYouGo(true)
+    try {
+      const session = await createCheckoutSession(500, "auto_topup_setup")
+      track("billing", {
+        action: "pay_as_you_go_checkout_redirect",
+        provider: session.provider,
+      })
+      window.location.href = session.checkoutUrl
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Couldn't start pay as you go setup. Try again."
+      setPaymentError(message)
+      setSettingUpPayAsYouGo(false)
+    }
+  }
+
   return (
     <Dialog
       open
@@ -132,7 +159,7 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
     >
       <DialogContent
         class="w-full max-w-md rounded-2xl p-6 flex flex-col gap-5 overflow-y-auto max-h-[90dvh]"
-        hideCloseButton={redirecting()}
+        hideCloseButton={redirecting() || settingUpPayAsYouGo()}
       >
         {/* Header */}
         <div class="flex flex-col items-center text-center gap-3 pt-1">
@@ -148,6 +175,37 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
             </p>
           </div>
         </div>
+
+        <Show when={!hasPayAsYouGoSetup(userQuery.data?.billing)}>
+          <div class="rounded-xl border bg-muted/30 p-3">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div class="min-w-0">
+                <div class="text-sm font-medium text-foreground">
+                  Prefer automatic refills?
+                </div>
+                <p class="mt-1 text-xs leading-5 text-muted-foreground">
+                  Set up pay as you go so credits refill when your balance gets
+                  low.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handlePayAsYouGoSetup}
+                disabled={redirecting() || settingUpPayAsYouGo()}
+                class="shrink-0"
+              >
+                <Show
+                  when={settingUpPayAsYouGo()}
+                  fallback="Set up pay as you go"
+                >
+                  Opening…
+                </Show>
+              </Button>
+            </div>
+          </div>
+        </Show>
 
         <Show when={failedRecently() && stage() === "select-amount"}>
           <div
@@ -229,6 +287,7 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
               variant="outline"
               class="flex-1"
               onClick={handleClose}
+              disabled={settingUpPayAsYouGo()}
             >
               Cancel
             </Button>
@@ -236,7 +295,11 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
               type="button"
               class="flex-1"
               onClick={handleContinue}
-              disabled={!!amountValidationError() || redirecting()}
+              disabled={
+                !!amountValidationError() ||
+                redirecting() ||
+                settingUpPayAsYouGo()
+              }
             >
               <Show when={redirecting()} fallback={<>Continue</>}>
                 Opening…
