@@ -28,7 +28,7 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
-import FeedbackCommentDialog from "./FeedbackCommentDialog"
+import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 
 interface MessageActionsProps {
   isUser: boolean
@@ -50,10 +50,6 @@ interface MessageActionsProps {
 
 const MessageActions: Component<MessageActionsProps> = (props) => {
   const [copied, setCopied] = createSignal(false)
-  const [commentDialogOpen, setCommentDialogOpen] = createSignal(false)
-  const [commentDialogType, setCommentDialogType] =
-    createSignal<FeedbackType | null>(null)
-  const [ignoreDialogCloseUntil, setIgnoreDialogCloseUntil] = createSignal(0)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   // Show toast with option to add comment after feedback is submitted
@@ -73,9 +69,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             if (toastId !== undefined) {
               toast.dismiss(toastId)
             }
-            setIgnoreDialogCloseUntil(Date.now() + 750)
-            setCommentDialogType(type)
-            setTimeout(() => setCommentDialogOpen(true), 0)
+            openFeedbackCommentDialog(props.pairID, type)
           },
         },
       }
@@ -123,14 +117,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const handleFeedbackClick = (type: FeedbackType) => {
     triggerLightHaptic()
     feedback.toggleFeedback(type)
-  }
-
-  const handleCommentSubmit = async (comment: string) => {
-    const success = await feedback.addComment(comment)
-    if (success) {
-      setCommentDialogOpen(false)
-      toast.success("Comment added!")
-    }
   }
 
   const handleReadAloud = () => {
@@ -310,18 +296,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-
-      {/* Comment dialog - shown after user clicks "Add comment" in toast */}
-      <FeedbackCommentDialog
-        open={commentDialogOpen()}
-        feedbackType={commentDialogType() ?? feedback.feedbackType()}
-        ignoreCloseUntil={ignoreDialogCloseUntil()}
-        onSubmit={handleCommentSubmit}
-        onClose={() => {
-          setCommentDialogOpen(false)
-          setCommentDialogType(null)
-        }}
-      />
     </div>
   )
 }

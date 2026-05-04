@@ -16,7 +16,6 @@ import { cn } from "@/lib/utils"
 interface FeedbackCommentDialogProps {
   open: boolean
   feedbackType: FeedbackType | null
-  ignoreCloseUntil?: number
   onSubmit: (comment: string) => Promise<void>
   onClose: () => void
 }
@@ -53,7 +52,6 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
 
   const handleOpenChange = (isOpen: boolean) => {
     if (!isOpen) {
-      if (props.ignoreCloseUntil && Date.now() < props.ignoreCloseUntil) return
       props.onClose()
       setComment("")
     }
