@@ -52,12 +52,14 @@ interface MessageActionsProps {
 const MessageActions: Component<MessageActionsProps> = (props) => {
   const [copied, setCopied] = createSignal(false)
   const [commentDialogOpen, setCommentDialogOpen] = createSignal(false)
+  const [commentDialogType, setCommentDialogType] =
+    createSignal<FeedbackType | null>(null)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   // Show toast with option to add comment after feedback is submitted
   const showFeedbackToast = (type: FeedbackType) => {
     const isLike = type === "like"
-    toast.success(
+    const toastId = toast.success(
       <div class="flex items-center justify-between gap-3 w-full">
         <div class="flex items-center gap-2">
           {isLike ? (
@@ -71,9 +73,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           variant="ghost"
           size="sm"
           class="h-7 px-2 text-xs hover:bg-background/20"
-          onClick={() => {
-            toast.dismiss()
-            setCommentDialogOpen(true)
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            toast.dismiss(toastId)
+            requestAnimationFrame(() => {
+              setCommentDialogType(type)
+              setCommentDialogOpen(true)
+            })
           }}
         >
           <MessageSquarePlus class="h-3.5 w-3.5 mr-1" />
@@ -319,9 +326,12 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
       {/* Comment dialog - shown after user clicks "Add comment" in toast */}
       <FeedbackCommentDialog
         open={commentDialogOpen()}
-        feedbackType={feedback.feedbackType()}
+        feedbackType={commentDialogType() ?? feedback.feedbackType()}
         onSubmit={handleCommentSubmit}
-        onClose={() => setCommentDialogOpen(false)}
+        onClose={() => {
+          setCommentDialogOpen(false)
+          setCommentDialogType(null)
+        }}
       />
     </div>
   )
