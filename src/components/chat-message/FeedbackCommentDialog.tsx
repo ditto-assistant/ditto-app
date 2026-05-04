@@ -1,11 +1,5 @@
 import { ThumbsDown, ThumbsUp } from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createSignal,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { Component, createSignal, Show } from "solid-js"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
 import {
@@ -22,6 +16,7 @@ import { cn } from "@/lib/utils"
 interface FeedbackCommentDialogProps {
   open: boolean
   feedbackType: FeedbackType | null
+  ignoreCloseUntil?: number
   onSubmit: (comment: string) => Promise<void>
   onClose: () => void
 }
@@ -36,14 +31,6 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
   const { isMobile, isMac } = getPlatformInfo()
   const [comment, setComment] = createSignal("")
   const [isSubmitting, setIsSubmitting] = createSignal(false)
-  const [ignoreAutoClose, setIgnoreAutoClose] = createSignal(false)
-
-  createEffect(() => {
-    if (!props.open) return
-    setIgnoreAutoClose(true)
-    const timer = setTimeout(() => setIgnoreAutoClose(false), 250)
-    onCleanup(() => clearTimeout(timer))
-  })
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (!isMobile && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -66,7 +53,7 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
 
   const handleOpenChange = (isOpen: boolean) => {
     if (!isOpen) {
-      if (ignoreAutoClose()) return
+      if (props.ignoreCloseUntil && Date.now() < props.ignoreCloseUntil) return
       props.onClose()
       setComment("")
     }

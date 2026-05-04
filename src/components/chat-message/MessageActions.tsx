@@ -53,6 +53,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const [commentDialogOpen, setCommentDialogOpen] = createSignal(false)
   const [commentDialogType, setCommentDialogType] =
     createSignal<FeedbackType | null>(null)
+  const [ignoreDialogCloseUntil, setIgnoreDialogCloseUntil] = createSignal(0)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   // Show toast with option to add comment after feedback is submitted
@@ -72,6 +73,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             if (toastId !== undefined) {
               toast.dismiss(toastId)
             }
+            setIgnoreDialogCloseUntil(Date.now() + 750)
             setCommentDialogType(type)
             setTimeout(() => setCommentDialogOpen(true), 0)
           },
@@ -313,6 +315,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
       <FeedbackCommentDialog
         open={commentDialogOpen()}
         feedbackType={commentDialogType() ?? feedback.feedbackType()}
+        ignoreCloseUntil={ignoreDialogCloseUntil()}
         onSubmit={handleCommentSubmit}
         onClose={() => {
           setCommentDialogOpen(false)
