@@ -252,6 +252,34 @@ describe("MemorySchema", () => {
     expect(result.output).toHaveLength(1)
   })
 
+  it("parses backend tool call output without content fields", () => {
+    const memory = makeMemory({
+      output: [
+        {
+          type: "tool_call",
+          toolCall: {
+            id: "call-1",
+            name: "search_memories",
+            args: `{"query":"ditto"}`,
+          },
+        },
+        {
+          type: "tool_result",
+          toolCallResponse: {
+            id: "call-1",
+            output: `{"items":[]}`,
+          },
+        },
+      ],
+    })
+
+    const result = MemorySchema.parse(memory)
+    expect(result.output?.[0].content).toBe("")
+    expect(result.output?.[0].toolCall?.args).toBe(`{"query":"ditto"}`)
+    expect(result.output?.[1].content).toBe("")
+    expect(result.output?.[1].toolCallResponse?.output).toBe(`{"items":[]}`)
+  })
+
   it("rejects missing required field: id", () => {
     const { id: _, ...memory } = makeMemory()
     const result = MemorySchema.safeParse(memory)

@@ -34,6 +34,7 @@ import UpdateNotification from "@/components/UpdateNotification"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import LiveMode from "@/components/LiveMode"
+import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
@@ -483,6 +484,7 @@ function App() {
                                         </Route>
                                       </Router>
                                     </AppErrorBoundary>
+                                    <FeedbackCommentModalHost />
                                     <UpdateNotificationWrapper />
                                     <ToasterWrapper />
                                   </BookmarkProvider>

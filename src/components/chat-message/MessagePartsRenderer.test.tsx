@@ -44,7 +44,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
         toolCall: {
           id: "call-create",
           name: "artifacts",
-          args: { operation: "create", path: "test_artifact.md" },
+          args: `{"operation":"create","path":"test_artifact.md"}`,
         },
       },
       artifactResult("call-create", {
@@ -59,7 +59,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
         toolCall: {
           id: "call-present",
           name: "artifacts",
-          args: { artifact_id: "artifact-1", operation: "present" },
+          args: `{"artifact_id":"artifact-1","operation":"present"}`,
         },
       },
       artifactResult("call-present", {
@@ -87,7 +87,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
         toolCall: {
           id: "call-present",
           name: "artifacts",
-          args: { artifact_id: "artifact-1", operation: "present" },
+          args: `{"artifact_id":"artifact-1","operation":"present"}`,
         },
       },
       {
@@ -120,7 +120,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
         toolCall: {
           id: "call-error",
           name: "artifacts",
-          args: { operation: "delete" },
+          args: `{"operation":"delete"}`,
         },
       },
       {

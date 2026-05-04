@@ -4,8 +4,8 @@ import {
   Check,
   Copy,
   EllipsisVertical,
+  Flag,
   Loader2,
-  MessageSquarePlus,
   Network,
   ThumbsDown,
   ThumbsUp,
@@ -29,7 +29,8 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
-import FeedbackCommentDialog from "./FeedbackCommentDialog"
+import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
+import FeedbackFlagDialog from "./FeedbackFlagDialog"
 
 interface MessageActionsProps {
   isUser: boolean
@@ -51,38 +52,29 @@ interface MessageActionsProps {
 
 const MessageActions: Component<MessageActionsProps> = (props) => {
   const [copied, setCopied] = createSignal(false)
-  const [commentDialogOpen, setCommentDialogOpen] = createSignal(false)
+  const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   // Show toast with option to add comment after feedback is submitted
   const showFeedbackToast = (type: FeedbackType) => {
     const isLike = type === "like"
-    toast.success(
-      <div class="flex items-center justify-between gap-3 w-full">
-        <div class="flex items-center gap-2">
-          {isLike ? (
-            <ThumbsUp class="h-4 w-4 text-green-500" />
-          ) : (
-            <ThumbsDown class="h-4 w-4 text-red-500" />
-          )}
-          <span>Thanks for your feedback!</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          class="h-7 px-2 text-xs hover:bg-background/20"
-          onClick={() => {
-            toast.dismiss()
-            setCommentDialogOpen(true)
-          }}
-        >
-          <MessageSquarePlus class="h-3.5 w-3.5 mr-1" />
-          Add comment
-        </Button>
-      </div>,
+    let toastId: string | number | undefined
+    toastId = toast.success(
+      isLike ? "Thanks for the thumbs up!" : "Thanks for the thumbs down!",
       {
         duration: 5000,
         dismissible: true,
+        action: {
+          label: "Add comment",
+          onClick: (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            if (toastId !== undefined) {
+              toast.dismiss(toastId)
+            }
+            openFeedbackCommentDialog(props.pairID, type)
+          },
+        },
       }
     )
   }
@@ -130,12 +122,16 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     feedback.toggleFeedback(type)
   }
 
-  const handleCommentSubmit = async (comment: string) => {
-    const success = await feedback.addComment(comment)
+  const handleFlagSubmit = async (
+    reason: Parameters<typeof feedback.submitFlag>[0],
+    details?: string
+  ) => {
+    const success = await feedback.submitFlag(reason, details)
     if (success) {
-      setCommentDialogOpen(false)
-      toast.success("Comment added!")
+      setFlagDialogOpen(false)
+      toast.success("Report submitted. Thank you.")
     }
+    return success
   }
 
   const handleReadAloud = () => {
@@ -216,6 +212,22 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 feedback.feedbackType() === "dislike" && "fill-current"
               )}
             />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            class={cn(
+              "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-amber-600 transition-colors",
+              props.isOptimistic && "opacity-40 pointer-events-none"
+            )}
+            onClick={() => {
+              triggerLightHaptic()
+              setFlagDialogOpen(true)
+            }}
+            disabled={props.isOptimistic || feedback.isSubmitting()}
+            aria-label="Report response"
+          >
+            <Flag class="h-5 w-5" />
           </Button>
         </Show>
 
@@ -315,13 +327,10 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-
-      {/* Comment dialog - shown after user clicks "Add comment" in toast */}
-      <FeedbackCommentDialog
-        open={commentDialogOpen()}
-        feedbackType={feedback.feedbackType()}
-        onSubmit={handleCommentSubmit}
-        onClose={() => setCommentDialogOpen(false)}
+      <FeedbackFlagDialog
+        open={flagDialogOpen()}
+        onSubmit={handleFlagSubmit}
+        onClose={() => setFlagDialogOpen(false)}
       />
     </div>
   )

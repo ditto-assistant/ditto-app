@@ -26,7 +26,7 @@ export interface PromptV2Content {
 export interface ToolCallInfo {
   id: string
   name: string
-  args: Record<string, unknown>
+  args: string
 }
 
 export interface ArtifactPresentedEventData {
@@ -328,7 +328,7 @@ export async function prompt(opts: {
               break
 
             case "tool.calls":
-              // Backend sends: EventContent{Data: [ToolCallInfo]} -> {"data": [{"id": "...", "name": "...", "args": {...}}]}
+              // Backend sends: EventContent{Data: [ToolCallInfo]} -> {"data": [{"id": "...", "name": "...", "args": "{\"...\":...}"}]}
               const toolCalls: ToolCallInfo[] = eventData?.data ?? []
               if (toolCalls.length > 0) opts.onToolCalls?.(toolCalls)
               break

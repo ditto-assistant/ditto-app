@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
@@ -11,6 +12,7 @@ import { track } from "@/lib/analytics"
 import { BASE_URL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
+import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { hasLiveModeAccess } from "@/lib/billing-state"
 
@@ -77,6 +79,19 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const auth = useAuth()
   const audio = useLiveModeAudio()
   const userQuery = useUser()
+  const queryClient = useQueryClient()
+  const { activeThreadId } = useThreads()
+
+  // Invalidate the active thread's conversation history so the chat feed
+  // re-fetches the realtime turns the backend just persisted. Called on
+  // every session-end path (server-acked, ws close, error, manual stop).
+  function invalidateConversationHistory() {
+    const uid = auth.user()?.uid
+    if (!uid) return
+    queryClient.invalidateQueries({
+      queryKey: ["conversations", uid, activeThreadId() ?? "main"],
+    })
+  }
 
   const [isActive, setIsActive] = createSignal(false)
   const [state, setState] = createSignal<LiveModeState>("idle")
@@ -347,6 +362,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function cleanupSession() {
+    // Refresh chat feed so persisted realtime turns appear after the session
+    // ends — covers ws close, error, balance-depleted, and manual stop paths.
+    // The session_ended handler also calls this directly; invalidateQueries is
+    // idempotent within React Query's bookkeeping so duplicate calls are safe.
+    if (isActive()) {
+      invalidateConversationHistory()
+    }
     resetSilenceTimer()
     if (speakingEndTimer) clearTimeout(speakingEndTimer)
     speakingEndTimer = null
