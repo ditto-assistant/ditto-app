@@ -569,15 +569,13 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
         <Show
           when={shouldShowBalance()}
           fallback={
-            <Tooltip>
-              <TooltipTrigger asChild>
+            <Popover>
+              <PopoverTrigger asChild>
                 <Button
                   type="button"
                   size="sm"
                   variant={freeMessagesCritical() ? "destructive" : "default"}
-                  onClick={handleSetupPayAsYouGo}
                   aria-label={setupButtonLabel()}
-                  disabled={settingUpPayAsYouGo() || topupPending()}
                   class="h-9 gap-1.5 px-3"
                 >
                   <Show
@@ -599,23 +597,48 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                     </span>
                   </Show>
                 </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                <Show
-                  when={shouldShowFreeMessageCountdown(b())}
-                  fallback={
-                    hasPendingTopup(b())
-                      ? "Auto top-up is processing. Chat will unlock when credits arrive."
-                      : isLegacySubscription(b())
-                        ? "Move your legacy subscription to pay as you go."
-                        : "Set up pay as you go for automatic credit refills."
-                  }
-                >
-                  {freeMessagesRemaining()} of {freeMessagesLimit()} free
-                  messages left. Set up pay as you go when you are ready.
-                </Show>
-              </TooltipContent>
-            </Tooltip>
+              </PopoverTrigger>
+              <PopoverPortal>
+                <PopoverContent class="w-[18rem] p-0" align="end">
+                  <div class="flex flex-col">
+                    <div class="border-b px-4 py-3">
+                      <div class="text-[0.7rem] font-medium uppercase tracking-wide text-muted-foreground">
+                        Free messages
+                      </div>
+                      <div class="mt-1 flex items-end justify-between gap-3">
+                        <div class="text-2xl font-semibold tabular-nums">
+                          {freeMessagesRemaining()}
+                        </div>
+                        <div class="pb-1 text-xs text-muted-foreground">
+                          of {freeMessagesLimit()} left
+                        </div>
+                      </div>
+                      <p class="mt-2 text-xs leading-5 text-muted-foreground">
+                        Set up pay as you go when you want automatic credit
+                        refills.
+                      </p>
+                    </div>
+                    <div class="px-3 py-3">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="default"
+                        onClick={handleSetupPayAsYouGo}
+                        disabled={settingUpPayAsYouGo() || topupPending()}
+                        class="h-9 w-full"
+                      >
+                        <Show
+                          when={settingUpPayAsYouGo()}
+                          fallback="Set up pay as you go"
+                        >
+                          Opening...
+                        </Show>
+                      </Button>
+                    </div>
+                  </div>
+                </PopoverContent>
+              </PopoverPortal>
+            </Popover>
           }
         >
           <Popover
