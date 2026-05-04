@@ -10,6 +10,12 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
 
+export type FeedbackFlagReason =
+  | "inappropriate"
+  | "harmful"
+  | "offensive"
+  | "other"
+
 interface UsePairFeedbackOptions {
   pairId: string
   /** Initial feedback type from the conversations endpoint */
@@ -29,6 +35,8 @@ interface UsePairFeedbackResult {
   submitFeedback: (type: FeedbackType, comment?: string) => Promise<boolean>
   /** Add a comment to the current feedback */
   addComment: (comment: string) => Promise<boolean>
+  /** Submit a report about inappropriate assistant content */
+  submitFlag: (reason: FeedbackFlagReason, details?: string) => Promise<boolean>
   /** Remove feedback */
   removeFeedback: () => Promise<void>
   /** Toggle feedback - if same type, remove; if different, submit */
@@ -155,6 +163,49 @@ export function usePairFeedback(
     }
   }
 
+  const submitFlag = async (
+    reason: FeedbackFlagReason,
+    details?: string
+  ): Promise<boolean> => {
+    if (!user()?.uid) {
+      toast.error("Please sign in to submit feedback")
+      return false
+    }
+
+    const previousType = confirmedType()
+    const normalizedDetails = details?.trim()
+    const reportComment =
+      `[FLAG] Reason: ${reason}` +
+      (normalizedDetails ? `\nDetails: ${normalizedDetails}` : "")
+
+    batch(() => {
+      setOptimisticType("dislike")
+      setIsPending(true)
+    })
+
+    try {
+      await submitMutation.mutateAsync({
+        type: "dislike",
+        comment: reportComment,
+      })
+      batch(() => {
+        setConfirmedType("dislike")
+        setIsPending(false)
+      })
+      invalidateConversations()
+      track("feedback", { action: "flag", context: reason })
+      return true
+    } catch (error) {
+      batch(() => {
+        setOptimisticType(previousType)
+        setIsPending(false)
+      })
+      console.error("Failed to submit report:", error)
+      toast.error("Failed to submit report")
+      return false
+    }
+  }
+
   const removeFeedback = async (): Promise<void> => {
     if (!user()?.uid) return
 
@@ -206,6 +257,7 @@ export function usePairFeedback(
     isSubmitting: isPending,
     submitFeedback,
     addComment,
+    submitFlag,
     removeFeedback,
     toggleFeedback,
   }
