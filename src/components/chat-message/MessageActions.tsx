@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   EllipsisVertical,
+  Flag,
   Loader2,
   Network,
   ThumbsDown,
@@ -29,6 +30,7 @@ import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
+import FeedbackFlagDialog from "./FeedbackFlagDialog"
 
 interface MessageActionsProps {
   isUser: boolean
@@ -50,6 +52,7 @@ interface MessageActionsProps {
 
 const MessageActions: Component<MessageActionsProps> = (props) => {
   const [copied, setCopied] = createSignal(false)
+  const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   // Show toast with option to add comment after feedback is submitted
@@ -117,6 +120,18 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const handleFeedbackClick = (type: FeedbackType) => {
     triggerLightHaptic()
     feedback.toggleFeedback(type)
+  }
+
+  const handleFlagSubmit = async (
+    reason: Parameters<typeof feedback.submitFlag>[0],
+    details?: string
+  ) => {
+    const success = await feedback.submitFlag(reason, details)
+    if (success) {
+      setFlagDialogOpen(false)
+      toast.success("Report submitted. Thank you.")
+    }
+    return success
   }
 
   const handleReadAloud = () => {
@@ -197,6 +212,22 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 feedback.feedbackType() === "dislike" && "fill-current"
               )}
             />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            class={cn(
+              "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-amber-600 transition-colors",
+              props.isOptimistic && "opacity-40 pointer-events-none"
+            )}
+            onClick={() => {
+              triggerLightHaptic()
+              setFlagDialogOpen(true)
+            }}
+            disabled={props.isOptimistic || feedback.isSubmitting()}
+            aria-label="Report response"
+          >
+            <Flag class="h-5 w-5" />
           </Button>
         </Show>
 
@@ -296,6 +327,11 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <FeedbackFlagDialog
+        open={flagDialogOpen()}
+        onSubmit={handleFlagSubmit}
+        onClose={() => setFlagDialogOpen(false)}
+      />
     </div>
   )
 }
