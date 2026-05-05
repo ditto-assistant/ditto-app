@@ -51,7 +51,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
   const { user } = useAuth()
   const userQuery = useUser()
   const modal = useModal()
-  const { sessions, setActiveThreadId, setEditingSession } = useThreads()
+  const { sessions, setEditingSession } = useThreads()
   const { registerBeforeSubmitCallback } = useComposeContext()
   const [selectedAgentId, setSelectedAgentId] = createSignal<string | null>(
     null
@@ -92,7 +92,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
 
   onMount(() => {
     registerBeforeSubmitCallback(() => {
-      setActiveThreadId(selectedAgentId())
+      return selectedAgentId()
     })
   })
 

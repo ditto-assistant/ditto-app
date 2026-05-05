@@ -317,7 +317,7 @@ export default function SendMessage(props: SendMessageProps) {
     setReasoningComplete,
     addSeedMemories,
   } = useConversationHistory()
-  const { activeThreadId } = useThreads()
+  const { activeThreadId, setActiveThreadId } = useThreads()
   const { viewArtifact } = useArtifactViewer()
   const {
     message,
@@ -688,10 +688,12 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Please set your model preferences")
       return
     }
-    beforeSubmit()
     setIsWaitingForResponse(true)
     setIsLocalStreamActive(true)
     const messageText = message()
+    const pendingThreadId = beforeSubmit()
+    const targetThreadId =
+      pendingThreadId === undefined ? activeThreadId() : pendingThreadId
 
     const restoreInputAfterError = (): "full" | "text" | "none" => {
       const restoredData = rollbackOptimisticMessage()
@@ -771,7 +773,7 @@ export default function SendMessage(props: SendMessageProps) {
         }))
       )
 
-      addOptimisticMessage(optimisticInput)
+      addOptimisticMessage(optimisticInput, targetThreadId)
 
       // Build input array per backend types.Content
       const input: PromptV2Content[] = []
@@ -801,7 +803,12 @@ export default function SendMessage(props: SendMessageProps) {
 
       await prompt({
         input,
-        sessionId: activeThreadId(),
+        sessionId: targetThreadId,
+        onOpen: () => {
+          if (targetThreadId !== activeThreadId()) {
+            setActiveThreadId(targetThreadId)
+          }
+        },
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
           finalizeOptimisticMessage(id)
