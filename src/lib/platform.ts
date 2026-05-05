@@ -16,6 +16,7 @@ export function isNativePlatform(): boolean {
 
 interface PlatformInfo {
   isMobile: boolean
+  isTablet: boolean
   isIOS: boolean
   isAndroid: boolean
   isMac: boolean
@@ -64,12 +65,18 @@ function calculatePlatformInfo(): PlatformInfo {
   const isMobile = hasTouchScreen && isMobileUserAgent
 
   // iOS detection - optimized
-  const isIOS =
-    /iPad|iPhone|iPod/.test(userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  const isIPadOSDesktopUA =
+    navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1
+  const isIOS = /iPad|iPhone|iPod/.test(userAgent) || isIPadOSDesktopUA
 
   // Android detection
   const isAndroid = /android/i.test(userAgent)
+
+  const isTablet =
+    hasTouchScreen &&
+    (/ipad|tablet|playbook|silk/i.test(userAgent) ||
+      isIPadOSDesktopUA ||
+      (isAndroid && !/mobile/i.test(userAgent)))
 
   // macOS detection (includes iOS for Cmd key support)
   const isMac = navigator.platform.startsWith("Mac") || isIOS
@@ -83,6 +90,7 @@ function calculatePlatformInfo(): PlatformInfo {
 
   return {
     isMobile,
+    isTablet,
     isIOS,
     isAndroid,
     isMac,
