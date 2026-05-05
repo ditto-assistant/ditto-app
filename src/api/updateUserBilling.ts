@@ -2,10 +2,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { UserSchema } from "./userSchema"
 
 interface UpdateUserBillingRequest {
-  autoTopupEnabled?: boolean
-  autoTopupAmountCents?: number
-  autoTopupThresholdCents?: number
-  autoTopupMonthlyBudgetCents?: number
+  overageEnabled?: boolean
 }
 
 export function updateUserBilling(request: UpdateUserBillingRequest) {

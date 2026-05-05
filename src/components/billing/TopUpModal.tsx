@@ -4,6 +4,7 @@ import { toast } from "sonner-solid"
 import {
   type CheckoutSessionSource,
   createCheckoutSession,
+  createSubscriptionCheckoutSession,
   TOPUP_AMOUNT_MAX_CENTS,
   TOPUP_AMOUNT_MIN_CENTS,
 } from "@/api/v5/billing"
@@ -133,7 +134,7 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
     setPaymentError(null)
     setSettingUpPayAsYouGo(true)
     try {
-      const session = await createCheckoutSession(500, "auto_topup_setup")
+      const session = await createSubscriptionCheckoutSession("flex")
       track("billing", {
         action: "pay_as_you_go_checkout_redirect",
         provider: session.provider,

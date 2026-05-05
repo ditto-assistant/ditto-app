@@ -11,7 +11,7 @@ import {
   BillingHistoryResponseSchema,
   CheckoutSessionResponseSchema,
   createBillingPortalSession,
-  createCheckoutSession,
+  createSubscriptionCheckoutSession,
   currentBillingPortalReturnURL,
   currentBillingRedirects,
   listBillingHistory,
@@ -49,14 +49,14 @@ describe("v5 billing API", () => {
     expect(schema).toBe(BillingHistoryResponseSchema)
   })
 
-  it("passes current-origin redirect URLs when creating checkout sessions", async () => {
+  it("passes current-origin redirect URLs when creating subscription checkout sessions", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue({
       provider: "dodo",
       checkoutUrl: "https://checkout.dodopayments.com/chk_123",
       sessionId: "chk_123",
     })
 
-    await createCheckoutSession(500, "auto_topup_setup")
+    await createSubscriptionCheckoutSession("flex")
 
     expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
     const [urlBuilder, schema, options] = mockFetchDittoAPIOrThrow.mock.calls[0]
@@ -65,8 +65,8 @@ describe("v5 billing API", () => {
     )
     expect(schema).toBe(CheckoutSessionResponseSchema)
     expect(options.body).toEqual({
-      amountCents: 500,
-      source: "auto_topup_setup",
+      plan: "flex",
+      source: "subscription",
       returnUrl:
         "http://localhost:3000/?openModal=settings&openTab=account&payAsYouGoSuccess=true",
       cancelUrl:
@@ -84,7 +84,7 @@ describe("v5 billing API", () => {
   })
 
   it("builds pay as you go setup redirects separately from credit top-ups", () => {
-    expect(currentBillingRedirects("auto_topup_setup")).toEqual({
+    expect(currentBillingRedirects("subscription")).toEqual({
       returnUrl:
         "http://localhost:3000/?openModal=settings&openTab=account&payAsYouGoSuccess=true",
       cancelUrl:

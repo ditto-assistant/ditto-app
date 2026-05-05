@@ -29,7 +29,7 @@ export function hasLiveModeAccess(billing?: Billing | null): boolean {
   if (!billing) return false
   return (
     billing.creditBalanceUsd > 0 ||
-    hasPayAsYouGoSetup(billing) ||
+    (hasPayAsYouGoSetup(billing) && billing.overageEnabled) ||
     isLegacySubscription(billing)
   )
 }

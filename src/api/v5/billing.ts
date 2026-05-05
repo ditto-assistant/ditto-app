@@ -12,12 +12,12 @@ export const CheckoutSessionResponseSchema = z.object({
   sessionId: z.string(),
 })
 
-export const AutoTopupConfigResponseSchema = z.object({
+export const OverageConfigResponseSchema = z.object({
   enabled: z.boolean(),
-  amountCents: z.number(),
-  thresholdCents: z.number(),
-  monthlyBudgetCents: z.number(),
-  monthlySpentCents: z.number(),
+  limitCents: z.number(),
+  usedCents: z.number(),
+  stopAtZero: z.boolean(),
+  monthlyPlanCents: z.number(),
 })
 
 export const GoDateSchema = z.preprocess((value) => {
@@ -103,7 +103,7 @@ export const ReceiptGroupsResponseSchema = z.object({
 })
 
 export type CheckoutSession = z.infer<typeof CheckoutSessionResponseSchema>
-export type AutoTopupConfig = z.infer<typeof AutoTopupConfigResponseSchema>
+export type OverageConfig = z.infer<typeof OverageConfigResponseSchema>
 export type BillingPayment = z.infer<typeof BillingPaymentSchema>
 export type BillingHistory = z.infer<typeof BillingHistoryResponseSchema>
 export type BillingPortalSession = z.infer<
@@ -112,13 +112,11 @@ export type BillingPortalSession = z.infer<
 export type ReceiptLineItem = z.infer<typeof ReceiptLineItemSchema>
 export type ReceiptGroupItem = z.infer<typeof ReceiptGroupItemSchema>
 export type ReceiptGroupsResponse = z.infer<typeof ReceiptGroupsResponseSchema>
-export type AutoTopupConfigUpdate = {
+export type OverageConfigUpdate = {
   enabled?: boolean
-  amountCents?: number
-  thresholdCents?: number
-  monthlyBudgetCents?: number
 }
-export type CheckoutSessionSource = "manual" | "migration" | "auto_topup_setup"
+export type DodoPlanCode = "flex" | "plus" | "pro"
+export type CheckoutSessionSource = "manual" | "migration" | "subscription"
 export interface CheckoutSessionRedirects {
   returnUrl: string
   cancelUrl: string
@@ -130,13 +128,6 @@ export interface CheckoutSessionRedirects {
 
 export const TOPUP_AMOUNT_MIN_CENTS = 500 // $5
 export const TOPUP_AMOUNT_MAX_CENTS = 50000 // $500
-
-export const AUTOTOPUP_AMOUNT_MIN_CENTS = 500 // $5
-export const AUTOTOPUP_AMOUNT_MAX_CENTS = 10000 // $100
-export const AUTOTOPUP_THRESHOLD_MIN_CENTS = 50 // $0.50
-export const AUTOTOPUP_THRESHOLD_MAX_CENTS = 2000 // $20
-export const AUTOTOPUP_BUDGET_MIN_CENTS = 500 // $5
-export const AUTOTOPUP_BUDGET_MAX_CENTS = 50000 // $500
 
 const billingRedirectURL = (
   param:
@@ -156,7 +147,7 @@ const billingRedirectURL = (
 export const currentBillingRedirects = (
   source: CheckoutSessionSource = "manual"
 ): CheckoutSessionRedirects => {
-  const isPayAsYouGoSetup = source === "auto_topup_setup"
+  const isPayAsYouGoSetup = source === "subscription"
   return {
     returnUrl: billingRedirectURL(
       isPayAsYouGoSetup ? "payAsYouGoSuccess" : "topupSuccess"
@@ -194,6 +185,20 @@ export function createCheckoutSession(
   )
 }
 
+export function createSubscriptionCheckoutSession(
+  plan: DodoPlanCode = "flex",
+  redirects: CheckoutSessionRedirects = currentBillingRedirects("subscription")
+) {
+  return fetchDittoAPIOrThrow(
+    (userId) => `/api/v5/users/${userId}/billing/checkout-session`,
+    CheckoutSessionResponseSchema,
+    {
+      method: "POST",
+      body: { source: "subscription", plan, ...redirects },
+    }
+  )
+}
+
 export function createBillingPortalSession(
   returnUrl = currentBillingPortalReturnURL()
 ) {
@@ -208,18 +213,13 @@ export function createBillingPortalSession(
 }
 
 /**
- * Partial update of the user's auto-topup configuration. Returns the
- * post-update config plus the current monthlySpentCents.
- *
- * Server-enforced ranges (mirrored as constants above):
- *  - amountCents: 500–10000
- *  - thresholdCents: 50–2000
- *  - monthlyBudgetCents: 500–50000
+ * Partial update of the user's overage preference. When enabled, usage can
+ * continue past zero up to the current plan's overage cap.
  */
-export function updateAutoTopupConfig(partial: AutoTopupConfigUpdate) {
+export function updateOverageConfig(partial: OverageConfigUpdate) {
   return fetchDittoAPIOrThrow(
-    (userId) => `/api/v5/users/${userId}/billing/autotopup`,
-    AutoTopupConfigResponseSchema,
+    (userId) => `/api/v5/users/${userId}/billing/overage`,
+    OverageConfigResponseSchema,
     {
       method: "PATCH",
       body: partial,

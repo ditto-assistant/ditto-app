@@ -8,7 +8,7 @@ import {
 import { Component, createSignal, For, JSX, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type { User } from "@/api/userSchema"
-import { createCheckoutSession } from "@/api/v5/billing"
+import { createSubscriptionCheckoutSession } from "@/api/v5/billing"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { track } from "@/lib/analytics"
@@ -64,7 +64,7 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
     track("onboarding_cta", { context: "setup_billing" })
     setSettingUpBilling(true)
     try {
-      const session = await createCheckoutSession(500, "auto_topup_setup")
+      const session = await createSubscriptionCheckoutSession("flex")
       window.location.href = session.checkoutUrl
     } catch (err) {
       toast.error(

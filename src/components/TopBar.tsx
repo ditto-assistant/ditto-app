@@ -18,8 +18,8 @@ import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import {
   createBillingPortalSession,
-  createCheckoutSession,
-  updateAutoTopupConfig,
+  createSubscriptionCheckoutSession,
+  updateOverageConfig,
 } from "@/api/v5/billing"
 import QuickSearch from "@/components/QuickSearch"
 import { Button } from "@/components/ui/button"
@@ -428,7 +428,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   const queryClient = useQueryClient()
   const modal = useModal()
   const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
-  const [savingAutoTopup, setSavingAutoTopup] = createSignal(false)
+  const [savingOverage, setSavingOverage] = createSignal(false)
   const [openingBillingPortal, setOpeningBillingPortal] = createSignal(false)
   const [dismissedTopupNotice, setDismissedTopupNotice] = createSignal("")
 
@@ -501,7 +501,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     }
     setSettingUpPayAsYouGo(true)
     try {
-      const session = await createCheckoutSession(500, "auto_topup_setup")
+      const session = await createSubscriptionCheckoutSession("flex")
       window.location.href = session.checkoutUrl
     } catch {
       setSettingUpPayAsYouGo(false)
@@ -523,24 +523,24 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     userQuery.refetch?.()
   }
 
-  const handleToggleAutoTopup = async (enabled: boolean) => {
-    if (savingAutoTopup()) return
+  const handleToggleStopAtZero = async (enabled: boolean) => {
+    if (savingOverage()) return
     const b = billing()
     if (!hasPayAsYouGoSetup(b)) {
       await handleSetupPayAsYouGo()
       return
     }
-    setSavingAutoTopup(true)
+    setSavingOverage(true)
     try {
-      await updateAutoTopupConfig({ enabled })
-      toast.success(enabled ? "Auto top-up enabled." : "Auto top-up disabled.")
+      await updateOverageConfig({ enabled: !enabled })
+      toast.success(enabled ? "Stop at zero is on." : "Overage is on.")
       refetchBilling()
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Could not update auto top-up."
+        error instanceof Error ? error.message : "Could not update overage."
       )
     } finally {
-      setSavingAutoTopup(false)
+      setSavingOverage(false)
     }
   }
 
@@ -614,8 +614,8 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                         </div>
                       </div>
                       <p class="mt-2 text-xs leading-5 text-muted-foreground">
-                        Set up pay as you go when you want automatic credit
-                        refills.
+                        Set up monthly credits when you want models, live mode,
+                        and image generation to use paid credits.
                       </p>
                     </div>
                     <div class="px-3 py-3">
@@ -673,9 +673,9 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                             Credit balance
                           </div>
                           <p class="mt-1 text-xs leading-5 text-muted-foreground">
-                            {b().autoTopupEnabled
-                              ? "Auto top-up is on."
-                              : "Auto top-up is off."}
+                            {hasPayAsYouGoSetup(b())
+                              ? `${b().planName || "Monthly credits"} active.`
+                              : "No monthly credits plan."}
                           </p>
                         </div>
                         <div class="shrink-0 text-right text-xl font-semibold font-mono tabular-nums">
@@ -686,17 +686,19 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                         <div class="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2.5">
                           <div class="min-w-0 space-y-0.5">
                             <div class="text-sm font-medium leading-none">
-                              Auto top-up
+                              Stop at zero
                             </div>
                             <div class="text-xs text-muted-foreground">
-                              Refill when credits run low
+                              {b().overageEnabled
+                                ? "Overage is currently on"
+                                : "Overage is currently off"}
                             </div>
                           </div>
                           <Switch
-                            checked={!!b().autoTopupEnabled}
-                            disabled={savingAutoTopup() || topupPending()}
-                            onChange={handleToggleAutoTopup}
-                            aria-label="Toggle auto top-up"
+                            checked={!b().overageEnabled}
+                            disabled={savingOverage() || topupPending()}
+                            onChange={handleToggleStopAtZero}
+                            aria-label="Toggle stop at zero"
                           />
                         </div>
                         <Button

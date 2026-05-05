@@ -26,7 +26,7 @@ import { toast } from "sonner-solid"
 import type { User } from "@/api/userSchema"
 import {
   createBillingPortalSession,
-  createCheckoutSession,
+  createSubscriptionCheckoutSession,
 } from "@/api/v5/billing"
 import AutoTopupSettings from "@/components/billing/AutoTopupSettings"
 import BillingHistory from "@/components/billing/BillingHistory"
@@ -420,7 +420,7 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
 
     setSettingUpPayAsYouGo(true)
     try {
-      const session = await createCheckoutSession(500, "auto_topup_setup")
+      const session = await createSubscriptionCheckoutSession("flex")
       track("billing", {
         action: "legacy_pay_as_you_go_checkout",
         amount_cents: "500",
@@ -803,17 +803,14 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                       </div>
                     </Show>
 
-                    <Show
-                      when={
-                        !isNativePlatform() && billingData()?.autoTopupSupported
-                      }
-                    >
+                    <Show when={!isNativePlatform()}>
                       <div class="space-y-3">
                         <div class="flex items-center justify-between gap-3">
                           <div>
-                            <div class="font-medium">Auto top-up</div>
+                            <div class="font-medium">Monthly credits</div>
                             <p class="mt-1 text-sm text-muted-foreground">
-                              Set a refill amount, trigger, and monthly cap.
+                              Choose a monthly credit grant and whether usage
+                              stops at zero.
                             </p>
                           </div>
                         </div>

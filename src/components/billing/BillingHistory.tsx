@@ -51,8 +51,9 @@ const STATUS_BADGE_CLASSES: Record<BillingPayment["status"], string> = {
 const SOURCE_LABELS: Record<string, string> = {
   manual: "Manual top-up",
   migration: "Migration",
+  subscription: "Monthly credits",
   auto_topup_setup: "Payment setup",
-  auto_topup: "Auto top-up",
+  auto_topup: "Monthly credits",
 }
 
 interface BillingHistoryProps {

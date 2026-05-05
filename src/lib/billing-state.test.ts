@@ -33,6 +33,12 @@ function billing(overrides: Partial<User["billing"]> = {}): User["billing"] {
     billingProvider: "none",
     billingPortalProvider: "none",
     checkoutProvider: "dodo",
+    planCode: "",
+    planName: "No plan",
+    monthlyCreditCents: 0,
+    overageEnabled: true,
+    overageLimitCents: 0,
+    overageUsedCents: 0,
     ...overrides,
   }
 }

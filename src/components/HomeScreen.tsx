@@ -28,7 +28,6 @@ import { useTOSCheck } from "@/hooks/useTOSCheck"
 import { useUser } from "@/hooks/useUser"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
-import { hasPayAsYouGoSetup } from "@/lib/billing-state"
 import { formatCentsAsUsd } from "@/lib/money"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
@@ -119,13 +118,7 @@ export default function HomeScreen() {
 
   createEffect(() => {
     const billing = userQuery.data?.billing
-    const thresholdUsd = (billing?.autoTopupThresholdCents ?? 0) / 100
-    const belowAutoTopupThreshold =
-      !!billing?.autoTopupEnabled &&
-      hasPayAsYouGoSetup(billing) &&
-      thresholdUsd > 0 &&
-      billing.creditBalanceUsd <= thresholdUsd
-    const shouldPoll = !!billing?.autoTopupPending || belowAutoTopupThreshold
+    const shouldPoll = !!billing?.autoTopupPending
 
     if (billingPollInterval) {
       window.clearInterval(billingPollInterval)
@@ -414,10 +407,10 @@ function BillingTopupSuccess(props: BillingTopupSuccessProps) {
             <span class="block text-xs text-muted-foreground">
               <Show
                 when={props.amountCents}
-                fallback="Auto top-up succeeded. You can keep chatting."
+                fallback="Credits are ready. You can keep chatting."
               >
                 {(amountCents) =>
-                  `${formatCentsAsUsd(amountCents())} top-up succeeded.`
+                  `${formatCentsAsUsd(amountCents())} credits added.`
                 }
               </Show>
             </span>

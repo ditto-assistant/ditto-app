@@ -23,12 +23,7 @@ describe("updateUserBilling", () => {
   it("calls the billing endpoint with a PATCH payload", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue({ ok: true })
 
-    await updateUserBilling({
-      autoTopupEnabled: true,
-      autoTopupAmountCents: 1000,
-      autoTopupThresholdCents: 200,
-      autoTopupMonthlyBudgetCents: 5000,
-    })
+    await updateUserBilling({ overageEnabled: false })
 
     expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
     const [urlBuilder, _schema, options] =
@@ -37,10 +32,7 @@ describe("updateUserBilling", () => {
     expect(options).toEqual({
       method: "PATCH",
       body: {
-        autoTopupEnabled: true,
-        autoTopupAmountCents: 1000,
-        autoTopupThresholdCents: 200,
-        autoTopupMonthlyBudgetCents: 5000,
+        overageEnabled: false,
       },
     })
   })

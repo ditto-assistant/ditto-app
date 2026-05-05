@@ -230,7 +230,7 @@ const simulatorUser = {
     hasDodoPaymentMethod: true,
     hasPayAsYouGoSetup: true,
     autoTopupEnabled: true,
-    autoTopupSupported: true,
+    autoTopupSupported: false,
     autoTopupAmountCents: 500,
     autoTopupThresholdCents: 200,
     autoTopupMonthlyBudgetCents: 2000,
@@ -247,6 +247,12 @@ const simulatorUser = {
     billingProvider: "dodo",
     billingPortalProvider: "dodo",
     checkoutProvider: "dodo",
+    planCode: "plus",
+    planName: "Plus",
+    monthlyCreditCents: 2000,
+    overageEnabled: true,
+    overageLimitCents: 2000,
+    overageUsedCents: 0,
   },
   preferences: {
     preferredModels: {

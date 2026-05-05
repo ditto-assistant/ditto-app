@@ -1,6 +1,6 @@
 import { AlertTriangle, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
-import { createCheckoutSession } from "@/api/v5/billing"
+import { createSubscriptionCheckoutSession } from "@/api/v5/billing"
 import { Button } from "@/components/ui/button"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
@@ -90,7 +90,7 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
     }
     setSettingUpPayAsYouGo(true)
     try {
-      const session = await createCheckoutSession(500, "auto_topup_setup")
+      const session = await createSubscriptionCheckoutSession("flex")
       window.location.href = session.checkoutUrl
     } catch {
       setSettingUpPayAsYouGo(false)
