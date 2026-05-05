@@ -17,7 +17,6 @@ import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
 import { homeRequestCount, setHomeVisible } from "@/hooks/useHomeScreen"
-import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -52,7 +51,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId } = useThreads()
-  const memoryCountData = useMemoryCount()
 
   // Whether the user wants to see the home screen (intent signal).
   // Starts true, dismissed on message send or thread switch.
@@ -180,14 +178,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const hasContent = createMemo(() => messages().length > 0)
 
-  // Welcome dashboard: shows when user wants it, on main thread, has memories,
-  // and not in loading state. Syncs shared isHomeVisible for TopBar to read.
+  // Welcome dashboard: shows when user wants it, on main thread, and not in
+  // loading state. Syncs shared isHomeVisible for TopBar to read.
   const showHome = createMemo(
-    () =>
-      wantsHome() &&
-      !activeThreadId() &&
-      !isLoading() &&
-      memoryCountData.count > 0
+    () => wantsHome() && !activeThreadId() && !isLoading()
   )
   createEffect(() => setHomeVisible(showHome()))
 
@@ -269,10 +263,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             <ConversationSkeleton />
           </Match>
 
-          <Match
-            when={showHome() && !activeThreadId() && memoryCountData.count > 0}
-          >
-            <WelcomeDashboard onDismiss={() => setShowHome(false)} />
+          <Match when={showHome() && !activeThreadId()}>
+            <WelcomeDashboard sendMessage={props.sendMessage} />
           </Match>
 
           <Match when={!hasContent() && activeThreadId()}>
@@ -303,11 +295,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             />
           </Match>
         </Switch>
-        {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
-        {/* mt-auto pushes to bottom when messages don't fill the scroll view */}
-        <div class="sticky bottom-0 z-20 bg-background mt-auto">
-          {props.sendMessage}
-        </div>
+        <Show when={!showHome()}>
+          {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
+          {/* mt-auto pushes to bottom when messages don't fill the scroll view */}
+          <div class="sticky bottom-0 z-20 bg-background mt-auto">
+            {props.sendMessage}
+          </div>
+        </Show>
       </CustomScrollToBottom>
     </div>
   )
