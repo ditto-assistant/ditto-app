@@ -247,16 +247,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
 
-  // Auto-clear the summarizing indicator when new messages arrive
+  // Auto-clear the summarizing indicator when new messages arrive.
+  // Track the newest message's ID rather than array length because the
+  // conversation query uses a fixed page size — new items push old ones
+  // off the page, keeping the count constant and preventing the old
+  // length-based check from ever firing.
   createEffect(
     on(
-      () => messages().length,
-      (count, prevCount) => {
-        if (
-          liveMode.isSummarizing() &&
-          prevCount !== undefined &&
-          count > prevCount
-        ) {
+      () => messages()[0]?.id,
+      (id, prevId) => {
+        if (liveMode.isSummarizing() && prevId !== undefined && id !== prevId) {
           liveMode.clearSummarizing()
         }
       }
