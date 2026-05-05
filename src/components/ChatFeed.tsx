@@ -247,6 +247,28 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
 
+  // Scroll the summarizing indicator into view when it first appears
+  createEffect(
+    on(
+      () => liveMode.isSummarizing(),
+      (isSummarizing) => {
+        if (isSummarizing) {
+          requestAnimationFrame(() => {
+            const el = document.querySelector(
+              ".messages-scroll-view"
+            ) as HTMLElement
+            if (el) {
+              el.scrollTo({
+                top: el.scrollHeight,
+                behavior: "smooth",
+              })
+            }
+          })
+        }
+      }
+    )
+  )
+
   // Auto-clear the summarizing indicator when new messages arrive.
   // Track the newest message's ID rather than array length because the
   // conversation query uses a fixed page size — new items push old ones

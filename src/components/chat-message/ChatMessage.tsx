@@ -1,8 +1,14 @@
-import { Accessor, createMemo, mergeProps, Show } from "solid-js"
+import { Accessor, createMemo, createSignal, mergeProps, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { ChevronDown, ChevronRight, Mic } from "lucide-solid"
 import { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useFontSize } from "@/hooks/useFontSize"
@@ -79,6 +85,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       (props.inputParts && props.inputParts.length > 0)
   )
 
+  const isRealtimeSummary = () => props.source === "realtime" && !props.isUser
+  const [summaryOpen, setSummaryOpen] = createSignal(false)
+
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
@@ -90,71 +99,131 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       {/* Chat bubble - render for content OR optimistic messages without content */}
       <Show when={hasContent() || props.isOptimistic}>
         <div class="max-w-[95%] pt-2 overflow-visible relative">
-          <Card
-            class={cn(
-              "py-0",
-              props.isUser
-                ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
-                : props.source === "realtime"
-                  ? "bg-orange-50 dark:bg-orange-950/30 text-card-foreground border-orange-200 dark:border-orange-800 rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm"
-                  : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
-              props.isOptimistic && "border border-dashed border-opacity-20"
-            )}
-          >
-            <CardContent class="p-3 sm:p-4 relative">
-              {/* Message content with markdown rendering */}
-              <div
+          <Show
+            when={isRealtimeSummary()}
+            fallback={
+              <Card
                 class={cn(
-                  "prose dark:prose-invert max-w-none",
-                  fontSize() === "small" && "text-sm",
-                  fontSize() === "medium" && "text-base",
-                  fontSize() === "large" && "text-lg"
+                  "py-0",
+                  props.isUser
+                    ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
+                    : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
+                  props.isOptimistic && "border border-dashed border-opacity-20"
                 )}
               >
-                {/* Show skeleton placeholder for optimistic messages without content */}
-                <Show when={props.isOptimistic && !hasContent()}>
-                  <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
-                    <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
-                    <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
+                <CardContent class="p-3 sm:p-4 relative">
+                  {/* Message content with markdown rendering */}
+                  <div
+                    class={cn(
+                      "prose dark:prose-invert max-w-none",
+                      fontSize() === "small" && "text-sm",
+                      fontSize() === "medium" && "text-base",
+                      fontSize() === "large" && "text-lg"
+                    )}
+                  >
+                    {/* Show skeleton placeholder for optimistic messages without content */}
+                    <Show when={props.isOptimistic && !hasContent()}>
+                      <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
+                        <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
+                        <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
+                      </div>
+                    </Show>
+
+                    {/* Render v2 parts if provided (images/files already presigned) */}
+                    <Show when={props.inputParts && props.isUser}>
+                      <MessagePartsRenderer
+                        parts={props.inputParts!}
+                        keyPrefix="in"
+                      />
+                    </Show>
+                    <Show when={props.outputParts && !props.isUser}>
+                      <MessagePartsRenderer
+                        parts={props.outputParts!}
+                        keyPrefix="out"
+                        streamingArgs={props.streamingArgs}
+                      />
+                    </Show>
+
+                    {/* Only render plain text content as fallback when no v2 parts exist.
+                        This prevents double rendering: input/output parts already contain
+                        the text content, so rendering content (derived from the same data
+                        via getMemoryText) would duplicate it. */}
+                    <Show
+                      when={
+                        !(
+                          (props.inputParts &&
+                            props.inputParts.length > 0 &&
+                            props.isUser) ||
+                          (props.outputParts &&
+                            props.outputParts.length > 0 &&
+                            !props.isUser)
+                        )
+                      }
+                    >
+                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                    </Show>
                   </div>
-                </Show>
-
-                {/* Render v2 parts if provided (images/files already presigned) */}
-                <Show when={props.inputParts && props.isUser}>
-                  <MessagePartsRenderer
-                    parts={props.inputParts!}
-                    keyPrefix="in"
-                  />
-                </Show>
-                <Show when={props.outputParts && !props.isUser}>
-                  <MessagePartsRenderer
-                    parts={props.outputParts!}
-                    keyPrefix="out"
-                    streamingArgs={props.streamingArgs}
-                  />
-                </Show>
-
-                {/* Only render plain text content as fallback when no v2 parts exist.
-                    This prevents double rendering: input/output parts already contain
-                    the text content, so rendering content (derived from the same data
-                    via getMemoryText) would duplicate it. */}
-                <Show
-                  when={
-                    !(
-                      (props.inputParts &&
-                        props.inputParts.length > 0 &&
-                        props.isUser) ||
-                      (props.outputParts &&
-                        props.outputParts.length > 0 &&
-                        !props.isUser)
-                    )
-                  }
-                >
-                  <MarkdownRenderer>{props.content}</MarkdownRenderer>
-                </Show>
+                </CardContent>
+              </Card>
+            }
+          >
+            {/* Collapsible voice session summary */}
+            <Collapsible open={summaryOpen()} onOpenChange={setSummaryOpen}>
+              <div class="bg-orange-50 dark:bg-orange-950/30 rounded-md border border-orange-200 dark:border-orange-800">
+                <CollapsibleTrigger asChild>
+                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-orange-100 dark:hover:bg-orange-900/30 transition-colors rounded-md">
+                    <Mic
+                      size={16}
+                      class="text-orange-600 dark:text-orange-400"
+                    />
+                    <span class="flex-1 text-sm font-medium text-orange-700 dark:text-orange-300">
+                      Voice session summary
+                    </span>
+                    <Show
+                      when={summaryOpen()}
+                      fallback={
+                        <ChevronRight
+                          size={16}
+                          class="text-orange-600 dark:text-orange-400"
+                        />
+                      }
+                    >
+                      <ChevronDown
+                        size={16}
+                        class="text-orange-600 dark:text-orange-400"
+                      />
+                    </Show>
+                  </div>
+                </CollapsibleTrigger>
+                <CollapsibleContent class="px-3 pb-3">
+                  <div
+                    class={cn(
+                      "prose dark:prose-invert max-w-none text-orange-900 dark:text-orange-100",
+                      fontSize() === "small" && "text-sm",
+                      fontSize() === "medium" && "text-base",
+                      fontSize() === "large" && "text-lg"
+                    )}
+                  >
+                    <Show
+                      when={props.outputParts && props.outputParts.length > 0}
+                    >
+                      <MessagePartsRenderer
+                        parts={props.outputParts!}
+                        keyPrefix="out"
+                      />
+                    </Show>
+                    <Show
+                      when={
+                        !(props.outputParts && props.outputParts.length > 0)
+                      }
+                    >
+                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                    </Show>
+                  </div>
+                </CollapsibleContent>
               </div>
-            </CardContent>
-          </Card>
+            </Collapsible>
+          </Show>
         </div>
       </Show>
 
