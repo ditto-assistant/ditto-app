@@ -258,9 +258,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         }
       })
 
-      // Build WebSocket URL
+      // Build WebSocket URL — include the active thread's session ID so the
+      // backend persists the voice-session memory to the correct agent thread.
       const wsBase = getAPIBaseURL().replace(/^http/, "ws")
-      const wsUrl = `${wsBase}/api/v2/realtime/ws?token=${encodeURIComponent(token)}`
+      const threadId = activeThreadId() ?? "main"
+      const wsUrl = `${wsBase}/api/v2/realtime/ws?token=${encodeURIComponent(token)}&session_id=${encodeURIComponent(threadId)}`
 
       ws = new WebSocket(wsUrl)
 
