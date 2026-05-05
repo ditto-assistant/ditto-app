@@ -21,6 +21,8 @@ interface ChatMessageProps {
   timestamp: number | Date
   isUser: boolean
   isOptimistic?: boolean
+  // Source identifies the origin (e.g. "realtime" for live mode summaries)
+  source?: string
   // Action visibility control
   hideActions?: {
     delete?: boolean
@@ -93,7 +95,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               "py-0",
               props.isUser
                 ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
-                : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
+                : props.source === "realtime"
+                  ? "bg-orange-50 dark:bg-orange-950/30 text-card-foreground border-orange-200 dark:border-orange-800 rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm"
+                  : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
               props.isOptimistic && "border border-dashed border-opacity-20"
             )}
           >
