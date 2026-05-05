@@ -1,5 +1,14 @@
 import { Bot, ChevronDown, Plus } from "lucide-solid"
-import { Component, createMemo, For, JSX } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  onMount,
+} from "solid-js"
+import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
@@ -43,6 +52,10 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
   const userQuery = useUser()
   const modal = useModal()
   const { sessions, setActiveThreadId, setEditingSession } = useThreads()
+  const { registerBeforeSubmitCallback } = useComposeContext()
+  const [selectedAgentId, setSelectedAgentId] = createSignal<string | null>(
+    null
+  )
 
   const firstName = createMemo(() => {
     if (userQuery.isLoading) return ""
@@ -64,10 +77,28 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
       .slice(0, 10) // Increased slightly for dropdown
   })
 
+  const selectedAgentName = createMemo(() => {
+    const agentId = selectedAgentId()
+    if (!agentId) return "Main Agent"
+    return (
+      sessions().find((session) => session.id === agentId)?.title || "Untitled"
+    )
+  })
+
   const handleAgentClick = (sessionId: string) => {
     track("welcome_dashboard", { action: "agent_select" })
-    setActiveThreadId(sessionId)
+    setSelectedAgentId(sessionId)
   }
+
+  onMount(() => {
+    registerBeforeSubmitCallback(() => {
+      setActiveThreadId(selectedAgentId())
+    })
+  })
+
+  onCleanup(() => {
+    registerBeforeSubmitCallback(null)
+  })
 
   return (
     <div class="flex-1 flex items-center justify-center px-4 py-10 sm:py-14">
@@ -100,7 +131,9 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                   )}
                 >
                   <Bot class="h-3.5 w-3.5 text-primary" />
-                  Main Agent
+                  <span class="max-w-[180px] truncate">
+                    {selectedAgentName()}
+                  </span>
                   <ChevronDown class="h-3.5 w-3.5 text-muted-foreground" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent class="w-64">
@@ -110,7 +143,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                         action: "agent_select",
                         agent: "main",
                       })
-                      setActiveThreadId(null)
+                      setSelectedAgentId(null)
                     }}
                     class="cursor-pointer"
                   >
@@ -152,7 +185,7 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
               </DropdownMenu>
             </div>
           </div>
-          <div class="mx-auto w-full max-w-3xl rounded-2xl bg-background/70 shadow-paper ring-1 ring-border">
+          <div class="home-compose-shell mx-auto w-full max-w-3xl">
             {props.sendMessage}
           </div>
         </div>

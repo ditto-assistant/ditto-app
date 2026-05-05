@@ -327,6 +327,7 @@ export default function SendMessage(props: SendMessageProps) {
     isWaitingForResponse,
     setIsWaitingForResponse,
     registerSubmitCallback,
+    beforeSubmit,
     appendToMessage,
   } = useComposeContext()
   const modal = useModal()
@@ -687,6 +688,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Please set your model preferences")
       return
     }
+    beforeSubmit()
     setIsWaitingForResponse(true)
     setIsLocalStreamActive(true)
     const messageText = message()
