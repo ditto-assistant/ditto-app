@@ -940,7 +940,9 @@ describe("SendMessage", () => {
       expect(mockPrompt.mock.calls[0]![0]).toEqual(
         expect.objectContaining({ sessionId: "agent-thread-123" })
       )
-      expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123")
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+        invalidateConversations: false,
+      })
     })
 
     it("does not activate pending home target when prompt fails before opening", async () => {

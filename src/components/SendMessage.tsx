@@ -806,7 +806,9 @@ export default function SendMessage(props: SendMessageProps) {
         sessionId: targetThreadId,
         onOpen: () => {
           if (targetThreadId !== activeThreadId()) {
-            setActiveThreadId(targetThreadId)
+            setActiveThreadId(targetThreadId, {
+              invalidateConversations: false,
+            })
           }
         },
         textCallback: updateOptimisticResponse,
