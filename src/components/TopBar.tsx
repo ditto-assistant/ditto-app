@@ -304,6 +304,13 @@ const TopBar: Component = () => {
             }
           >
             <TopBarIconButton
+              icon={Briefcase}
+              tooltip="Artifacts"
+              onClick={handleArtifactsClick}
+              ariaLabel="Open artifacts"
+              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+            />
+            <TopBarIconButton
               icon={Brain}
               tooltip="Memories"
               onClick={handleBrainClick}
