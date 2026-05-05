@@ -23,6 +23,7 @@ import {
   type StarterPrompt,
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
   type StreamingAssistant,
@@ -32,7 +33,10 @@ import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
+import { DITTO_AVATAR } from "@/constants"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import WelcomeDashboard from "./WelcomeDashboard"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -53,6 +57,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId } = useThreads()
   const memoryCountData = useMemoryCount()
+  const liveMode = useLiveMode()
 
   // Whether the user wants to see the home screen (intent signal).
   // Starts true, dismissed on message send or thread switch.
@@ -242,6 +247,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
 
+  // Auto-clear the summarizing indicator when new messages arrive
+  createEffect(
+    on(
+      () => messages().length,
+      (count, prevCount) => {
+        if (
+          liveMode.isSummarizing() &&
+          prevCount !== undefined &&
+          count > prevCount
+        ) {
+          liveMode.clearSummarizing()
+        }
+      }
+    )
+  )
+
   const handleShowMemories = (message: Memory) => {
     try {
       showMemoryNetwork(message)
@@ -300,6 +321,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               streamingAssistant={streamingAssistant()}
               onShowMemories={handleShowMemories}
               isStreaming={!!streamingAssistant()}
+              isSummarizing={liveMode.isSummarizing()}
             />
           </Match>
         </Switch>
@@ -546,6 +568,7 @@ interface MessagesListProps {
   streamingAssistant: StreamingAssistant | null
   onShowMemories: (message: Memory) => void
   isStreaming: boolean
+  isSummarizing: boolean
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -600,6 +623,44 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         streamingAssistant={props.streamingAssistant}
         onShowMemories={props.onShowMemories}
       />
+      <Show when={props.isSummarizing}>
+        <SummarizingIndicator />
+      </Show>
+    </div>
+  )
+}
+
+// ----------------------------------------------------------------------------
+// SummarizingIndicator - Animated bubble shown while backend generates a
+// session summary after live mode ends
+// ----------------------------------------------------------------------------
+
+const SummarizingIndicator: Component = () => {
+  return (
+    <div class="flex flex-col w-full items-start">
+      <div class="max-w-[95%] pt-2 overflow-visible relative">
+        <Card class="py-0 bg-orange-50 dark:bg-orange-950/30 text-card-foreground border-orange-200 dark:border-orange-800 rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm">
+          <CardContent class="p-3 sm:p-4 relative">
+            <div class="flex items-center gap-2 text-sm text-orange-700 dark:text-orange-300">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              <span>Generating session summary...</span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+      <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
+        <div class="shrink-0" role="img" aria-label="Ditto assistant message">
+          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
+            <AvatarImage
+              src={DITTO_AVATAR}
+              alt="Ditto Avatar"
+              class="object-cover"
+              draggable={false}
+            />
+            <AvatarFallback aria-hidden="true">D</AvatarFallback>
+          </Avatar>
+        </div>
+      </div>
     </div>
   )
 }

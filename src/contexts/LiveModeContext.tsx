@@ -41,6 +41,10 @@ interface LiveModeContextValue {
   transcripts: Accessor<Transcript[]>
   activeToolCall: Accessor<ToolCallInfo | null>
   amplitude: Accessor<number>
+  /** True while the backend is generating a session summary after voice mode ends */
+  isSummarizing: Accessor<boolean>
+  /** Call to dismiss the summarizing indicator (e.g. when new messages arrive) */
+  clearSummarizing: () => void
   startLiveMode: () => Promise<void>
   stopLiveMode: () => void
   sendText: (text: string) => void
@@ -88,6 +92,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
     null
   )
+  const [isSummarizing, setIsSummarizing] = createSignal(false)
 
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
@@ -97,6 +102,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let silenceCheckTimer: ReturnType<typeof setTimeout> | null = null
   // Timer to transition from "speaking" back to "listening" when audio stops
   let speakingEndTimer: ReturnType<typeof setTimeout> | null = null
+  // Polling timer for summary generation detection
+  let summaryPollTimer: ReturnType<typeof setInterval> | null = null
+  let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
 
   const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
   const SPEAKING_GAP_MS = 300 // 300ms gap in audio chunks = done speaking
@@ -334,6 +342,30 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
+  function clearSummarizing() {
+    if (summaryPollTimer) {
+      clearInterval(summaryPollTimer)
+      summaryPollTimer = null
+    }
+    if (summaryPollTimeout) {
+      clearTimeout(summaryPollTimeout)
+      summaryPollTimeout = null
+    }
+    setIsSummarizing(false)
+  }
+
+  function startSummaryPolling() {
+    setIsSummarizing(true)
+    // Poll every 2.5s — invalidate cache so the query refetches
+    summaryPollTimer = setInterval(() => {
+      invalidateConversationHistory()
+    }, 2500)
+    // Auto-stop after 30s to avoid indefinite polling
+    summaryPollTimeout = setTimeout(() => {
+      clearSummarizing()
+    }, 30_000)
+  }
+
   function cleanupSession() {
     // Refresh chat feed so persisted realtime turns appear after the session
     // ends — covers ws close, error, balance-depleted, and manual stop paths.
@@ -341,6 +373,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     // idempotent within React Query's bookkeeping so duplicate calls are safe.
     if (isActive()) {
       invalidateConversationHistory()
+      startSummaryPolling()
     }
     resetSilenceTimer()
     if (speakingEndTimer) clearTimeout(speakingEndTimer)
@@ -382,6 +415,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   onCleanup(() => {
     cleanupSession()
+    clearSummarizing()
   })
 
   const value: LiveModeContextValue = {
@@ -390,6 +424,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     transcripts,
     activeToolCall,
     amplitude: audio.amplitude,
+    isSummarizing,
+    clearSummarizing,
     startLiveMode,
     stopLiveMode,
     sendText,
