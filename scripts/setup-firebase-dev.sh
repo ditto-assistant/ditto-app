@@ -1,37 +1,109 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-# Load Firebase configuration
-if [ ! -f ".env.firebase" ]; then
-    echo "❌ .env.firebase not found!"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
+cd "${REPO_ROOT}"
+
+CONFIG_FILE=${FIREBASE_CONFIG_FILE:-.env.firebase}
+ENV_FILE=${FIREBASE_OUTPUT_ENV_FILE:-.env.development.local}
+
+die() {
+    echo "❌ $*" >&2
+    exit 1
+}
+
+require_command() {
+    local command_name=$1
+    local install_hint=$2
+
+    if ! command -v "${command_name}" >/dev/null 2>&1; then
+        die "${command_name} CLI not found. ${install_hint}"
+    fi
+}
+
+trim() {
+    local value=$1
+    value=${value#"${value%%[![:space:]]*}"}
+    value=${value%"${value##*[![:space:]]}"}
+    printf '%s' "${value}"
+}
+
+extract_config_value() {
+    local key=$1
+    local value
+
+    value=$(sed -nE "s/.*${key}:[[:space:]]*\"([^\"]+)\".*/\1/p" "${SDK_CONFIG_FILE}" | head -n1)
+    trim "${value}"
+}
+
+require_env_var() {
+    local name=$1
+    if [ -z "${!name:-}" ]; then
+        die "Required variable ${name} is not set in ${CONFIG_FILE}"
+    fi
+}
+
+if [ ! -f "${CONFIG_FILE}" ]; then
+    echo "❌ ${CONFIG_FILE} not found!"
     echo ""
-    echo "Please copy .env.firebase.example to .env.firebase and fill in your values:"
-    echo "  cp .env.firebase.example .env.firebase"
+    echo "Please copy .env.firebase.example to ${CONFIG_FILE} and fill in your values:"
+    echo "  cp .env.firebase.example ${CONFIG_FILE}"
     echo ""
     exit 1
 fi
 
-# Source the configuration
-source .env.firebase
+require_command "gcloud" "Install it with: brew install --cask google-cloud-sdk"
+require_command "firebase" "Install it with: npm install -g firebase-tools"
 
-# Validate required variables
-REQUIRED_VARS=("FIREBASE_PROJECT_ID" "FIREBASE_WEB_APP_ID" "FIREBASE_DEV_API_KEY_NAME" "FIREBASE_WEBSOCKET_URL")
+set -a
+# shellcheck source=/dev/null
+source "${CONFIG_FILE}"
+set +a
+
+REQUIRED_VARS=(
+    "FIREBASE_PROJECT_ID"
+    "FIREBASE_WEB_APP_ID"
+    "FIREBASE_DEV_API_KEY_NAME"
+    "FIREBASE_WEBSOCKET_URL"
+)
+
 for var in "${REQUIRED_VARS[@]}"; do
-    if [ -z "${!var}" ]; then
-        echo "❌ Required variable $var is not set in .env.firebase"
-        exit 1
-    fi
+    require_env_var "${var}"
 done
 
-echo "🔥 Fetching Firebase configuration..."
+ACTIVE_ACCOUNT=$(gcloud auth list --filter=status:ACTIVE --format="value(account)" 2>/dev/null | head -n1 || true)
+if [ -z "${ACTIVE_ACCOUNT}" ]; then
+    die "Not authenticated with gcloud. Run: gcloud auth login"
+fi
 
-# Get the development API key ID first
-DEV_API_KEY_ID=$(gcloud services api-keys list \
+GCLOUD_AUTH_ERR=$(mktemp "${TMPDIR:-/tmp}/ditto-gcloud-auth.XXXXXX")
+if ! gcloud auth print-access-token --account="${ACTIVE_ACCOUNT}" >/dev/null 2>"${GCLOUD_AUTH_ERR}"; then
+    cat "${GCLOUD_AUTH_ERR}" >&2
+    rm -f "${GCLOUD_AUTH_ERR}"
+    die "gcloud credentials need to be refreshed. Run: gcloud auth login"
+fi
+rm -f "${GCLOUD_AUTH_ERR}"
+
+echo "🔥 Fetching Firebase configuration..."
+echo "✅ Authenticated as: ${ACTIVE_ACCOUNT}"
+echo "✅ Project: ${FIREBASE_PROJECT_ID}"
+
+API_KEYS_FILE=$(mktemp "${TMPDIR:-/tmp}/ditto-api-keys.XXXXXX")
+API_KEYS_ERR=$(mktemp "${TMPDIR:-/tmp}/ditto-api-keys-err.XXXXXX")
+if ! gcloud services api-keys list \
     --filter="displayName:'${FIREBASE_DEV_API_KEY_NAME}'" \
     --format="value(uid)" \
-    --project="${FIREBASE_PROJECT_ID}" 2>/dev/null | head -n1)
+    --project="${FIREBASE_PROJECT_ID}" >"${API_KEYS_FILE}" 2>"${API_KEYS_ERR}"; then
+    cat "${API_KEYS_ERR}" >&2
+    rm -f "${API_KEYS_FILE}" "${API_KEYS_ERR}"
+    die "Could not list Firebase API keys for project ${FIREBASE_PROJECT_ID}"
+fi
+rm -f "${API_KEYS_ERR}"
+DEV_API_KEY_ID=$(head -n1 "${API_KEYS_FILE}" || true)
+rm -f "${API_KEYS_FILE}"
 
-if [ -z "$DEV_API_KEY_ID" ]; then
+if [ -z "${DEV_API_KEY_ID}" ]; then
     echo "❌ Development API key not found!"
     echo "   Looking for: ${FIREBASE_DEV_API_KEY_NAME}"
     echo ""
@@ -40,40 +112,60 @@ if [ -z "$DEV_API_KEY_ID" ]; then
     exit 1
 fi
 
-# Get the actual key string
-DEV_API_KEY=$(gcloud services api-keys get-key-string "$DEV_API_KEY_ID" \
-    --location=global 2>/dev/null | grep keyString | cut -d: -f2 | tr -d ' ')
+DEV_API_KEY=$(gcloud services api-keys get-key-string "${DEV_API_KEY_ID}" \
+    --location=global \
+    --format="value(keyString)" 2>/dev/null | head -n1 || true)
+DEV_API_KEY=$(trim "${DEV_API_KEY}")
 
-if [ -z "$DEV_API_KEY" ]; then
-    echo "❌ Could not retrieve development API key string!"
-    exit 1
+if [ -z "${DEV_API_KEY}" ]; then
+    die "Could not retrieve development API key string for key ${DEV_API_KEY_ID}"
 fi
 
-# Get Firebase app config
-CONFIG=$(firebase apps:sdkconfig WEB "${FIREBASE_WEB_APP_ID}" \
-    --project "${FIREBASE_PROJECT_ID}" 2>/dev/null | grep -A 20 '{')
+SDK_CONFIG_FILE=$(mktemp "${TMPDIR:-/tmp}/ditto-firebase-sdkconfig.XXXXXX")
+ENV_TMP_FILE=$(mktemp "${TMPDIR:-/tmp}/ditto-env-development.XXXXXX")
+cleanup() {
+    rm -f "${SDK_CONFIG_FILE}" "${ENV_TMP_FILE}"
+}
+trap cleanup EXIT
 
-AUTH_DOMAIN=$(echo "$CONFIG" | grep authDomain | cut -d'"' -f4)
-PROJECT_ID=$(echo "$CONFIG" | grep projectId | cut -d'"' -f4)
-STORAGE_BUCKET=$(echo "$CONFIG" | grep storageBucket | cut -d'"' -f4)
-MESSAGING_SENDER_ID=$(echo "$CONFIG" | grep messagingSenderId | cut -d'"' -f4)
-APP_ID=$(echo "$CONFIG" | grep appId | cut -d'"' -f4)
-MEASUREMENT_ID=$(echo "$CONFIG" | grep measurementId | cut -d'"' -f4)
+if ! firebase apps:sdkconfig WEB "${FIREBASE_WEB_APP_ID}" \
+    --project "${FIREBASE_PROJECT_ID}" >"${SDK_CONFIG_FILE}" 2>"${SDK_CONFIG_FILE}.err"; then
+    cat "${SDK_CONFIG_FILE}.err" >&2
+    rm -f "${SDK_CONFIG_FILE}.err"
+    die "Could not fetch Firebase web app SDK config"
+fi
+rm -f "${SDK_CONFIG_FILE}.err"
 
-# Create .env.development.local
-cat > .env.development.local << 'EOF'
-# Auto-generated Firebase configuration for LOCAL DEVELOPMENT
-# This file is git-ignored and uses the localhost-only API key
-EOF
+AUTH_DOMAIN=$(extract_config_value "authDomain")
+PROJECT_ID=$(extract_config_value "projectId")
+STORAGE_BUCKET=$(extract_config_value "storageBucket")
+MESSAGING_SENDER_ID=$(extract_config_value "messagingSenderId")
+APP_ID=$(extract_config_value "appId")
+MEASUREMENT_ID=$(extract_config_value "measurementId")
 
-echo "VITE_FIREBASE_API_KEY=$DEV_API_KEY" >> .env.development.local
-echo "VITE_FIREBASE_AUTH_DOMAIN=$AUTH_DOMAIN" >> .env.development.local
-echo "VITE_FIREBASE_PROJECT_ID=$PROJECT_ID" >> .env.development.local
-echo "VITE_FIREBASE_STORAGE_BUCKET=$STORAGE_BUCKET" >> .env.development.local
-echo "VITE_FIREBASE_MESSAGING_SENDER_ID=$MESSAGING_SENDER_ID" >> .env.development.local
-echo "VITE_FIREBASE_APP_ID=$APP_ID" >> .env.development.local
-echo "VITE_FIREBASE_MEASUREMENT_ID=$MEASUREMENT_ID" >> .env.development.local
-echo "VITE_WEBSOCKET_URL=${FIREBASE_WEBSOCKET_URL}" >> .env.development.local
+for name in AUTH_DOMAIN PROJECT_ID STORAGE_BUCKET MESSAGING_SENDER_ID APP_ID; do
+    if [ -z "${!name}" ]; then
+        die "Firebase SDK config did not include ${name}. Check ${FIREBASE_WEB_APP_ID} in ${CONFIG_FILE}."
+    fi
+done
 
-echo "✅ Created .env.development.local with localhost-only API key"
+{
+    printf '%s\n' "# Auto-generated Firebase configuration for LOCAL DEVELOPMENT"
+    printf '%s\n' "# Generated by scripts/setup-firebase-dev.sh"
+    printf '%s\n' "# This file is git-ignored and uses the configured development API key"
+    printf '\n'
+    printf 'VITE_FIREBASE_API_KEY=%s\n' "${DEV_API_KEY}"
+    printf 'VITE_FIREBASE_AUTH_DOMAIN=%s\n' "${AUTH_DOMAIN}"
+    printf 'VITE_FIREBASE_PROJECT_ID=%s\n' "${PROJECT_ID}"
+    printf 'VITE_FIREBASE_STORAGE_BUCKET=%s\n' "${STORAGE_BUCKET}"
+    printf 'VITE_FIREBASE_MESSAGING_SENDER_ID=%s\n' "${MESSAGING_SENDER_ID}"
+    printf 'VITE_FIREBASE_APP_ID=%s\n' "${APP_ID}"
+    printf 'VITE_FIREBASE_MEASUREMENT_ID=%s\n' "${MEASUREMENT_ID}"
+    printf 'VITE_WEBSOCKET_URL=%s\n' "${FIREBASE_WEBSOCKET_URL}"
+} >"${ENV_TMP_FILE}"
+
+chmod 600 "${ENV_TMP_FILE}"
+mv "${ENV_TMP_FILE}" "${ENV_FILE}"
+
+echo "✅ Created ${ENV_FILE}"
 echo "✅ You can now run: just start"
