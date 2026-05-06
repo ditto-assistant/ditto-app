@@ -5,19 +5,16 @@ import {
   type CheckoutSessionSource,
   createCheckoutSession,
   createSubscriptionCheckoutSession,
-  TOPUP_AMOUNT_MAX_CENTS,
-  TOPUP_AMOUNT_MIN_CENTS,
 } from "@/api/v5/billing"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { hasPayAsYouGoSetup } from "@/lib/billing-state"
-import { formatCentsAsUsd, parseUsdToCents } from "@/lib/money"
+import { formatCentsAsUsd } from "@/lib/money"
 import { cn } from "@/lib/utils"
 
-const PRESET_AMOUNTS_CENTS = [500, 1000, 2000, 5000] as const
+const PRESET_AMOUNTS_CENTS = [500, 1000, 2000, 5000, 10000] as const
 
 interface TopUpModalProps {
   /** Called when the user closes the modal (success or cancel). */
@@ -31,8 +28,8 @@ interface TopUpModalProps {
 /**
  * In-app top-up flow.
  *
- * User picks a preset or types a custom amount ($5-$500). The backend creates
- * a hosted checkout session and we redirect to its checkout URL.
+ * User picks a fixed credit pack. The backend creates a hosted checkout
+ * session and we redirect to its checkout URL.
  */
 const TopUpModal: Component<TopUpModalProps> = (props) => {
   const userQuery = useUser()
@@ -42,32 +39,18 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
   const [selectedAmountCents, setSelectedAmountCents] = createSignal<number>(
     props.defaultAmountCents ?? PRESET_AMOUNTS_CENTS[0]
   )
-  const [customUsd, setCustomUsd] = createSignal("")
   const [redirecting, setRedirecting] = createSignal(false)
   const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
   const [paymentError, setPaymentError] = createSignal<string | null>(null)
 
-  const customCentsParsed = createMemo<number | null>(() => {
-    const trimmed = customUsd().trim()
-    if (!trimmed) return null
-    return parseUsdToCents(trimmed)
-  })
-
-  const isCustomActive = createMemo(() => customUsd().trim().length > 0)
-
-  const effectiveAmountCents = createMemo<number | null>(() => {
-    if (isCustomActive()) return customCentsParsed()
+  const effectiveAmountCents = createMemo<number>(() => {
     return selectedAmountCents()
   })
 
   const amountValidationError = createMemo<string | null>(() => {
     const cents = effectiveAmountCents()
-    if (cents === null) return "Enter a valid amount."
-    if (cents < TOPUP_AMOUNT_MIN_CENTS) {
-      return `Minimum top-up is ${formatCentsAsUsd(TOPUP_AMOUNT_MIN_CENTS)}.`
-    }
-    if (cents > TOPUP_AMOUNT_MAX_CENTS) {
-      return `Maximum top-up is ${formatCentsAsUsd(TOPUP_AMOUNT_MAX_CENTS)}.`
+    if (!PRESET_AMOUNTS_CENTS.some((amount) => amount === cents)) {
+      return "Choose a credit pack."
     }
     return null
   })
@@ -228,52 +211,22 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
                 {(cents) => (
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedAmountCents(cents)
-                      setCustomUsd("")
-                    }}
+                    onClick={() => setSelectedAmountCents(cents)}
                     class={cn(
                       "rounded-lg border px-3 py-2 text-sm font-medium transition-colors",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      !isCustomActive() && selectedAmountCents() === cents
+                      selectedAmountCents() === cents
                         ? "border-primary bg-primary/10 text-primary"
                         : "border-border hover:bg-muted"
                     )}
-                    aria-pressed={
-                      !isCustomActive() && selectedAmountCents() === cents
-                    }
+                    aria-pressed={selectedAmountCents() === cents}
                   >
                     {formatCentsAsUsd(cents)}
                   </button>
                 )}
               </For>
             </div>
-            <label class="flex flex-col gap-1 text-sm">
-              <span class="font-medium text-foreground">
-                Or enter a custom amount
-              </span>
-              <div class="relative">
-                <span class="absolute inset-y-0 left-3 flex items-center text-muted-foreground">
-                  $
-                </span>
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.01"
-                  min={String(TOPUP_AMOUNT_MIN_CENTS / 100)}
-                  max={String(TOPUP_AMOUNT_MAX_CENTS / 100)}
-                  placeholder="10.00"
-                  class="pl-7"
-                  value={customUsd()}
-                  onInput={(e) => setCustomUsd(e.currentTarget.value)}
-                />
-              </div>
-              <span class="text-xs text-muted-foreground">
-                Between {formatCentsAsUsd(TOPUP_AMOUNT_MIN_CENTS)} and{" "}
-                {formatCentsAsUsd(TOPUP_AMOUNT_MAX_CENTS)}.
-              </span>
-            </label>
-            <Show when={amountValidationError() && isCustomActive()}>
+            <Show when={amountValidationError()}>
               <p class="text-xs text-destructive">{amountValidationError()}</p>
             </Show>
             <Show when={paymentError()}>

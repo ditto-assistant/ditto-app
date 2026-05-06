@@ -123,11 +123,11 @@ export interface CheckoutSessionRedirects {
 }
 
 // ---------------------------------------------------------------------------
-// Validation ranges (mirror backend; keep in sync with autotopup_config.go)
+// Validation ranges for fixed one-time credit packs.
 // ---------------------------------------------------------------------------
 
 export const TOPUP_AMOUNT_MIN_CENTS = 500 // $5
-export const TOPUP_AMOUNT_MAX_CENTS = 50000 // $500
+export const TOPUP_AMOUNT_MAX_CENTS = 10000 // $100
 
 const billingRedirectURL = (
   param:
