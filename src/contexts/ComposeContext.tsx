@@ -17,6 +17,10 @@ interface ComposeContextType {
   isWaitingForResponse: Accessor<boolean>
   setIsWaitingForResponse: (isWaiting: boolean) => void
   registerSubmitCallback: (callback: () => void) => void
+  registerBeforeSubmitCallback: (
+    callback: (() => string | null | undefined) | null
+  ) => void
+  beforeSubmit: () => string | null | undefined
   isOpen: Accessor<boolean>
   setIsOpen: (isOpen: boolean) => void
   openComposeModal: () => void
@@ -81,10 +85,17 @@ export function ComposeProvider(props: { children: JSX.Element }) {
 
   // Store submit callback
   let submitCallback: (() => void) | null = null
+  let beforeSubmitCallback: (() => string | null | undefined) | null = null
   let returnFocusCallback: (() => void) | null = null
 
   const registerSubmitCallback = (callback: () => void) => {
     submitCallback = callback
+  }
+
+  const registerBeforeSubmitCallback = (
+    callback: (() => string | null | undefined) | null
+  ) => {
+    beforeSubmitCallback = callback
   }
 
   const registerReturnFocusCallback = (callback: () => void) => {
@@ -113,6 +124,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         isWaitingForResponse,
         setIsWaitingForResponse,
         registerSubmitCallback,
+        registerBeforeSubmitCallback,
+        beforeSubmit: () => beforeSubmitCallback?.(),
         isOpen,
         setIsOpen,
         openComposeModal,

@@ -6,9 +6,9 @@ script = '''
 set -euo pipefail
 
 worktree="${CODEX_WORKTREE_PATH:-$PWD}"
-source_tree="${CODEX_SOURCE_TREE_PATH:-}"
 
 cd "$worktree"
+worktree="$(pwd -P)"
 
 find_bun() {
   if [ -n "${BUN_BIN:-}" ] && [ -x "$BUN_BIN" ]; then
@@ -35,20 +35,14 @@ find_bun() {
 
 bun_bin="$(find_bun)"
 
-echo "Installing dependencies with $bun_bin..."
-HUSKY=0 "$bun_bin" install --frozen-lockfile
-echo "Dependency install complete."
+./scripts/sync-dev-env-secret.sh
 
-if [ -n "$source_tree" ] && [ -d "$source_tree" ]; then
-  echo "Copying private env files from source tree when present..."
-  for env_file in .env.local .env.development.local .env.firebase; do
-    if [ -f "$source_tree/$env_file" ]; then
-      cp "$source_tree/$env_file" "$worktree/$env_file"
-    fi
-  done
-  echo "Environment file copy complete."
+if [ -x node_modules/.bin/vite ] && [ -x node_modules/.bin/vitest ]; then
+  echo "node_modules already exists; skipping dependency install."
 else
-  echo "CODEX_SOURCE_TREE_PATH is not set; skipping private env file copy."
+  echo "Installing dependencies with $bun_bin..."
+  HUSKY=0 "$bun_bin" install --frozen-lockfile
+  echo "Dependency install complete."
 fi
 '''
 

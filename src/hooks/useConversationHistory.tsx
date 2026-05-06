@@ -83,7 +83,10 @@ interface ConversationContextType {
   fetchNextPage: () => void
   refetch: InfiniteQueryResult["refetch"]
   setRollbackData: (data: RollbackData | null) => void
-  addOptimisticMessage: (input: PromptV2Content[]) => string
+  addOptimisticMessage: (
+    input: PromptV2Content[],
+    sessionId?: string | null
+  ) => string
   updateOptimisticResponse: (responseChunk: string) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
   rollbackOptimisticMessage: () => RollbackData | null
@@ -159,10 +162,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // the user message is already in the query cache
   const [streamingStore, setStreamingStore] = createStore<{
     pendingMessageId: string | null // temp ID of message in cache
+    pendingSessionId: string | null
     output: ContentV2[]
     generatedImagePartial?: string
     rollbackData: RollbackData | null
-  }>({ pendingMessageId: null, output: [], rollbackData: null })
+  }>({
+    pendingMessageId: null,
+    pendingSessionId: null,
+    output: [],
+    rollbackData: null,
+  })
 
   // Signal-backed map for live streaming tool call args
   // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
@@ -312,9 +321,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Add a new message to cache immediately (user message is stable, not optimistic)
   // Only the assistant response is streaming/optimistic
   // Note: rollbackData should already be set via setRollbackData() before calling this
-  const addOptimisticMessage = (input: PromptV2Content[]): string => {
+  const getConversationSessionId = (sessionId?: string | null) =>
+    sessionId ?? "main"
+
+  const addOptimisticMessage = (
+    input: PromptV2Content[],
+    sessionId: string | null = activeThreadId()
+  ): string => {
     const timestamp = Date.now()
     const tempPairId = `pending-${timestamp}`
+    const cacheSessionId = getConversationSessionId(sessionId)
 
     // Create the pending message with user input (stable) and empty output (streaming)
     const pendingMessage: Memory = {
@@ -328,14 +344,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
 
     // Optimistically bump thread's updatedAt so it sorts to top immediately
-    const threadId = activeThreadId()
-    if (threadId) {
-      touchSession(threadId)
+    if (sessionId) {
+      touchSession(sessionId)
     }
 
     // Add to query cache immediately - user message is now stable DOM
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", activeThreadId() ?? "main"),
+      conversationKeys.list(user()?.uid ?? "", cacheSessionId),
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         if (!oldData) {
           // Create first page with pending message
@@ -372,6 +387,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore(
       produce((state) => {
         state.pendingMessageId = tempPairId
+        state.pendingSessionId = sessionId
         state.output = []
         state.generatedImagePartial = undefined
         // Don't touch rollbackData - it's already set
@@ -385,11 +401,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const rollbackOptimisticMessage = (): RollbackData | null => {
     const rollbackData = streamingStore.rollbackData
     const pendingId = streamingStore.pendingMessageId
+    const pendingSessionId = getConversationSessionId(
+      streamingStore.pendingSessionId
+    )
 
     // Remove pending message from cache
     if (pendingId) {
       queryClient.setQueryData(
-        conversationKeys.list(user()?.uid ?? "", activeThreadId() ?? "main"),
+        conversationKeys.list(user()?.uid ?? "", pendingSessionId),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -413,6 +432,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Clear streaming state
     setStreamingStore({
       pendingMessageId: null,
+      pendingSessionId: null,
       output: [],
       generatedImagePartial: undefined,
       rollbackData: null,
@@ -452,6 +472,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Finalize the pending message by updating its ID and output in-place
   const finalizeOptimisticMessage = (finalizedPairId: string) => {
     const pendingId = streamingStore.pendingMessageId
+    const pendingSessionId = getConversationSessionId(
+      streamingStore.pendingSessionId
+    )
     const streamedOutput = streamingStore.output
 
     if (!pendingId) {
@@ -480,7 +503,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     // Update the pending message in-place: change ID to final pairId and set output
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", activeThreadId() ?? "main"),
+      conversationKeys.list(user()?.uid ?? "", pendingSessionId),
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         if (!oldData) return oldData
 
@@ -514,6 +537,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // only the assistant message DOM updates (no destruction/recreation)
     setStreamingStore({
       pendingMessageId: null,
+      pendingSessionId: null,
       output: [],
       generatedImagePartial: undefined,
       rollbackData: null,

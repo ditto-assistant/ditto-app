@@ -122,6 +122,7 @@ export async function prompt(opts: {
   onArtifactPresented?: (data: ArtifactPresentedEventData) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
+  onOpen?: () => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -212,6 +213,7 @@ export async function prompt(opts: {
             { bodyText, payload }
           )
         }
+        opts.onOpen?.()
       },
       onmessage: (message) => {
         try {

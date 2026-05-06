@@ -22,7 +22,10 @@ type SessionList = z.infer<typeof SessionListSchema>
 
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
-  setActiveThreadId: (id: string | null) => void
+  setActiveThreadId: (
+    id: string | null,
+    options?: { invalidateConversations?: boolean }
+  ) => void
   editingSession: Accessor<Session | null>
   setEditingSession: (session: Session | null) => void
   sessions: Accessor<Session[]>
@@ -60,8 +63,12 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
   })
 
-  const setActiveThreadId = (id: string | null) => {
+  const setActiveThreadId = (
+    id: string | null,
+    options: { invalidateConversations?: boolean } = {}
+  ) => {
     setActiveThreadIdSignal(id)
+    if (options.invalidateConversations === false) return
     // Invalidate conversation cache so it reloads with new session filter
     const uid = user()?.uid
     if (uid) {

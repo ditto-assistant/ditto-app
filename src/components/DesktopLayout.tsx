@@ -89,14 +89,6 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   type SidebarView = "dashboard" | "graph" | "artifacts" | "personality"
   const [sidebarView, setSidebarView] = createSignal<SidebarView>("dashboard")
 
-  // Desktop personality handler: opens right sidebar tab instead of modal
-  const handleDesktopPersonality = () => {
-    track("personality_dashboard", { action: "view", entry: "drawer" })
-    setSidebarView("personality")
-    setSidebarOpen(true)
-    setMobileDrawerOpen(false)
-  }
-
   // Dashboard view state (for the MemoriesDashboardContent component)
   const [dashboardView, setDashboardView] = createSignal<DashboardView>({
     type: "home",
@@ -353,7 +345,6 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
           <ThreadDrawer
             open={mobileDrawerOpen()}
             onClose={() => setMobileDrawerOpen(false)}
-            onPersonality={handleDesktopPersonality}
           />
 
           <main id="main-content" class="widescreen-chat-content">
