@@ -15,6 +15,7 @@ import {
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
+import { logZodValidationError } from "@/lib/zodValidationConsole"
 import { fetchWithDittoHeaders } from "./mockFetch"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
@@ -952,9 +953,11 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
 
       const parseResult = schema.safeParse(simulatorResponse.body)
       if (!parseResult.success) {
-        console.error(
-          `"[fetchDittoAPI] Zod validation failed: for simulator path ${requestPath}`,
-          z.treeifyError(parseResult.error)
+        logZodValidationError(
+          "simulator path",
+          requestPath,
+          parseResult.error,
+          simulatorResponse.body
         )
         return {
           err: new ResponseValidationError(
@@ -1005,10 +1008,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const rawData: unknown = JSON.parse(text)
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
-      console.error(
-        `"[fetchDittoAPI] Zod validation failed: for path ${url}`,
-        z.treeifyError(parseResult.error)
-      )
+      logZodValidationError("path", url, parseResult.error, rawData)
       return {
         err: new ResponseValidationError(
           `Invalid response: ${parseResult.error.message}`,
