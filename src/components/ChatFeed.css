@@ -155,6 +155,15 @@
   background: transparent !important;
 }
 
+.home-compose-floating {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 96px);
+  transform: translateX(-50%);
+  width: min(calc(100% - 32px), 48rem);
+  z-index: 20;
+}
+
 /* ============================================================
    Onboarding empty state - shown to users with no history
    Fixes #681: Account creation flow - stop the bounce

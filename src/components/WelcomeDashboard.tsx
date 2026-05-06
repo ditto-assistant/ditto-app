@@ -4,7 +4,6 @@ import {
   createMemo,
   createSignal,
   For,
-  JSX,
   onCleanup,
   onMount,
 } from "solid-js"
@@ -43,11 +42,7 @@ function formatRelativeTime(dateString: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
-interface WelcomeDashboardProps {
-  sendMessage: JSX.Element
-}
-
-const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
+const WelcomeDashboard: Component = () => {
   const { user } = useAuth()
   const userQuery = useUser()
   const modal = useModal()
@@ -184,9 +179,6 @@ const WelcomeDashboard: Component<WelcomeDashboardProps> = (props) => {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-          </div>
-          <div class="home-compose-shell mx-auto w-full max-w-3xl">
-            {props.sendMessage}
           </div>
         </div>
       </div>

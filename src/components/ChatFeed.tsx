@@ -52,8 +52,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId } = useThreads()
   let pendingMessageScrollRun = 0
-  let pendingMessageScrollLockRun = 0
-  let pendingMessageScrollLockTimer: ReturnType<typeof setTimeout> | undefined
 
   // Whether the user wants to see the home screen (intent signal).
   // Starts true, dismissed on message send or thread switch.
@@ -127,14 +125,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     fetchNextPage()
   }
 
-  const stopPendingMessageScrollLock = () => {
-    pendingMessageScrollLockRun += 1
-    if (pendingMessageScrollLockTimer) {
-      clearTimeout(pendingMessageScrollLockTimer)
-      pendingMessageScrollLockTimer = undefined
-    }
-  }
-
   function scrollPendingMessageIntoView(
     pendingId: string,
     behavior: ScrollBehavior = "auto"
@@ -179,39 +169,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     requestAnimationFrame(run)
   }
 
-  const startPendingMessageScrollLock = (pendingId: string) => {
-    stopPendingMessageScrollLock()
-    const lockRun = ++pendingMessageScrollLockRun
-    const startedAt = performance.now()
-
-    const tick = () => {
-      if (lockRun !== pendingMessageScrollLockRun) return
-      scrollPendingMessageIntoView(pendingId)
-      if (performance.now() - startedAt < 2500) {
-        pendingMessageScrollLockTimer = setTimeout(
-          () => requestAnimationFrame(tick),
-          80
-        )
-      }
-    }
-
-    pendingMessageScrollLockTimer = setTimeout(
-      () => requestAnimationFrame(tick),
-      80
-    )
-  }
-
-  onCleanup(() => {
-    stopPendingMessageScrollLock()
-  })
-
   // ChatGPT-style slide-up scroll when new message starts streaming
   createEffect(
     on(
       () => streamingAssistant()?.pendingMessageId,
       (pendingId, prevPendingId) => {
         if (pendingId && !prevPendingId) {
-          const startedFromHome = showHome()
           // Dismiss welcome dashboard when user sends a message.
           // Always clear wantsHome unconditionally — for new accounts showHome()
           // is false (memoryCountData.count === 0) even though wantsHome is true,
@@ -220,11 +183,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           // would flash on screen. See: #1058
           setShowHome(false)
           scrollPendingMessageIntoView(pendingId, "smooth")
-          if (startedFromHome) {
-            startPendingMessageScrollLock(pendingId)
-          }
-        } else if (!pendingId && prevPendingId) {
-          stopPendingMessageScrollLock()
         }
       }
     )
@@ -331,7 +289,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={showHome() && !activeThreadId()}>
-            <WelcomeDashboard sendMessage={props.sendMessage} />
+            <WelcomeDashboard />
           </Match>
 
           <Match when={!hasContent() && activeThreadId()}>
@@ -362,13 +320,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             />
           </Match>
         </Switch>
-        <Show when={!showHome()}>
-          {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
-          {/* mt-auto pushes to bottom when messages don't fill the scroll view */}
-          <div class="sticky bottom-0 z-20 bg-background mt-auto">
-            {props.sendMessage}
-          </div>
-        </Show>
+        {/* 4. SendMessage - keep one stable DOM subtree across home -> feed. */}
+        <div
+          class={
+            showHome()
+              ? "home-compose-shell home-compose-floating"
+              : "sticky bottom-0 z-20 bg-background mt-auto"
+          }
+        >
+          {props.sendMessage}
+        </div>
       </CustomScrollToBottom>
     </div>
   )
