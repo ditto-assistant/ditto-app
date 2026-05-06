@@ -694,6 +694,7 @@ export default function SendMessage(props: SendMessageProps) {
     const pendingThreadId = beforeSubmit()
     const targetThreadId =
       pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+    const shouldActivateTargetThread = targetThreadId !== activeThreadId()
 
     const restoreInputAfterError = (): "full" | "text" | "none" => {
       const restoredData = rollbackOptimisticMessage()
@@ -740,6 +741,12 @@ export default function SendMessage(props: SendMessageProps) {
       setImages([])
       setDocuments([])
       setAudios([])
+
+      if (shouldActivateTargetThread) {
+        setActiveThreadId(targetThreadId, {
+          invalidateConversations: false,
+        })
+      }
 
       // Construct complete input array for optimistic display
       const optimisticInput: PromptV2Content[] = []
@@ -804,13 +811,6 @@ export default function SendMessage(props: SendMessageProps) {
       await prompt({
         input,
         sessionId: targetThreadId,
-        onOpen: () => {
-          if (targetThreadId !== activeThreadId()) {
-            setActiveThreadId(targetThreadId, {
-              invalidateConversations: false,
-            })
-          }
-        },
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
           finalizeOptimisticMessage(id)

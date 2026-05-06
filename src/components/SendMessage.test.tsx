@@ -916,12 +916,13 @@ describe("SendMessage", () => {
       expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
     })
 
-    it("uses pending home target without activating it until prompt opens", async () => {
+    it("activates pending home target before prompting", async () => {
       mockMessage[1]("Hello agent!")
       mockBeforeSubmit.mockReturnValue("agent-thread-123")
-      mockPrompt.mockImplementation(async (opts?: { onOpen?: () => void }) => {
-        expect(mockSetActiveThreadId).not.toHaveBeenCalled()
-        opts?.onOpen?.()
+      mockPrompt.mockImplementation(async () => {
+        expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+          invalidateConversations: false,
+        })
         return "response"
       })
       renderSendMessage()
@@ -945,7 +946,7 @@ describe("SendMessage", () => {
       })
     })
 
-    it("does not activate pending home target when prompt fails before opening", async () => {
+    it("keeps pending home target active when prompt fails after send", async () => {
       mockMessage[1]("Hello agent!")
       mockBeforeSubmit.mockReturnValue("agent-thread-123")
       mockPrompt.mockRejectedValue(new Error("HTTP 500: Internal Error"))
@@ -962,7 +963,9 @@ describe("SendMessage", () => {
         [{ type: "text", content: "Hello agent!" }],
         "agent-thread-123"
       )
-      expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+        invalidateConversations: false,
+      })
       expect(mockSetMessage).toHaveBeenCalledWith("Hello agent!")
     })
 
