@@ -300,7 +300,7 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelName = () => preferences.preferences?.mainModel
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
+  const { isMobile, isTablet, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
   const {
     setRollbackData,
     addOptimisticMessage,
@@ -1084,10 +1084,15 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (isMobile) {
+    if (isMobile && !isTablet) {
       if (e.key === "Enter") {
-        e.preventDefault()
-        appendToMessage("\n")
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault()
+          handleSubmit()
+        } else {
+          e.preventDefault()
+          appendToMessage("\n")
+        }
       }
     } else {
       if (

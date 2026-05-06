@@ -77,6 +77,16 @@ const mockUserData = {
   planTier: 1,
   preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
 }
+const mockPlatformInfo = {
+  isMobile: false,
+  isTablet: false,
+  isIOS: false,
+  isAndroid: false,
+  isMac: false,
+  isPWA: false,
+  safeAreaBottom: 0,
+  modKey: "Ctrl+",
+}
 
 const mockCameraHasCamera = createSignal(false)
 
@@ -295,14 +305,7 @@ vi.mock("@/lib/memoryEvents", () => ({
 }))
 
 vi.mock("@/lib/platform", () => ({
-  getPlatformInfo: () => ({
-    isMobile: false,
-    isIOS: false,
-    isAndroid: false,
-    isMac: false,
-    isPWA: false,
-    safeAreaBottom: 0,
-  }),
+  getPlatformInfo: () => mockPlatformInfo,
   isNativePlatform: () => false,
 }))
 
@@ -590,6 +593,16 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  Object.assign(mockPlatformInfo, {
+    isMobile: false,
+    isTablet: false,
+    isIOS: false,
+    isAndroid: false,
+    isMac: false,
+    isPWA: false,
+    safeAreaBottom: 0,
+    modKey: "Ctrl+",
+  })
 
   // Reset mock implementations
   mockRollbackOptimisticMessage.mockReturnValue(null)
@@ -1341,6 +1354,118 @@ describe("SendMessage", () => {
 
     it("submits on Meta+Enter when newline mode is enabled", async () => {
       mockMessage[1]("Hello!")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("keyboard shortcuts (phone)", () => {
+    beforeEach(() => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isMac: true,
+        modKey: "⌘",
+      })
+    })
+
+    it("adds a newline on Enter key even when enter-to-send is enabled", () => {
+      mockMessage[1]("Hello from phone")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
+    })
+
+    it("submits on Meta+Enter when enter-to-send is enabled", async () => {
+      mockMessage[1]("Hello from phone")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("adds a newline on plain Enter when newline mode is enabled", () => {
+      mockMessage[1]("Hello")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
+    })
+
+    it("submits on Meta+Enter when newline mode is enabled", async () => {
+      mockMessage[1]("Hello from phone")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("keyboard shortcuts (tablet)", () => {
+    beforeEach(() => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: true,
+        isIOS: true,
+        isMac: true,
+        modKey: "⌘",
+      })
+    })
+
+    it("submits on Enter key when enter-to-send is enabled", async () => {
+      mockMessage[1]("Hello from iPad")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("appends newline on Meta+Enter when enter-to-send is enabled", () => {
+      mockMessage[1]("Hello from iPad")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("submits on Meta+Enter when newline mode is enabled", async () => {
+      mockMessage[1]("Hello from iPad")
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
