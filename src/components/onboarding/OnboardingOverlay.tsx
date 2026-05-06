@@ -58,8 +58,8 @@ interface OnboardingOverlayProps {
 /**
  * Onboarding overlay shown on first login after TOS clears.
  *
- * Shipped with the prepaid billing rollout. Centered modal; copy sticks to
- * the dollar-denominated credit model and avoids the word "tokens".
+ * Centered modal; copy sticks to the usage-billing model and avoids the word
+ * "tokens".
  */
 const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
   const [settingUpBilling, setSettingUpBilling] =
@@ -145,12 +145,11 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
             </p>
           </div>
           <p class="text-xs text-muted-foreground">
-            Start with 30 free messages. After that, pay as you go with credits
-            denominated in dollars.
+            Start with 30 free messages. After that, pay as you go through usage
+            billing.
           </p>
           <p class="text-xs text-muted-foreground">
-            Add credits when you are ready to keep chatting. No subscription
-            required.
+            Connect billing when you are ready to keep chatting.
           </p>
           <Show when={hasBalance()}>
             <p class="text-xs font-medium text-foreground">
@@ -177,8 +176,8 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
                   {setupLabel()}
                 </p>
                 <p class="text-xs text-muted-foreground">
-                  Choose the monthly credit grant that fits how often you use
-                  Ditto.
+                  Connect the usage subscription once. Ditto bills for what you
+                  use during each billing cycle.
                 </p>
               </div>
               <MonthlyCreditPlanPicker

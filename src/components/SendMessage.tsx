@@ -83,7 +83,6 @@ import { hasLiveModeAccess } from "@/lib/billing-state"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { formatCentsAsUsd } from "@/lib/money"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 import {
@@ -345,9 +344,6 @@ export default function SendMessage(props: SendMessageProps) {
   const billing = createMemo(() => user.data?.billing)
   const liveModeAvailable = createMemo(() => hasLiveModeAccess(billing()))
   const topupPending = createMemo(() => !!billing()?.autoTopupPending)
-  const pendingTopupAmount = createMemo(() =>
-    formatCentsAsUsd(billing()?.autoTopupPendingAmountCents ?? 0)
-  )
   const showSalesPitch = createMemo(() => {
     const balance = user.data?.balance ?? 1_000_000_000
     if (paymentError() || user.isLoading) return paymentError() && balance <= 0
@@ -743,10 +739,10 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     if (freeMessagesExhausted()) {
-      toast.error("Free messages used. Add credits to keep chatting.", {
+      toast.error("Free messages used. Set up billing to keep chatting.", {
         action: !isNativePlatform()
           ? {
-              label: "Add credits",
+              label: "Set up billing",
               onClick: () => openTopUpModal(),
             }
           : undefined,
@@ -955,7 +951,7 @@ export default function SendMessage(props: SendMessageProps) {
         track("payment_required", { context: "send_message" })
         if (isNativePlatform()) {
           toast.error(
-            "Add credits to keep chatting. Open the web app to continue.",
+            "Set up billing to keep chatting. Open the web app to continue.",
             {
               action: {
                 label: "Open Web",
@@ -973,11 +969,11 @@ export default function SendMessage(props: SendMessageProps) {
         } else {
           toast.error(
             freeMessagesExhausted()
-              ? "Free messages used. Add credits to keep chatting."
-              : "Add credits to keep chatting.",
+              ? "Free messages used. Set up billing to keep chatting."
+              : "Set up billing to keep chatting.",
             {
               action: {
-                label: "Add credits",
+                label: "Set up billing",
                 onClick: openTopUpModal,
               },
               duration: 10_000,
@@ -1026,17 +1022,17 @@ export default function SendMessage(props: SendMessageProps) {
               | undefined
             errorMessage =
               payload?.error === "free_messages_exhausted"
-                ? "Free messages used. Add credits to keep chatting."
-                : "Payment required. Add credits to keep chatting."
+                ? "Free messages used. Set up billing to keep chatting."
+                : "Payment required. Set up billing to keep chatting."
             toast.error(errorMessage, {
               duration: 10_000,
               action: !isNativePlatform()
                 ? {
-                    label: "Add credits",
+                    label: "Set up billing",
                     onClick: () => {
                       track("subscription", {
                         action: "view",
-                        context: "topup_modal",
+                        context: "usage_billing",
                         entry: "payment_required_toast",
                       })
                       openTopUpModal()
@@ -1541,9 +1537,9 @@ export default function SendMessage(props: SendMessageProps) {
                   <CardTitle class="text-base font-semibold">
                     <Show
                       when={topupPending()}
-                      fallback="Add credits to keep chatting"
+                      fallback="Set up billing to keep chatting"
                     >
-                      Topping up credits
+                      Setting up billing
                     </Show>
                   </CardTitle>
                 </CardHeader>
@@ -1564,13 +1560,13 @@ export default function SendMessage(props: SendMessageProps) {
                             >
                               heyditto.ai
                             </a>{" "}
-                            in your browser to add credits.
+                            in your browser to set up billing.
                           </>
                         }
                       >
                         <>
-                          Free messages or prepaid credits are used up. Add
-                          credits to keep using{" "}
+                          Free messages are used up. Set up billing to keep
+                          using{" "}
                           <Badge variant="outline" class="font-medium ml-1">
                             {preferences.preferences?.mainModel || ""}
                           </Badge>
@@ -1578,8 +1574,8 @@ export default function SendMessage(props: SendMessageProps) {
                       </Show>
                     }
                   >
-                    Adding {pendingTopupAmount()} in credits. Chat will unlock
-                    when the payment finishes.
+                    Billing setup is processing. Chat will unlock when the
+                    payment finishes.
                   </Show>
                 </CardContent>
                 <Show when={!isNativePlatform()}>
@@ -1595,7 +1591,7 @@ export default function SendMessage(props: SendMessageProps) {
                           onClick={openTopUpModal}
                         >
                           <CreditCard class="mr-2 h-4 w-4" />
-                          Add credits
+                          Set up billing
                         </Button>
                       }
                     >
@@ -1607,7 +1603,7 @@ export default function SendMessage(props: SendMessageProps) {
                         disabled
                       >
                         <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-                        Topping up credits
+                        Setting up billing
                       </Button>
                     </Show>
                   </CardFooter>
@@ -1731,13 +1727,13 @@ export default function SendMessage(props: SendMessageProps) {
                 }
               >
                 <div class="mb-2 px-1 text-xs text-muted-foreground">
-                  {freeMessagesRemaining()} free messages remaining. Add credits
-                  to keep chatting.
+                  {freeMessagesRemaining()} free messages remaining. Set up
+                  billing to keep chatting.
                 </div>
               </Show>
               <Show when={freeMessagesExhausted()}>
                 <div class="mb-2 px-1 text-xs text-destructive">
-                  Free messages used. Add credits to keep chatting.
+                  Free messages used. Set up billing to keep chatting.
                 </div>
               </Show>
 
@@ -1925,7 +1921,7 @@ export default function SendMessage(props: SendMessageProps) {
                             ? "Waiting for response..."
                             : liveModeAvailable()
                               ? "Live mode"
-                              : "Add credits or set up pay as you go to use live mode"}
+                              : "Set up billing to use live mode"}
                       </TooltipContent>
                     </Tooltip>
 
@@ -2010,10 +2006,10 @@ export default function SendMessage(props: SendMessageProps) {
                             {messageLength() - FREE_TIER_CHAR_LIMIT} characters.
                           </Match>
                           <Match when={freeMessagesExhausted()}>
-                            Free messages used. Add credits to keep chatting.
+                            Free messages used. Set up billing to keep chatting.
                           </Match>
                           <Match when={showSalesPitch()}>
-                            You need credits to use this model
+                            Set up billing to use this model
                           </Match>
                           <Match when={isAuthLoading()}>Signing in...</Match>
                           <Match when={isUploading()}>Uploading files...</Match>

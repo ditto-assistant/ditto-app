@@ -10,7 +10,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { formatCentsAsUsd } from "@/lib/money"
 import { cn } from "@/lib/utils"
 
 interface MonthlyCreditPlanPickerProps {
@@ -18,6 +17,7 @@ interface MonthlyCreditPlanPickerProps {
   startingPlan?: DodoPlanCode | null
   onSelectPlan: (plan: DodoPlanCode) => void
   compact?: boolean
+  popover?: boolean
   disabled?: boolean
   ariaLabel?: string
 }
@@ -27,6 +27,7 @@ const PlanOptionButton: Component<{
   active: boolean
   starting: boolean
   compact: boolean
+  popover: boolean
   disabled: boolean
   onSelect: () => void
 }> = (props) => (
@@ -35,34 +36,48 @@ const PlanOptionButton: Component<{
       <button
         type="button"
         class={cn(
-          "rounded-md border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60",
-          props.compact ? "p-2.5" : "p-3",
+          "w-full rounded-md border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60",
+          props.popover
+            ? "px-2 py-2 text-center"
+            : props.compact
+              ? "p-2.5"
+              : "p-3",
           props.active
             ? "border-primary bg-primary/10"
             : "border-border bg-background hover:bg-muted/40"
         )}
         aria-pressed={props.active}
-        aria-label={`Choose ${props.plan.name}, ${formatCentsAsUsd(
-          props.plan.amountCents
-        )} monthly credits`}
+        aria-label={`Set up ${props.plan.name} billing`}
         onClick={props.onSelect}
         disabled={props.disabled}
       >
-        <div class="flex items-center justify-between gap-2">
-          <span class="font-medium text-foreground">{props.plan.name}</span>
-          <span class="font-mono text-sm text-foreground">
-            {formatCentsAsUsd(props.plan.amountCents)}
-          </span>
-        </div>
-        <div class="mt-1 flex items-center justify-between gap-2">
-          <span class="text-xs text-muted-foreground">
-            {props.plan.description}
-          </span>
-          <span class="text-xs text-muted-foreground">
-            Tier {props.plan.modelTier}
-          </span>
-        </div>
-        <Show when={props.active || props.starting}>
+        <Show
+          when={props.popover}
+          fallback={
+            <>
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium text-foreground">
+                  {props.plan.name}
+                </span>
+                <span class="text-sm text-foreground">Usage based</span>
+              </div>
+              <div class="mt-1 flex items-center justify-between gap-2">
+                <span class="text-xs text-muted-foreground">
+                  {props.plan.description}
+                </span>
+                <span class="text-xs text-muted-foreground">
+                  One subscription
+                </span>
+              </div>
+            </>
+          }
+        >
+          <div class="font-medium leading-none text-foreground">
+            {props.plan.name}
+          </div>
+          <div class="mt-1 text-xs text-muted-foreground">Usage billing</div>
+        </Show>
+        <Show when={(props.active || props.starting) && !props.popover}>
           <div class="mt-2 flex items-center gap-1.5 text-xs text-primary">
             <Show
               when={props.starting}
@@ -87,9 +102,12 @@ const MonthlyCreditPlanPicker: Component<MonthlyCreditPlanPickerProps> = (
   props
 ) => (
   <div
-    class={cn("grid gap-2", props.compact ? "grid-cols-1" : "sm:grid-cols-3")}
+    class={cn(
+      "grid gap-2",
+      props.popover || props.compact ? "grid-cols-1" : "sm:grid-cols-1"
+    )}
     role="group"
-    aria-label={props.ariaLabel ?? "Choose monthly credit plan"}
+    aria-label={props.ariaLabel ?? "Set up usage billing"}
   >
     <For each={MONTHLY_CREDIT_PLAN_OPTIONS}>
       {(plan) => (
@@ -98,6 +116,7 @@ const MonthlyCreditPlanPicker: Component<MonthlyCreditPlanPickerProps> = (
           active={props.activePlanCode === plan.code}
           starting={props.startingPlan === plan.code}
           compact={!!props.compact}
+          popover={!!props.popover}
           disabled={!!props.disabled || props.startingPlan != null}
           onSelect={() => props.onSelectPlan(plan.code)}
         />

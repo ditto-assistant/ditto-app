@@ -418,9 +418,8 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
   const [openingPayAsYouGo, setOpeningPayAsYouGo] = createSignal(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
-  const { createCloseHandler, createOpenHandler } = useModal()
+  const { createCloseHandler } = useModal()
   const closeSettingsModal = createCloseHandler(ModalId.settings)
-  const openTopUpModal = createOpenHandler(ModalId.tokenCheckout)
   const { fontSize, setFontSize } = useFontSize()
   const { openWhatsNew } = useWhatsNew()
 
@@ -650,14 +649,34 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                       <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                         <div>
                           <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-                            Credit balance
+                            <Show
+                              when={hasPayAsYouGoSetup()}
+                              fallback="Credit balance"
+                            >
+                              Usage this cycle
+                            </Show>
                             <BillingInfoTooltip>
-                              Credits are dollar-denominated and deducted as you
-                              chat. Free messages are used before paid credits.
+                              <Show
+                                when={hasPayAsYouGoSetup()}
+                                fallback="Credits are dollar-denominated and deducted as you chat. Free messages are used before paid credits."
+                              >
+                                Usage billing is measured through the current
+                                cycle. A dedicated cycle summary is coming from
+                                the backend.
+                              </Show>
                             </BillingInfoTooltip>
                           </div>
                           <div class="mt-1 text-3xl font-semibold font-mono tabular-nums">
-                            {formatUsd(billingData()?.creditBalanceUsd ?? 0)}
+                            <Show
+                              when={hasPayAsYouGoSetup()}
+                              fallback={formatUsd(
+                                billingData()?.creditBalanceUsd ?? 0
+                              )}
+                            >
+                              {formatUsd(
+                                (billingData()?.overageUsedCents ?? 0) / 100
+                              )}
+                            </Show>
                           </div>
                           <Show when={autoTopupPending()}>
                             <div class="mt-2 flex items-center gap-1.5 text-xs text-primary">
@@ -671,20 +690,40 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                           </Show>
                         </div>
                         <Show when={!isNativePlatform()}>
-                          <Button
-                            variant="default"
-                            size="sm"
-                            onClick={() => {
-                              track("subscription", {
-                                action: "view",
-                                context: "topup_modal",
-                                entry: "settings",
-                              })
-                              openTopUpModal()
-                            }}
+                          <Show
+                            when={hasPayAsYouGoSetup()}
+                            fallback={
+                              <Button
+                                variant="default"
+                                size="sm"
+                                onClick={() => {
+                                  track("subscription", {
+                                    action: "view",
+                                    context: "usage_billing",
+                                    entry: "settings",
+                                  })
+                                  startPayAsYouGoSetup("usage")
+                                }}
+                              >
+                                Set up billing
+                              </Button>
+                            }
                           >
-                            Add credits
-                          </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={openPayAsYouGoManagement}
+                              disabled={openingPayAsYouGo()}
+                            >
+                              <Show
+                                when={openingPayAsYouGo()}
+                                fallback="Manage"
+                              >
+                                Opening...
+                              </Show>
+                            </Button>
+                          </Show>
                         </Show>
                       </div>
 
@@ -708,15 +747,18 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                           <div class="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
                             Model access
                             <BillingInfoTooltip>
-                              Monthly credit plans raise the model tier for more
-                              capable models.
+                              Usage billing unlocks paid model access. Legacy
+                              subscriptions keep their existing tier until they
+                              are cancelled.
                             </BillingInfoTooltip>
                           </div>
                           <div class="mt-1 text-lg font-semibold">
                             Tier {billingData()?.modelAccessTier ?? 0}
                           </div>
                           <div class="mt-1 text-xs text-muted-foreground">
-                            {billingData()?.planName || "No monthly plan"}
+                            {hasPayAsYouGoSetup()
+                              ? "Usage billing active"
+                              : billingData()?.planName || "No billing plan"}
                           </div>
                         </div>
                       </div>
@@ -767,7 +809,7 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                                 <div class="w-full space-y-2">
                                   <div class="flex items-center gap-2 text-sm font-medium text-foreground">
                                     <CreditCard class="h-4 w-4 text-primary" />
-                                    Choose pay as you go plan
+                                    Set up pay as you go
                                   </div>
                                   <MonthlyCreditPlanPicker
                                     startingPlan={settingUpPayAsYouGo()}
@@ -799,9 +841,9 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                       <div class="space-y-3">
                         <div class="flex items-center justify-between gap-3">
                           <div>
-                            <div class="font-medium">Monthly credits</div>
+                            <div class="font-medium">Usage billing</div>
                             <p class="mt-1 text-sm text-muted-foreground">
-                              Choose a monthly credit grant and whether usage
+                              Connect usage billing and choose whether paid work
                               stops at zero.
                             </p>
                           </div>
@@ -864,7 +906,7 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                     >
                       heyditto.ai
                     </a>{" "}
-                    in your browser to add credits and manage billing.
+                    in your browser to manage billing.
                   </p>
                 </div>
               </Show>

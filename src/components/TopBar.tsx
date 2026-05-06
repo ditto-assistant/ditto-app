@@ -461,7 +461,7 @@ const TopBarButtonGroup: Component<TopBarButtonGroupProps> = (props) => {
 }
 
 // ---------------------------------------------------------------------------
-// Billing control: "Add credits" chip or credit balance popover
+// Billing control: setup chip or usage popover
 // ---------------------------------------------------------------------------
 
 interface BillingTopBarControlProps {
@@ -496,7 +496,6 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     ModalIdEnum.settings,
     "billing"
   )
-  const openTopUpModal = modal.createOpenHandler(ModalIdEnum.tokenCheckout)
 
   const shouldShowBalance = createMemo(() => {
     const b = billing()
@@ -529,7 +528,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
       return `${freeMessagesRemaining()} free left`
     }
     if (isLegacySubscription(b)) return "Pay as you go"
-    if (hasPayAsYouGoSetup(b)) return "Add credits"
+    if (hasPayAsYouGoSetup(b)) return "Usage"
     return "Set up billing"
   }
 
@@ -543,7 +542,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     const b = billing()
     if (hasPendingTopup(b)) return
     if (hasPayAsYouGoSetup(b)) {
-      openTopUpModal()
+      openSettingsBilling()
       return
     }
     setSettingUpPayAsYouGo(plan)
@@ -552,17 +551,17 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
       window.location.href = session.checkoutUrl
     } catch {
       setSettingUpPayAsYouGo(null)
-      openTopUpModal()
+      openSettingsBilling()
     }
   }
 
-  const handleAddCredits = () => {
+  const handleOpenBilling = () => {
     track("subscription", {
       action: "view",
-      context: "topup_modal",
-      entry: "topbar_threshold",
+      context: "billing_settings",
+      entry: "topbar",
     })
-    openTopUpModal()
+    openSettingsBilling()
   }
 
   const refetchBilling = () => {
@@ -574,7 +573,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     if (savingOverage()) return
     const b = billing()
     if (!hasPayAsYouGoSetup(b)) {
-      openTopUpModal()
+      openSettingsBilling()
       return
     }
     setSavingOverage(true)
@@ -595,7 +594,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     if (openingBillingPortal()) return
     const b = billing()
     if (!hasPayAsYouGoSetup(b)) {
-      openTopUpModal()
+      openSettingsBilling()
       return
     }
     setOpeningBillingPortal(true)
@@ -661,13 +660,13 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                         </div>
                       </div>
                       <p class="mt-2 text-xs leading-5 text-muted-foreground">
-                        Set up monthly credits when you want models, live mode,
-                        and image generation to use paid credits.
+                        Set up usage billing when you want models, live mode,
+                        and image generation after free messages.
                       </p>
                     </div>
                     <div class="px-3 py-3">
                       <MonthlyCreditPlanPicker
-                        compact
+                        popover
                         startingPlan={settingUpPayAsYouGo()}
                         onSelectPlan={handleSetupPayAsYouGo}
                         disabled={topupPending()}
@@ -693,11 +692,17 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                 type="button"
                 variant="outline"
                 size="sm"
-                aria-label="Credit balance"
+                aria-label={
+                  hasPayAsYouGoSetup(b()) ? "Billing usage" : "Credit balance"
+                }
                 class="h-9 gap-1.5 px-3 font-mono"
               >
                 <CreditCard class="h-4 w-4 text-primary" />
-                <span class="text-xs">{formatUsd(b().creditBalanceUsd)}</span>
+                <span class="text-xs">
+                  {hasPayAsYouGoSetup(b())
+                    ? formatUsd(b().overageUsedCents / 100)
+                    : formatUsd(b().creditBalanceUsd)}
+                </span>
               </Button>
             </PopoverTrigger>
             <PopoverPortal>
@@ -713,56 +718,60 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                           </div>
                           <p class="mt-1 text-xs leading-5 text-muted-foreground">
                             {hasPayAsYouGoSetup(b())
-                              ? `${b().planName || "Monthly credits"} active.`
-                              : "No monthly credits plan."}
+                              ? "Usage billing active."
+                              : "No billing subscription."}
                           </p>
                         </div>
                         <div class="shrink-0 text-right text-xl font-semibold font-mono tabular-nums">
-                          {formatUsd(b().creditBalanceUsd)}
+                          {hasPayAsYouGoSetup(b())
+                            ? formatUsd(b().overageUsedCents / 100)
+                            : formatUsd(b().creditBalanceUsd)}
                         </div>
                       </div>
-                      <div class="flex flex-col gap-2 px-3 py-3">
-                        <div class="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2.5">
-                          <div class="min-w-0 space-y-0.5">
-                            <div class="text-sm font-medium leading-none">
-                              Stop at zero
+                      <div class="flex flex-col gap-3 px-3 py-3">
+                        <Show when={hasPayAsYouGoSetup(b())}>
+                          <div class="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2.5">
+                            <div class="min-w-0 space-y-0.5">
+                              <div class="text-sm font-medium leading-none">
+                                Stop at zero
+                              </div>
+                              <div class="text-xs text-muted-foreground">
+                                {b().overageEnabled
+                                  ? "Overage is currently on"
+                                  : "Overage is currently off"}
+                              </div>
                             </div>
-                            <div class="text-xs text-muted-foreground">
-                              {b().overageEnabled
-                                ? "Overage is currently on"
-                                : "Overage is currently off"}
-                            </div>
+                            <Switch
+                              checked={!b().overageEnabled}
+                              disabled={savingOverage() || topupPending()}
+                              onChange={handleToggleStopAtZero}
+                              aria-label="Toggle stop at zero"
+                            />
                           </div>
-                          <Switch
-                            checked={!b().overageEnabled}
-                            disabled={savingOverage() || topupPending()}
-                            onChange={handleToggleStopAtZero}
-                            aria-label="Toggle stop at zero"
-                          />
-                        </div>
+                        </Show>
                         <Button
                           type="button"
                           size="sm"
                           variant="default"
-                          onClick={handleAddCredits}
+                          onClick={handleOpenBilling}
                           class="h-9"
                         >
-                          Add credits
+                          Billing settings
                         </Button>
                         <Show
                           when={hasPayAsYouGoSetup(b())}
                           fallback={
-                            <div class="space-y-2">
-                              <div>
+                            <div class="space-y-2 rounded-md border bg-muted/20 p-2.5">
+                              <div class="flex items-center justify-between gap-2">
                                 <div class="text-sm font-medium text-foreground">
-                                  Set up pay as you go
+                                  Usage billing
                                 </div>
-                                <p class="text-xs text-muted-foreground">
-                                  Choose a monthly credit grant.
-                                </p>
+                                <div class="text-xs text-muted-foreground">
+                                  One subscription
+                                </div>
                               </div>
                               <MonthlyCreditPlanPicker
-                                compact
+                                popover
                                 startingPlan={settingUpPayAsYouGo()}
                                 onSelectPlan={handleSetupPayAsYouGo}
                               />

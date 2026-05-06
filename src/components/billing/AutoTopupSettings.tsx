@@ -30,15 +30,10 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
 
   const billing = () => userQuery.data?.billing
   const hasPayAsYouGoSetup = () => billingHasPayAsYouGoSetup(billing())
-  const activePlanCode = () => billing()?.planCode ?? ""
   const activePlanName = () => billing()?.planName ?? "No plan"
-  const monthlyCreditCents = () => billing()?.monthlyCreditCents ?? 0
   const overageLimitCents = () => billing()?.overageLimitCents ?? 0
   const overageUsedCents = () => billing()?.overageUsedCents ?? 0
   const stopAtZero = () => !(billing()?.overageEnabled ?? true)
-  const remainingOverageCents = createMemo(() =>
-    Math.max(0, overageLimitCents() - overageUsedCents())
-  )
   const overagePercent = createMemo(() => {
     const limit = overageLimitCents()
     if (limit <= 0) return 0
@@ -67,7 +62,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
       toast.error(
         err instanceof Error
           ? err.message
-          : "Could not start monthly credits checkout."
+          : "Could not start usage billing checkout."
       )
       setStartingPlan(null)
     }
@@ -97,71 +92,73 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
     <div class="flex flex-col gap-4">
       <Show when={!props.embedded}>
         <div>
-          <h3 class="text-base font-semibold text-foreground">
-            Monthly credits
-          </h3>
+          <h3 class="text-base font-semibold text-foreground">Usage billing</h3>
           <p class="mt-1 text-sm text-muted-foreground">
-            Pick a monthly grant. Unused credits roll over.
+            Connect one Dodo subscription and pay for what you use each cycle.
           </p>
         </div>
       </Show>
 
-      <div class="space-y-3">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div class="text-xs uppercase tracking-wide text-muted-foreground">
-              Current plan
-            </div>
-            <div class="mt-1 text-xl font-semibold text-foreground">
-              {activePlanName()}
-            </div>
-            <p class="mt-1 text-sm text-muted-foreground">
-              <Show
-                when={hasPayAsYouGoSetup()}
-                fallback="No monthly credits yet."
-              >
-                {formatCentsAsUsd(monthlyCreditCents())} granted each month.
-              </Show>
+      <Show
+        when={hasPayAsYouGoSetup()}
+        fallback={
+          <div class="rounded-md border bg-muted/20 p-3">
+            <MonthlyCreditPlanPicker
+              startingPlan={startingPlan()}
+              onSelectPlan={startPlanCheckout}
+            />
+            <p class="mt-3 text-xs text-muted-foreground">
+              Opens secure checkout for Ditto usage billing.
             </p>
           </div>
-          <div class="min-w-40">
-            <div class="text-xs uppercase tracking-wide text-muted-foreground">
-              Overage remaining
+        }
+      >
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                Current plan
+              </div>
+              <div class="mt-1 text-xl font-semibold text-foreground">
+                {activePlanName()}
+              </div>
+              <p class="mt-1 text-sm text-muted-foreground">
+                Usage is billed during the current cycle.
+              </p>
             </div>
-            <div class="mt-1 text-xl font-semibold">
-              {formatCentsAsUsd(remainingOverageCents())}
+            <div class="min-w-40">
+              <div class="text-xs uppercase tracking-wide text-muted-foreground">
+                Used this cycle
+              </div>
+              <div class="mt-1 text-xl font-semibold">
+                {formatCentsAsUsd(overageUsedCents())}
+              </div>
             </div>
+          </div>
+
+          <div class="h-2 w-full overflow-hidden rounded-full bg-muted/80">
+            <div
+              class="h-full bg-primary transition-[width] duration-300"
+              style={{ width: `${overagePercent()}%` }}
+            />
           </div>
         </div>
 
-        <div class="h-2 w-full overflow-hidden rounded-full bg-muted/80">
-          <div
-            class="h-full bg-primary transition-[width] duration-300"
-            style={{ width: `${overagePercent()}%` }}
+        <div class="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2">
+          <div>
+            <div class="font-medium text-foreground">Stop at zero</div>
+            <p class="text-sm text-muted-foreground">
+              Block new paid work instead of continuing billable usage.
+            </p>
+          </div>
+          <Switch
+            checked={stopAtZero()}
+            onChange={updateStopAtZero}
+            aria-label="Stop at zero"
+            disabled={savingOverage()}
           />
         </div>
-      </div>
-
-      <MonthlyCreditPlanPicker
-        activePlanCode={activePlanCode()}
-        startingPlan={startingPlan()}
-        onSelectPlan={startPlanCheckout}
-      />
-
-      <div class="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2">
-        <div>
-          <div class="font-medium text-foreground">Stop at zero</div>
-          <p class="text-sm text-muted-foreground">
-            Block new paid work when credits run out instead of using overage.
-          </p>
-        </div>
-        <Switch
-          checked={stopAtZero()}
-          onChange={updateStopAtZero}
-          aria-label="Stop at zero"
-          disabled={savingOverage()}
-        />
-      </div>
+      </Show>
     </div>
   )
 }

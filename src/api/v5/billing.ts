@@ -115,19 +115,12 @@ export type ReceiptGroupsResponse = z.infer<typeof ReceiptGroupsResponseSchema>
 export type OverageConfigUpdate = {
   enabled?: boolean
 }
-export type DodoPlanCode = "flex" | "plus" | "pro"
+export type DodoPlanCode = "usage"
 export type CheckoutSessionSource = "manual" | "migration" | "subscription"
 export interface CheckoutSessionRedirects {
   returnUrl: string
   cancelUrl: string
 }
-
-// ---------------------------------------------------------------------------
-// Validation ranges for fixed one-time credit packs.
-// ---------------------------------------------------------------------------
-
-export const TOPUP_AMOUNT_MIN_CENTS = 500 // $5
-export const TOPUP_AMOUNT_MAX_CENTS = 10000 // $100
 
 const billingRedirectURL = (
   param:
@@ -166,27 +159,8 @@ export const currentBillingPortalReturnURL = () =>
 // (matches the pattern in @/api/userPreferences.ts).
 // ---------------------------------------------------------------------------
 
-/**
- * Create a provider-neutral hosted checkout session for a one-off top-up.
- * Callers redirect to `checkoutUrl`.
- */
-export function createCheckoutSession(
-  amountCents: number,
-  source: CheckoutSessionSource = "manual",
-  redirects: CheckoutSessionRedirects = currentBillingRedirects(source)
-) {
-  return fetchDittoAPIOrThrow(
-    (userId) => `/api/v5/users/${userId}/billing/checkout-session`,
-    CheckoutSessionResponseSchema,
-    {
-      method: "POST",
-      body: { amountCents, source, ...redirects },
-    }
-  )
-}
-
 export function createSubscriptionCheckoutSession(
-  plan: DodoPlanCode = "flex",
+  plan: DodoPlanCode = "usage",
   redirects: CheckoutSessionRedirects = currentBillingRedirects("subscription")
 ) {
   return fetchDittoAPIOrThrow(

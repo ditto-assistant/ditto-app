@@ -51,9 +51,9 @@ const STATUS_BADGE_CLASSES: Record<BillingPayment["status"], string> = {
 const SOURCE_LABELS: Record<string, string> = {
   manual: "Manual top-up",
   migration: "Migration",
-  subscription: "Monthly credits",
+  subscription: "Usage billing",
   auto_topup_setup: "Payment setup",
-  auto_topup: "Monthly credits",
+  auto_topup: "Usage billing",
 }
 
 interface BillingHistoryProps {
@@ -104,7 +104,7 @@ const BillingHistory: Component<BillingHistoryProps> = (props) => {
           <div>
             <div class="font-medium">Billing History</div>
             <p class="mt-1 text-sm text-muted-foreground">
-              Payments, top-ups, and invoices.
+              Payments, subscriptions, and invoices.
             </p>
           </div>
         </Show>

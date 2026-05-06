@@ -307,9 +307,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   <span>
                     <Show
                       when={!userHasBillingAccess()}
-                      fallback={<>Add credits to unlock stronger models.</>}
+                      fallback={<>Set up billing to unlock stronger models.</>}
                     >
-                      Add credits to unlock more models.
+                      Set up billing to unlock more models.
                     </Show>
                   </span>
                   <Show when={!isNativePlatform()}>
@@ -321,7 +321,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         openTopUpModal()
                       }}
                     >
-                      Add credits
+                      Set up billing
                     </button>
                   </Show>
                 </div>

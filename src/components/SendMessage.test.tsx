@@ -1018,9 +1018,9 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add credits to keep chatting.",
+          "Set up billing to keep chatting.",
           expect.objectContaining({
-            action: expect.objectContaining({ label: "Add credits" }),
+            action: expect.objectContaining({ label: "Set up billing" }),
           })
         )
       })
@@ -1047,9 +1047,9 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Free messages used. Add credits to keep chatting.",
+          "Free messages used. Set up billing to keep chatting.",
           expect.objectContaining({
-            action: expect.objectContaining({ label: "Add credits" }),
+            action: expect.objectContaining({ label: "Set up billing" }),
           })
         )
       })
@@ -1080,9 +1080,9 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add credits to keep chatting.",
+          "Set up billing to keep chatting.",
           expect.objectContaining({
-            action: expect.objectContaining({ label: "Add credits" }),
+            action: expect.objectContaining({ label: "Set up billing" }),
           })
         )
       })
@@ -1955,15 +1955,15 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(
-        screen.getByText("Add credits to keep chatting")
+        screen.getByText("Set up billing to keep chatting")
       ).toBeInTheDocument()
     })
 
-    it("shows add credits action for users without credits", () => {
+    it("shows setup billing action for users without billing", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Add credits")).toBeInTheDocument()
+      expect(screen.getByText("Set up billing")).toBeInTheDocument()
     })
 
     it("keeps the composer available while free messages remain", () => {
@@ -1979,16 +1979,16 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(
-        screen.queryByText("Add credits to keep chatting")
+        screen.queryByText("Set up billing to keep chatting")
       ).not.toBeInTheDocument()
       expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
-    it("keeps paid exhausted users on the add credits action", () => {
+    it("keeps paid exhausted users on the setup billing action", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 1 })
       renderSendMessage()
 
-      expect(screen.getByText("Add credits")).toBeInTheDocument()
+      expect(screen.getByText("Set up billing")).toBeInTheDocument()
     })
 
     it("hides the message input when sales pitch is shown", () => {

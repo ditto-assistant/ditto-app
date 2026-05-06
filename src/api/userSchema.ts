@@ -62,7 +62,7 @@ const BillingSchema = z.object({
     .optional()
     .default("dodo"),
   paymentFailedAt: z.coerce.date().optional(),
-  planCode: z.enum(["", "flex", "plus", "pro"]).optional().default(""),
+  planCode: z.enum(["", "flex", "plus", "pro", "usage"]).optional().default(""),
   planName: z.string().optional().default("No plan"),
   monthlyCreditCents: z.number().optional().default(0),
   overageEnabled: z.boolean().optional().default(true),

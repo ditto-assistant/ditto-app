@@ -7,6 +7,17 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
     mockFetchDittoAPIOrThrow(...args),
 }))
 
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: vi.fn(),
+}))
+
+vi.mock("@/lib/firebase", () => ({
+  auth: {
+    currentUser: null,
+    onAuthStateChanged: vi.fn(),
+  },
+}))
+
 import {
   BillingHistoryResponseSchema,
   CheckoutSessionResponseSchema,
@@ -56,7 +67,7 @@ describe("v5 billing API", () => {
       sessionId: "chk_123",
     })
 
-    await createSubscriptionCheckoutSession("flex")
+    await createSubscriptionCheckoutSession()
 
     expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
     const [urlBuilder, schema, options] = mockFetchDittoAPIOrThrow.mock.calls[0]
@@ -65,7 +76,7 @@ describe("v5 billing API", () => {
     )
     expect(schema).toBe(CheckoutSessionResponseSchema)
     expect(options.body).toEqual({
-      plan: "flex",
+      plan: "usage",
       source: "subscription",
       returnUrl:
         "http://localhost:3000/?openModal=settings&openTab=account&payAsYouGoSuccess=true",

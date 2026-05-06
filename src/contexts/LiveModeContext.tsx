@@ -255,7 +255,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (user && !hasLiveModeAccess(user.billing)) {
       toast.error("Live mode requires credits or pay as you go", {
         description:
-          "Free messages are for text chat. Add credits or set up pay as you go to use live mode.",
+          "Free messages are for text chat. Set up billing to use live mode.",
         duration: 5000,
       })
       return

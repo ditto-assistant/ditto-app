@@ -11,27 +11,11 @@ export interface MonthlyCreditPlanOption {
 
 export const MONTHLY_CREDIT_PLAN_OPTIONS: readonly MonthlyCreditPlanOption[] = [
   {
-    code: "flex",
-    name: "Flex",
-    amountCents: 500,
+    code: "usage",
+    name: "Pay as you go",
+    amountCents: 0,
     modelTier: 1,
-    description: "Light usage",
-    note: "Start here for occasional chat and memory work.",
-  },
-  {
-    code: "plus",
-    name: "Plus",
-    amountCents: 2000,
-    modelTier: 2,
-    description: "Regular chat",
-    note: "Better fit when Ditto is part of the workday.",
-  },
-  {
-    code: "pro",
-    name: "Pro",
-    amountCents: 10000,
-    modelTier: 3,
-    description: "Heavy workflows",
-    note: "For live mode, image work, and frequent model switching.",
+    description: "Usage billing",
+    note: "Connect a payment method once. Ditto bills for usage during each billing cycle.",
   },
 ]
