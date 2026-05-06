@@ -17,7 +17,6 @@ import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
 import { homeRequestCount, setHomeVisible } from "@/hooks/useHomeScreen"
-import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -52,7 +51,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId } = useThreads()
-  const memoryCountData = useMemoryCount()
+  let pendingMessageScrollRun = 0
 
   // Whether the user wants to see the home screen (intent signal).
   // Starts true, dismissed on message send or thread switch.
@@ -93,6 +92,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     on(
       () => messages(),
       () => {
+        const pendingId = streamingAssistant()?.pendingMessageId
+        if (pendingId && !isLoading()) {
+          scrollPendingMessageIntoView(pendingId)
+        }
+
         if (switchingThread()) {
           clearTimeout(switchTimer)
           setSwitchingThread(false)
@@ -121,6 +125,50 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     fetchNextPage()
   }
 
+  function scrollPendingMessageIntoView(
+    pendingId: string,
+    behavior: ScrollBehavior = "auto"
+  ) {
+    const runId = ++pendingMessageScrollRun
+    let attempts = 0
+
+    const run = () => {
+      if (runId !== pendingMessageScrollRun) return
+      const scrollContainer = document.querySelector(
+        ".messages-scroll-view"
+      ) as HTMLElement | null
+
+      const userMessage = scrollContainer?.querySelector(
+        `[data-message-id="${pendingId}"] .items-end`
+      ) as HTMLElement | null
+
+      if (!scrollContainer || !userMessage) {
+        attempts += 1
+        if (attempts <= 12) {
+          setTimeout(() => requestAnimationFrame(run), 50)
+        }
+        return
+      }
+
+      const sliverHeight = SCROLL_CONSTANTS.USER_MESSAGE_VISIBLE_SLIVER
+      const containerRect = scrollContainer.getBoundingClientRect()
+      const userMessageRect = userMessage.getBoundingClientRect()
+
+      const currentBottomFromTop = userMessageRect.bottom - containerRect.top
+      const desiredBottomFromTop = sliverHeight
+      const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
+
+      if (scrollNeeded > 0) {
+        scrollContainer.scrollTo({
+          top: scrollContainer.scrollTop + scrollNeeded,
+          behavior,
+        })
+      }
+    }
+
+    requestAnimationFrame(run)
+  }
+
   // ChatGPT-style slide-up scroll when new message starts streaming
   createEffect(
     on(
@@ -134,37 +182,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           // response completes and a memory is created, the welcome dashboard
           // would flash on screen. See: #1058
           setShowHome(false)
-          // New streaming message started - scroll user message mostly out of view
-          // to give maximum viewport space to the streaming assistant response
-          requestAnimationFrame(() => {
-            const scrollContainer = document.querySelector(
-              ".messages-scroll-view"
-            ) as HTMLElement
-            if (!scrollContainer) return
-
-            // Find the user message by data-message-id
-            const userMessage = scrollContainer.querySelector(
-              `[data-message-id="${pendingId}"] .items-end`
-            ) as HTMLElement
-            if (!userMessage) return
-
-            const sliverHeight = SCROLL_CONSTANTS.USER_MESSAGE_VISIBLE_SLIVER
-            const containerRect = scrollContainer.getBoundingClientRect()
-            const userMessageRect = userMessage.getBoundingClientRect()
-
-            // We want the bottom of the user message to be `sliverHeight` from the top of the container
-            const currentBottomFromTop =
-              userMessageRect.bottom - containerRect.top
-            const desiredBottomFromTop = sliverHeight
-            const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
-
-            if (scrollNeeded > 0) {
-              scrollContainer.scrollTo({
-                top: scrollContainer.scrollTop + scrollNeeded,
-                behavior: "smooth",
-              })
-            }
-          })
+          scrollPendingMessageIntoView(pendingId, "smooth")
         }
       }
     )
@@ -180,14 +198,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const hasContent = createMemo(() => messages().length > 0)
 
-  // Welcome dashboard: shows when user wants it, on main thread, has memories,
-  // and not in loading state. Syncs shared isHomeVisible for TopBar to read.
+  // Welcome dashboard: shows when user wants it, on main thread, and not in
+  // loading state. Syncs shared isHomeVisible for TopBar to read.
   const showHome = createMemo(
-    () =>
-      wantsHome() &&
-      !activeThreadId() &&
-      !isLoading() &&
-      memoryCountData.count > 0
+    () => wantsHome() && !activeThreadId() && !isLoading()
   )
   createEffect(() => setHomeVisible(showHome()))
 
@@ -228,6 +242,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           if (_id !== null) setShowHome(false)
           // Show welcome dashboard when returning to main thread (no named thread)
           if (_id === null && prevId !== undefined) setShowHome(true)
+          const pendingId = streamingAssistant()?.pendingMessageId
+          if (pendingId) {
+            scrollPendingMessageIntoView(pendingId)
+            return
+          }
           // Wait for DOM to update with new thread's messages, then scroll to bottom
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
@@ -269,10 +288,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             <ConversationSkeleton />
           </Match>
 
-          <Match
-            when={showHome() && !activeThreadId() && memoryCountData.count > 0}
-          >
-            <WelcomeDashboard onDismiss={() => setShowHome(false)} />
+          <Match when={showHome() && !activeThreadId()}>
+            <WelcomeDashboard />
           </Match>
 
           <Match when={!hasContent() && activeThreadId()}>
@@ -303,9 +320,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             />
           </Match>
         </Switch>
-        {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
-        {/* mt-auto pushes to bottom when messages don't fill the scroll view */}
-        <div class="sticky bottom-0 z-20 bg-background mt-auto">
+        {/* 4. SendMessage - keep one stable DOM subtree across home -> feed. */}
+        <div
+          class={
+            showHome()
+              ? "home-compose-shell home-compose-floating"
+              : "sticky bottom-0 z-20 bg-background mt-auto"
+          }
+        >
           {props.sendMessage}
         </div>
       </CustomScrollToBottom>

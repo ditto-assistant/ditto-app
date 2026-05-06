@@ -7,8 +7,6 @@ import { MenuPanelContent } from "./MenuPanelContent"
 interface ThreadDrawerProps {
   open: boolean
   onClose: () => void
-  /** Optional override for personality button (desktop opens right sidebar tab) */
-  onPersonality?: () => void
 }
 
 export function ThreadDrawer(props: ThreadDrawerProps) {
@@ -86,10 +84,7 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
         aria-hidden={!props.open}
         inert={!props.open}
       >
-        <MenuPanelContent
-          onClose={props.onClose}
-          onPersonality={props.onPersonality}
-        />
+        <MenuPanelContent onClose={props.onClose} />
       </div>
     </Portal>
   )

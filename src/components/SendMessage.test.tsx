@@ -36,6 +36,7 @@ const mockAppendToMessage = vi.fn((text: string) =>
   mockMessage[1]((prev) => prev + text)
 )
 const mockRegisterSubmitCallback = vi.fn()
+const mockBeforeSubmit = vi.fn((): string | null | undefined => undefined)
 const mockOpenComposeModal = vi.fn()
 const mockCloseComposeModal = vi.fn()
 const mockRegisterReturnFocusCallback = vi.fn()
@@ -95,6 +96,10 @@ const mockModalCreateOpenHandler = vi.fn(() => vi.fn())
 
 const mockIsReadAloudSupported = createSignal(false)
 const mockCurrentPairId = createSignal<string | null>(null)
+const mockActiveThreadId = createSignal<string | null>(null)
+const mockSetActiveThreadId = vi.fn((id: string | null) =>
+  mockActiveThreadId[1](id)
+)
 
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
@@ -156,6 +161,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
     registerSubmitCallback: mockRegisterSubmitCallback,
+    beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],
     setIsOpen: mockIsOpen[1],
     openComposeModal: mockOpenComposeModal,
@@ -331,7 +337,10 @@ vi.mock(import("@/types/errors"), async (importOriginal) => {
 })
 
 vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({ activeThreadId: () => null }),
+  useThreads: () => ({
+    activeThreadId: mockActiveThreadId[0],
+    setActiveThreadId: mockSetActiveThreadId,
+  }),
 }))
 
 // Mock child components to avoid deep dependency chains
@@ -583,6 +592,7 @@ beforeEach(() => {
   mockCameraHasCamera[1](false)
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
+  mockActiveThreadId[1](null)
   Object.assign(mockPlatformInfo, {
     isMobile: false,
     isTablet: false,
@@ -596,6 +606,7 @@ beforeEach(() => {
 
   // Reset mock implementations
   mockRollbackOptimisticMessage.mockReturnValue(null)
+  mockBeforeSubmit.mockReturnValue(undefined)
   mockPrompt.mockResolvedValue("response")
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
@@ -892,9 +903,10 @@ describe("SendMessage", () => {
       )
 
       // 3. Creates optimistic message
-      expect(mockAddOptimisticMessage).toHaveBeenCalledWith([
-        { type: "text", content: "Hello Ditto!" },
-      ])
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "Hello Ditto!" }],
+        null
+      )
 
       // 4. Calls prompt with correct input
       const promptCall = mockPrompt.mock.calls[0]![0] as unknown as {
@@ -915,6 +927,59 @@ describe("SendMessage", () => {
 
       // 7. Clears rollback data after successful completion
       expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+    })
+
+    it("activates pending home target before prompting", async () => {
+      mockMessage[1]("Hello agent!")
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      mockPrompt.mockImplementation(async () => {
+        expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+          invalidateConversations: false,
+        })
+        return "response"
+      })
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "Hello agent!" }],
+        "agent-thread-123"
+      )
+      expect(mockPrompt.mock.calls[0]![0]).toEqual(
+        expect.objectContaining({ sessionId: "agent-thread-123" })
+      )
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+        invalidateConversations: false,
+      })
+    })
+
+    it("keeps pending home target active when prompt fails after send", async () => {
+      mockMessage[1]("Hello agent!")
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      mockPrompt.mockRejectedValue(new Error("HTTP 500: Internal Error"))
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalled()
+      })
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "Hello agent!" }],
+        "agent-thread-123"
+      )
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+        invalidateConversations: false,
+      })
+      expect(mockSetMessage).toHaveBeenCalledWith("Hello agent!")
     })
 
     it("sends default text when only attachments are provided", async () => {
