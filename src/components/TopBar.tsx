@@ -43,6 +43,7 @@ import {
   requestHome,
   setRequestedDashboardView,
 } from "@/hooks/useHomeScreen"
+import { useBillingUsage } from "@/hooks/useBillingUsage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -470,6 +471,7 @@ interface BillingTopBarControlProps {
 
 const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   const userQuery = useUser()
+  const billingUsageQuery = useBillingUsage()
   const queryClient = useQueryClient()
   const modal = useModal()
   const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] =
@@ -491,6 +493,13 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(amount)
+  const currentCycleUsageCents = createMemo(() => {
+    const b = billing()
+    if (!b) return 0
+    if (!hasPayAsYouGoSetup(b)) return Math.round(b.creditBalanceUsd * 100)
+    if (billingUsageQuery.isLoading) return b.overageUsedCents
+    return billingUsageQuery.data?.estimatedMeterCents ?? b.overageUsedCents
+  })
 
   const openSettingsBilling = modal.createOpenHandler(
     ModalIdEnum.settings,
@@ -566,6 +575,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
 
   const refetchBilling = () => {
     queryClient.invalidateQueries({ queryKey: ["billing-history"] })
+    queryClient.invalidateQueries({ queryKey: ["billing-usage"] })
     userQuery.refetch?.()
   }
 
@@ -700,7 +710,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                 <CreditCard class="h-4 w-4 text-primary" />
                 <span class="text-xs">
                   {hasPayAsYouGoSetup(b())
-                    ? formatUsd(b().overageUsedCents / 100)
+                    ? formatUsd(currentCycleUsageCents() / 100)
                     : formatUsd(b().creditBalanceUsd)}
                 </span>
               </Button>
@@ -724,7 +734,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                         </div>
                         <div class="shrink-0 text-right text-xl font-semibold font-mono tabular-nums">
                           {hasPayAsYouGoSetup(b())
-                            ? formatUsd(b().overageUsedCents / 100)
+                            ? formatUsd(currentCycleUsageCents() / 100)
                             : formatUsd(b().creditBalanceUsd)}
                         </div>
                       </div>

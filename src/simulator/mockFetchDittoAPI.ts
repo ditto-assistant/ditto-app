@@ -248,12 +248,12 @@ const simulatorUser = {
     billingProvider: "dodo",
     billingPortalProvider: "dodo",
     checkoutProvider: "dodo",
-    planCode: "plus",
-    planName: "Plus",
-    monthlyCreditCents: 2000,
+    planCode: "usage",
+    planName: "Pay as you go",
+    monthlyCreditCents: 0,
     overageEnabled: true,
     overageLimitCents: 2000,
-    overageUsedCents: 0,
+    overageUsedCents: 375,
   },
   preferences: {
     preferredModels: {
@@ -860,6 +860,36 @@ const handleSimulatorRequest = (
         ...(nextPage ? { nextPage } : {}),
         pageSize,
         total: filteredArtifacts.length,
+      },
+    }
+  }
+
+  if (/^\/api\/v5\/billing\/usage(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        periodStart: "2026-05-01T00:00:00Z",
+        periodEnd: "2026-06-01T00:00:00Z",
+        totalReceiptCount: 7,
+        totalDittoTokenCost: 3750000000,
+        totalUsageUnits: 3.75,
+        estimatedCostCents: 375,
+        estimatedMeterCents: 375,
+        dimensions: [
+          {
+            dimension: "chat",
+            meterName: "Chat usage",
+            eventName: "ditto.chat",
+            receiptCount: 7,
+            dittoTokenCost: 3750000000,
+            usageUnits: 3.75,
+            estimatedCostCents: 375,
+            estimatedMeterCents: 375,
+            firstReceiptAt: "2026-05-02T12:00:00Z",
+            lastReceiptAt: "2026-05-06T16:00:00Z",
+          },
+        ],
       },
     }
   }

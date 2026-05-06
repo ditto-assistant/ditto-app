@@ -9,6 +9,7 @@ import {
 import MonthlyCreditPlanPicker from "@/components/billing/MonthlyCreditPlanPicker"
 import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
+import { useBillingUsage } from "@/hooks/useBillingUsage"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { hasPayAsYouGoSetup as billingHasPayAsYouGoSetup } from "@/lib/billing-state"
@@ -20,6 +21,7 @@ interface AutoTopupSettingsProps {
 
 const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
   const userQuery = useUser()
+  const billingUsageQuery = useBillingUsage()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
 
@@ -34,10 +36,14 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
   const overageLimitCents = () => billing()?.overageLimitCents ?? 0
   const overageUsedCents = () => billing()?.overageUsedCents ?? 0
   const stopAtZero = () => !(billing()?.overageEnabled ?? true)
+  const currentCycleUsageCents = createMemo(() => {
+    if (billingUsageQuery.isLoading) return overageUsedCents()
+    return billingUsageQuery.data?.estimatedMeterCents ?? overageUsedCents()
+  })
   const overagePercent = createMemo(() => {
     const limit = overageLimitCents()
     if (limit <= 0) return 0
-    return Math.min(100, Math.round((overageUsedCents() / limit) * 100))
+    return Math.min(100, Math.round((currentCycleUsageCents() / limit) * 100))
   })
 
   const invalidateUser = async () => {
@@ -45,6 +51,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
     if (uid) {
       await queryClient.invalidateQueries({ queryKey: ["user", uid] })
     }
+    await queryClient.invalidateQueries({ queryKey: ["billing-usage"] })
   }
 
   const startPlanCheckout = async (plan: DodoPlanCode) => {
@@ -131,7 +138,7 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
                 Used this cycle
               </div>
               <div class="mt-1 text-xl font-semibold">
-                {formatCentsAsUsd(overageUsedCents())}
+                {formatCentsAsUsd(currentCycleUsageCents())}
               </div>
             </div>
           </div>

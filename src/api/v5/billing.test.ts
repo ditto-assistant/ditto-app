@@ -20,6 +20,7 @@ vi.mock("@/lib/firebase", () => ({
 
 import {
   BillingHistoryResponseSchema,
+  BillingUsageSummarySchema,
   CheckoutSessionResponseSchema,
   createBillingPortalSession,
   createSubscriptionCheckoutSession,
@@ -150,6 +151,35 @@ describe("v5 billing API", () => {
     expect(result.payments[0].createdAt).toBeInstanceOf(Date)
     expect(result.payments[0].status).toBe("payment.cancelled")
     expect(result.payments[0].errorMessage).toBe("")
+  })
+
+  it("parses billing usage summaries from the auth-scoped endpoint", () => {
+    const result = BillingUsageSummarySchema.parse({
+      periodStart: "2026-05-01T00:00:00Z",
+      periodEnd: "2026-06-01T00:00:00Z",
+      totalReceiptCount: 2,
+      totalDittoTokenCost: 123456,
+      totalUsageUnits: 1.25,
+      estimatedCostCents: 0.123456,
+      estimatedMeterCents: 125,
+      dimensions: [
+        {
+          dimension: "chat",
+          meterName: "Chat usage",
+          eventName: "ditto.chat",
+          receiptCount: 2,
+          dittoTokenCost: 123456,
+          usageUnits: 1.25,
+          estimatedCostCents: 0.123456,
+          estimatedMeterCents: 125,
+          firstReceiptAt: "2026-05-02T12:00:00Z",
+          lastReceiptAt: "2026-05-02T12:05:00Z",
+        },
+      ],
+    })
+
+    expect(result.estimatedMeterCents).toBe(125)
+    expect(result.dimensions[0].meterName).toBe("Chat usage")
   })
 
   it("parses Go RFC3339 dates from API or persisted query data", () => {

@@ -24,6 +24,7 @@ import {
 } from "lucide-solid"
 import {
   Component,
+  createMemo,
   createSignal,
   For,
   JSX,
@@ -59,6 +60,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useAuth } from "@/hooks/useAuth"
+import { useBillingUsage } from "@/hooks/useBillingUsage"
 import { getErrorMessage } from "@/types/errors"
 import { useFontSize } from "@/hooks/useFontSize"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -412,6 +414,7 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
 ) => {
   // Don't destructure solid-query results - access properties directly to maintain reactivity
   const userQuery = useUser()
+  const billingUsageQuery = useBillingUsage()
   const [isEditingName, setIsEditingName] = createSignal(false)
   const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] =
     createSignal<DodoPlanCode | null>(null)
@@ -434,6 +437,20 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
   const isLegacySubscriber = () => billingData()?.mode === "legacy_subscription"
   const hasPayAsYouGoSetup = () => billingHasPayAsYouGoSetup(billingData())
   const autoTopupPending = () => !!billingData()?.autoTopupPending
+  const currentCycleUsageCents = createMemo(() => {
+    const fallback = billingData()?.overageUsedCents ?? 0
+    if (billingUsageQuery.isLoading) return fallback
+    return billingUsageQuery.data?.estimatedMeterCents ?? fallback
+  })
+  const billingUsagePeriodLabel = createMemo(() => {
+    if (billingUsageQuery.isLoading) return "Current billing cycle"
+    const start = billingUsageQuery.data?.periodStart
+    const end = billingUsageQuery.data?.periodEnd
+    if (!start || !end) return "Current billing cycle"
+    return `${new Date(start).toLocaleDateString()} - ${new Date(
+      end
+    ).toLocaleDateString()}`
+  })
   const formatUsd = (amount: number) =>
     new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -660,9 +677,8 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                                 when={hasPayAsYouGoSetup()}
                                 fallback="Credits are dollar-denominated and deducted as you chat. Free messages are used before paid credits."
                               >
-                                Usage billing is measured through the current
-                                cycle. A dedicated cycle summary is coming from
-                                the backend.
+                                Usage billing is measured from receipt-backed
+                                usage for the current cycle.
                               </Show>
                             </BillingInfoTooltip>
                           </div>
@@ -673,11 +689,14 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                                 billingData()?.creditBalanceUsd ?? 0
                               )}
                             >
-                              {formatUsd(
-                                (billingData()?.overageUsedCents ?? 0) / 100
-                              )}
+                              {formatUsd(currentCycleUsageCents() / 100)}
                             </Show>
                           </div>
+                          <Show when={hasPayAsYouGoSetup()}>
+                            <div class="mt-1 text-xs text-muted-foreground">
+                              {billingUsagePeriodLabel()}
+                            </div>
+                          </Show>
                           <Show when={autoTopupPending()}>
                             <div class="mt-2 flex items-center gap-1.5 text-xs text-primary">
                               <Loader2 class="h-3.5 w-3.5 animate-spin" />

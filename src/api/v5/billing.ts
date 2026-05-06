@@ -61,6 +61,30 @@ export const BillingPortalSessionResponseSchema = z.object({
   url: z.string().url(),
 })
 
+export const BillingUsageDimensionSchema = z.object({
+  dimension: z.string(),
+  meterName: z.string(),
+  eventName: z.string(),
+  receiptCount: z.number(),
+  dittoTokenCost: z.number(),
+  usageUnits: z.number(),
+  estimatedCostCents: z.number(),
+  estimatedMeterCents: z.number(),
+  firstReceiptAt: z.string().optional().default(""),
+  lastReceiptAt: z.string().optional().default(""),
+})
+
+export const BillingUsageSummarySchema = z.object({
+  periodStart: z.string(),
+  periodEnd: z.string(),
+  totalReceiptCount: z.number(),
+  totalDittoTokenCost: z.number(),
+  totalUsageUnits: z.number(),
+  estimatedCostCents: z.number(),
+  estimatedMeterCents: z.number(),
+  dimensions: z.array(BillingUsageDimensionSchema),
+})
+
 export const ReceiptLineItemSchema = z.object({
   id: z.number(),
   serviceName: z.string().optional().default(""),
@@ -109,6 +133,8 @@ export type BillingHistory = z.infer<typeof BillingHistoryResponseSchema>
 export type BillingPortalSession = z.infer<
   typeof BillingPortalSessionResponseSchema
 >
+export type BillingUsageDimension = z.infer<typeof BillingUsageDimensionSchema>
+export type BillingUsageSummary = z.infer<typeof BillingUsageSummarySchema>
 export type ReceiptLineItem = z.infer<typeof ReceiptLineItemSchema>
 export type ReceiptGroupItem = z.infer<typeof ReceiptGroupItemSchema>
 export type ReceiptGroupsResponse = z.infer<typeof ReceiptGroupsResponseSchema>
