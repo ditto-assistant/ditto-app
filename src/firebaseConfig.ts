@@ -4,6 +4,7 @@ const MODE = import.meta.env.MODE
 
 export {
   DEV_API_BASE_LOCAL_STORAGE_KEY,
+  DEV_API_BASE_OPTIONS,
   DEV_API_BASE_QUERY_PARAMS,
   STAGING_API_BASE_OPTIONS,
   clearConfiguredDevAPIBaseURL,
