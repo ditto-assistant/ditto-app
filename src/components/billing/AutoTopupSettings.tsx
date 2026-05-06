@@ -1,12 +1,12 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { Component, createMemo, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   createSubscriptionCheckoutSession,
   type DodoPlanCode,
   updateOverageConfig,
 } from "@/api/v5/billing"
-import { Button } from "@/components/ui/button"
+import MonthlyCreditPlanPicker from "@/components/billing/MonthlyCreditPlanPicker"
 import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
@@ -17,34 +17,6 @@ import { formatCentsAsUsd } from "@/lib/money"
 interface AutoTopupSettingsProps {
   embedded?: boolean
 }
-
-interface PlanOption {
-  code: DodoPlanCode
-  name: string
-  amountCents: number
-  description: string
-}
-
-const PLAN_OPTIONS: readonly PlanOption[] = [
-  {
-    code: "flex",
-    name: "Flex",
-    amountCents: 500,
-    description: "Light usage",
-  },
-  {
-    code: "plus",
-    name: "Plus",
-    amountCents: 2000,
-    description: "Regular chat",
-  },
-  {
-    code: "pro",
-    name: "Pro",
-    amountCents: 10000,
-    description: "Heavy workflows",
-  },
-]
 
 const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
   const userQuery = useUser()
@@ -170,35 +142,11 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
         </div>
       </div>
 
-      <div class="grid gap-2 md:grid-cols-3">
-        <For each={PLAN_OPTIONS}>
-          {(plan) => (
-            <button
-              type="button"
-              class={`rounded-md border p-3 text-left transition-colors ${
-                activePlanCode() === plan.code
-                  ? "border-primary bg-primary/10"
-                  : "border-border bg-background hover:bg-muted/40"
-              }`}
-              onClick={() => startPlanCheckout(plan.code)}
-              disabled={startingPlan() !== null}
-            >
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-medium">{plan.name}</span>
-                <span class="font-mono text-sm">
-                  {formatCentsAsUsd(plan.amountCents)}
-                </span>
-              </div>
-              <div class="mt-1 text-xs text-muted-foreground">
-                {plan.description}
-              </div>
-              <Show when={startingPlan() === plan.code}>
-                <div class="mt-2 text-xs text-primary">Opening checkout...</div>
-              </Show>
-            </button>
-          )}
-        </For>
-      </div>
+      <MonthlyCreditPlanPicker
+        activePlanCode={activePlanCode()}
+        startingPlan={startingPlan()}
+        onSelectPlan={startPlanCheckout}
+      />
 
       <div class="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2">
         <div>
@@ -214,21 +162,6 @@ const AutoTopupSettings: Component<AutoTopupSettingsProps> = (props) => {
           disabled={savingOverage()}
         />
       </div>
-
-      <Show when={!hasPayAsYouGoSetup()}>
-        <div class="flex justify-end">
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => startPlanCheckout("flex")}
-            disabled={startingPlan() !== null}
-          >
-            <Show when={startingPlan()} fallback="Set up monthly credits">
-              Opening...
-            </Show>
-          </Button>
-        </div>
-      </Show>
     </div>
   )
 }

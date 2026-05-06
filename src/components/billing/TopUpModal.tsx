@@ -5,7 +5,9 @@ import {
   type CheckoutSessionSource,
   createCheckoutSession,
   createSubscriptionCheckoutSession,
+  type DodoPlanCode,
 } from "@/api/v5/billing"
+import MonthlyCreditPlanPicker from "@/components/billing/MonthlyCreditPlanPicker"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useUser } from "@/hooks/useUser"
@@ -40,7 +42,8 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
     props.defaultAmountCents ?? PRESET_AMOUNTS_CENTS[0]
   )
   const [redirecting, setRedirecting] = createSignal(false)
-  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
+  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] =
+    createSignal<DodoPlanCode | null>(null)
   const [paymentError, setPaymentError] = createSignal<string | null>(null)
 
   const effectiveAmountCents = createMemo<number>(() => {
@@ -108,18 +111,20 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
     }
   }
 
-  const handlePayAsYouGoSetup = async () => {
+  const handlePayAsYouGoSetup = async (plan: DodoPlanCode) => {
     if (redirecting() || settingUpPayAsYouGo()) return
     track("billing", {
       action: "pay_as_you_go_setup_continue",
       entry: "topup_modal",
+      plan,
     })
     setPaymentError(null)
-    setSettingUpPayAsYouGo(true)
+    setSettingUpPayAsYouGo(plan)
     try {
-      const session = await createSubscriptionCheckoutSession("flex")
+      const session = await createSubscriptionCheckoutSession(plan)
       track("billing", {
         action: "pay_as_you_go_checkout_redirect",
+        plan,
         provider: session.provider,
       })
       window.location.href = session.checkoutUrl
@@ -129,7 +134,7 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
           ? err.message
           : "Couldn't start pay as you go setup. Try again."
       setPaymentError(message)
-      setSettingUpPayAsYouGo(false)
+      setSettingUpPayAsYouGo(null)
     }
   }
 
@@ -172,21 +177,15 @@ const TopUpModal: Component<TopUpModalProps> = (props) => {
                   low.
                 </p>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handlePayAsYouGoSetup}
-                disabled={redirecting() || settingUpPayAsYouGo()}
-                class="shrink-0"
-              >
-                <Show
-                  when={settingUpPayAsYouGo()}
-                  fallback="Set up pay as you go"
-                >
-                  Opening…
-                </Show>
-              </Button>
+            </div>
+            <div class="mt-3">
+              <MonthlyCreditPlanPicker
+                compact
+                startingPlan={settingUpPayAsYouGo()}
+                onSelectPlan={handlePayAsYouGoSetup}
+                disabled={redirecting()}
+                ariaLabel="Set up pay as you go"
+              />
             </div>
           </div>
         </Show>

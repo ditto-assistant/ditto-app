@@ -14,6 +14,7 @@ import {
   Check,
   CreditCard,
   Edit3,
+  Info,
   Link,
   Loader2,
   LogOut,
@@ -21,15 +22,25 @@ import {
   Unlink,
   X,
 } from "lucide-solid"
-import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
+import {
+  Component,
+  createSignal,
+  For,
+  JSX,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import type { User } from "@/api/userSchema"
 import {
   createBillingPortalSession,
   createSubscriptionCheckoutSession,
+  type DodoPlanCode,
 } from "@/api/v5/billing"
 import AutoTopupSettings from "@/components/billing/AutoTopupSettings"
 import BillingHistory from "@/components/billing/BillingHistory"
+import MonthlyCreditPlanPicker from "@/components/billing/MonthlyCreditPlanPicker"
 import UsageReceipts from "@/components/billing/UsageReceipts"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
@@ -42,6 +53,11 @@ import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useAuth } from "@/hooks/useAuth"
 import { getErrorMessage } from "@/types/errors"
 import { useFontSize } from "@/hooks/useFontSize"
@@ -147,6 +163,21 @@ const NameEditForm: Component<{
     </form>
   )
 }
+
+const BillingInfoTooltip: Component<{ children: JSX.Element }> = (props) => (
+  <Tooltip>
+    <TooltipTrigger
+      as="span"
+      class="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+      tabindex="0"
+    >
+      <Info class="h-3.5 w-3.5" />
+    </TooltipTrigger>
+    <TooltipContent side="top" class="max-w-72">
+      {props.children}
+    </TooltipContent>
+  </Tooltip>
+)
 
 const LinkedAccountsCard: Component = () => {
   const { user } = useAuth()
@@ -382,7 +413,8 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
   // Don't destructure solid-query results - access properties directly to maintain reactivity
   const userQuery = useUser()
   const [isEditingName, setIsEditingName] = createSignal(false)
-  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
+  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] =
+    createSignal<DodoPlanCode | null>(null)
   const [openingPayAsYouGo, setOpeningPayAsYouGo] = createSignal(false)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
@@ -415,15 +447,15 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
     userQuery.refetch?.()
   }
 
-  const startPayAsYouGoSetup = async () => {
+  const startPayAsYouGoSetup = async (plan: DodoPlanCode) => {
     if (settingUpPayAsYouGo()) return
 
-    setSettingUpPayAsYouGo(true)
+    setSettingUpPayAsYouGo(plan)
     try {
-      const session = await createSubscriptionCheckoutSession("flex")
+      const session = await createSubscriptionCheckoutSession(plan)
       track("billing", {
         action: "legacy_pay_as_you_go_checkout",
-        amount_cents: "500",
+        plan,
         provider: session.provider,
       })
       window.location.href = session.checkoutUrl
@@ -433,16 +465,12 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
           ? err.message
           : "Failed to start pay as you go checkout."
       )
-      setSettingUpPayAsYouGo(false)
+      setSettingUpPayAsYouGo(null)
     }
   }
 
   const openPayAsYouGoManagement = async () => {
     if (openingPayAsYouGo()) return
-    if (!hasPayAsYouGoSetup()) {
-      await startPayAsYouGoSetup()
-      return
-    }
     setOpeningPayAsYouGo(true)
     try {
       const session = await createBillingPortalSession()
@@ -618,107 +646,81 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                     <CardTitle>Billing</CardTitle>
                   </CardHeader>
                   <CardContent class="space-y-5">
-                    <div class="grid gap-3 md:grid-cols-3">
-                      <div class="rounded-md border p-3">
-                        <div class="text-xs uppercase tracking-wide text-muted-foreground">
-                          Credit Balance
-                        </div>
-                        <div class="mt-1 text-2xl font-semibold">
-                          {formatUsd(billingData()?.creditBalanceUsd ?? 0)}
-                        </div>
-                        <div class="mt-1 text-xs text-muted-foreground">
-                          Credits are denominated in dollars and deducted as you
-                          chat.
-                        </div>
-                        <Show when={autoTopupPending()}>
-                          <div class="mt-2 flex items-center gap-1.5 text-xs text-primary">
-                            <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                            Topping up{" "}
-                            {formatUsd(
-                              (billingData()?.autoTopupPendingAmountCents ??
-                                0) / 100
-                            )}
+                    <section class="rounded-md border bg-muted/20 p-4">
+                      <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+                            Credit balance
+                            <BillingInfoTooltip>
+                              Credits are dollar-denominated and deducted as you
+                              chat. Free messages are used before paid credits.
+                            </BillingInfoTooltip>
                           </div>
-                        </Show>
-                      </div>
-                      <div class="rounded-md border p-3">
-                        <div class="text-xs uppercase tracking-wide text-muted-foreground">
-                          Free Messages
-                        </div>
-                        <div class="mt-1 text-2xl font-semibold">
-                          {billingData()?.freeMessagesUsed ?? 0} /{" "}
-                          {billingData()?.freeMessageLimit ?? 30}
-                        </div>
-                        <div class="mt-1 text-xs text-muted-foreground">
-                          {billingData()?.freeMessagesRemaining ?? 30} free
-                          messages remaining.
-                        </div>
-                      </div>
-                      <div class="rounded-md border p-3">
-                        <div class="text-xs uppercase tracking-wide text-muted-foreground">
-                          Model Access
-                        </div>
-                        <div class="mt-1 text-2xl font-semibold">
-                          Tier {billingData()?.modelAccessTier ?? 0}
-                        </div>
-                        <div class="mt-1 text-xs text-muted-foreground">
-                          Higher tiers unlock more capable models.
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="rounded-md border p-4">
-                      <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div class="space-y-1">
-                          <div class="font-medium">How credits work</div>
-                          <p class="text-sm text-muted-foreground">
-                            Start with 30 free messages. After that, pay as you
-                            go with credits denominated in dollars.
-                          </p>
-                          <p class="text-sm text-muted-foreground">
-                            Add credits when you are ready to keep chatting. No
-                            subscription required.
-                          </p>
+                          <div class="mt-1 text-3xl font-semibold font-mono tabular-nums">
+                            {formatUsd(billingData()?.creditBalanceUsd ?? 0)}
+                          </div>
+                          <Show when={autoTopupPending()}>
+                            <div class="mt-2 flex items-center gap-1.5 text-xs text-primary">
+                              <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                              Topping up{" "}
+                              {formatUsd(
+                                (billingData()?.autoTopupPendingAmountCents ??
+                                  0) / 100
+                              )}
+                            </div>
+                          </Show>
                         </div>
                         <Show when={!isNativePlatform()}>
-                          <div class="flex flex-wrap gap-2">
-                            <Button
-                              variant="default"
-                              size="sm"
-                              onClick={() => {
-                                track("subscription", {
-                                  action: "view",
-                                  context: "topup_modal",
-                                  entry: "settings",
-                                })
-                                openTopUpModal()
-                              }}
-                            >
-                              Add Credits
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={openPayAsYouGoManagement}
-                              disabled={
-                                settingUpPayAsYouGo() || openingPayAsYouGo()
-                              }
-                            >
-                              <Show
-                                when={openingPayAsYouGo()}
-                                fallback={
-                                  hasPayAsYouGoSetup()
-                                    ? "Manage pay as you go"
-                                    : "Set up pay as you go"
-                                }
-                              >
-                                Opening...
-                              </Show>
-                            </Button>
-                          </div>
+                          <Button
+                            variant="default"
+                            size="sm"
+                            onClick={() => {
+                              track("subscription", {
+                                action: "view",
+                                context: "topup_modal",
+                                entry: "settings",
+                              })
+                              openTopUpModal()
+                            }}
+                          >
+                            Add credits
+                          </Button>
                         </Show>
                       </div>
-                    </div>
+
+                      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                        <div class="rounded-md border bg-background/70 p-3">
+                          <div class="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+                            Free messages
+                            <BillingInfoTooltip>
+                              New accounts start with 30 free chat messages.
+                            </BillingInfoTooltip>
+                          </div>
+                          <div class="mt-1 text-lg font-semibold">
+                            {billingData()?.freeMessagesRemaining ?? 30} left
+                          </div>
+                          <div class="mt-1 text-xs text-muted-foreground">
+                            {billingData()?.freeMessagesUsed ?? 0} of{" "}
+                            {billingData()?.freeMessageLimit ?? 30} used
+                          </div>
+                        </div>
+                        <div class="rounded-md border bg-background/70 p-3">
+                          <div class="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+                            Model access
+                            <BillingInfoTooltip>
+                              Monthly credit plans raise the model tier for more
+                              capable models.
+                            </BillingInfoTooltip>
+                          </div>
+                          <div class="mt-1 text-lg font-semibold">
+                            Tier {billingData()?.modelAccessTier ?? 0}
+                          </div>
+                          <div class="mt-1 text-xs text-muted-foreground">
+                            {billingData()?.planName || "No monthly plan"}
+                          </div>
+                        </div>
+                      </div>
+                    </section>
 
                     <Show when={isLegacySubscriber()}>
                       <div class="rounded-md border border-amber-500/40 bg-amber-500/8 p-4">
@@ -762,26 +764,16 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                             <Show
                               when={hasPayAsYouGoSetup()}
                               fallback={
-                                <Button
-                                  type="button"
-                                  variant="default"
-                                  size="sm"
-                                  onClick={startPayAsYouGoSetup}
-                                  disabled={settingUpPayAsYouGo()}
-                                >
-                                  <Show
-                                    when={settingUpPayAsYouGo()}
-                                    fallback={
-                                      <>
-                                        <CreditCard class="mr-2 h-4 w-4" />
-                                        Set up pay as you go
-                                      </>
-                                    }
-                                  >
-                                    <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-                                    Opening checkout...
-                                  </Show>
-                                </Button>
+                                <div class="w-full space-y-2">
+                                  <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+                                    <CreditCard class="h-4 w-4 text-primary" />
+                                    Choose pay as you go plan
+                                  </div>
+                                  <MonthlyCreditPlanPicker
+                                    startingPlan={settingUpPayAsYouGo()}
+                                    onSelectPlan={startPayAsYouGoSetup}
+                                  />
+                                </div>
                               }
                             >
                               <Badge class="rounded px-2 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
@@ -813,6 +805,23 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                               stops at zero.
                             </p>
                           </div>
+                          <Show when={hasPayAsYouGoSetup()}>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={openPayAsYouGoManagement}
+                              disabled={openingPayAsYouGo()}
+                              class="shrink-0"
+                            >
+                              <Show
+                                when={openingPayAsYouGo()}
+                                fallback="Manage"
+                              >
+                                Opening...
+                              </Show>
+                            </Button>
+                          </Show>
                         </div>
                         <AutoTopupSettings embedded />
                       </div>

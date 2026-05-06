@@ -20,8 +20,10 @@ import { Portal } from "solid-js/web"
 import {
   createBillingPortalSession,
   createSubscriptionCheckoutSession,
+  type DodoPlanCode,
   updateOverageConfig,
 } from "@/api/v5/billing"
+import MonthlyCreditPlanPicker from "@/components/billing/MonthlyCreditPlanPicker"
 import QuickSearch from "@/components/QuickSearch"
 import { Button } from "@/components/ui/button"
 import {
@@ -470,7 +472,8 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
   const userQuery = useUser()
   const queryClient = useQueryClient()
   const modal = useModal()
-  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
+  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] =
+    createSignal<DodoPlanCode | null>(null)
   const [savingOverage, setSavingOverage] = createSignal(false)
   const [openingBillingPortal, setOpeningBillingPortal] = createSignal(false)
   const [dismissedTopupNotice, setDismissedTopupNotice] = createSignal("")
@@ -530,11 +533,12 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     return "Set up billing"
   }
 
-  const handleSetupPayAsYouGo = async () => {
+  const handleSetupPayAsYouGo = async (plan: DodoPlanCode) => {
     track("subscription", {
       action: "view",
       context: "pay_as_you_go_setup",
       entry: "topbar",
+      plan,
     })
     const b = billing()
     if (hasPendingTopup(b)) return
@@ -542,12 +546,12 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
       openTopUpModal()
       return
     }
-    setSettingUpPayAsYouGo(true)
+    setSettingUpPayAsYouGo(plan)
     try {
-      const session = await createSubscriptionCheckoutSession("flex")
+      const session = await createSubscriptionCheckoutSession(plan)
       window.location.href = session.checkoutUrl
     } catch {
-      setSettingUpPayAsYouGo(false)
+      setSettingUpPayAsYouGo(null)
       openTopUpModal()
     }
   }
@@ -570,7 +574,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     if (savingOverage()) return
     const b = billing()
     if (!hasPayAsYouGoSetup(b)) {
-      await handleSetupPayAsYouGo()
+      openTopUpModal()
       return
     }
     setSavingOverage(true)
@@ -591,7 +595,7 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
     if (openingBillingPortal()) return
     const b = billing()
     if (!hasPayAsYouGoSetup(b)) {
-      await handleSetupPayAsYouGo()
+      openTopUpModal()
       return
     }
     setOpeningBillingPortal(true)
@@ -662,21 +666,13 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                       </p>
                     </div>
                     <div class="px-3 py-3">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="default"
-                        onClick={handleSetupPayAsYouGo}
-                        disabled={settingUpPayAsYouGo() || topupPending()}
-                        class="h-9 w-full"
-                      >
-                        <Show
-                          when={settingUpPayAsYouGo()}
-                          fallback="Set up pay as you go"
-                        >
-                          Opening...
-                        </Show>
-                      </Button>
+                      <MonthlyCreditPlanPicker
+                        compact
+                        startingPlan={settingUpPayAsYouGo()}
+                        onSelectPlan={handleSetupPayAsYouGo}
+                        disabled={topupPending()}
+                        ariaLabel="Set up pay as you go"
+                      />
                     </div>
                   </div>
                 </PopoverContent>
@@ -753,21 +749,42 @@ const BillingTopBarControl: Component<BillingTopBarControlProps> = (props) => {
                         >
                           Add credits
                         </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={handleManagePayAsYouGo}
-                          disabled={openingBillingPortal()}
-                          class="h-9"
+                        <Show
+                          when={hasPayAsYouGoSetup(b())}
+                          fallback={
+                            <div class="space-y-2">
+                              <div>
+                                <div class="text-sm font-medium text-foreground">
+                                  Set up pay as you go
+                                </div>
+                                <p class="text-xs text-muted-foreground">
+                                  Choose a monthly credit grant.
+                                </p>
+                              </div>
+                              <MonthlyCreditPlanPicker
+                                compact
+                                startingPlan={settingUpPayAsYouGo()}
+                                onSelectPlan={handleSetupPayAsYouGo}
+                              />
+                            </div>
+                          }
                         >
-                          <Show
-                            when={openingBillingPortal()}
-                            fallback="Manage pay as you go"
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={handleManagePayAsYouGo}
+                            disabled={openingBillingPortal()}
+                            class="h-9"
                           >
-                            Opening...
-                          </Show>
-                        </Button>
+                            <Show
+                              when={openingBillingPortal()}
+                              fallback="Manage pay as you go"
+                            >
+                              Opening...
+                            </Show>
+                          </Button>
+                        </Show>
                         <Button
                           type="button"
                           size="sm"

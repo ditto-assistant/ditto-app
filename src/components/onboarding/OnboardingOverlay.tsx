@@ -8,7 +8,11 @@ import {
 import { Component, createSignal, For, JSX, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type { User } from "@/api/userSchema"
-import { createSubscriptionCheckoutSession } from "@/api/v5/billing"
+import {
+  createSubscriptionCheckoutSession,
+  type DodoPlanCode,
+} from "@/api/v5/billing"
+import MonthlyCreditPlanPicker from "@/components/billing/MonthlyCreditPlanPicker"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { track } from "@/lib/analytics"
@@ -58,19 +62,20 @@ interface OnboardingOverlayProps {
  * the dollar-denominated credit model and avoids the word "tokens".
  */
 const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
-  const [settingUpBilling, setSettingUpBilling] = createSignal(false)
+  const [settingUpBilling, setSettingUpBilling] =
+    createSignal<DodoPlanCode | null>(null)
 
-  const handleSetupBilling = async () => {
-    track("onboarding_cta", { context: "setup_billing" })
-    setSettingUpBilling(true)
+  const handleSetupBilling = async (plan: DodoPlanCode) => {
+    track("onboarding_cta", { context: "setup_billing", plan })
+    setSettingUpBilling(plan)
     try {
-      const session = await createSubscriptionCheckoutSession("flex")
+      const session = await createSubscriptionCheckoutSession(plan)
       window.location.href = session.checkoutUrl
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to start checkout."
       )
-      setSettingUpBilling(false)
+      setSettingUpBilling(null)
     }
   }
 
@@ -166,16 +171,23 @@ const OnboardingOverlay: Component<OnboardingOverlayProps> = (props) => {
         {/* CTAs */}
         <div class="flex flex-col gap-2">
           <Show when={showBillingCTA()}>
-            <Button
-              class="w-full"
-              onClick={handleSetupBilling}
-              aria-label={setupLabel()}
-              disabled={settingUpBilling()}
-            >
-              <Show when={settingUpBilling()} fallback={<>{setupLabel()}</>}>
-                Opening…
-              </Show>
-            </Button>
+            <div class="space-y-2">
+              <div>
+                <p class="text-sm font-medium text-foreground">
+                  {setupLabel()}
+                </p>
+                <p class="text-xs text-muted-foreground">
+                  Choose the monthly credit grant that fits how often you use
+                  Ditto.
+                </p>
+              </div>
+              <MonthlyCreditPlanPicker
+                compact
+                startingPlan={settingUpBilling()}
+                onSelectPlan={handleSetupBilling}
+                ariaLabel={setupLabel()}
+              />
+            </div>
           </Show>
           <Button
             class="w-full"

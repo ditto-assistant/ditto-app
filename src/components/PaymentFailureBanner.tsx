@@ -1,6 +1,5 @@
 import { AlertTriangle, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
-import { createSubscriptionCheckoutSession } from "@/api/v5/billing"
 import { Button } from "@/components/ui/button"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
@@ -45,9 +44,8 @@ interface PaymentFailureBannerProps {
  */
 const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
   const [dismissedAt, setDismissedAt] = createSignal(readDismissedAt())
-  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] = createSignal(false)
   const { createOpenHandler } = useModal()
-  const openSettingsBilling = createOpenHandler(ModalId.settings, "general")
+  const openSettingsBilling = createOpenHandler(ModalId.settings, "billing")
   const openTopUpModal = createOpenHandler(ModalId.tokenCheckout)
 
   const isRecent = createMemo(() => {
@@ -88,14 +86,7 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
       openSettingsBilling()
       return
     }
-    setSettingUpPayAsYouGo(true)
-    try {
-      const session = await createSubscriptionCheckoutSession("flex")
-      window.location.href = session.checkoutUrl
-    } catch {
-      setSettingUpPayAsYouGo(false)
-      openSettingsBilling()
-    }
+    openSettingsBilling()
   }
 
   return (
@@ -114,10 +105,9 @@ const PaymentFailureBanner: Component<PaymentFailureBannerProps> = (props) => {
               type="button"
               size="sm"
               variant="default"
-              disabled={settingUpPayAsYouGo()}
               onClick={setupPayAsYouGo}
             >
-              Set up pay as you go with a different card
+              Choose pay as you go plan
             </Button>
             <Button
               type="button"
