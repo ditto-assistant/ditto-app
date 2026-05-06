@@ -9,13 +9,13 @@ import { clearQueryCaches } from "@/lib/queryClient"
 import { cn } from "@/lib/utils"
 import {
   clearConfiguredDevAPIBaseURL,
+  DEV_API_BASE_OPTIONS,
   DEV_API_BASE_QUERY_PARAMS,
   getAPIBaseURL,
   getConfiguredDevAPIBaseURL,
   getDefaultAPIBaseURL,
   getDevAPIBaseOptionByURL,
   setConfiguredDevAPIBaseURL,
-  STAGING_API_BASE_OPTIONS,
 } from "@/lib/apiBase"
 
 function cleanDevAPIBaseQueryParams() {
@@ -40,7 +40,7 @@ function reloadAfterBackendChange() {
 export default function DevTabContent() {
   const [selectedBaseURL, setSelectedBaseURL] = createSignal(
     getDevAPIBaseOptionByURL(getAPIBaseURL())?.url ??
-      STAGING_API_BASE_OPTIONS[0].url
+      DEV_API_BASE_OPTIONS[0].url
   )
 
   const activeOption = () => getDevAPIBaseOptionByURL(getAPIBaseURL())
@@ -63,7 +63,7 @@ export default function DevTabContent() {
   const applySelection = () => {
     const option = selectedOption()
     if (!option) {
-      toast.error("Unsupported staging backend")
+      toast.error("Unsupported Ditto API backend")
       return
     }
 
@@ -112,7 +112,7 @@ export default function DevTabContent() {
               <h3 class="text-base font-semibold">API Backend</h3>
             </div>
             <p class="text-sm text-muted-foreground">
-              Connect this build to a specific Ditto staging backend.
+              Connect this build to a specific Ditto API backend.
             </p>
           </div>
           <Badge variant={activeOption() ? "success" : "outline"}>
@@ -147,7 +147,7 @@ export default function DevTabContent() {
         </div>
 
         <div class="grid gap-2">
-          <For each={STAGING_API_BASE_OPTIONS}>
+          <For each={DEV_API_BASE_OPTIONS}>
             {(option) => {
               const isSelected = () => selectedBaseURL() === option.url
               const isActive = () => getAPIBaseURL() === option.url
