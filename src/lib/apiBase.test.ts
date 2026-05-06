@@ -14,7 +14,7 @@ describe("apiBase", () => {
     expect(isDevAPIBaseSelectionEnabled("simulator")).toBe(false)
   })
 
-  it("normalizes supported staging API aliases", () => {
+  it("normalizes supported API aliases", () => {
     expect(normalizeDevAPIBaseURL("staging-api")).toBe(
       "https://staging-api.heyditto.ai"
     )
@@ -27,10 +27,14 @@ describe("apiBase", () => {
     expect(
       normalizeDevAPIBaseURL("https://staging-api-4.heyditto.ai/path")
     ).toBe("https://staging-api-4.heyditto.ai")
+    expect(normalizeDevAPIBaseURL("prod")).toBe("https://api.heyditto.ai")
+    expect(normalizeDevAPIBaseURL("production")).toBe("https://api.heyditto.ai")
+    expect(normalizeDevAPIBaseURL("https://api.heyditto.ai/path")).toBe(
+      "https://api.heyditto.ai"
+    )
   })
 
   it("rejects unsupported API hosts", () => {
-    expect(normalizeDevAPIBaseURL("https://api.heyditto.ai")).toBeNull()
     expect(normalizeDevAPIBaseURL("https://example.com")).toBeNull()
     expect(normalizeDevAPIBaseURL("localhost:3400")).toBeNull()
   })
@@ -44,6 +48,9 @@ describe("apiBase", () => {
     )
     expect(readDevAPIBaseURLFromSearch("?stagingApi=staging-api-4")).toBe(
       "https://staging-api-4.heyditto.ai"
+    )
+    expect(readDevAPIBaseURLFromSearch("?apiBase=prod")).toBe(
+      "https://api.heyditto.ai"
     )
   })
 
