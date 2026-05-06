@@ -96,11 +96,18 @@ check-gcloud:
 	#!/usr/bin/env bash
 	# Load Firebase config
 	if [ ! -f ".env.firebase" ]; then
-		echo "❌ .env.firebase not found!"
+		if ! ./scripts/sync-dev-env-secret.sh; then
+			echo "⚠️  Secret Manager sync failed; continuing if .env.firebase already exists."
+		fi
+	fi
+
+	if [ ! -f ".env.firebase" ]; then
+		echo "❌ .env.firebase not found after Secret Manager sync!"
 		echo ""
-		echo "Please copy .env.firebase.example to .env.firebase"
+		echo "For external setup, copy .env.firebase.example to .env.firebase"
 		exit 1
 	fi
+
 	source .env.firebase
 
 	if ! gcloud auth list --filter=status:ACTIVE --format="value(account)" | grep -q .; then
