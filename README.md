@@ -27,33 +27,24 @@ You'll need:
 - [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) - `gcloud` CLI
 - [Firebase CLI](https://firebase.google.com/docs/cli) - `npm install -g firebase-tools`
 - [Just](https://github.com/casey/just) (optional) - Command runner
-- Access to the `ditto-app-dev` Firebase project (for team members)
+- Access to the `ditto-app-dev` Google Cloud project and its Secret Manager env secret (for team members)
 
 #### Setup Steps
 
-1. **Copy Firebase Configuration**:
-
-   ```bash
-   # Copy the template (already filled with Ditto's values for team members)
-   cp .env.firebase.example .env.firebase
-
-   # External contributors: edit .env.firebase with your own Firebase project values
-   ```
-
-2. **Authenticate** (one-time setup):
+1. **Authenticate** (one-time setup):
 
    ```bash
    gcloud auth login
    gcloud auth application-default login
    ```
 
-3. **Install and Setup**:
+2. **Install and Setup**:
 
    ```bash
    # Install dependencies
    bun install
 
-   # Pull Firebase config and create .env.development.local
+   # Pull team env files from Secret Manager and refresh Firebase config
    just dev-setup
 
    # Start developing!
@@ -72,8 +63,8 @@ bun run start
 
 This project uses **environment-based Firebase configuration** for security:
 
-- **Development**: Runs `just dev-setup` to pull a localhost-only API key from gcloud
-  - Creates `.env.development.local` (git-ignored)
+- **Development**: Runs `just dev-setup` to pull local env files from GCP Secret Manager, then refreshes Firebase config from gcloud
+  - Creates `.env.firebase`, `.env.development.local`, and `.env.local` when available (all git-ignored)
   - API key only works on `localhost` and `127.0.0.1`
 
 - **Production**: GitHub Actions uses repository secrets
@@ -96,15 +87,37 @@ If you don't have access to the Firebase project:
 
 1. Create your own Firebase project at [Firebase Console](https://console.firebase.google.com/)
 2. Copy `.env.example` to `.env.development.local`
-3. Add your own Firebase credentials
-4. You'll also need to set up your own backend services
+3. Copy `.env.firebase.example` to `.env.firebase`
+4. Add your own Firebase credentials and setup metadata
+5. You'll also need to set up your own backend services
+
+### Team Env Secret
+
+Team members can refresh local env files from GCP Secret Manager:
+
+```bash
+./scripts/sync-dev-env-secret.sh
+```
+
+To rotate the bundled local env files, update the local files and upload a new Secret Manager version:
+
+```bash
+./scripts/upload-dev-env-secret.sh
+```
+
+Defaults:
+
+- Project: `ditto-app-dev`
+- Secret: `ditto-app-dev-env-files`
+
+Override with `DITTO_DEV_ENV_SECRET_PROJECT`, `DITTO_DEV_ENV_SECRET_NAME`, `DITTO_DEV_ENV_SECRET_VERSION`, or `DITTO_DEV_ENV_SOURCE_DIR`.
 
 ### Available Commands
 
 ```bash
 just start          # Start dev server
 just build          # Build for production
-just dev-setup      # Pull Firebase config from gcloud
+just dev-setup      # Pull env files from Secret Manager and refresh Firebase config
 just show-firebase-config  # Display current API keys and restrictions
 just lint           # Run ESLint
 just test           # Run tests

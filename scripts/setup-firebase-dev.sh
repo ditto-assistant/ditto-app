@@ -33,7 +33,7 @@ extract_config_value() {
     local key=$1
     local value
 
-    value=$(sed -nE "s/.*${key}:[[:space:]]*\"([^\"]+)\".*/\1/p" "${SDK_CONFIG_FILE}" | head -n1)
+    value=$(sed -nE "s/.*\"?${key}\"?[[:space:]]*:[[:space:]]*\"([^\"]+)\".*/\1/p" "${SDK_CONFIG_FILE}" | head -n1)
     trim "${value}"
 }
 
@@ -45,9 +45,17 @@ require_env_var() {
 }
 
 if [ ! -f "${CONFIG_FILE}" ]; then
-    echo "❌ ${CONFIG_FILE} not found!"
+    echo "${CONFIG_FILE} not found; syncing env files from Secret Manager..."
+    if ! "${SCRIPT_DIR}/sync-dev-env-secret.sh"; then
+        echo "⚠️  Secret Manager sync failed; continuing if ${CONFIG_FILE} already exists."
+    fi
+fi
+
+if [ ! -f "${CONFIG_FILE}" ]; then
+    echo "❌ ${CONFIG_FILE} not found after Secret Manager sync!"
     echo ""
-    echo "Please copy .env.firebase.example to ${CONFIG_FILE} and fill in your values:"
+    echo "For team setup, make sure you can access the configured Secret Manager secret."
+    echo "For external setup, copy .env.firebase.example to ${CONFIG_FILE} and fill in your values:"
     echo "  cp .env.firebase.example ${CONFIG_FILE}"
     echo ""
     exit 1

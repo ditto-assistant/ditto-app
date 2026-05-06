@@ -6,41 +6,9 @@ script = '''
 set -euo pipefail
 
 worktree="${CODEX_WORKTREE_PATH:-$PWD}"
-source_tree="${CODEX_SOURCE_TREE_PATH:-}"
 
 cd "$worktree"
 worktree="$(pwd -P)"
-
-copy_private_env_files() {
-  env_source=""
-
-  if [ -n "$source_tree" ] && [ -d "$source_tree" ]; then
-    env_source="$source_tree"
-  elif [ -d "$HOME/code/ditto/ditto-app" ] && [ "$HOME/code/ditto/ditto-app" != "$worktree" ]; then
-    env_source="$HOME/code/ditto/ditto-app"
-  else
-    for candidate in "$HOME"/.codex/worktrees/*/ditto-app; do
-      if [ -d "$candidate" ] && [ "$(cd "$candidate" && pwd -P)" != "$worktree" ] && [ -f "$candidate/.env.firebase" ]; then
-        env_source="$candidate"
-        break
-      fi
-    done
-  fi
-
-  if [ -z "$env_source" ]; then
-    echo "No source tree with private env files found; skipping private env file copy."
-    return 0
-  fi
-
-  echo "Copying private env files from $env_source when present..."
-  for env_file in .env.local .env.development.local .env.firebase; do
-    if [ -f "$env_source/$env_file" ]; then
-      cp -p "$env_source/$env_file" "$worktree/$env_file"
-      chmod 600 "$worktree/$env_file"
-    fi
-  done
-  echo "Environment file copy complete."
-}
 
 find_bun() {
   if [ -n "${BUN_BIN:-}" ] && [ -x "$BUN_BIN" ]; then
@@ -67,7 +35,7 @@ find_bun() {
 
 bun_bin="$(find_bun)"
 
-copy_private_env_files
+./scripts/sync-dev-env-secret.sh
 
 if [ -x node_modules/.bin/vite ] && [ -x node_modules/.bin/vitest ]; then
   echo "node_modules already exists; skipping dependency install."
