@@ -211,6 +211,12 @@ vi.mock("@/hooks/useModelPreferences", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useModelDetails", () => ({
+  useLLMModelDetails: () => ({
+    data: { displayName: "Claude Sonnet 4" },
+  }),
+}))
+
 vi.mock("@/hooks/useEnterKeyBehavior", () => ({
   useEnterKeyBehavior: () => ({
     enterKeyBehavior: () => mockUserData.preferences.enterKeyBehavior,
@@ -649,12 +655,6 @@ describe("SendMessage", () => {
       expect(sendBtn).toBeInTheDocument()
     })
 
-    it("renders the expand button", () => {
-      renderSendMessage()
-      const expandBtn = screen.getByLabelText("Expand message")
-      expect(expandBtn).toBeInTheDocument()
-    })
-
     it("renders the voice input button", () => {
       renderSendMessage()
       const voiceBtn = screen.getByLabelText("Voice input")
@@ -669,8 +669,9 @@ describe("SendMessage", () => {
 
     it("renders the switch model button", () => {
       renderSendMessage()
-      const modelBtn = screen.getByLabelText("Switch model")
+      const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
     })
 
     it("renders hidden file inputs for image, documents, and audio", () => {
@@ -750,27 +751,12 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
-  // Expand Button
-  // --------------------------------------------------------------------------
-  describe("expand button", () => {
-    it("opens compose modal and tracks event on click", () => {
-      renderSendMessage()
-      const expandBtn = screen.getByLabelText("Expand message")
-      fireEvent.click(expandBtn)
-
-      expect(mockOpenComposeModal).toHaveBeenCalled()
-      expect(mockTriggerHaptic).toHaveBeenCalledWith(10) // HapticPattern.Light
-      expect(mockTrack).toHaveBeenCalledWith("compose", { action: "view" })
-    })
-  })
-
-  // --------------------------------------------------------------------------
   // Model Switch
   // --------------------------------------------------------------------------
   describe("model switch", () => {
     it("opens model switch modal and tracks event on click", () => {
       renderSendMessage()
-      const modelBtn = screen.getByLabelText("Switch model")
+      const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       fireEvent.click(modelBtn)
 
       expect(mockTrack).toHaveBeenCalledWith("settings", {

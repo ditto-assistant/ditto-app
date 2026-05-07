@@ -95,7 +95,7 @@ API_KEY_CONFIG=$(gcloud services api-keys describe "$API_KEY_ID" \
     --format=json)
 
 # Extract current allowed referrers and clean up malformed entries
-CURRENT_REFERRERS=$(echo "$API_KEY_CONFIG" | jq -r '.restrictions.browserKeyRestrictions.allowedReferrers[]')
+CURRENT_REFERRERS=$(echo "$API_KEY_CONFIG" | jq -r '.restrictions.browserKeyRestrictions.allowedReferrers[]?')
 
 # Build the referrer pattern
 # For localhost, use http:// and https:// patterns
@@ -113,6 +113,8 @@ fi
 # Clean up malformed referrers (double https://, double slashes, etc.)
 CLEANED_REFERRERS=()
 while IFS= read -r referrer; do
+    [ -z "$referrer" ] && continue
+
     # Skip malformed entries (double https://, triple slashes, etc.)
     if [[ "$referrer" =~ ^https?://https?:// ]] || [[ "$referrer" =~ //// ]]; then
         echo "   🧹 Skipping malformed referrer: $referrer"
@@ -142,8 +144,8 @@ for pattern in "${REFERRER_PATTERNS[@]}"; do
     fi
 done
 
-# Count original referrers
-ORIGINAL_COUNT=$(echo "$CURRENT_REFERRERS" | grep -c . || echo "0")
+# Count original referrers, including blank entries that should be removed.
+ORIGINAL_COUNT=$(echo "$API_KEY_CONFIG" | jq -r '.restrictions.browserKeyRestrictions.allowedReferrers | length // 0')
 
 if [ "$ALREADY_EXISTS" = true ]; then
     echo "   ✅ Domain already in API key referrers"
