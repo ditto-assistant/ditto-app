@@ -110,8 +110,15 @@
 /* Message list wrapper - gesture buffer activates during streaming, collapses after */
 /* Default 0 on load, set via --gesture-buffer when streaming starts, reset when it ends */
 .messages-list {
+  width: min(100%, 68rem);
+  margin-inline: auto;
   padding-bottom: var(--gesture-buffer, 0);
   transition: padding-bottom 0.4s ease-out;
+}
+
+.chat-compose-boundary > div {
+  width: min(100%, 68rem);
+  margin-inline: auto;
 }
 
 .messages-scroll-view::-webkit-scrollbar,

@@ -334,7 +334,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               class={
                 showHome()
                   ? "home-compose-shell home-compose-floating"
-                  : "sticky bottom-0 z-20 bg-background mt-auto"
+                  : "chat-compose-boundary sticky bottom-0 z-20 bg-background mt-auto"
               }
             >
               {props.sendMessage}
