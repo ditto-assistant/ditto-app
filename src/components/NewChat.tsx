@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, Plus } from "lucide-solid"
+import { ArrowUpRight, Bot, ChevronDown, Plus } from "lucide-solid"
 import {
   Component,
   createMemo,
@@ -9,6 +9,7 @@ import {
 } from "solid-js"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
+import { requestThreadView } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
@@ -20,6 +21,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 
 function getGreeting(): string {
   const hour = new Date().getHours()
@@ -46,8 +52,8 @@ const NewChat: Component = () => {
   const { user } = useAuth()
   const userQuery = useUser()
   const modal = useModal()
-  const { sessions, setEditingSession } = useThreads()
-  const { registerBeforeSubmitCallback } = useComposeContext()
+  const { sessions, setActiveThreadId, setEditingSession } = useThreads()
+  const { focusMainInput, registerBeforeSubmitCallback } = useComposeContext()
   const [selectedAgentId, setSelectedAgentId] = createSignal<string | null>(
     null
   )
@@ -85,6 +91,17 @@ const NewChat: Component = () => {
     setSelectedAgentId(sessionId)
   }
 
+  const handleOpenSelectedAgent = () => {
+    const agentId = selectedAgentId()
+    track("new_chat", {
+      action: "open_agent_thread",
+      agent: agentId ?? "main",
+    })
+    setActiveThreadId(agentId)
+    requestThreadView()
+    requestAnimationFrame(() => focusMainInput())
+  }
+
   onMount(() => {
     registerBeforeSubmitCallback(() => {
       return selectedAgentId()
@@ -113,7 +130,7 @@ const NewChat: Component = () => {
 
         <div class="space-y-3">
           <div class="flex justify-center">
-            <div class="inline-flex items-center gap-2 rounded-full border border-border bg-card px-2 py-1 shadow-paper">
+            <div class="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-1 shadow-paper">
               <span class="pl-2 text-xs font-medium text-muted-foreground">
                 Send to
               </span>
@@ -178,6 +195,25 @@ const NewChat: Component = () => {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    class={cn(
+                      "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                      "border border-border/80 text-primary transition-colors",
+                      "hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    )}
+                    onClick={handleOpenSelectedAgent}
+                    aria-label={`Open ${selectedAgentName()} chat`}
+                  >
+                    <ArrowUpRight class="h-3.5 w-3.5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  Open {selectedAgentName()} chat
+                </TooltipContent>
+              </Tooltip>
             </div>
           </div>
         </div>

@@ -10,6 +10,7 @@ const requestMainAgent = () => setMainSurface("chat")
 const requestDashboard = () => setMainSurface("dashboard")
 const requestFiles = () => setMainSurface("files")
 const requestHome = requestNewChat
+const requestThreadView = requestMainAgent
 
 /**
  * requestedDashboardView: set by NewChat/QuickSearch to tell
@@ -31,6 +32,7 @@ export {
   requestHome,
   requestMainAgent,
   requestNewChat,
+  requestThreadView,
   setMainSurface,
   requestedDashboardView,
   setRequestedDashboardView,
