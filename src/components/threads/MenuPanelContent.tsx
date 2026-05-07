@@ -114,6 +114,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const handleBackFromSettings = () => {
+    track("settings", { action: "close", context: "sidebar_footer" })
+    requestMainAgent()
+    if (!props.persistent) props.onClose()
+  }
+
   const handleKeyboardShortcuts = () => {
     track("keyboard_shortcuts", { action: "view", entry: "drawer" })
     focusMenuTrigger()
@@ -306,26 +312,45 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
               </div>
             </div>
           </Show>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleSettings}
-            class={cn(
-              "shrink-0 text-muted-foreground hover:text-foreground",
-              isSurfaceSwitchDisabled("settings") &&
-                "opacity-45 hover:text-muted-foreground",
-              props.compact ? "h-10 w-10 rounded-md" : "h-8 w-8"
-            )}
-            aria-label="Settings"
-            disabled={isSurfaceSwitchDisabled("settings")}
-            title={
-              isSurfaceSwitchDisabled("settings")
-                ? streamLockReason
-                : "Settings"
+          <Show
+            when={mainSurface() === "settings"}
+            fallback={
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleSettings}
+                class={cn(
+                  "shrink-0 text-muted-foreground hover:text-foreground",
+                  isSurfaceSwitchDisabled("settings") &&
+                    "opacity-45 hover:text-muted-foreground",
+                  props.compact ? "h-10 w-10 rounded-md" : "h-8 w-8"
+                )}
+                aria-label="Settings"
+                disabled={isSurfaceSwitchDisabled("settings")}
+                title={
+                  isSurfaceSwitchDisabled("settings")
+                    ? streamLockReason
+                    : "Settings"
+                }
+              >
+                <Settings class="h-4 w-4" />
+              </Button>
             }
           >
-            <Settings class="h-4 w-4" />
-          </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleBackFromSettings}
+              class={cn(
+                "shrink-0 text-muted-foreground hover:text-foreground",
+                props.compact ? "h-10 w-10 rounded-md" : "h-8 w-8"
+              )}
+              aria-label="Back to main agent"
+              title="Back to main agent"
+            >
+              <ArrowLeft class="h-4 w-4" />
+            </Button>
+          </Show>
           <Button
             variant="ghost"
             size="icon"
@@ -377,32 +402,6 @@ interface SidebarIconButtonProps {
 function SettingsSidebarNav(props: { compact?: boolean }) {
   return (
     <>
-      <div
-        class={cn(
-          "shrink-0 border-b border-border",
-          props.compact ? "grid w-full auto-rows-[44px] pb-1" : "px-2 py-2"
-        )}
-      >
-        <Show
-          when={props.compact}
-          fallback={
-            <button
-              type="button"
-              onClick={() => requestMainAgent()}
-              class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
-            >
-              <ArrowLeft class="h-4 w-4 shrink-0" />
-              <span>Back</span>
-            </button>
-          }
-        >
-          <SidebarIconButton
-            icon={ArrowLeft}
-            label="Back"
-            onClick={() => requestMainAgent()}
-          />
-        </Show>
-      </div>
       <div
         class={cn(
           "flex-1 min-h-0 overflow-y-auto",
