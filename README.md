@@ -112,6 +112,49 @@ Defaults:
 
 Override with `DITTO_DEV_ENV_SECRET_PROJECT`, `DITTO_DEV_ENV_SECRET_NAME`, `DITTO_DEV_ENV_SECRET_VERSION`, or `DITTO_DEV_ENV_SOURCE_DIR`.
 
+### Firebase Auth Authorized Domains
+
+Firebase Auth authorized domains are managed separately from API key referrer
+restrictions. Permanent expected domains live in
+`scripts/firebase-auth-authorized-domains.json`.
+
+Check for drift:
+
+```bash
+bun run firebase:auth-domains
+```
+
+Apply missing expected domains:
+
+```bash
+bun run firebase:auth-domains:apply
+```
+
+The sync is additive by default: it preserves Firebase preview domains and other
+existing live entries, then adds any missing expected domains.
+
+Firebase API key browser referrers are tracked separately in
+`scripts/firebase-api-key-referrers.json`.
+
+Check the development key referrers:
+
+```bash
+bun run firebase:api-referrers:dev
+```
+
+Apply missing development key referrers:
+
+```bash
+bun run firebase:api-referrers:dev:apply
+```
+
+Check that the production key remains API-target-only, without a browser
+referrer allowlist:
+
+```bash
+bun run firebase:api-referrers:prod
+```
+
 ### Available Commands
 
 ```bash
