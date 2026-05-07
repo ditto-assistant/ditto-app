@@ -120,6 +120,23 @@ describe("v5 billing API", () => {
     expect(options.body).toEqual({
       returnUrl:
         "http://localhost:3000/?openModal=settings&openTab=account&portalReturn=true",
+      target: "overview",
+    })
+  })
+
+  it("passes requested portal target", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({
+      url: "https://billing.dodopayments.com/portal/session/subscriptions/sub_123",
+    })
+
+    await createBillingPortalSession("subscription")
+
+    const [_urlBuilder, _schema, options] =
+      mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual({
+      returnUrl:
+        "http://localhost:3000/?openModal=settings&openTab=account&portalReturn=true",
+      target: "subscription",
     })
   })
 

@@ -32,6 +32,7 @@ const BillingSchema = z.object({
   hasPaymentMethod: z.boolean(),
   hasDodoPaymentMethod: z.boolean().optional().default(false),
   hasPayAsYouGoSetup: z.boolean().optional().default(false),
+  dodoSubscriptionId: z.string().optional().default(""),
   autoTopupEnabled: z.boolean(),
   autoTopupSupported: z.boolean().optional().default(false),
   autoTopupAmountCents: z.number(),

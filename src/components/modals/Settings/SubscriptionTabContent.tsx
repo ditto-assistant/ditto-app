@@ -35,6 +35,7 @@ import {
 import { toast } from "sonner-solid"
 import type { User } from "@/api/userSchema"
 import {
+  type BillingPortalTarget,
   createBillingPortalSession,
   createSubscriptionCheckoutSession,
   type DodoPlanCode,
@@ -418,7 +419,8 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
   const [isEditingName, setIsEditingName] = createSignal(false)
   const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] =
     createSignal<DodoPlanCode | null>(null)
-  const [openingPayAsYouGo, setOpeningPayAsYouGo] = createSignal(false)
+  const [openingBillingPortal, setOpeningBillingPortal] =
+    createSignal<BillingPortalTarget | null>(null)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
   const { createCloseHandler } = useModal()
@@ -485,17 +487,19 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
     }
   }
 
-  const openPayAsYouGoManagement = async () => {
-    if (openingPayAsYouGo()) return
-    setOpeningPayAsYouGo(true)
+  const openPayAsYouGoManagement = async (
+    target: BillingPortalTarget = "subscription"
+  ) => {
+    if (openingBillingPortal()) return
+    setOpeningBillingPortal(target)
     try {
-      const session = await createBillingPortalSession()
+      const session = await createBillingPortalSession(target)
       window.location.href = session.url
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to open billing."
       )
-      setOpeningPayAsYouGo(false)
+      setOpeningBillingPortal(null)
     }
   }
 
@@ -732,12 +736,16 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                               type="button"
                               variant="outline"
                               size="sm"
-                              onClick={openPayAsYouGoManagement}
-                              disabled={openingPayAsYouGo()}
+                              onClick={() =>
+                                openPayAsYouGoManagement("usage_summary")
+                              }
+                              disabled={openingBillingPortal() !== null}
                             >
                               <Show
-                                when={openingPayAsYouGo()}
-                                fallback="Manage"
+                                when={
+                                  openingBillingPortal() === "usage_summary"
+                                }
+                                fallback="Usage history"
                               >
                                 Opening...
                               </Show>
@@ -867,21 +875,44 @@ const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
                             </p>
                           </div>
                           <Show when={hasPayAsYouGoSetup()}>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={openPayAsYouGoManagement}
-                              disabled={openingPayAsYouGo()}
-                              class="shrink-0"
-                            >
-                              <Show
-                                when={openingPayAsYouGo()}
-                                fallback="Manage"
+                            <div class="flex shrink-0 flex-wrap items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  openPayAsYouGoManagement("subscription")
+                                }
+                                disabled={openingBillingPortal() !== null}
                               >
-                                Opening...
-                              </Show>
-                            </Button>
+                                <Show
+                                  when={
+                                    openingBillingPortal() === "subscription"
+                                  }
+                                  fallback="Manage plan"
+                                >
+                                  Opening...
+                                </Show>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  openPayAsYouGoManagement("usage_summary")
+                                }
+                                disabled={openingBillingPortal() !== null}
+                              >
+                                <Show
+                                  when={
+                                    openingBillingPortal() === "usage_summary"
+                                  }
+                                  fallback="Usage history"
+                                >
+                                  Opening...
+                                </Show>
+                              </Button>
+                            </div>
                           </Show>
                         </div>
                         <AutoTopupSettings embedded />

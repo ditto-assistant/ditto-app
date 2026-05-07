@@ -143,6 +143,7 @@ export type OverageConfigUpdate = {
 }
 export type DodoPlanCode = "usage"
 export type CheckoutSessionSource = "manual" | "migration" | "subscription"
+export type BillingPortalTarget = "overview" | "subscription" | "usage_summary"
 export interface CheckoutSessionRedirects {
   returnUrl: string
   cancelUrl: string
@@ -200,6 +201,7 @@ export function createSubscriptionCheckoutSession(
 }
 
 export function createBillingPortalSession(
+  target: BillingPortalTarget = "overview",
   returnUrl = currentBillingPortalReturnURL()
 ) {
   return fetchDittoAPIOrThrow(
@@ -207,7 +209,7 @@ export function createBillingPortalSession(
     BillingPortalSessionResponseSchema,
     {
       method: "POST",
-      body: { returnUrl },
+      body: { returnUrl, target },
     }
   )
 }

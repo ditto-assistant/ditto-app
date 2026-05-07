@@ -16,6 +16,7 @@ function billing(overrides: Partial<User["billing"]> = {}): User["billing"] {
     hasPaymentMethod: false,
     hasDodoPaymentMethod: false,
     hasPayAsYouGoSetup: false,
+    dodoSubscriptionId: "",
     autoTopupEnabled: false,
     autoTopupSupported: true,
     autoTopupAmountCents: 500,
