@@ -203,7 +203,11 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       >
         <Switch>
           <Match when={mainSurface() === "settings"}>
-            <SettingsSidebarNav compact={props.compact} />
+            <SettingsSidebarNav
+              compact={props.compact}
+              persistent={props.persistent}
+              onCloseControl={closeControl}
+            />
           </Match>
           <Match when={true}>
             <DefaultSidebarNav
@@ -307,16 +311,35 @@ interface SidebarIconButtonProps {
   disabledReason?: string
 }
 
-function SettingsSidebarNav(props: { compact?: boolean }) {
+function SettingsSidebarNav(props: {
+  compact?: boolean
+  persistent?: boolean
+  onCloseControl?: () => void
+}) {
   return (
     <>
+      <Show when={props.persistent && !props.compact}>
+        <div class="flex h-[var(--header-height)] shrink-0 items-center justify-between border-b border-border px-3">
+          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Settings
+          </div>
+          <button
+            onClick={props.onCloseControl}
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+            aria-label="Compress sidebar"
+            title="Compress sidebar"
+          >
+            <PanelLeftClose class="sidebar-toggle-icon h-4 w-4" />
+          </button>
+        </div>
+      </Show>
       <div
         class={cn(
           "flex-1 min-h-0 overflow-y-auto",
           props.compact ? "w-full px-0 py-2" : "px-2 py-2"
         )}
       >
-        <Show when={!props.compact}>
+        <Show when={!props.compact && !props.persistent}>
           <div class="px-2 pb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
             Settings
           </div>
