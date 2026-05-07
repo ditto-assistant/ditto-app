@@ -46,10 +46,9 @@ import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
-import { DITTO_AVATAR } from "@/constants"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
@@ -598,18 +597,9 @@ const OnboardingEmptyState: Component = () => {
   return (
     <div class="empty-chat-message flex-1">
       <div class="onboarding-welcome">
-        <div class="onboarding-avatar" aria-hidden="true">
-          <img
-            src="/assets/originals/paperditto.svg"
-            alt=""
-            width={64}
-            height={64}
-          />
-        </div>
-        <h2 class="onboarding-title">Hey, I'm Ditto!</h2>
+        <h2 class="onboarding-title">What do you want to work on?</h2>
         <p class="onboarding-subtitle">
-          Your personal AI — I remember what matters to you and get smarter over
-          time.
+          I remember what matters to you and get smarter over time.
         </p>
         <p class="onboarding-cta">Start the conversation or try a prompt:</p>
         <div class="onboarding-starters" role="list">
@@ -679,14 +669,6 @@ const ThreadEmptyState: Component = () => {
   return (
     <div class="empty-chat-message flex-1">
       <div class="onboarding-welcome">
-        <div class="onboarding-avatar" aria-hidden="true">
-          <img
-            src="/assets/originals/paperditto.svg"
-            alt=""
-            width={64}
-            height={64}
-          />
-        </div>
         <h2 class="onboarding-title">{threadTitle()}</h2>
         <p class="onboarding-subtitle">
           All your memories from every agent are available here. Let's dive in!
@@ -867,13 +849,7 @@ const SummarizingIndicator: Component = () => {
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
         <div class="shrink-0" role="img" aria-label="Ditto assistant message">
           <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
-            <AvatarImage
-              src={DITTO_AVATAR}
-              alt="Ditto Avatar"
-              class="object-cover"
-              draggable={false}
-            />
-            <AvatarFallback aria-hidden="true">D</AvatarFallback>
+            <AvatarFallback aria-hidden="true">AI</AvatarFallback>
           </Avatar>
         </div>
       </div>

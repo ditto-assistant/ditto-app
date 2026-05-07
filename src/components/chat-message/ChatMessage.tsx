@@ -9,7 +9,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
+import { DEFAULT_USER_AVATAR } from "@/constants"
 
 import { useFontSize } from "@/hooks/useFontSize"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
@@ -61,11 +61,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   )
 
   const userAvatar = useUserAvatar()
-  // Memoize avatar: only recomputes when isUser or userAvatar change, not on
-  // every streamed token that triggers parent re-evaluation.
-  const avatar = createMemo(() =>
-    props.isUser ? (userAvatar ?? DEFAULT_USER_AVATAR) : DITTO_AVATAR
-  )
+  // Memoize the user avatar so streamed assistant tokens do not force image work.
+  const avatar = createMemo(() => userAvatar ?? DEFAULT_USER_AVATAR)
   const { fontSize } = useFontSize()
   const { confirmMemoryDeletion } = createMemoryDeletion()
 
@@ -241,14 +238,16 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           aria-label={props.isUser ? "User message" : "Ditto assistant message"}
         >
           <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
-            <AvatarImage
-              src={avatar()}
-              alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
-              class="object-cover"
-              draggable={false}
-            />
+            <Show when={props.isUser}>
+              <AvatarImage
+                src={avatar()}
+                alt="User Avatar"
+                class="object-cover"
+                draggable={false}
+              />
+            </Show>
             <AvatarFallback aria-hidden="true">
-              {props.isUser ? "U" : "D"}
+              {props.isUser ? "U" : "AI"}
             </AvatarFallback>
           </Avatar>
         </div>
