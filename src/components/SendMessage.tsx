@@ -749,12 +749,6 @@ export default function SendMessage(props: SendMessageProps) {
       setDocuments([])
       setAudios([])
 
-      if (shouldActivateTargetThread) {
-        setActiveThreadId(targetThreadId, {
-          invalidateConversations: false,
-        })
-      }
-
       // Construct complete input array for optimistic display
       const optimisticInput: PromptV2Content[] = []
       const hasAttachments =
@@ -788,6 +782,12 @@ export default function SendMessage(props: SendMessageProps) {
       )
 
       addOptimisticMessage(optimisticInput, targetThreadId)
+
+      if (shouldActivateTargetThread) {
+        setActiveThreadId(targetThreadId, {
+          invalidateConversations: false,
+        })
+      }
 
       // Build input array per backend types.Content
       const input: PromptV2Content[] = []

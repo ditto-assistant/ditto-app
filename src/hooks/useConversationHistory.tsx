@@ -157,21 +157,33 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const { activeThreadId, touchSession } = useThreads()
+  const getConversationSessionId = (sessionId?: string | null) =>
+    sessionId ?? "main"
 
   // Streaming assistant store - tracks only the streaming output,
   // the user message is already in the query cache
   const [streamingStore, setStreamingStore] = createStore<{
     pendingMessageId: string | null // temp ID of message in cache
     pendingSessionId: string | null
+    pendingInput: PromptV2Content[]
     output: ContentV2[]
     generatedImagePartial?: string
     rollbackData: RollbackData | null
   }>({
     pendingMessageId: null,
     pendingSessionId: null,
+    pendingInput: [],
     output: [],
     rollbackData: null,
   })
+
+  const hasActivePendingMessage = () => {
+    if (!streamingStore.pendingMessageId) return false
+    return (
+      getConversationSessionId(streamingStore.pendingSessionId) ===
+      (activeThreadId() ?? "main")
+    )
+  }
 
   // Signal-backed map for live streaming tool call args
   // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
@@ -251,10 +263,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Access query.data inside createMemo, only including visible pages
   // Guard with isLoading to prevent Suspense blocking
   const messages = createMemo(() => {
-    if (query.isLoading) return []
-    const pages = query.data?.pages ?? []
+    const pages = query.isLoading ? [] : (query.data?.pages ?? [])
     const visiblePages = pages.slice(0, visiblePageCount())
-    return visiblePages.flatMap((page) => page.items)
+    const items = visiblePages.flatMap((page) => page.items)
+    const pendingId = streamingStore.pendingMessageId
+    if (!pendingId) return items
+
+    const pendingSessionId = getConversationSessionId(
+      streamingStore.pendingSessionId
+    )
+    const currentSessionId = activeThreadId() ?? "main"
+    if (pendingSessionId !== currentSessionId) return items
+    if (items.some((item) => item.id === pendingId)) return items
+
+    return [
+      {
+        id: pendingId,
+        input: streamingStore.pendingInput,
+        output: [],
+        timestamp: new Date(),
+        score: 0,
+        vector_distance: 0,
+        depth: 0,
+      },
+      ...items,
+    ]
   })
 
   // Helper to check if there are more cached pages to reveal
@@ -321,9 +354,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Add a new message to cache immediately (user message is stable, not optimistic)
   // Only the assistant response is streaming/optimistic
   // Note: rollbackData should already be set via setRollbackData() before calling this
-  const getConversationSessionId = (sessionId?: string | null) =>
-    sessionId ?? "main"
-
   const addOptimisticMessage = (
     input: PromptV2Content[],
     sessionId: string | null = activeThreadId()
@@ -347,6 +377,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (sessionId) {
       touchSession(sessionId)
     }
+
+    void queryClient.cancelQueries({
+      queryKey: conversationKeys.list(user()?.uid ?? "", cacheSessionId),
+    })
 
     // Add to query cache immediately - user message is now stable DOM
     queryClient.setQueryData(
@@ -388,6 +422,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       produce((state) => {
         state.pendingMessageId = tempPairId
         state.pendingSessionId = sessionId
+        state.pendingInput = input
         state.output = []
         state.generatedImagePartial = undefined
         // Don't touch rollbackData - it's already set
@@ -433,6 +468,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore({
       pendingMessageId: null,
       pendingSessionId: null,
+      pendingInput: [],
       output: [],
       generatedImagePartial: undefined,
       rollbackData: null,
@@ -475,6 +511,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const pendingSessionId = getConversationSessionId(
       streamingStore.pendingSessionId
     )
+    const pendingInput = streamingStore.pendingInput
     const streamedOutput = streamingStore.output
 
     if (!pendingId) {
@@ -505,9 +542,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     queryClient.setQueryData(
       conversationKeys.list(user()?.uid ?? "", pendingSessionId),
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
-        if (!oldData) return oldData
+        const finalizedMessage: Memory = {
+          id: finalizedPairId,
+          input: pendingInput,
+          output: streamedOutput,
+          timestamp: new Date(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        }
 
-        return {
+        if (!oldData) {
+          return {
+            pages: [{ items: [finalizedMessage], nextCursor: "" }],
+            pageParams: [""],
+          }
+        }
+
+        let foundPending = false
+
+        const nextData = {
           ...oldData,
           pages: oldData.pages.map((page, idx) => {
             if (idx === 0) {
@@ -516,6 +570,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
                 ...page,
                 items: page.items.map((item) => {
                   if (item.id === pendingId) {
+                    foundPending = true
                     // Update in-place: new ID and final output
                     return {
                       ...item,
@@ -530,6 +585,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             return page
           }),
         }
+
+        if (foundPending) return nextData
+
+        return {
+          ...nextData,
+          pages: [
+            {
+              ...nextData.pages[0],
+              items: [finalizedMessage, ...(nextData.pages[0]?.items ?? [])],
+            },
+            ...nextData.pages.slice(1),
+          ],
+        }
       }
     )
 
@@ -538,6 +606,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore({
       pendingMessageId: null,
       pendingSessionId: null,
+      pendingInput: [],
       output: [],
       generatedImagePartial: undefined,
       rollbackData: null,
@@ -1017,7 +1086,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const value = {
     messages,
     streamingAssistant,
-    isLoading: () => query.isLoading,
+    isLoading: () => query.isLoading && !hasActivePendingMessage(),
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server
