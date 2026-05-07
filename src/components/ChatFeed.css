@@ -251,16 +251,6 @@
   }
 }
 
-.onboarding-avatar img {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  object-fit: cover;
-  /* Fallback: tinted circle if image missing */
-  background: var(--primary);
-  box-shadow: 0 4px 20px color-mix(in srgb, var(--primary) 35%, transparent);
-}
-
 .onboarding-title {
   font-size: 1.5rem;
   font-weight: 700;

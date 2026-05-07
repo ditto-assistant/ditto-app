@@ -117,12 +117,6 @@ const NewChat: Component = () => {
       <div class="w-full max-w-3xl space-y-6">
         {/* Greeting */}
         <div class="text-center space-y-3">
-          <img
-            src="/assets/originals/paperditto.svg"
-            alt="Ditto mascot"
-            class="h-14 w-14 mx-auto"
-            aria-hidden="true"
-          />
           <h1 class="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
             {greeting()}
           </h1>
