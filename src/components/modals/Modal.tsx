@@ -46,6 +46,8 @@ interface ModalProps {
   dockBackgroundInteractive?: boolean
   /** Allow background interaction for non-modal floating sheets. */
   backgroundInteractive?: boolean
+  /** Render tabs as a persistent sidebar when viewport allows it. */
+  sidebarTabs?: boolean
 }
 
 const MIN_WIDTH = 280
@@ -91,6 +93,7 @@ export default function Modal({
   mobileDockBreakpoint = "(max-width: 767px)",
   dockBackgroundInteractive = false,
   backgroundInteractive = false,
+  sidebarTabs = false,
 }: ModalProps) {
   const {
     createBringToFrontHandler,
@@ -554,14 +557,26 @@ export default function Modal({
           <Tabs
             value={activeTabId()}
             onChange={handleTabChange}
-            class="flex flex-col flex-1 overflow-hidden"
+            class={cn(
+              "flex flex-1 overflow-hidden",
+              sidebarTabs ? "flex-row" : "flex-col"
+            )}
           >
             <div
-              class="overflow-x-auto overflow-y-hidden scrollbar-thin"
-              style={{ "touch-action": "pan-x" }}
+              class={cn(
+                "scrollbar-thin",
+                sidebarTabs
+                  ? "w-56 shrink-0 overflow-y-auto border-r bg-muted/20 p-2"
+                  : "overflow-x-auto overflow-y-hidden"
+              )}
+              style={{ "touch-action": sidebarTabs ? "pan-y" : "pan-x" }}
             >
               <TabsList
-                class="h-12 w-max min-w-full bg-transparent justify-start px-2 rounded-none border-b border-border flex-nowrap"
+                class={cn(
+                  sidebarTabs
+                    ? "h-auto w-full flex-col items-stretch justify-start gap-1 bg-transparent p-0"
+                    : "h-12 w-max min-w-full bg-transparent justify-start px-2 rounded-none border-b border-border flex-nowrap"
+                )}
                 ref={(el) => {
                   tabsContainerRef = el
                 }}
@@ -578,7 +593,10 @@ export default function Modal({
                         value={tab.id}
                         data-tab-id={tab.id}
                         class={cn(
-                          "modal-tab hover:bg-muted/50 data-selected:bg-muted data-selected:border-b-2 data-selected:border-primary rounded-t-md rounded-b-none px-4 h-full data-selected:shadow-none transition-colors",
+                          "modal-tab hover:bg-muted/50 data-selected:bg-muted data-selected:shadow-none transition-colors",
+                          sidebarTabs
+                            ? "h-10 w-full justify-start rounded-md px-3 data-selected:ring-1 data-selected:ring-border/70"
+                            : "h-full rounded-t-md rounded-b-none px-4 data-selected:border-b-2 data-selected:border-primary",
                           tab.customClass === "danger" && "text-destructive",
                           locked && "premium-tab relative"
                         )}

@@ -110,8 +110,15 @@
 /* Message list wrapper - gesture buffer activates during streaming, collapses after */
 /* Default 0 on load, set via --gesture-buffer when streaming starts, reset when it ends */
 .messages-list {
+  width: min(100%, 68rem);
+  margin-inline: auto;
   padding-bottom: var(--gesture-buffer, 0);
   transition: padding-bottom 0.4s ease-out;
+}
+
+.chat-compose-boundary > div {
+  width: min(100%, 68rem);
+  margin-inline: auto;
 }
 
 .messages-scroll-view::-webkit-scrollbar,
@@ -162,6 +169,60 @@
   transform: translateX(-50%);
   width: min(calc(100% - 32px), 48rem);
   z-index: 20;
+}
+
+.main-surface-shell {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--background);
+}
+
+.main-surface-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 96%, var(--card));
+}
+
+.main-surface-header-files {
+  align-items: flex-start;
+}
+
+.main-surface-workspaces {
+  display: flex;
+  min-width: 0;
+  max-width: min(62vw, 56rem);
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+
+.main-surface-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 767px) {
+  .main-surface-header {
+    min-height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 14px;
+  }
+
+  .main-surface-workspaces {
+    max-width: 100%;
+  }
 }
 
 /* ============================================================

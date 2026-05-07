@@ -1,17 +1,7 @@
 // External dependencies
-import {
-  Crown,
-  FlaskConical,
-  KeyRound,
-  LayoutGrid,
-  MemoryStick,
-  Server,
-  Settings as SettingsIcon,
-  Skull,
-  SlidersHorizontal,
-  Volume2,
-} from "lucide-solid"
+import { Settings as SettingsIcon } from "lucide-solid"
 import { toast } from "sonner-solid"
+import { For, JSX, Match, Show, Switch } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
 // UI Components
@@ -23,25 +13,44 @@ import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabCont
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
+import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 // Settings Components
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
+import {
+  setSettingsSurfaceTab,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
-import {
-  DEV_API_BASE_LOCAL_STORAGE_KEY,
-  isDevAPIBaseSelectionEnabled,
-} from "@/lib/apiBase"
+import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
+import { cn } from "@/lib/utils"
+import { settingsNavItems } from "./settingsNav"
 
-export default function Settings() {
+function ShowDesktopSettingsSidebar(props: {
+  when: boolean
+  children: JSX.Element
+}) {
+  return (
+    <Show when={props.when}>
+      <aside
+        class="hidden w-64 shrink-0 border-r border-border bg-muted/20 p-2 md:flex md:flex-col"
+        aria-label="Settings sections"
+      >
+        {props.children}
+      </aside>
+    </Show>
+  )
+}
+
+function useSettingsContent() {
   const { signOut, user } = useAuth()
   const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { gate, isSimulator } = useSimulatorGate()
   const closeModal = createCloseHandler(ModalId.settings)
 
@@ -108,6 +117,14 @@ export default function Settings() {
     </div>
   )
 
+  const mcpTabContent = (
+    <div class="h-full overflow-auto">
+      <MCPKeysTabContent />
+      <div class="mx-4 border-t" />
+      <MCPServersTabContent />
+    </div>
+  )
+
   // Create the tab content for the danger zone
   const dangerTabContent = (
     <div class="p-4 space-y-6">
@@ -128,84 +145,166 @@ export default function Settings() {
     </div>
   )
 
-  // Define the tabs with icons
-  const modalTabs: ModalTab[] = [
-    {
-      id: "general",
-      label: "Account",
-      content: generalTabContent,
-      icon: <Crown size={16} />,
-    },
-    {
-      id: "apps",
-      label: "Apps",
-      content: <AppsTabContent />,
-      icon: <LayoutGrid size={16} />,
-    },
-    {
-      id: "models",
-      label: "Models",
-      content: <ModelPreferencesModal />,
-      icon: <SlidersHorizontal size={16} />,
-    },
-    {
-      id: "memory",
-      label: "Memory",
-      content: <MemoryControlsModal />,
-      icon: <MemoryStick size={16} />,
-    },
-    {
-      id: "voice",
-      label: "Voice",
-      content: <VoiceSettingsContent />,
-      icon: <Volume2 size={16} />,
-    },
-    {
-      id: "mcp",
-      label: "MCP Keys",
-      content: <MCPKeysTabContent />,
-      icon: <KeyRound size={16} />,
-    },
-    {
-      id: "mcp-servers",
-      label: "MCP Servers",
-      content: <MCPServersTabContent />,
-      icon: <Server size={16} />,
-    },
-    ...(isDevAPIBaseSelectionEnabled()
-      ? [
-          {
-            id: "dev",
-            label: "Dev",
-            content: <DevTabContent />,
-            icon: <FlaskConical size={16} />,
-          },
-        ]
-      : []),
-    {
-      id: "danger",
-      label: "Danger Zone",
-      content: dangerTabContent,
-      customClass: "danger",
-      icon: <Skull size={16} />,
-    },
-  ]
+  const tabContent = (tabId: string) => {
+    switch (tabId) {
+      case "general":
+        return generalTabContent
+      case "apps":
+        return <AppsTabContent />
+      case "models":
+        return <ModelPreferencesModal />
+      case "memory":
+        return <MemoryControlsModal />
+      case "voice":
+        return <VoiceSettingsContent />
+      case "personality":
+        return <PersonalitySidebarContent />
+      case "mcp":
+        return mcpTabContent
+      case "dev":
+        return <DevTabContent />
+      case "danger":
+        return dangerTabContent
+      default:
+        return generalTabContent
+    }
+  }
+
+  const modalTabs: ModalTab[] = settingsNavItems().map((item) => ({
+    id: item.id,
+    label: item.label,
+    content: tabContent(item.id),
+    customClass: item.customClass,
+    icon: item.icon,
+  }))
 
   const handleTabChange = (tabId: string) => {
     track("settings", { action: "navigate", context: tabId })
   }
 
+  return {
+    modalTabs,
+    tabContent,
+    handleTabChange,
+  }
+}
+
+export function SettingsSurfaceContent(props: {
+  showDesktopSidebar?: boolean
+}) {
+  const content = useSettingsContent()
+
+  const selectTab = (
+    tabId: ReturnType<typeof settingsNavItems>[number]["id"]
+  ) => {
+    setSettingsSurfaceTab(tabId)
+    content.handleTabChange(tabId)
+  }
+
+  return (
+    <div class="flex h-full min-h-0 bg-background text-foreground">
+      <ShowDesktopSettingsSidebar when={props.showDesktopSidebar !== false}>
+        <div class="px-3 py-3">
+          <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Settings
+          </p>
+        </div>
+        <nav class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+          <For each={settingsNavItems()}>
+            {(item) => (
+              <button
+                type="button"
+                onClick={() => selectTab(item.id)}
+                class={cn(
+                  "flex h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm font-medium transition-colors",
+                  settingsSurfaceTab() === item.id
+                    ? "bg-muted text-foreground ring-1 ring-border/70"
+                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                  item.customClass === "danger" && "text-destructive"
+                )}
+                aria-current={
+                  settingsSurfaceTab() === item.id ? "page" : undefined
+                }
+              >
+                <span class="shrink-0">{item.icon}</span>
+                <span class="truncate">{item.label}</span>
+              </button>
+            )}
+          </For>
+        </nav>
+      </ShowDesktopSettingsSidebar>
+      <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="flex gap-2 overflow-x-auto border-b border-border p-2 md:hidden">
+          <For each={settingsNavItems()}>
+            {(item) => (
+              <button
+                type="button"
+                onClick={() => selectTab(item.id)}
+                class={cn(
+                  "inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium",
+                  settingsSurfaceTab() === item.id
+                    ? "border-primary/60 bg-accent text-foreground"
+                    : "border-border bg-muted/20 text-muted-foreground"
+                )}
+              >
+                <span class="shrink-0">{item.icon}</span>
+                <span>{item.label}</span>
+              </button>
+            )}
+          </For>
+        </div>
+        <div class="min-h-0 flex-1 overflow-auto">
+          <Switch fallback={content.tabContent("general")}>
+            <Match when={settingsSurfaceTab() === "general"}>
+              {content.tabContent("general")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "apps"}>
+              {content.tabContent("apps")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "models"}>
+              {content.tabContent("models")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "memory"}>
+              {content.tabContent("memory")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "voice"}>
+              {content.tabContent("voice")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "personality"}>
+              {content.tabContent("personality")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "mcp"}>
+              {content.tabContent("mcp")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "dev"}>
+              {content.tabContent("dev")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "danger"}>
+              {content.tabContent("danger")}
+            </Match>
+          </Switch>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default function Settings() {
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const content = useSettingsContent()
+
   return (
     <Modal
       id={ModalId.settings}
       title="Settings"
-      icon={<SettingsIcon class="h-5 w-5 text-green-500" />}
-      tabs={modalTabs}
+      icon={<SettingsIcon class="h-5 w-5 text-primary" />}
+      tabs={content.modalTabs}
       defaultTabId="general"
-      onTabChange={handleTabChange}
+      onTabChange={content.handleTabChange}
       persistTabKey="settings:lastTab"
       fixedCentered={isWidescreen()}
       initialSize={{ width: 1300, height: 850 }}
+      sidebarTabs={isWidescreen()}
     />
   )
 }

@@ -110,7 +110,10 @@ const SettingsSkeletonModal = () => (
   <Modal
     id={ModalId.settings}
     title="Settings"
-    icon={<SettingsIcon class="h-5 w-5 text-green-500" />}
+    icon={<SettingsIcon class="h-5 w-5 text-primary" />}
+    fixedCentered={true}
+    initialSize={{ width: 1300, height: 850 }}
+    sidebarTabs={true}
   >
     <SettingsSkeleton />
   </Modal>
@@ -226,7 +229,7 @@ const modalRegistry: ModalRegistry = {
         fallback={
           <Modal
             id={ModalId.artifacts}
-            title="Artifacts"
+            title="Files"
             icon={<Briefcase class="h-5 w-5 text-primary" />}
             initialSize={{ width: 1120, height: 760 }}
             fullScreen={true}

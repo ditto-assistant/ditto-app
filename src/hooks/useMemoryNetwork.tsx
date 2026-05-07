@@ -74,9 +74,9 @@ export function MemoryNetworkProvider(props: { children: JSX.Element }) {
     null
   )
 
-  // Sidebar open state for widescreen mode
-  // Directly controlled by showMemoryNetwork (opens) and DesktopLayout (closes)
-  const [sidebarOpen, setSidebarOpen] = createSignal(true)
+  // Sidebar open state for widescreen mode. The desktop right rail is a
+  // contextual previewer/file browser, so it starts closed.
+  const [sidebarOpen, setSidebarOpen] = createSignal(false)
 
   // Primary query: Fetch memories for a given root memory
   const memoriesQuery = useQuery<

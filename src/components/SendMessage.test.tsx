@@ -417,6 +417,7 @@ vi.mock("@/components/ui/button", () => ({
   }) => (
     <button
       onClick={props.onClick}
+      onPointerDown={props.onPointerDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
       data-variant={props.variant}
@@ -913,6 +914,41 @@ describe("SendMessage", () => {
 
       // 7. Clears rollback data after successful completion
       expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+    })
+
+    it("returns focus to the composer after sending on desktop", async () => {
+      mockMessage[1]("Keep typing")
+      renderSendMessage()
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+      focusSpy.mockClear()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+        expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+      })
+
+      focusSpy.mockRestore()
+    })
+
+    it("keeps pointer send from stealing composer focus", () => {
+      mockMessage[1]("Keep focus")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      const pointerDownEvent = new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+      })
+
+      sendBtn.dispatchEvent(pointerDownEvent)
+
+      expect(pointerDownEvent.defaultPrevented).toBe(true)
+      expect(mockTriggerHaptic).toHaveBeenCalled()
     })
 
     it("activates pending home target before prompting", async () => {

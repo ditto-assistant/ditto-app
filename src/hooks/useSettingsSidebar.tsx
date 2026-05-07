@@ -1,6 +1,7 @@
 import {
   Accessor,
   createContext,
+  createEffect,
   createSignal,
   JSX,
   Setter,
@@ -11,6 +12,10 @@ interface SettingsSidebarContextType {
   // Sidebar open/close state
   leftSidebarOpen: Accessor<boolean>
   setLeftSidebarOpen: Setter<boolean>
+
+  // Desktop compact mode keeps navigation persistent without taking full width
+  leftSidebarCompact: Accessor<boolean>
+  setLeftSidebarCompact: Setter<boolean>
 
   // Sidebar width for resizing
   leftSidebarWidth: Accessor<number>
@@ -26,8 +31,19 @@ const SettingsSidebarContext = createContext<
 >(undefined)
 
 export function SettingsSidebarProvider(props: { children: JSX.Element }) {
-  // Sidebar open state - default closed
-  const [leftSidebarOpen, setLeftSidebarOpen] = createSignal(false)
+  // Sidebar open state - default open on desktop, drawer state remains separate.
+  const [leftSidebarOpen, setLeftSidebarOpen] = createSignal(true)
+
+  const [leftSidebarCompact, setLeftSidebarCompact] = createSignal(
+    localStorage.getItem("ditto:left-sidebar-compact") === "true"
+  )
+
+  createEffect(() => {
+    localStorage.setItem(
+      "ditto:left-sidebar-compact",
+      leftSidebarCompact() ? "true" : "false"
+    )
+  })
 
   // Sidebar width for resizing - default 400px
   const [leftSidebarWidth, setLeftSidebarWidth] = createSignal(400)
@@ -40,6 +56,8 @@ export function SettingsSidebarProvider(props: { children: JSX.Element }) {
       value={{
         leftSidebarOpen,
         setLeftSidebarOpen,
+        leftSidebarCompact,
+        setLeftSidebarCompact,
         leftSidebarWidth,
         setLeftSidebarWidth,
         mobileDrawerOpen,
