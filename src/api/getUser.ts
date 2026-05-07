@@ -1,73 +1,7 @@
-import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
-import { Result } from "@/types/common"
-import { Model } from "@/types/llm"
-
-// Define the preferred models schema
-const PreferredModelsSchema = z.object({
-  mainModel: z.string() as z.ZodType<Model>,
-  programmerModel: z.string() as z.ZodType<Model>,
-  imageModel: z.string() as z.ZodType<Model>,
-  imageModelSize: z.string(),
-})
-
-// Define the tools preferences schema
-const ToolPreferencesSchema = z.object({
-  imageGeneration: z.boolean(),
-  googleSearch: z.boolean(),
-  readLinks: z.boolean(),
-})
-
-// Define the memory preferences schema
-// longTermMemoryChain is kept optional for backward compatibility with existing API responses
-const MemoryPreferencesSchema = z.object({
-  shortTermMemoryCount: z.number(),
-  longTermMemoryChain: z.array(z.number()).optional(),
-})
-
-const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
-
-// Define the preferences schema
-const UserPreferencesSchema = z.object({
-  preferredModels: PreferredModelsSchema,
-  theme: z.enum(["light", "dark", "system"]),
-  tools: ToolPreferencesSchema,
-  memory: MemoryPreferencesSchema,
-  enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
-  reasoningEffort: z
-    .enum(["", "minimal", "low", "medium", "high", "xhigh"])
-    .optional()
-    .default(""),
-})
-
-// Define the user schema with the new preferences structure
-export const UserSchema = z.object({
-  balance: z.number(),
-  email: z.string().optional(),
-  firstName: z.string().optional(),
-  lastName: z.string().optional(),
-  subscriptionStatus: z.enum([
-    "free",
-    "active",
-    "incomplete",
-    "incomplete_expired",
-    "past_due",
-    "canceled",
-    "unpaid",
-  ]),
-  currentPeriodEnd: z.coerce.date().optional(),
-  cancelAtPeriodEnd: z.boolean(),
-  trialEnd: z.coerce.date().optional(),
-  planTier: z.number(),
-  stripeCustomerID: z.string().optional(),
-  preferences: UserPreferencesSchema,
-})
-
-export type PreferredModels = z.infer<typeof PreferredModelsSchema>
-export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
-export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
-export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
-export type User = z.infer<typeof UserSchema>
+import type { Result } from "@/types/common"
+import { UserSchema } from "./userSchema"
+import type { User } from "./userSchema"
 
 export function getUser(): Promise<Result<User>> {
   return fetchDittoAPI((userId) => `/api/v2/users/${userId}`, UserSchema)

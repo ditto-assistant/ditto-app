@@ -14,7 +14,8 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 // Imports (after mocks)
 // ============================================================================
 
-import { getUser, UserSchema } from "./getUser"
+import { getUser } from "./getUser"
+import { UserSchema } from "./userSchema"
 
 // ============================================================================
 // Test Fixtures
@@ -32,6 +33,25 @@ function validUserData(overrides: Record<string, unknown> = {}) {
     trialEnd: "2026-02-01T00:00:00Z",
     planTier: 2,
     stripeCustomerID: "cus_abc123",
+    billing: {
+      mode: "prepaid_manual",
+      creditBalanceUsd: 9.5,
+      hasPaymentMethod: true,
+      autoTopupEnabled: false,
+      autoTopupAmountCents: 500,
+      autoTopupThresholdCents: 200,
+      autoTopupMonthlyBudgetCents: 2000,
+      autoTopupMonthlySpentCents: 0,
+      autoTopupBudgetPeriodStart: "2026-03-01T00:00:00Z",
+      modelAccessTier: 1,
+      freeMessagesUsed: 0,
+      freeMessageLimit: 30,
+      freeMessagesRemaining: 30,
+      billingProvider: "dodo",
+      billingPortalProvider: "none",
+      checkoutProvider: "dodo",
+      autoTopupSupported: false,
+    },
     preferences: {
       preferredModels: {
         mainModel: "gpt-4o",
@@ -82,6 +102,8 @@ describe("UserSchema", () => {
       expect(result.cancelAtPeriodEnd).toBe(false)
       expect(result.planTier).toBe(2)
       expect(result.stripeCustomerID).toBe("cus_abc123")
+      expect(result.billing.mode).toBe("prepaid_manual")
+      expect(result.billing.creditBalanceUsd).toBe(9.5)
     })
 
     it("should coerce currentPeriodEnd string to Date", () => {

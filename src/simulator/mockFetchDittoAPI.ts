@@ -15,6 +15,7 @@ import {
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
+import { logZodValidationError } from "@/lib/zodValidationConsole"
 import { fetchWithDittoHeaders } from "./mockFetch"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
@@ -222,7 +223,38 @@ const simulatorUser = {
   lastName: "Chen",
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
-  planTier: 2,
+  planTier: 1,
+  billing: {
+    mode: "prepaid_auto",
+    creditBalanceUsd: 24.95,
+    hasPaymentMethod: true,
+    hasDodoPaymentMethod: true,
+    hasPayAsYouGoSetup: true,
+    autoTopupEnabled: true,
+    autoTopupSupported: false,
+    autoTopupAmountCents: 500,
+    autoTopupThresholdCents: 200,
+    autoTopupMonthlyBudgetCents: 2000,
+    autoTopupMonthlySpentCents: 500,
+    autoTopupBudgetPeriodStart: simulatorTimestamp,
+    autoTopupPending: false,
+    autoTopupPendingAmountCents: 0,
+    modelAccessTier: 1,
+    dailyMessagesUsed: 0,
+    dailyMessageLimit: 0,
+    freeMessagesUsed: 30,
+    freeMessageLimit: 30,
+    freeMessagesRemaining: 0,
+    billingProvider: "dodo",
+    billingPortalProvider: "dodo",
+    checkoutProvider: "dodo",
+    planCode: "usage",
+    planName: "Pay as you go",
+    monthlyCreditCents: 0,
+    overageEnabled: true,
+    overageLimitCents: 2000,
+    overageUsedCents: 375,
+  },
   preferences: {
     preferredModels: {
       mainModel: "gpt-5.4-mini",
@@ -475,7 +507,92 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { keys: [] },
+      body: {
+        keys: [
+          {
+            id: 1,
+            name: "codex app",
+            createdAt: "2026-04-28T14:30:00.000Z",
+            lastUsedAt: simulatorTimestamp,
+            revokedAt: null,
+          },
+          {
+            id: 2,
+            name: "gemini cli",
+            createdAt: "2026-04-14T09:15:00.000Z",
+            lastUsedAt: "2026-04-19T18:00:00.000Z",
+            revokedAt: null,
+          },
+          {
+            id: 3,
+            name: "Romanee HeyDitto",
+            createdAt: "2026-03-10T11:00:00.000Z",
+            lastUsedAt: "2026-04-02T16:45:00.000Z",
+            revokedAt: null,
+          },
+          {
+            id: 4,
+            name: "testing heyditto 3rd party",
+            createdAt: "2026-02-22T13:00:00.000Z",
+            lastUsedAt: "2026-03-15T21:30:00.000Z",
+            revokedAt: null,
+          },
+          {
+            id: 5,
+            name: "nanoclaw",
+            createdAt: "2026-02-13T10:30:00.000Z",
+            lastUsedAt: "2026-04-29T12:00:00.000Z",
+            revokedAt: null,
+          },
+          {
+            id: 6,
+            name: "claude",
+            createdAt: "2026-02-10T08:00:00.000Z",
+            lastUsedAt: "2026-04-28T20:00:00.000Z",
+            revokedAt: null,
+          },
+        ],
+      },
+    }
+  }
+
+  if (path === "/api/v2/mcp/servers") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        servers: [
+          {
+            id: "sim-mcp-server-1",
+            user_id: SIMULATOR_USER_ID,
+            name: "Romanee HeyDitto",
+            description: "Romanee's memories",
+            transport: "sse",
+            config: { url: "https://api.heyditto.ai/mcp/sse" },
+            enabled: false,
+            created_at: "2026-03-10T11:00:00.000Z",
+            updated_at: "2026-04-02T16:45:00.000Z",
+            last_used_at: null,
+            metadata: {},
+          },
+        ],
+      },
+    }
+  }
+
+  if (/^\/api\/v2\/mcp\/servers\/[^/]+\/tools$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tools: [
+          {
+            name: "fetch_memories",
+            description: "Fetch relevant memories from Ditto.",
+            inputSchema: {},
+          },
+        ],
+      },
     }
   }
 
@@ -747,6 +864,36 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (/^\/api\/v5\/billing\/usage(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        periodStart: "2026-05-01T00:00:00Z",
+        periodEnd: "2026-06-01T00:00:00Z",
+        totalReceiptCount: 7,
+        totalDittoTokenCost: 3750000000,
+        totalUsageUnits: 3.75,
+        estimatedCostCents: 375,
+        estimatedMeterCents: 375,
+        dimensions: [
+          {
+            dimension: "chat",
+            meterName: "Chat usage",
+            eventName: "ditto.chat",
+            receiptCount: 7,
+            dittoTokenCost: 3750000000,
+            usageUnits: 3.75,
+            estimatedCostCents: 375,
+            estimatedMeterCents: 375,
+            firstReceiptAt: "2026-05-02T12:00:00Z",
+            lastReceiptAt: "2026-05-06T16:00:00Z",
+          },
+        ],
+      },
+    }
+  }
+
   if (/^\/api\/v5\/agents\/[^/]+\/artifacts\/[^?]+/.test(path)) {
     const artifactId = getArtifactIdFromPath(path)
     const artifact = simulatorArtifacts.find((item) => item.id === artifactId)
@@ -836,9 +983,11 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
 
       const parseResult = schema.safeParse(simulatorResponse.body)
       if (!parseResult.success) {
-        console.error(
-          `"[fetchDittoAPI] Zod validation failed: for simulator path ${requestPath}`,
-          z.treeifyError(parseResult.error)
+        logZodValidationError(
+          "simulator path",
+          requestPath,
+          parseResult.error,
+          simulatorResponse.body
         )
         return {
           err: new ResponseValidationError(
@@ -889,10 +1038,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const rawData: unknown = JSON.parse(text)
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
-      console.error(
-        `"[fetchDittoAPI] Zod validation failed: for path ${url}`,
-        z.treeifyError(parseResult.error)
-      )
+      logZodValidationError("path", url, parseResult.error, rawData)
       return {
         err: new ResponseValidationError(
           `Invalid response: ${parseResult.error.message}`,

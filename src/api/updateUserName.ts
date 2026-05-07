@@ -1,7 +1,8 @@
 import { z } from "zod"
-import { User, UserSchema } from "@/api/getUser"
+import { UserSchema } from "@/api/userSchema"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
-import { Result } from "@/types/common"
+import type { User } from "@/api/userSchema"
+import type { Result } from "@/types/common"
 
 // Define the request schema for updating user name
 const UpdateUserNameRequestSchema = z.object({

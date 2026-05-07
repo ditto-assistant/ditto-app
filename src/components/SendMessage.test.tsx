@@ -21,7 +21,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { EnterKeyBehavior } from "@/api/getUser"
+import type { EnterKeyBehavior } from "@/api/userSchema"
 
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
@@ -507,7 +507,7 @@ vi.mock("lucide-solid", () => ({
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
-  Crown: () => <span data-testid="icon-crown" />,
+  CreditCard: () => <span data-testid="icon-credit-card" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
@@ -616,6 +616,7 @@ beforeEach(() => {
   }))
 
   // Reset user data
+  delete (mockUserData as { billing?: unknown }).billing
   Object.assign(mockUserData, {
     balance: 1000,
     planTier: 1,
@@ -1011,16 +1012,47 @@ describe("SendMessage", () => {
       mockPrompt.mockRejectedValue(ErrorPaymentRequired)
       renderSendMessage()
 
-      const sendBtn = screen.getByLabelText("Send message")
-      fireEvent.click(sendBtn)
+      const submit = mockRegisterSubmitCallback.mock.calls.at(-1)?.[0]
+      expect(submit).toEqual(expect.any(Function))
+      await submit()
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Please upgrade to a paid plan to continue"
+          "Set up billing to keep chatting.",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Set up billing" }),
+          })
         )
       })
       expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
       expect(mockUserRefetch).toHaveBeenCalled()
+    })
+
+    it("uses free-message exhausted copy for payment required errors", async () => {
+      Object.assign(mockUserData, {
+        balance: 1000,
+        billing: {
+          mode: "free",
+          freeMessageLimit: 30,
+          freeMessagesRemaining: 0,
+        },
+      })
+      mockMessage[1]("hello")
+      mockPrompt.mockRejectedValue(ErrorPaymentRequired)
+      renderSendMessage()
+
+      const submit = mockRegisterSubmitCallback.mock.calls.at(-1)?.[0]
+      expect(submit).toEqual(expect.any(Function))
+      await submit()
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          "Free messages used. Set up billing to keep chatting.",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Set up billing" }),
+          })
+        )
+      })
     })
 
     it("handles HTTP 413 (file too large) error", async () => {
@@ -1048,7 +1080,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Please upgrade to a paid plan to continue"
+          "Set up billing to keep chatting.",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Set up billing" }),
+          })
         )
       })
     })
@@ -1919,22 +1954,41 @@ describe("SendMessage", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      // The Card component renders with "Out of Ditto Tokens" text
-      expect(screen.getByText("Out of Ditto Tokens")).toBeInTheDocument()
+      expect(
+        screen.getByText("Set up billing to keep chatting")
+      ).toBeInTheDocument()
     })
 
-    it("shows 'Subscribe to a Plan' for free users", () => {
+    it("shows setup billing action for users without billing", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Subscribe to a Plan")).toBeInTheDocument()
+      expect(screen.getByText("Set up billing")).toBeInTheDocument()
     })
 
-    it("shows 'Manage Subscription' for paid users", () => {
+    it("keeps the composer available while free messages remain", () => {
+      Object.assign(mockUserData, {
+        balance: 0,
+        planTier: 0,
+        billing: {
+          mode: "free",
+          freeMessageLimit: 30,
+          freeMessagesRemaining: 12,
+        },
+      })
+      renderSendMessage()
+
+      expect(
+        screen.queryByText("Set up billing to keep chatting")
+      ).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+    })
+
+    it("keeps paid exhausted users on the setup billing action", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 1 })
       renderSendMessage()
 
-      expect(screen.getByText("Manage Subscription")).toBeInTheDocument()
+      expect(screen.getByText("Set up billing")).toBeInTheDocument()
     })
 
     it("hides the message input when sales pitch is shown", () => {

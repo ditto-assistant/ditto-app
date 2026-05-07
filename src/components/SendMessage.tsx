@@ -3,7 +3,7 @@ import {
   AudioLines,
   Bot,
   Camera,
-  Crown,
+  CreditCard,
   Expand,
   FileText,
   Image,
@@ -79,6 +79,7 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
+import { hasLiveModeAccess } from "@/lib/billing-state"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
@@ -296,7 +297,7 @@ export default function SendMessage(props: SendMessageProps) {
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
-  // Reactive model name — keep as primitive for proper SolidJS reactivity
+  // Reactive model name; keep as primitive for proper SolidJS reactivity.
   const currentModelName = () => preferences.preferences?.mainModel
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
@@ -331,10 +332,7 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage,
   } = useComposeContext()
   const modal = useModal()
-  const openSubscriptionsTab = modal.createOpenHandler(
-    ModalId.settings,
-    "general"
-  )
+  const openTopUpModal = modal.createOpenHandler(ModalId.tokenCheckout)
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
@@ -343,11 +341,71 @@ export default function SendMessage(props: SendMessageProps) {
   const hasCamera = () => cameraInfo().hasCamera
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
-  const showSalesPitch = createMemo(
-    () =>
-      paymentError() ||
-      (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
+  const billing = createMemo(() => user.data?.billing)
+  const liveModeAvailable = createMemo(() => hasLiveModeAccess(billing()))
+  const topupPending = createMemo(() => !!billing()?.autoTopupPending)
+  const showSalesPitch = createMemo(() => {
+    const balance = user.data?.balance ?? 1_000_000_000
+    if (paymentError() || user.isLoading) return paymentError() && balance <= 0
+    const freeRemaining = billing()?.freeMessagesRemaining ?? 0
+    if (freeRemaining > 0) return false
+    return balance <= 0
+  })
+
+  createEffect(() => {
+    const b = billing()
+    if (!paymentError() || !b) return
+    if (b.autoTopupPending || b.creditBalanceUsd > 0) {
+      setPaymentError(false)
+    }
+  })
+
+  // Free-tier composer character limit. Only applies when billing mode is
+  // "free"; paid users and legacy subscribers are unrestricted.
+  const FREE_TIER_CHAR_LIMIT = 4000
+  const FREE_TIER_CHAR_WARN_THRESHOLD = 3500
+
+  const isFreeMode = createMemo(() => {
+    if (user.isLoading) return false
+    return user.data?.billing?.mode === "free"
+  })
+  const messageLength = createMemo(() => message().length)
+  const freeTierCharsRemaining = createMemo(
+    () => FREE_TIER_CHAR_LIMIT - messageLength()
   )
+  const showCharCounter = createMemo(
+    () => isFreeMode() && messageLength() > FREE_TIER_CHAR_WARN_THRESHOLD
+  )
+  const isOverCharLimit = createMemo(
+    () => isFreeMode() && messageLength() > FREE_TIER_CHAR_LIMIT
+  )
+
+  const freeMessagesRemaining = createMemo(() => {
+    if (user.isLoading) return null
+    const billing = user.data?.billing
+    if (!billing) return null
+    const limit = billing.freeMessageLimit ?? 0
+    if (limit <= 0) return null
+    return Math.max(0, billing.freeMessagesRemaining ?? 0)
+  })
+  const freeMessagesExhausted = createMemo(() => {
+    if (user.isLoading) return false
+    const billing = user.data?.billing
+    if (!billing || billing.mode !== "free") return false
+    const limit = billing.freeMessageLimit ?? 0
+    return limit > 0 && (billing.freeMessagesRemaining ?? 0) <= 0
+  })
+
+  // Transient floating credit burn animation shown above the composer when a
+  // message response includes usage data. Cleared automatically after 1s.
+  const [burnUsd, setBurnUsd] = createSignal<number | null>(null)
+  const showCreditBurn = (usd: number) => {
+    setBurnUsd(usd)
+    window.setTimeout(() => {
+      setBurnUsd((prev) => (prev === usd ? null : prev))
+    }, 1100)
+  }
+
   const pendingFocusTimeouts = new Set<number>()
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
@@ -468,7 +526,7 @@ export default function SendMessage(props: SendMessageProps) {
           !isLocalStreamActive()
         ) {
           setIsWaitingForResponse(false)
-          // No invalidateQueries here — the message is already in cache via
+          // No invalidateQueries here; the message is already in cache via
           // finalizeOptimisticMessage. A full refetch replaces all Memory
           // object references, causing SolidJS For to recreate the entire
           // DOM list and reset scrollTop to 0.
@@ -672,6 +730,25 @@ export default function SendMessage(props: SendMessageProps) {
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
     if (isWaitingForResponse()) return
+    if (isOverCharLimit()) {
+      toast.error(
+        `Shorten your message by ${
+          messageLength() - FREE_TIER_CHAR_LIMIT
+        } characters.`
+      )
+      return
+    }
+    if (freeMessagesExhausted()) {
+      toast.error("Free messages used. Set up billing to keep chatting.", {
+        action: !isNativePlatform()
+          ? {
+              label: "Set up billing",
+              onClick: () => openTopUpModal(),
+            }
+          : undefined,
+      })
+      return
+    }
     if (
       message() === "" &&
       images().length === 0 &&
@@ -850,6 +927,12 @@ export default function SendMessage(props: SendMessageProps) {
         onSeedMemories: (seedMemories) => {
           addSeedMemories(seedMemories)
         },
+        onUsage: (usage) => {
+          // Credits are token units; 1e9 credits = $1. Convert to dollars for
+          // the floating burn indicator.
+          const usd = usage.deltaCreditsUsed / 1_000_000_000
+          if (usd > 0) showCreditBurn(usd)
+        },
       })
 
       // Immediately reset waiting state when prompt completes
@@ -867,21 +950,35 @@ export default function SendMessage(props: SendMessageProps) {
       if (isPaymentRequiredError(error)) {
         track("payment_required", { context: "send_message" })
         if (isNativePlatform()) {
-          toast.error("Out of tokens. Tap to open the web app to add more.", {
-            action: {
-              label: "Open Web",
-              onClick: () => {
-                window.open(
-                  DITTO_SUBSCRIBE_URL,
-                  "_blank",
-                  "noopener,noreferrer"
-                )
+          toast.error(
+            "Set up billing to keep chatting. Open the web app to continue.",
+            {
+              action: {
+                label: "Open Web",
+                onClick: () => {
+                  window.open(
+                    DITTO_SUBSCRIBE_URL,
+                    "_blank",
+                    "noopener,noreferrer"
+                  )
+                },
               },
-            },
-            duration: 10_000,
-          })
+              duration: 10_000,
+            }
+          )
         } else {
-          toast.error("Please upgrade to a paid plan to continue")
+          toast.error(
+            freeMessagesExhausted()
+              ? "Free messages used. Set up billing to keep chatting."
+              : "Set up billing to keep chatting.",
+            {
+              action: {
+                label: "Set up billing",
+                onClick: openTopUpModal,
+              },
+              duration: 10_000,
+            }
+          )
         }
         setPaymentError(true)
         restoreInputAfterError()
@@ -901,6 +998,7 @@ export default function SendMessage(props: SendMessageProps) {
 
         // Provide a more specific error message to the user
         let errorMessage = "An error occurred while sending your message."
+        let billingErrorHandled = false
 
         if (error instanceof Error) {
           const status = getErrorStatus(error)
@@ -919,7 +1017,30 @@ export default function SendMessage(props: SendMessageProps) {
           ) {
             errorMessage = "Files are too large to upload."
           } else if (status === 402) {
-            errorMessage = "Payment required. Please upgrade your plan."
+            const payload = (error as { payload?: unknown }).payload as
+              | { error?: string }
+              | undefined
+            errorMessage =
+              payload?.error === "free_messages_exhausted"
+                ? "Free messages used. Set up billing to keep chatting."
+                : "Payment required. Set up billing to keep chatting."
+            toast.error(errorMessage, {
+              duration: 10_000,
+              action: !isNativePlatform()
+                ? {
+                    label: "Set up billing",
+                    onClick: () => {
+                      track("subscription", {
+                        action: "view",
+                        context: "usage_billing",
+                        entry: "payment_required_toast",
+                      })
+                      openTopUpModal()
+                    },
+                  }
+                : undefined,
+            })
+            billingErrorHandled = true
           } else if (status === 429) {
             errorMessage = "Too many requests. Please try again later."
           } else if (status === 208) {
@@ -936,7 +1057,9 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
 
-        toast.error(errorMessage)
+        if (!billingErrorHandled) {
+          toast.error(errorMessage)
+        }
 
         // Rollback optimistic message and restore the user's input
         restoreInputAfterError()
@@ -1412,66 +1535,77 @@ export default function SendMessage(props: SendMessageProps) {
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    Out of Ditto Tokens
+                    <Show
+                      when={topupPending()}
+                      fallback="Set up billing to keep chatting"
+                    >
+                      Setting up billing
+                    </Show>
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
                   <Show
-                    when={!isNativePlatform()}
+                    when={topupPending()}
                     fallback={
-                      <>
-                        Visit{" "}
-                        <a
-                          href={DITTO_SUBSCRIBE_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="text-primary underline"
-                        >
-                          heyditto.ai
-                        </a>{" "}
-                        in your browser to purchase tokens or manage your
-                        subscription.
-                      </>
-                    }
-                  >
-                    <Show
-                      when={user?.data?.planTier ?? 0}
-                      fallback={
+                      <Show
+                        when={!isNativePlatform()}
+                        fallback={
+                          <>
+                            Visit{" "}
+                            <a
+                              href={DITTO_SUBSCRIBE_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="text-primary underline"
+                            >
+                              heyditto.ai
+                            </a>{" "}
+                            in your browser to set up billing.
+                          </>
+                        }
+                      >
                         <>
-                          Subscribe to keep using{" "}
+                          Free messages are used up. Set up billing to keep
+                          using{" "}
                           <Badge variant="outline" class="font-medium ml-1">
                             {preferences.preferences?.mainModel || ""}
                           </Badge>
                         </>
-                      }
-                    >
-                      <>
-                        You&apos;ve run out of tokens. Upgrade your plan to keep
-                        using{" "}
-                        <Badge variant="outline" class="font-medium ml-1">
-                          {preferences.preferences?.mainModel || ""}
-                        </Badge>
-                      </>
-                    </Show>
+                      </Show>
+                    }
+                  >
+                    Billing setup is processing. Chat will unlock when the
+                    payment finishes.
                   </Show>
                 </CardContent>
                 <Show when={!isNativePlatform()}>
                   <CardFooter class="p-3 pt-0">
-                    <Button
-                      type="button"
-                      variant="default"
-                      size="sm"
-                      class="w-full justify-start"
-                      onClick={openSubscriptionsTab}
+                    <Show
+                      when={topupPending()}
+                      fallback={
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="sm"
+                          class="w-full justify-start"
+                          onClick={openTopUpModal}
+                        >
+                          <CreditCard class="mr-2 h-4 w-4" />
+                          Set up billing
+                        </Button>
+                      }
                     >
-                      <Crown class="mr-2 h-4 w-4" />
-                      <Show
-                        when={user?.data?.planTier ?? 0}
-                        fallback={<>Subscribe to a Plan</>}
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        class="w-full justify-start"
+                        disabled
                       >
-                        Manage Subscription
-                      </Show>
-                    </Button>
+                        <Loader2 class="mr-2 h-4 w-4 animate-spin" />
+                        Setting up billing
+                      </Button>
+                    </Show>
                   </CardFooter>
                 </Show>
               </Card>
@@ -1493,7 +1627,7 @@ export default function SendMessage(props: SendMessageProps) {
                           file
                           {progress().total > 1 ? "s" : ""}
                           {progress().currentFile &&
-                            ` — ${progress().currentFile}`}
+                            `: ${progress().currentFile}`}
                         </span>
                       </div>
                       <Show when={progress().totalBytes > 0}>
@@ -1514,6 +1648,17 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </Show>
 
+              {/* Floating credit burn animation. Appears briefly when a
+                  message response emits usage data. */}
+              <Show when={burnUsd() !== null}>
+                <div
+                  aria-hidden="true"
+                  class="pointer-events-none absolute right-4 -top-6 text-xs font-mono text-muted-foreground/80 animate-in fade-in slide-in-from-bottom-2 duration-300"
+                  style={{ animation: "dittoCreditBurn 1s ease-out forwards" }}
+                >
+                  -${burnUsd()!.toFixed(3)}
+                </div>
+              </Show>
               <div class="relative w-full mb-2">
                 <Textarea
                   ref={textAreaRef}
@@ -1551,7 +1696,46 @@ export default function SendMessage(props: SendMessageProps) {
                     </div>
                   </div>
                 </Show>
+                {/* Free-tier character counter */}
+                <Show when={showCharCounter()}>
+                  <div
+                    aria-live="polite"
+                    class={cn(
+                      "absolute right-2 bottom-1.5 text-[11px] font-mono tabular-nums pointer-events-none",
+                      isOverCharLimit()
+                        ? "text-destructive"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    <Show
+                      when={isOverCharLimit()}
+                      fallback={<>{freeTierCharsRemaining()}</>}
+                    >
+                      {freeTierCharsRemaining()}
+                    </Show>
+                  </div>
+                </Show>
               </div>
+              {/* Free-message hints and warnings */}
+              <Show
+                when={
+                  isFreeMode() &&
+                  !freeMessagesExhausted() &&
+                  freeMessagesRemaining() !== null &&
+                  (freeMessagesRemaining() as number) <= 5 &&
+                  (freeMessagesRemaining() as number) > 0
+                }
+              >
+                <div class="mb-2 px-1 text-xs text-muted-foreground">
+                  {freeMessagesRemaining()} free messages remaining. Set up
+                  billing to keep chatting.
+                </div>
+              </Show>
+              <Show when={freeMessagesExhausted()}>
+                <div class="mb-2 px-1 text-xs text-destructive">
+                  Free messages used. Set up billing to keep chatting.
+                </div>
+              </Show>
 
               <Show
                 when={!isVoiceRecording()}
@@ -1718,7 +1902,11 @@ export default function SendMessage(props: SendMessageProps) {
                             if (isSimulator) return gate()
                             liveMode.startLiveMode()
                           }}
-                          disabled={isUploading() || isWaitingForResponse()}
+                          disabled={
+                            isUploading() ||
+                            isWaitingForResponse() ||
+                            !liveModeAvailable()
+                          }
                           aria-label="Live mode"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
@@ -1731,7 +1919,9 @@ export default function SendMessage(props: SendMessageProps) {
                           ? "Uploading files..."
                           : isWaitingForResponse()
                             ? "Waiting for response..."
-                            : "Live mode"}
+                            : liveModeAvailable()
+                              ? "Live mode"
+                              : "Set up billing to use live mode"}
                       </TooltipContent>
                     </Tooltip>
 
@@ -1775,14 +1965,20 @@ export default function SendMessage(props: SendMessageProps) {
                               disabled={
                                 showSalesPitch() ||
                                 isUploading() ||
-                                isAuthLoading()
+                                isAuthLoading() ||
+                                isOverCharLimit() ||
+                                freeMessagesExhausted()
                               }
                               aria-label={
                                 isAuthLoading()
                                   ? "Signing in..."
                                   : isUploading()
                                     ? "Uploading files..."
-                                    : "Send message"
+                                    : isOverCharLimit()
+                                      ? "Message is over the character limit"
+                                      : freeMessagesExhausted()
+                                        ? "Free messages used"
+                                        : "Send message"
                               }
                               class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={vibrateLight}
@@ -1805,8 +2001,15 @@ export default function SendMessage(props: SendMessageProps) {
                       </TooltipTrigger>
                       <TooltipContent>
                         <Switch fallback={<>Send message</>}>
+                          <Match when={isOverCharLimit()}>
+                            Shorten your message by{" "}
+                            {messageLength() - FREE_TIER_CHAR_LIMIT} characters.
+                          </Match>
+                          <Match when={freeMessagesExhausted()}>
+                            Free messages used. Set up billing to keep chatting.
+                          </Match>
                           <Match when={showSalesPitch()}>
-                            You need tokens to use this model
+                            Set up billing to use this model
                           </Match>
                           <Match when={isAuthLoading()}>Signing in...</Match>
                           <Match when={isUploading()}>Uploading files...</Match>

@@ -814,7 +814,7 @@ const MCPKeysTabContent: Component = () => {
         <div class="p-4">Please log in to manage your MCP API keys.</div>
       </Match>
       <Match when={auth.user()}>
-        <div class="p-4 space-y-6 h-full flex flex-col">
+        <div class="p-4 space-y-6">
           {/* Info Section */}
           <Card>
             <CardHeader>

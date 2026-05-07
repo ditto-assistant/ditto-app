@@ -1,11 +1,11 @@
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
-import {
+import { UserSchema } from "./userSchema"
+import type {
   EnterKeyBehavior,
   MemoryPreferences,
   PreferredModels,
   ToolPreferences,
-  UserSchema,
-} from "./getUser"
+} from "./userSchema"
 
 // Type definitions for preference updates
 export type UserPreferencesUpdate = {
@@ -15,6 +15,7 @@ export type UserPreferencesUpdate = {
   memory?: Partial<MemoryPreferences>
   enterKeyBehavior?: EnterKeyBehavior
   reasoningEffort?: ReasoningEffort
+  onboardingDismissed?: boolean
 }
 
 export type ReasoningEffort =

@@ -14,7 +14,9 @@ import {
   Check,
   CreditCard,
   Edit3,
+  Info,
   Link,
+  Loader2,
   LogOut,
   Mail,
   Unlink,
@@ -25,41 +27,53 @@ import {
   createMemo,
   createSignal,
   For,
+  JSX,
   Match,
   Show,
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { User } from "@/api/getUser"
+import type { User } from "@/api/userSchema"
+import {
+  type BillingPortalTarget,
+  createBillingPortalSession,
+  createSubscriptionCheckoutSession,
+  type DodoPlanCode,
+} from "@/api/v5/billing"
+import AutoTopupSettings from "@/components/billing/AutoTopupSettings"
+import BillingHistory from "@/components/billing/BillingHistory"
+import MonthlyCreditPlanPicker from "@/components/billing/MonthlyCreditPlanPicker"
+import UsageReceipts from "@/components/billing/UsageReceipts"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
 import { ModeToggle } from "@/components/mode-toggle"
 import ManageSubscriptionForm from "@/components/subscription/ManageSubscriptionForm"
-import SubscriptionCard from "@/components/subscription/SubscriptionCard"
-import SubscriptionToggle from "@/components/subscription/SubscriptionToggle"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { routes } from "@/firebaseConfig"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useAuth } from "@/hooks/useAuth"
+import { useBillingUsage } from "@/hooks/useBillingUsage"
 import { getErrorMessage } from "@/types/errors"
 import { useFontSize } from "@/hooks/useFontSize"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
-import { useToken } from "@/hooks/useToken"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
+import { hasPayAsYouGoSetup as billingHasPayAsYouGoSetup } from "@/lib/billing-state"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
-import { formatLargeNumber } from "@/lib/formatNumber"
 import { isNativePlatform } from "@/lib/platform"
 import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
-import { cn } from "@/lib/utils"
 
 // Name edit form component that uses form actions
 const NameEditForm: Component<{
@@ -153,6 +167,21 @@ const NameEditForm: Component<{
   )
 }
 
+const BillingInfoTooltip: Component<{ children: JSX.Element }> = (props) => (
+  <Tooltip>
+    <TooltipTrigger
+      as="span"
+      class="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+      tabindex="0"
+    >
+      <Info class="h-3.5 w-3.5" />
+    </TooltipTrigger>
+    <TooltipContent side="top" class="max-w-72">
+      {props.children}
+    </TooltipContent>
+  </Tooltip>
+)
+
 const LinkedAccountsCard: Component = () => {
   const { user } = useAuth()
   const [linkingProvider, setLinkingProvider] = createSignal<string | null>(
@@ -191,7 +220,7 @@ const LinkedAccountsCard: Component = () => {
       toast.success("Account linked successfully!")
     } catch (error) {
       if (error instanceof FirebaseError) {
-        // User dismissed the provider popup — not a real error, stay quiet.
+        // User dismissed the provider popup; not a real error, stay quiet.
         if (
           error.code === "auth/popup-closed-by-user" ||
           error.code === "auth/cancelled-popup-request"
@@ -205,7 +234,7 @@ const LinkedAccountsCard: Component = () => {
         }
 
         // The provider credential (e.g. Apple ID, Google account) is already
-        // linked to a *different* Ditto user — commonly happens when Apple
+        // linked to a *different* Ditto user; commonly happens when Apple
         // Private Relay created a phantom account on a prior sign-in.
         if (error.code === "auth/credential-already-in-use") {
           const providerName =
@@ -260,14 +289,14 @@ const LinkedAccountsCard: Component = () => {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Linked Accounts</CardTitle>
-      </CardHeader>
-      <CardContent class="space-y-3">
+    <section class="border-t pt-6">
+      <div class="mb-5 flex items-center justify-between">
+        <h3 class="text-sm font-semibold">Linked Accounts</h3>
+      </div>
+      <div class="divide-y divide-border/70">
         {/* Email/password provider */}
         <Show when={hasPasswordProvider()}>
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-4 py-3">
             <div class="flex items-center gap-3">
               <Mail class="h-5 w-5 text-muted-foreground" />
               <div>
@@ -286,7 +315,7 @@ const LinkedAccountsCard: Component = () => {
           {(provider) => {
             const Icon = provider.icon
             return (
-              <div class="flex items-center justify-between">
+              <div class="flex items-center justify-between gap-4 py-3">
                 <div class="flex items-center gap-3">
                   <Icon class="h-5 w-5" />
                   <div>
@@ -337,8 +366,8 @@ const LinkedAccountsCard: Component = () => {
             )
           }}
         </For>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   )
 }
 
@@ -377,33 +406,27 @@ const AUTH_PROVIDERS = [
   },
 ] as const
 
-const SubscriptionTabContent: Component = () => {
+interface SubscriptionTabContentProps {
+  section?: "all" | "account" | "appearance" | "billing"
+}
+
+const SubscriptionTabContent: Component<SubscriptionTabContentProps> = (
+  props
+) => {
   // Don't destructure solid-query results - access properties directly to maintain reactivity
   const userQuery = useUser()
-  const subscriptionQuery = useSubscriptionTiers()
-  const [isYearly, setIsYearly] = createSignal(false)
+  const billingUsageQuery = useBillingUsage()
   const [isEditingName, setIsEditingName] = createSignal(false)
+  const [settingUpPayAsYouGo, setSettingUpPayAsYouGo] =
+    createSignal<DodoPlanCode | null>(null)
+  const [openingBillingPortal, setOpeningBillingPortal] =
+    createSignal<BillingPortalTarget | null>(null)
   const auth = useAuth()
   const userAvatar = useUserAvatar()
-  const token = useToken()
-  const { createOpenHandler, createCloseHandler } = useModal()
-  const openTokenModal = createOpenHandler(ModalId.tokenCheckout)
+  const { createCloseHandler } = useModal()
   const closeSettingsModal = createCloseHandler(ModalId.settings)
   const { fontSize, setFontSize } = useFontSize()
   const { openWhatsNew } = useWhatsNew()
-
-  const selectedPlan = createMemo(() => {
-    if (subscriptionQuery.isLoading || !subscriptionQuery.data?.tiers) return ""
-    const defaultTier = subscriptionQuery.data.tiers[0]
-    const defaultPrice = defaultTier?.prices.find(
-      (p) => p.interval === (isYearly() ? "year" : "month")
-    )
-    return defaultPrice?.lookupKey ?? ""
-  })
-
-  const handleIntervalChange = (yearly: boolean) => {
-    setIsYearly(yearly)
-  }
 
   const handleLogout = () => {
     auth.signOut()
@@ -412,50 +435,102 @@ const SubscriptionTabContent: Component = () => {
 
   // Compute derived values as functions for reactivity
   const userData = () => userQuery.data
-  const isSubscribed = () => {
-    const u = userQuery.data
-    return (
-      u &&
-      u.subscriptionStatus !== "free" &&
-      u.subscriptionStatus !== "canceled"
-    )
-  }
+  const billingData = () => userQuery.data?.billing
+  const isLegacySubscriber = () => billingData()?.mode === "legacy_subscription"
+  const hasPayAsYouGoSetup = () => billingHasPayAsYouGoSetup(billingData())
+  const autoTopupPending = () => !!billingData()?.autoTopupPending
+  const currentCycleUsageCents = createMemo(() => {
+    const fallback = billingData()?.overageUsedCents ?? 0
+    if (billingUsageQuery.isLoading) return fallback
+    return billingUsageQuery.data?.estimatedMeterCents ?? fallback
+  })
+  const billingUsagePeriodLabel = createMemo(() => {
+    if (billingUsageQuery.isLoading) return "Current billing cycle"
+    const start = billingUsageQuery.data?.periodStart
+    const end = billingUsageQuery.data?.periodEnd
+    if (!start || !end) return "Current billing cycle"
+    return `${new Date(start).toLocaleDateString()} - ${new Date(
+      end
+    ).toLocaleDateString()}`
+  })
+  const formatUsd = (amount: number) =>
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount)
 
   const handleRetry = () => {
-    subscriptionQuery.refetch?.()
     userQuery.refetch?.()
-    token.refetch?.()
+  }
+
+  const startPayAsYouGoSetup = async (plan: DodoPlanCode) => {
+    if (settingUpPayAsYouGo()) return
+
+    setSettingUpPayAsYouGo(plan)
+    try {
+      const session = await createSubscriptionCheckoutSession(plan)
+      track("billing", {
+        action: "legacy_pay_as_you_go_checkout",
+        plan,
+        provider: session.provider,
+      })
+      window.location.href = session.checkoutUrl
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Failed to start pay as you go checkout."
+      )
+      setSettingUpPayAsYouGo(null)
+    }
+  }
+
+  const openPayAsYouGoManagement = async (
+    target: BillingPortalTarget = "subscription"
+  ) => {
+    if (openingBillingPortal()) return
+    setOpeningBillingPortal(target)
+    try {
+      const session = await createBillingPortalSession(target)
+      window.location.href = session.url
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to open billing."
+      )
+      setOpeningBillingPortal(null)
+    }
   }
 
   const errorMessage = () => {
-    const error = subscriptionQuery.error || userQuery.error || token.error
+    const error = userQuery.error
     if (error instanceof Error) {
       return error.message
     }
-    return "An error occurred while loading your subscription information. Please try again."
+    return "An error occurred while loading your billing information. Please try again."
   }
+  const showAccount = () =>
+    !props.section || props.section === "all" || props.section === "account"
+  const showAppearance = () =>
+    !props.section || props.section === "all" || props.section === "appearance"
+  const showBilling = () =>
+    !props.section || props.section === "all" || props.section === "billing"
 
   return (
     <Switch>
-      <Match when={subscriptionQuery.error || userQuery.error || token.error}>
+      <Match when={userQuery.error}>
         <div class="p-4">
           <ErrorState
             icon={<AlertCircle class="h-8 w-8 text-destructive" />}
-            title="Unable to Load Subscription Details"
+            title="Unable to Load Billing Details"
             message={errorMessage()}
             onRetry={handleRetry}
             retryLabel="Retry"
           />
         </div>
       </Match>
-      <Match
-        when={
-          auth.isLoading() ||
-          token.isLoading ||
-          subscriptionQuery.isLoading ||
-          userQuery.isLoading
-        }
-      >
+      <Match when={auth.isLoading() || userQuery.isLoading}>
         <div class="p-4 space-y-6">
           <Card>
             <CardHeader>
@@ -470,7 +545,7 @@ const SubscriptionTabContent: Component = () => {
       </Match>
       <Match when={!auth.user()}>
         <div data-subscription-section class="p-4">
-          Please log in to manage your subscription.
+          Please log in to manage your billing.
         </div>
       </Match>
       <Match when={auth.user()}>
@@ -480,218 +555,394 @@ const SubscriptionTabContent: Component = () => {
           const displayName = authUser().displayName
 
           return (
-            <div class="p-4 space-y-6 h-full flex flex-col">
-              {/* Profile Section */}
-              <Card>
-                <CardHeader>
-                  <CardTitle>Profile</CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-4">
-                  <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-3">
-                      <img
-                        src={userAvatar || undefined}
-                        alt="User Avatar"
-                        class="h-10 w-10 rounded-full"
-                      />
-                      <div class="flex flex-col">
-                        <Show
-                          when={isEditingName() && userData()}
-                          fallback={
-                            <div class="flex items-center gap-2">
-                              <span class="font-medium">
-                                {userData()?.firstName && userData()?.lastName
-                                  ? `${userData()!.firstName} ${userData()!.lastName}`
-                                  : displayName || "No Name"}
-                              </span>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setIsEditingName(true)}
-                                class="h-6 w-6 p-0"
-                                title="Edit Name"
-                                aria-label="Edit display name"
-                              >
-                                <Edit3 class="h-3 w-3" />
-                              </Button>
-                            </div>
-                          }
-                        >
-                          <NameEditForm
-                            user={{ ...userData()!, uid, displayName }}
-                            onCancel={() => setIsEditingName(false)}
-                            onSuccess={() => setIsEditingName(false)}
-                          />
-                        </Show>
-                        <Show when={!isEditingName()}>
-                          <span class="text-sm text-muted-foreground">
-                            {email}
-                          </span>
-                        </Show>
+            <div class="p-4 h-full flex flex-col">
+              <Show when={showAccount()}>
+                <div class="mx-auto flex w-full max-w-5xl flex-1 flex-col px-2">
+                  {/* Profile Section */}
+                  <section class="pb-6 pt-2">
+                    <h3 class="mb-5 text-sm font-semibold">Profile</h3>
+                    <div class="flex flex-wrap items-center justify-between gap-4">
+                      <div class="flex min-w-0 items-center gap-3">
+                        <img
+                          src={userAvatar || undefined}
+                          alt="User Avatar"
+                          class="h-10 w-10 shrink-0 rounded-full"
+                        />
+                        <div class="min-w-0">
+                          <Show
+                            when={isEditingName() && userData()}
+                            fallback={
+                              <div class="flex items-center gap-2">
+                                <span class="truncate font-medium">
+                                  {userData()?.firstName && userData()?.lastName
+                                    ? `${userData()!.firstName} ${userData()!.lastName}`
+                                    : displayName || "No Name"}
+                                </span>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setIsEditingName(true)}
+                                  class="h-6 w-6 p-0"
+                                  title="Edit Name"
+                                  aria-label="Edit display name"
+                                >
+                                  <Edit3 class="h-3 w-3" />
+                                </Button>
+                              </div>
+                            }
+                          >
+                            <NameEditForm
+                              user={{ ...userData()!, uid, displayName }}
+                              onCancel={() => setIsEditingName(false)}
+                              onSuccess={() => setIsEditingName(false)}
+                            />
+                          </Show>
+                          <Show when={!isEditingName()}>
+                            <span class="block truncate text-sm text-muted-foreground">
+                              {email}
+                            </span>
+                          </Show>
+                        </div>
                       </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleLogout}
+                      >
+                        <LogOut class="h-4 w-4 mr-2" />
+                        Log Out
+                      </Button>
                     </div>
-                    <Button variant="outline" size="sm" onClick={handleLogout}>
-                      <LogOut class="h-4 w-4 mr-2" />
-                      Log Out
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+                  </section>
 
-              {/* Linked Accounts Section */}
-              <LinkedAccountsCard />
+                  {/* Linked Accounts Section */}
+                  <LinkedAccountsCard />
+                </div>
+              </Show>
 
               {/* Display Section */}
-              <Card>
-                <CardHeader>
-                  <CardTitle>Display</CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-6">
-                  <div class="flex items-center justify-between">
-                    <span class="font-medium">Theme</span>
-                    <ModeToggle />
-                  </div>
-                  <div class="flex flex-col gap-2">
-                    <span class="font-medium">Font Size</span>
-                    <div class="flex gap-2">
-                      <For each={FONT_SIZE_OPTIONS}>
-                        {(size) => (
-                          <button
-                            onClick={() =>
-                              setFontSize(size as "small" | "medium" | "large")
-                            }
-                            aria-pressed={fontSize() === size}
-                            class={`px-3 py-1.5 rounded-md text-sm transition-colors ${
-                              fontSize() === size
-                                ? "bg-(--font-size-selector-selected) text-(--font-size-selector-selected-text) hover:opacity-90"
-                                : "bg-(--font-size-selector-unselected) text-(--font-size-selector-unselected-text) hover:bg-(--font-size-selector-unselected-hover)"
-                            }`}
-                          >
-                            {size.charAt(0).toUpperCase() + size.slice(1)}
-                          </button>
-                        )}
-                      </For>
+              <Show when={showAppearance()}>
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Display</CardTitle>
+                  </CardHeader>
+                  <CardContent class="space-y-6">
+                    <div class="flex items-center justify-between">
+                      <span class="font-medium">Theme</span>
+                      <ModeToggle />
                     </div>
-                  </div>
-                  <EnterKeyBehaviorSelector />
-                </CardContent>
-              </Card>
-
-              {/* Subscription Section */}
-              <Card>
-                <CardHeader>
-                  <CardTitle>Subscription</CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-4">
-                  <div class="flex items-center justify-between">
-                    <div>
-                      <div class="flex items-center gap-2 mb-1">
-                        <span class="font-medium">Plan:</span>
-                        <Badge
-                          class={cn(
-                            "rounded px-2",
-                            userData() &&
-                              userData()!.subscriptionStatus !== "free"
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-secondary text-secondary-foreground"
+                    <div class="flex flex-col gap-2">
+                      <span class="font-medium">Font Size</span>
+                      <div class="flex gap-2">
+                        <For each={FONT_SIZE_OPTIONS}>
+                          {(size) => (
+                            <button
+                              onClick={() =>
+                                setFontSize(
+                                  size as "small" | "medium" | "large"
+                                )
+                              }
+                              aria-pressed={fontSize() === size}
+                              class={`px-3 py-1.5 rounded-md text-sm transition-colors ${
+                                fontSize() === size
+                                  ? "bg-(--font-size-selector-selected) text-(--font-size-selector-selected-text) hover:opacity-90"
+                                  : "bg-(--font-size-selector-unselected) text-(--font-size-selector-unselected-text) hover:bg-(--font-size-selector-unselected-hover)"
+                              }`}
+                            >
+                              {size.charAt(0).toUpperCase() + size.slice(1)}
+                            </button>
                           )}
+                        </For>
+                      </div>
+                    </div>
+                    <EnterKeyBehaviorSelector />
+                  </CardContent>
+                </Card>
+              </Show>
+
+              <Show when={showBilling()}>
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Billing</CardTitle>
+                  </CardHeader>
+                  <CardContent class="space-y-5">
+                    <section class="rounded-md border bg-muted/20 p-4">
+                      <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+                            <Show
+                              when={hasPayAsYouGoSetup()}
+                              fallback="Credit balance"
+                            >
+                              Usage this cycle
+                            </Show>
+                            <BillingInfoTooltip>
+                              <Show
+                                when={hasPayAsYouGoSetup()}
+                                fallback="Credits are dollar-denominated and deducted as you chat. Free messages are used before paid credits."
+                              >
+                                Usage billing is measured from receipt-backed
+                                usage for the current cycle.
+                              </Show>
+                            </BillingInfoTooltip>
+                          </div>
+                          <div class="mt-1 text-3xl font-semibold font-mono tabular-nums">
+                            <Show
+                              when={hasPayAsYouGoSetup()}
+                              fallback={formatUsd(
+                                billingData()?.creditBalanceUsd ?? 0
+                              )}
+                            >
+                              {formatUsd(currentCycleUsageCents() / 100)}
+                            </Show>
+                          </div>
+                          <Show when={hasPayAsYouGoSetup()}>
+                            <div class="mt-1 text-xs text-muted-foreground">
+                              {billingUsagePeriodLabel()}
+                            </div>
+                          </Show>
+                          <Show when={autoTopupPending()}>
+                            <div class="mt-2 flex items-center gap-1.5 text-xs text-primary">
+                              <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                              Topping up{" "}
+                              {formatUsd(
+                                (billingData()?.autoTopupPendingAmountCents ??
+                                  0) / 100
+                              )}
+                            </div>
+                          </Show>
+                        </div>
+                        <Show when={!isNativePlatform()}>
+                          <Show
+                            when={hasPayAsYouGoSetup()}
+                            fallback={
+                              <Button
+                                variant="default"
+                                size="sm"
+                                onClick={() => {
+                                  track("subscription", {
+                                    action: "view",
+                                    context: "usage_billing",
+                                    entry: "settings",
+                                  })
+                                  startPayAsYouGoSetup("usage")
+                                }}
+                              >
+                                Set up billing
+                              </Button>
+                            }
+                          >
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                openPayAsYouGoManagement("usage_summary")
+                              }
+                              disabled={openingBillingPortal() !== null}
+                            >
+                              <Show
+                                when={
+                                  openingBillingPortal() === "usage_summary"
+                                }
+                                fallback="Usage history"
+                              >
+                                Opening...
+                              </Show>
+                            </Button>
+                          </Show>
+                        </Show>
+                      </div>
+
+                      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                        <div class="rounded-md border bg-background/70 p-3">
+                          <div class="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+                            Free messages
+                            <BillingInfoTooltip>
+                              New accounts start with 30 free chat messages.
+                            </BillingInfoTooltip>
+                          </div>
+                          <div class="mt-1 text-lg font-semibold">
+                            {billingData()?.freeMessagesRemaining ?? 30} left
+                          </div>
+                          <div class="mt-1 text-xs text-muted-foreground">
+                            {billingData()?.freeMessagesUsed ?? 0} of{" "}
+                            {billingData()?.freeMessageLimit ?? 30} used
+                          </div>
+                        </div>
+                        <div class="rounded-md border bg-background/70 p-3">
+                          <div class="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+                            Model access
+                            <BillingInfoTooltip>
+                              Usage billing unlocks paid model access. Legacy
+                              subscriptions keep their existing tier until they
+                              are cancelled.
+                            </BillingInfoTooltip>
+                          </div>
+                          <div class="mt-1 text-lg font-semibold">
+                            Tier {billingData()?.modelAccessTier ?? 0}
+                          </div>
+                          <div class="mt-1 text-xs text-muted-foreground">
+                            {hasPayAsYouGoSetup()
+                              ? "Usage billing active"
+                              : billingData()?.planName || "No billing plan"}
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+
+                    <Show when={isLegacySubscriber()}>
+                      <div class="rounded-md border border-amber-500/40 bg-amber-500/8 p-4">
+                        <div class="flex flex-col gap-3">
+                          <div>
+                            <div class="mb-1 flex items-center gap-2">
+                              <span class="font-medium">
+                                Legacy Subscription
+                              </span>
+                              <Badge class="rounded px-2 bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                                Tier {userData()?.planTier ?? 0}
+                              </Badge>
+                            </div>
+                            <p class="text-sm text-muted-foreground">
+                              <Show
+                                when={hasPayAsYouGoSetup()}
+                                fallback="Move to pay as you go when you are ready. Your legacy subscription stays active until you cancel it."
+                              >
+                                You&apos;ve set up pay as you go. You can now
+                                cancel your legacy subscription when you&apos;re
+                                ready.
+                              </Show>
+                            </p>
+                            <Show
+                              when={
+                                userData()?.cancelAtPeriodEnd &&
+                                userData()?.currentPeriodEnd &&
+                                new Date(userData()!.currentPeriodEnd!) >
+                                  new Date()
+                              }
+                            >
+                              <div class="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                                Ends on{" "}
+                                {new Date(
+                                  userData()!.currentPeriodEnd!
+                                ).toLocaleDateString()}
+                              </div>
+                            </Show>
+                          </div>
+                          <div class="flex flex-wrap items-center gap-2">
+                            <Show
+                              when={hasPayAsYouGoSetup()}
+                              fallback={
+                                <div class="w-full space-y-2">
+                                  <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+                                    <CreditCard class="h-4 w-4 text-primary" />
+                                    Set up pay as you go
+                                  </div>
+                                  <MonthlyCreditPlanPicker
+                                    startingPlan={settingUpPayAsYouGo()}
+                                    onSelectPlan={startPayAsYouGoSetup}
+                                  />
+                                </div>
+                              }
+                            >
+                              <Badge class="rounded px-2 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                                Pay as you go ready
+                              </Badge>
+                            </Show>
+                            <ManageSubscriptionForm>
+                              <Button type="submit" variant="outline" size="sm">
+                                <Show
+                                  when={hasPayAsYouGoSetup()}
+                                  fallback="Manage subscription"
+                                >
+                                  Cancel legacy subscription
+                                </Show>
+                              </Button>
+                            </ManageSubscriptionForm>
+                          </div>
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={!isNativePlatform()}>
+                      <div class="space-y-3">
+                        <div class="flex items-center justify-between gap-3">
+                          <div>
+                            <div class="font-medium">Usage billing</div>
+                            <p class="mt-1 text-sm text-muted-foreground">
+                              Connect usage billing and choose whether paid work
+                              stops at zero.
+                            </p>
+                          </div>
+                          <Show when={hasPayAsYouGoSetup()}>
+                            <div class="flex shrink-0 flex-wrap items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  openPayAsYouGoManagement("subscription")
+                                }
+                                disabled={openingBillingPortal() !== null}
+                              >
+                                <Show
+                                  when={
+                                    openingBillingPortal() === "subscription"
+                                  }
+                                  fallback="Manage plan"
+                                >
+                                  Opening...
+                                </Show>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  openPayAsYouGoManagement("usage_summary")
+                                }
+                                disabled={openingBillingPortal() !== null}
+                              >
+                                <Show
+                                  when={
+                                    openingBillingPortal() === "usage_summary"
+                                  }
+                                  fallback="Usage history"
+                                >
+                                  Opening...
+                                </Show>
+                              </Button>
+                            </div>
+                          </Show>
+                        </div>
+                        <AutoTopupSettings embedded />
+                      </div>
+                    </Show>
+
+                    <BillingLedgerTabs
+                      showPayments={
+                        billingData()?.billingProvider === "dodo" ||
+                        billingData()?.checkoutProvider === "dodo"
+                      }
+                    />
+
+                    <div class="rounded-md border p-4">
+                      <div class="font-medium">Need Help?</div>
+                      <p class="mt-1 text-sm text-muted-foreground">
+                        Questions about charges, credits, or account access
+                        should go to{" "}
+                        <a
+                          href="mailto:support@heyditto.ai"
+                          class="underline underline-offset-4"
                         >
-                          {subscriptionQuery.data?.tiers.find(
-                            (tier) =>
-                              tier.planTier === (userData()?.planTier || 0)
-                          )?.name || "Free"}
-                        </Badge>
-                      </div>
-                      <Show
-                        when={
-                          userData()?.cancelAtPeriodEnd &&
-                          userData()?.currentPeriodEnd &&
-                          new Date(userData()!.currentPeriodEnd!) > new Date()
-                        }
-                      >
-                        <div class="text-xs text-amber-500">
-                          Ends on{" "}
-                          {new Date(
-                            userData()!.currentPeriodEnd!
-                          ).toLocaleDateString()}
-                        </div>
-                      </Show>
+                          support@heyditto.ai
+                        </a>
+                        .
+                      </p>
                     </div>
-                    <Show when={isSubscribed()}>
-                      <ManageSubscriptionForm>
-                        <Button type="submit" variant="outline" size="sm">
-                          Manage Subscription
-                        </Button>
-                      </ManageSubscriptionForm>
-                    </Show>
-                  </div>
-
-                  {/* Pricing Grid if NOT subscribed (or canceled) */}
-                  <Show when={!isSubscribed()}>
-                    <Show when={!isNativePlatform()}>
-                      <div class="mt-6 border-t pt-6">
-                        <SubscriptionToggle
-                          isYearly={isYearly()}
-                          onChange={handleIntervalChange}
-                          class="mb-6"
-                        />
-                        <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                          <For each={subscriptionQuery.data?.tiers}>
-                            {(tier) => (
-                              <SubscriptionCard
-                                tier={tier}
-                                isYearly={isYearly()}
-                                isSelected={tier.prices.some(
-                                  (p) => p.lookupKey === selectedPlan()
-                                )}
-                                authToken={token.data || ""}
-                                userID={uid}
-                                email={email}
-                                checkoutURL={routes.checkoutSession}
-                              />
-                            )}
-                          </For>
-                        </div>
-                      </div>
-                    </Show>
-                  </Show>
-                </CardContent>
-              </Card>
-
-              {/* Billing & Payments Section */}
-              <Card>
-                <CardHeader>
-                  <CardTitle>Billing & Payments</CardTitle>
-                </CardHeader>
-                <CardContent class="space-y-4">
-                  <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-2">
-                      <CreditCard class="h-5 w-5 text-muted-foreground" />
-                      <span class="font-medium">Balance:</span>
-                      <span>
-                        {formatLargeNumber(userData()?.balance ?? 0)} tokens
-                      </span>
-                    </div>
-                    <Show when={!isNativePlatform()}>
-                      <Button
-                        variant="default"
-                        size="sm"
-                        onClick={() => {
-                          closeSettingsModal()
-                          track("subscription", {
-                            action: "view",
-                            context: "checkout",
-                            entry: "settings",
-                          })
-                          openTokenModal()
-                        }}
-                      >
-                        Buy Tokens
-                      </Button>
-                    </Show>
-                  </div>
-                </CardContent>
-              </Card>
+                  </CardContent>
+                </Card>
+              </Show>
 
               <Show when={isNativePlatform()}>
                 <div class="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40 px-4 py-3 text-center">
@@ -705,8 +956,7 @@ const SubscriptionTabContent: Component = () => {
                     >
                       heyditto.ai
                     </a>{" "}
-                    in your browser to purchase tokens and manage your
-                    subscription.
+                    in your browser to manage billing.
                   </p>
                 </div>
               </Show>
@@ -733,3 +983,73 @@ const SubscriptionTabContent: Component = () => {
 }
 
 export default SubscriptionTabContent
+
+type BillingLedgerTab = "payments" | "usage"
+
+const BillingLedgerTabs: Component<{ showPayments: boolean }> = (props) => {
+  const [activeTab, setActiveTab] = createSignal<BillingLedgerTab>(
+    props.showPayments ? "payments" : "usage"
+  )
+  const hasPayments = () => props.showPayments
+  const tabCount = () => (hasPayments() ? 2 : 1)
+
+  return (
+    <section class="rounded-md border">
+      <Show
+        when={tabCount() > 1}
+        fallback={
+          <>
+            <div class="border-b px-4 py-3">
+              <BillingLedgerHeader />
+            </div>
+            <UsageReceipts framed={false} embedded />
+          </>
+        }
+      >
+        <Tabs
+          value={activeTab()}
+          onChange={(value) => setActiveTab(value as BillingLedgerTab)}
+        >
+          <div class="border-b px-4 py-3">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <BillingLedgerHeader />
+              <TabsList class="inline-flex shrink-0 rounded-md border bg-muted/30 p-0.5">
+                <TabsTrigger
+                  value="payments"
+                  class="h-8 rounded px-3 text-sm text-muted-foreground transition-colors hover:text-foreground data-selected:bg-background data-selected:text-foreground data-selected:shadow-sm"
+                >
+                  Payments
+                </TabsTrigger>
+                <TabsTrigger
+                  value="usage"
+                  class="h-8 rounded px-3 text-sm text-muted-foreground transition-colors hover:text-foreground data-selected:bg-background data-selected:text-foreground data-selected:shadow-sm"
+                >
+                  Usage
+                </TabsTrigger>
+              </TabsList>
+            </div>
+          </div>
+          <TabsContent value="payments" class="focus-visible:outline-none">
+            <Show when={activeTab() === "payments"}>
+              <BillingHistory framed={false} embedded />
+            </Show>
+          </TabsContent>
+          <TabsContent value="usage" class="focus-visible:outline-none">
+            <Show when={activeTab() === "usage"}>
+              <UsageReceipts framed={false} embedded />
+            </Show>
+          </TabsContent>
+        </Tabs>
+      </Show>
+    </section>
+  )
+}
+
+const BillingLedgerHeader: Component = () => (
+  <div>
+    <h3 class="text-sm font-medium">Billing activity</h3>
+    <p class="mt-1 text-sm text-muted-foreground">
+      Separate payment and usage histories.
+    </p>
+  </div>
+)

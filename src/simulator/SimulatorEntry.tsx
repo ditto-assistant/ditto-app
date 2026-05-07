@@ -18,7 +18,6 @@ import Modal from "@/components/modals/Modal"
 import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
-import TokenModal from "@/components/modals/TokenModal"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
@@ -125,9 +124,6 @@ const modalRegistry: ModalRegistry = {
   },
   [ModalId.whatsNew]: {
     component: () => <WhatsNew />,
-  },
-  [ModalId.tokenCheckout]: {
-    component: () => <TokenModal />,
   },
   [ModalId.artifacts]: {
     component: () => (

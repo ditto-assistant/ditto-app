@@ -1,6 +1,6 @@
 import { Keyboard } from "lucide-solid"
 import { For } from "solid-js"
-import { EnterKeyBehavior } from "@/api/getUser"
+import type { EnterKeyBehavior } from "@/api/userSchema"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"

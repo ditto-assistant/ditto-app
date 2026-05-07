@@ -12,6 +12,7 @@ import {
   ResponseValidationError,
 } from "@/types/errors"
 import { fetchWithDittoHeaders } from "./fetch"
+import { logZodValidationError } from "./zodValidationConsole"
 
 export interface FetchDittoAPIOptions {
   /** HTTP method (default: "GET") */
@@ -102,10 +103,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const rawData: unknown = JSON.parse(text)
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
-      console.error(
-        `"[fetchDittoAPI] Zod validation failed: for path ${resolvedUrl}`,
-        z.treeifyError(parseResult.error)
-      )
+      logZodValidationError("path", resolvedUrl, parseResult.error, rawData)
       return {
         err: new ResponseValidationError(
           `Invalid response: ${parseResult.error.message}`,

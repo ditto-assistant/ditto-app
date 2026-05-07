@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
+import { hasLiveModeAccess } from "@/lib/billing-state"
 
 type LiveModeState =
   | "idle"
@@ -35,12 +36,22 @@ interface ToolCallInfo {
   args: Record<string, unknown>
 }
 
+interface SessionUsage {
+  /** Total credits used in this session, in token units. */
+  cumulativeCreditsUsed: number
+  /** Estimated session cost in USD, derived from cumulative credits. */
+  sessionCostUsd: number
+  /** Remaining credit balance in USD, reported by backend. */
+  creditBalanceUsd: number
+}
+
 interface LiveModeContextValue {
   isActive: Accessor<boolean>
   state: Accessor<LiveModeState>
   transcripts: Accessor<Transcript[]>
   activeToolCall: Accessor<ToolCallInfo | null>
   amplitude: Accessor<number>
+  sessionUsage: Accessor<SessionUsage | null>
   startLiveMode: () => Promise<void>
   stopLiveMode: () => void
   sendText: (text: string) => void
@@ -88,6 +99,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
     null
   )
+  const [sessionUsage, setSessionUsage] = createSignal<SessionUsage | null>(
+    null
+  )
 
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
@@ -114,7 +128,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       if (currentState === "listening" && isActive()) {
         const elapsed = Date.now() - lastAudioTime
         if (elapsed >= SILENCE_TIMEOUT_MS) {
-          toast.info("Ditto seems unresponsive — try speaking again")
+          toast.info("Ditto seems unresponsive. Try speaking again.")
         }
       }
     }, SILENCE_TIMEOUT_MS)
@@ -146,7 +160,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         if (state() !== "speaking") setState("speaking")
         lastAudioTime = Date.now()
         resetSilenceTimer()
-        // Reset the speaking-end timer — when audio stops arriving for
+        // Reset the speaking-end timer; when audio stops arriving for
         // SPEAKING_GAP_MS, transition back to "listening".
         if (speakingEndTimer) clearTimeout(speakingEndTimer)
         speakingEndTimer = setTimeout(() => {
@@ -186,7 +200,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "tool_result":
         setActiveToolCall(null)
-        // Don't set "listening" yet — Gemini may still produce audio after the
+        // Don't set "listening" yet; Gemini may still produce audio after the
         // tool response. Stay in "tool_calling" briefly; the next audio or
         // transcript message will transition the state.
         startSilenceTimer()
@@ -209,6 +223,20 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
       }
 
+      case "usage": {
+        // Additive server message: {type, cumulativeCreditsUsed,
+        // deltaCreditsUsed, creditBalanceUsd}. Credits are token units;
+        // 1e9 credits = $1. Absent fields default to safe no-op.
+        const cumulative = Number(data.cumulativeCreditsUsed ?? 0)
+        const balance = Number(data.creditBalanceUsd ?? 0)
+        setSessionUsage({
+          cumulativeCreditsUsed: cumulative,
+          sessionCostUsd: cumulative / 1_000_000_000,
+          creditBalanceUsd: balance,
+        })
+        break
+      }
+
       default:
         break
     }
@@ -223,20 +251,21 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       return
     }
 
-    // Show tasteful notice for free tier users
     const user = userQuery.data
-    if (user && user.subscriptionStatus === "free") {
-      toast.info("Live mode will use your token balance", {
+    if (user && !hasLiveModeAccess(user.billing)) {
+      toast.error("Live mode requires credits or pay as you go", {
         description:
-          "You're on the free plan. This session will draw from your available tokens.",
+          "Free messages are for text chat. Set up billing to use live mode.",
         duration: 5000,
       })
+      return
     }
 
     setState("connecting")
     setIsActive(true)
     setTranscripts([])
     setActiveToolCall(null)
+    setSessionUsage(null)
 
     // Keep screen awake during live mode
     try {
@@ -247,7 +276,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         })
       }
     } catch {
-      // Wake lock not supported or denied — non-fatal
+      // Wake lock not supported or denied; non-fatal.
     }
 
     try {
@@ -318,7 +347,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   async function handleVisibilityChange() {
     if (document.visibilityState === "visible" && isActive()) {
-      // Screen came back on — re-acquire wake lock
+      // Screen came back on; re-acquire wake lock.
       try {
         if ("wakeLock" in navigator && !wakeLock) {
           wakeLock = await navigator.wakeLock.request("screen")
@@ -370,6 +399,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setState("idle")
     setIsActive(false)
     setActiveToolCall(null)
+    setSessionUsage(null)
   }
 
   function sendText(text: string) {
@@ -388,6 +418,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     transcripts,
     activeToolCall,
     amplitude: audio.amplitude,
+    sessionUsage,
     startLiveMode,
     stopLiveMode,
     sendText,

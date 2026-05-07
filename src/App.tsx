@@ -27,7 +27,6 @@ import Modal from "@/components/modals/Modal"
 import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
-import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -215,9 +214,6 @@ const modalRegistry: ModalRegistry = {
   [ModalId.whatsNew]: {
     component: () => <WhatsNew />,
   },
-  [ModalId.tokenCheckout]: {
-    component: () => <TokenModal />,
-  },
   [ModalId.artifacts]: {
     component: () => (
       <LazyShow
@@ -265,12 +261,22 @@ const modalRegistry: ModalRegistry = {
   [ModalId.keyboardShortcuts]: {
     component: () => <KeyboardShortcutsModal />,
   },
+  [ModalId.tokenCheckout]: {
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/billing/TopUpModalContainer")}
+        fallback={<div />}
+      >
+        {(TopUpContainer) => <TopUpContainer />}
+      </LazyShow>
+    ),
+  },
 }
 
 /**
  * Region gate for authenticated routes.
  * Tier 1 blocked users see RegionBlocked page.
- * Everyone else passes through — Tier 2 model filtering is handled server-side.
+ * Everyone else passes through; Tier 2 model filtering is handled server-side.
  */
 const RegionGate: Component<{ children: JSX.Element }> = (props) => {
   const region = useRegionStatus()
