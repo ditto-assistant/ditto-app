@@ -198,63 +198,39 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       data-menu-panel
       data-compact={props.compact ? "true" : undefined}
     >
-      {/* Header - Aligned with TopBar height (72px) */}
-      <div
-        class={cn(
-          "relative flex items-center border-b border-border/50 shrink-0",
-          props.compact
-            ? "h-[72px] w-full justify-center px-2"
-            : "h-[72px] justify-between px-4"
-        )}
-      >
+      <Show when={props.compact || !props.persistent}>
         <div
-          class={cn("flex items-center", props.compact ? "hidden" : "gap-3")}
-        >
-          <img
-            src="/assets/originals/paperditto.svg"
-            alt=""
-            class="h-14 w-14"
-          />
-          <Show when={!props.compact}>
-            <span class="font-bold text-3xl font-serif tracking-tight">
-              Ditto
-            </span>
-          </Show>
-        </div>
-        <button
-          onClick={closeControl}
           class={cn(
-            "p-1 hover:bg-muted rounded-md transition-colors",
-            props.compact && "h-10 w-10 flex items-center justify-center"
+            "w-full border-b border-border/50 shrink-0",
+            props.compact
+              ? "grid h-12 place-items-center"
+              : "flex h-11 items-center justify-end px-2"
           )}
-          aria-label={
-            props.persistent
-              ? props.compact
-                ? "Expand sidebar"
-                : "Compress sidebar"
-              : "Close menu"
-          }
         >
-          <Show
-            when={props.persistent}
-            fallback={<X class="h-5 w-5 text-muted-foreground" />}
+          <button
+            onClick={closeControl}
+            class="flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label={
+              props.persistent
+                ? props.compact
+                  ? "Expand sidebar"
+                  : "Compress sidebar"
+                : "Close menu"
+            }
           >
-            <Show
-              when={props.compact}
-              fallback={
-                <PanelLeftClose class="h-4 w-4 text-muted-foreground" />
-              }
-            >
-              <PanelLeftOpen class="h-4 w-4 text-muted-foreground" />
+            <Show when={props.persistent} fallback={<X class="h-5 w-5" />}>
+              <PanelLeftOpen class="sidebar-toggle-icon h-4 w-4" />
             </Show>
-          </Show>
-        </button>
-      </div>
+          </button>
+        </div>
+      </Show>
 
       <div
         class={cn(
-          "shrink-0 border-b border-border",
-          props.compact ? "w-full px-2 py-2" : "px-3 py-2"
+          "shrink-0",
+          props.compact
+            ? "grid h-11 w-full place-items-center"
+            : "border-b border-border flex items-center gap-2 px-3 py-2"
         )}
       >
         <Show
@@ -288,12 +264,23 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             }}
           />
         </Show>
+        <Show when={props.persistent && !props.compact}>
+          <button
+            onClick={closeControl}
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+            aria-label="Compress sidebar"
+          >
+            <PanelLeftClose class="sidebar-toggle-icon h-4 w-4" />
+          </button>
+        </Show>
       </div>
 
       <div
         class={cn(
           "shrink-0 border-b border-border",
-          props.compact ? "w-full px-2 py-2 space-y-1" : "px-2 py-2 space-y-1"
+          props.compact
+            ? "grid w-full auto-rows-[44px] pb-1"
+            : "px-2 py-2 space-y-1"
         )}
       >
         <For each={primaryActions()}>
@@ -336,19 +323,24 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       <div
         class={cn(
           "border-t border-border shrink-0",
-          props.compact ? "w-full px-2 py-2" : "px-3 py-2.5"
+          props.compact ? "w-full py-1" : "px-3 py-2.5"
         )}
       >
         <div
           class={cn(
             "flex items-center",
-            props.compact ? "flex-col gap-2" : "gap-2.5"
+            props.compact ? "flex-col gap-1" : "gap-2.5"
           )}
         >
           <Show
             when={user()?.photoURL}
             fallback={
-              <div class="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+              <div
+                class={cn(
+                  "rounded-full bg-muted flex items-center justify-center shrink-0",
+                  props.compact ? "h-10 w-10" : "h-8 w-8"
+                )}
+              >
                 <span class="text-xs font-medium text-muted-foreground">
                   {displayName().charAt(0).toUpperCase()}
                 </span>
@@ -358,7 +350,10 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             <img
               src={user()!.photoURL!}
               alt=""
-              class="h-8 w-8 rounded-full shrink-0"
+              class={cn(
+                "rounded-full shrink-0",
+                props.compact ? "h-10 w-10" : "h-8 w-8"
+              )}
             />
           </Show>
           <Show when={!props.compact}>
@@ -373,7 +368,10 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             variant="ghost"
             size="icon"
             onClick={handleSettings}
-            class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+            class={cn(
+              "shrink-0 text-muted-foreground hover:text-foreground",
+              props.compact ? "h-10 w-10 rounded-md" : "h-8 w-8"
+            )}
             aria-label="Settings"
           >
             <Settings class="h-4 w-4" />
@@ -382,7 +380,10 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             variant="ghost"
             size="icon"
             onClick={handleKeyboardShortcuts}
-            class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+            class={cn(
+              "shrink-0 text-muted-foreground hover:text-foreground",
+              props.compact ? "h-10 w-10 rounded-md" : "h-8 w-8"
+            )}
             aria-label="Keyboard shortcuts"
           >
             <Keyboard class="h-4 w-4" />
@@ -391,7 +392,10 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             variant="ghost"
             size="icon"
             onClick={handleLogout}
-            class="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+            class={cn(
+              "shrink-0 text-muted-foreground hover:text-destructive",
+              props.compact ? "h-10 w-10 rounded-md" : "h-8 w-8"
+            )}
             aria-label="Log out"
           >
             <LogOut class="h-4 w-4" />

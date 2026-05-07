@@ -463,10 +463,10 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         })
                         setSidebarView("artifacts")
                       }}
-                      aria-label="Show artifacts"
+                      aria-label="Show files"
                     >
                       <Briefcase />
-                      <span>Artifacts</span>
+                      <span>Files</span>
                     </button>
                     <button
                       class={cn(
@@ -591,7 +591,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                   </SidebarErrorBoundary>
                 </Show>
 
-                {/* Artifacts View */}
+                {/* Files View */}
                 <Show when={sidebarView() === "artifacts"}>
                   <SidebarErrorBoundary context="artifacts">
                     <Suspense

@@ -1173,7 +1173,7 @@ export const ArtifactsWorkspace: Component<{
           <Input
             value={searchQuery()}
             onInput={(event) => setSearchQuery(event.currentTarget.value)}
-            placeholder="Search artifacts..."
+            placeholder="Search files..."
             class={cn(
               "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
               "bg-muted border border-border shadow-inner",
@@ -1355,14 +1355,14 @@ export const ArtifactsWorkspace: Component<{
                     }}
                   >
                     <ArrowLeft class="h-4 w-4" />
-                    Artifacts
+                    Files
                   </Button>
                 </Show>
                 <SplitSquareHorizontal class="h-10 w-10 text-muted-foreground/50" />
                 <p class="text-sm font-medium">Select a saved item</p>
                 <p class="max-w-sm text-xs text-muted-foreground">
-                  Artifacts and bookmarks live together here so search can span
-                  generated files, attachments, and saved exchanges.
+                  Files and bookmarks live together here so search can span
+                  generated documents, attachments, and saved exchanges.
                 </p>
               </div>
             }
@@ -1801,7 +1801,7 @@ const ArtifactsModal: Component = () => {
   return (
     <Modal
       id={ModalId.artifacts}
-      title="Artifacts"
+      title="Files"
       icon={<Briefcase class="h-5 w-5 text-primary" />}
       headerRightContent={headerRight}
       initialSize={{ width: 1120, height: 760 }}

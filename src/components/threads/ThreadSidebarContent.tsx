@@ -102,14 +102,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   return (
     <div class={cn("flex flex-col h-full", props.compact && "items-center")}>
       {/* Header */}
-      <Show
-        when={!props.compact}
-        fallback={
-          <div class="flex h-9 w-full items-center justify-center border-b border-border">
-            <Bot class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          </div>
-        }
-      >
+      <Show when={!props.compact}>
         <div class="flex items-center justify-between px-3 py-2 border-b border-border">
           <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
             Agents
@@ -129,8 +122,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       {/* Agent list - scrollable */}
       <div
         class={cn(
-          "flex-1 overflow-y-auto py-1",
-          props.compact ? "w-full px-2" : "w-full"
+          "flex-1 overflow-y-auto",
+          props.compact ? "w-full px-0 py-2" : "w-full py-1"
         )}
       >
         {/* Main Agent — hidden when searching */}
@@ -153,7 +146,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           >
             <Home
               class={cn(
-                "h-3.5 w-3.5 flex-shrink-0 text-muted-foreground",
+                props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+                "flex-shrink-0 text-muted-foreground",
                 activeThreadId() === null && "text-primary"
               )}
             />
@@ -177,7 +171,12 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           {/* Separator — only when there are chat agents to separate from
               Main Agent. External agents get their own separator below. */}
           <Show when={!isPending() && chatSessions().length > 0}>
-            <div class="mx-3 my-1 border-t border-border/50" />
+            <Show
+              when={!props.compact}
+              fallback={<div class="h-2" aria-hidden="true" />}
+            >
+              <div class="mx-3 my-1 border-t border-border/50" />
+            </Show>
           </Show>
         </Show>
 
@@ -237,7 +236,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </Show>
 
         {/* Named agents (type=chat) */}
-        <div class="space-y-0.5 px-1">
+        <div
+          class={cn(
+            props.compact ? "grid auto-rows-[44px]" : "space-y-0.5 px-1"
+          )}
+        >
           <For each={chatSessions()}>
             {(session) => (
               <ThreadItem
@@ -257,13 +260,26 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             "cursor"), so these get their own section so users can distinguish
             them from real Ditto chats. */}
         <Show when={externalSessions().length > 0}>
-          <div class="mx-3 mt-3 mb-1 flex items-center gap-2">
-            <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-              External
-            </span>
-            <div class="flex-1 border-t border-border/50" />
+          <div
+            class={cn(
+              "border-t border-border/50",
+              props.compact ? "mx-auto my-2 w-7" : "mx-3 mt-3 mb-1"
+            )}
+          >
+            <Show when={!props.compact}>
+              <div class="flex items-center gap-2">
+                <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  External
+                </span>
+                <div class="flex-1 border-t border-border/50" />
+              </div>
+            </Show>
           </div>
-          <div class="space-y-0.5 px-1">
+          <div
+            class={cn(
+              props.compact ? "grid auto-rows-[44px]" : "space-y-0.5 px-1"
+            )}
+          >
             <For each={externalSessions()}>
               {(session) => (
                 <ThreadItem

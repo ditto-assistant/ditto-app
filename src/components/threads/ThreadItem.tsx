@@ -37,7 +37,7 @@ export function ThreadItem(props: ThreadItemProps) {
         "group relative flex items-center cursor-pointer transition-colors rounded-md",
         "hover:bg-muted/60",
         props.compact
-          ? "mx-auto h-10 w-10 justify-center px-0 py-0"
+          ? "m-auto h-10 w-10 justify-center px-0 py-0"
           : "gap-2 px-3 py-2.5",
         props.isActive && "bg-muted ring-1 ring-border"
       )}
@@ -53,7 +53,8 @@ export function ThreadItem(props: ThreadItemProps) {
         fallback={
           <Bot
             class={cn(
-              "h-3.5 w-3.5 flex-shrink-0 text-muted-foreground",
+              props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+              "flex-shrink-0 text-muted-foreground",
               props.isActive && "text-primary"
             )}
           />
@@ -61,7 +62,8 @@ export function ThreadItem(props: ThreadItemProps) {
       >
         <Plug2
           class={cn(
-            "h-3.5 w-3.5 flex-shrink-0 text-primary/80",
+            props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+            "flex-shrink-0 text-primary/80",
             props.isActive && "text-primary"
           )}
         />

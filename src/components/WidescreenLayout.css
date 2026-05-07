@@ -492,9 +492,13 @@
 
 /* Left Sidebar Container - mirrors right sidebar */
 .widescreen-left-sidebar {
+  --left-sidebar-expanded-width: 286px;
+  --left-sidebar-compact-width: 64px;
+  --left-sidebar-motion-duration: 220ms;
+  --left-sidebar-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
   height: 100%;
-  width: 286px;
-  min-width: 286px;
+  width: var(--left-sidebar-expanded-width);
+  min-width: var(--left-sidebar-expanded-width);
   display: flex;
   flex-direction: column;
   position: relative;
@@ -502,16 +506,79 @@
   padding: 0;
   overflow: hidden;
   transition:
-    width 0.3s ease-in-out,
-    min-width 0.3s ease-in-out,
-    opacity 0.3s ease-in-out;
+    width var(--left-sidebar-motion-duration) var(--left-sidebar-motion-ease),
+    min-width var(--left-sidebar-motion-duration)
+      var(--left-sidebar-motion-ease),
+    border-color 160ms var(--left-sidebar-motion-ease);
   border-right: 1px solid var(--border);
   background: var(--background);
+  contain: layout paint style;
+  will-change: width, min-width;
 }
 
 .widescreen-left-sidebar-compact {
-  width: 64px;
-  min-width: 64px;
+  width: var(--left-sidebar-compact-width);
+  min-width: var(--left-sidebar-compact-width);
+}
+
+.widescreen-left-sidebar [data-menu-panel] {
+  transform-origin: left center;
+}
+
+.widescreen-left-sidebar:not(.widescreen-left-sidebar-compact)
+  [data-menu-panel] {
+  animation: left-sidebar-expanded-content-in 180ms
+    var(--left-sidebar-motion-ease) both;
+}
+
+.widescreen-left-sidebar-compact [data-menu-panel] {
+  animation: left-sidebar-compact-content-in 140ms
+    var(--left-sidebar-motion-ease) both;
+}
+
+.widescreen-left-sidebar .sidebar-toggle-icon {
+  transition: transform 180ms var(--left-sidebar-motion-ease);
+}
+
+.widescreen-left-sidebar-compact .sidebar-toggle-icon {
+  transform: rotate(180deg);
+}
+
+.widescreen-left-sidebar button,
+.widescreen-left-sidebar [role="button"] {
+  transition:
+    background-color 160ms var(--left-sidebar-motion-ease),
+    color 160ms var(--left-sidebar-motion-ease),
+    border-color 160ms var(--left-sidebar-motion-ease),
+    box-shadow 160ms var(--left-sidebar-motion-ease),
+    transform 160ms var(--left-sidebar-motion-ease);
+}
+
+.widescreen-left-sidebar button:active,
+.widescreen-left-sidebar [role="button"]:active {
+  transform: scale(0.96);
+}
+
+@keyframes left-sidebar-expanded-content-in {
+  from {
+    opacity: 0.72;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes left-sidebar-compact-content-in {
+  from {
+    opacity: 0.78;
+    transform: translateX(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .widescreen-left-sidebar-collapsed {
@@ -530,6 +597,18 @@
   flex-direction: column;
   padding: 0;
   margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .widescreen-left-sidebar,
+  .widescreen-left-sidebar [data-menu-panel],
+  .widescreen-left-sidebar .sidebar-toggle-icon,
+  .widescreen-left-sidebar button,
+  .widescreen-left-sidebar [role="button"] {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 /* Left sidebar uses its own header styling - no widescreen-sidebar-header needed */
