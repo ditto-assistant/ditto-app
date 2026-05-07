@@ -58,6 +58,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   vector_distance: z.number().optional().default(0),
   depth: z.number().optional().default(0),
   similarity: z.number().optional(),
+  source: z.string().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),

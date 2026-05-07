@@ -26,6 +26,7 @@ import {
   type StarterPrompt,
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
   type StreamingAssistant,
@@ -35,7 +36,10 @@ import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
+import { DITTO_AVATAR } from "@/constants"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import WelcomeDashboard from "./WelcomeDashboard"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -55,6 +59,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId } = useThreads()
+  const liveMode = useLiveMode()
   let pendingMessageScrollRun = 0
 
   // Whether the user wants to see the home screen (intent signal).
@@ -189,11 +194,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       (pendingId, prevPendingId) => {
         if (pendingId && !prevPendingId) {
           // Dismiss welcome dashboard when user sends a message.
-          // Always clear wantsHome unconditionally — for new accounts showHome()
-          // is false (memoryCountData.count === 0) even though wantsHome is true,
-          // so guarding on showHome() would leave wantsHome=true. Once the first
-          // response completes and a memory is created, the welcome dashboard
-          // would flash on screen. See: #1058
+          // Always clear wantsHome unconditionally so returning from a message
+          // stream cannot flash the welcome dashboard back on screen. See: #1058
           setShowHome(false)
           scrollPendingMessageIntoView(pendingId, "smooth")
         }
@@ -274,6 +276,44 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
 
+  // Scroll the summarizing indicator into view when it first appears
+  createEffect(
+    on(
+      () => liveMode.isSummarizing(),
+      (isSummarizing) => {
+        if (isSummarizing) {
+          requestAnimationFrame(() => {
+            const el = document.querySelector(
+              ".messages-scroll-view"
+            ) as HTMLElement
+            if (el) {
+              el.scrollTo({
+                top: el.scrollHeight,
+                behavior: "smooth",
+              })
+            }
+          })
+        }
+      }
+    )
+  )
+
+  // Auto-clear the summarizing indicator when new messages arrive.
+  // Track the newest message's ID rather than array length because the
+  // conversation query uses a fixed page size — new items push old ones
+  // off the page, keeping the count constant and preventing the old
+  // length-based check from ever firing.
+  createEffect(
+    on(
+      () => messages()[0]?.id,
+      (id, prevId) => {
+        if (liveMode.isSummarizing() && prevId !== undefined && id !== prevId) {
+          liveMode.clearSummarizing()
+        }
+      }
+    )
+  )
+
   const handleShowMemories = (message: Memory) => {
     try {
       showMemoryNetwork(message)
@@ -330,6 +370,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               streamingAssistant={streamingAssistant()}
               onShowMemories={handleShowMemories}
               isStreaming={!!streamingAssistant()}
+              isSummarizing={liveMode.isSummarizing()}
             />
           </Match>
         </Switch>
@@ -581,6 +622,7 @@ interface MessagesListProps {
   streamingAssistant: StreamingAssistant | null
   onShowMemories: (message: Memory) => void
   isStreaming: boolean
+  isSummarizing: boolean
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -635,6 +677,44 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         streamingAssistant={props.streamingAssistant}
         onShowMemories={props.onShowMemories}
       />
+      <Show when={props.isSummarizing}>
+        <SummarizingIndicator />
+      </Show>
+    </div>
+  )
+}
+
+// ----------------------------------------------------------------------------
+// SummarizingIndicator - Animated bubble shown while backend generates a
+// session summary after live mode ends
+// ----------------------------------------------------------------------------
+
+const SummarizingIndicator: Component = () => {
+  return (
+    <div class="flex flex-col w-full items-start">
+      <div class="max-w-[95%] pt-2 overflow-visible relative">
+        <Card class="py-0 bg-orange-50 dark:bg-orange-950/30 text-card-foreground border-orange-200 dark:border-orange-800 rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm">
+          <CardContent class="p-3 sm:p-4 relative">
+            <div class="flex items-center gap-2 text-sm text-orange-700 dark:text-orange-300">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              <span>Generating session summary...</span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+      <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
+        <div class="shrink-0" role="img" aria-label="Ditto assistant message">
+          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
+            <AvatarImage
+              src={DITTO_AVATAR}
+              alt="Ditto Avatar"
+              class="object-cover"
+              draggable={false}
+            />
+            <AvatarFallback aria-hidden="true">D</AvatarFallback>
+          </Avatar>
+        </div>
+      </div>
     </div>
   )
 }
@@ -732,6 +812,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               outputParts={finalizedOutputParts()}
               timestamp={props.message.timestamp}
               isUser={false}
+              source={props.message.source}
               feedbackType={props.message.feedbackType}
               feedbackComment={props.message.feedbackComment}
               menuProps={{
