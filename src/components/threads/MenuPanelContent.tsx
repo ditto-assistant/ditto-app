@@ -479,10 +479,10 @@ function DefaultSidebarNav(props: {
               type="button"
               onClick={props.onOpenQuickSearch}
               class={cn(
-                "w-full flex items-center gap-2 pl-3 pr-3 rounded-lg text-sm text-muted-foreground font-medium",
-                props.persistent ? "h-12" : "py-2",
-                "bg-muted border border-border shadow-inner hover:text-foreground hover:border-primary/50",
-                "focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary",
+                "w-full flex items-center gap-2 pl-1 pr-2 rounded-md text-sm text-muted-foreground font-medium",
+                props.persistent ? "h-full" : "py-2",
+                "bg-transparent hover:text-foreground",
+                "focus:outline-none focus:text-foreground",
                 "transition-colors"
               )}
               aria-label="Search everything"
