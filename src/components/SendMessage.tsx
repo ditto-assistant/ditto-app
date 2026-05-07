@@ -4,7 +4,6 @@ import {
   Bot,
   Camera,
   Crown,
-  Expand,
   FileText,
   Image,
   Loader2,
@@ -74,6 +73,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -100,6 +100,7 @@ import {
   hasErrorStatus,
   isPaymentRequiredError,
 } from "@/types/errors"
+import type { Model } from "@/types/llm"
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
 function formatBytes(bytes: number): string {
@@ -298,6 +299,12 @@ export default function SendMessage(props: SendMessageProps) {
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => preferences.preferences?.mainModel
+  const currentModelQuery = useLLMModelDetails(
+    () => currentModelName() as Model | undefined
+  )
+  const currentModelLabel = createMemo(
+    () => currentModelQuery.data?.displayName ?? currentModelName() ?? "Model"
+  )
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
   const { isMobile, isTablet, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
@@ -1282,14 +1289,6 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage(text)
   }
 
-  const handleExpandClick = (e: MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    triggerHaptic(HapticPattern.Light)
-    track("compose", { action: "view" })
-    openComposeModal()
-  }
-
   const handleImagePreviewClick = (imageUrl: string) => {
     setMediaUrl(imageUrl)
     track("media", { action: "view", context: "image" })
@@ -1565,26 +1564,6 @@ export default function SendMessage(props: SendMessageProps) {
               >
                 <div class="flex items-center justify-between w-full relative">
                   <div class="flex items-center gap-1.5">
-                    {/* Expand button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={handleExpandClick}
-                          disabled={isUploading()}
-                          aria-label="Expand message"
-                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                        >
-                          <Expand class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Expand editor"}
-                      </TooltipContent>
-                    </Tooltip>
-
                     {/* Dedicated camera button on mobile */}
                     <Show when={isMobile && hasCamera()}>
                       <Tooltip>
@@ -1679,7 +1658,6 @@ export default function SendMessage(props: SendMessageProps) {
                       <TooltipTrigger asChild>
                         <Button
                           variant="ghost"
-                          size="icon"
                           onClick={(event) => {
                             track("settings", {
                               action: "view",
@@ -1690,15 +1668,18 @@ export default function SendMessage(props: SendMessageProps) {
                             setIsModelSwitchOpen(true)
                           }}
                           disabled={isUploading()}
-                          aria-label="Switch model"
-                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          aria-label={`Switch model: ${currentModelLabel()}`}
+                          class="h-10 max-w-[14rem] rounded-full bg-card px-3 ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
                           {getModelIcon(
-                            currentModelName() ?? "",
+                            currentModelLabel(),
                             undefined,
                             "h-5 w-5"
                           ) ?? <Bot class="h-5 w-5" />}
+                          <span class="min-w-0 truncate">
+                            {currentModelLabel()}
+                          </span>
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent>
