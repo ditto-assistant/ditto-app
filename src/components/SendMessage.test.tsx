@@ -951,7 +951,7 @@ describe("SendMessage", () => {
       expect(mockTriggerHaptic).toHaveBeenCalled()
     })
 
-    it("activates pending home target before prompting", async () => {
+    it("writes optimistic message before activating pending home target", async () => {
       mockMessage[1]("Hello agent!")
       mockBeforeSubmit.mockReturnValue("agent-thread-123")
       mockPrompt.mockImplementation(async () => {
@@ -979,6 +979,9 @@ describe("SendMessage", () => {
       expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
         invalidateConversations: false,
       })
+      expect(
+        mockAddOptimisticMessage.mock.invocationCallOrder[0]!
+      ).toBeLessThan(mockSetActiveThreadId.mock.invocationCallOrder[0]!)
     })
 
     it("keeps pending home target active when prompt fails after send", async () => {

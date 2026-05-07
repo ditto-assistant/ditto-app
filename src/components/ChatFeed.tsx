@@ -227,6 +227,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // (e.g. addOptimisticMessage calling queryClient.setQueryData) from
   // scrolling the feed back to the top. See: #752
   const [hasEverHadContent, setHasEverHadContent] = createSignal(false)
+  createEffect(
+    on(
+      () => activeThreadId() ?? "main",
+      () => {
+        setHasEverHadContent(false)
+      }
+    )
+  )
   createEffect(() => {
     if (hasContent() && !isLoading() && !hasEverHadContent()) {
       setHasEverHadContent(true)
