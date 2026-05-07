@@ -551,13 +551,19 @@ export const ArtifactsWorkspace: Component<{
     if (!artifact) return true
     return canReadArtifactContent(artifact) || isAudioArtifact(artifact)
   })
+  const selectedRead = () => {
+    if (readQuery.isPending) return null
+    const read = readQuery.data
+    if (read?.artifact.id !== selectedArtifactId()) return null
+    return read
+  }
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
     if (listArtifact) return listArtifact
-    const read = readQuery.data
+    const read = selectedRead()
     return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
-  const hasSelectedItem = createMemo(() => !!selectedArtifact())
+  const hasSelectedItem = createMemo(() => !!selectedArtifactId())
   const isReaderMode = () => props.variant === "reader"
   const usesSinglePaneFlow = () =>
     props.context === "sidebar" || isReaderMode() || !isWideViewport()
@@ -795,7 +801,7 @@ export const ArtifactsWorkspace: Component<{
     const selectedKey = selectedArtifactId() ?? ""
     const requestedId = selectedArtifactViewerId()
     if (requestedId) {
-      if (readQuery.data?.artifact.id === requestedId) {
+      if (selectedRead()?.artifact.id === requestedId) {
         clearArtifactViewerRequest()
         return
       }
@@ -830,7 +836,7 @@ export const ArtifactsWorkspace: Component<{
       (readQuery.isLoading ||
         readQuery.isFetching ||
         readQuery.error ||
-        readQuery.data?.artifact.id === selectedKey)
+        selectedRead()?.artifact.id === selectedKey)
     ) {
       return
     }
@@ -875,7 +881,7 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
-    const read = readQuery.data
+    const read = selectedRead()
     if (read?.artifact.id === artifact.id) {
       const nextSourceSignature = draftSignatureFor(
         read.artifact.id,
@@ -918,13 +924,6 @@ export const ArtifactsWorkspace: Component<{
       setLastSavedDraftSignature(signature)
     }
   })
-
-  const selectedRead = () => {
-    const artifact = selectedArtifact()
-    const read = readQuery.data
-    if (!artifact || read?.artifact.id !== artifact.id) return null
-    return read
-  }
 
   const currentDraftSignature = () => {
     const artifact = selectedArtifact()

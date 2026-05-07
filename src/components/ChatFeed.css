@@ -179,8 +179,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 72px;
-  padding: 14px 20px;
+  min-height: 56px;
+  padding: 10px 20px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--background) 96%, var(--card));
 }

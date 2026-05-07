@@ -127,8 +127,8 @@ const TopBar: Component = () => {
     <header
       role="banner"
       class={cn(
-        "top-bar w-full border-b border-border",
-        "px-4 h-[var(--header-height)] flex items-center relative z-10"
+        "top-bar w-full",
+        "px-3 h-[var(--header-height)] flex items-center relative z-10"
       )}
       style={{
         background: "var(--header-background, var(--background))",
@@ -260,7 +260,7 @@ const TopBar: Component = () => {
         <TopBarButtonGroup>
           <Show
             when={isWidescreen()}
-            fallback={<span aria-hidden="true" class="h-10 w-10" />}
+            fallback={<span aria-hidden="true" class="h-8 w-8" />}
           >
             <TopBarIconButton
               icon={Briefcase}
@@ -332,13 +332,12 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
             props["data-modal-return-focus-default"]
           }
           class={cn(
-            "h-10 p-0 border-none ring-1 ring-border shadow-sm shadow-paper",
-            "hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md",
-            "bg-card hover:bg-card/95 focus:bg-card/95 transition-all group",
+            "h-8 p-0 border-none shadow-none",
+            "bg-transparent hover:bg-muted/60 focus:bg-muted/60 transition-colors group",
             // Widescreen sidebar toggle: wider button with chevron
             props.showChevron
-              ? "w-14 rounded-l-full rounded-r-lg gap-0.5"
-              : "w-10 rounded-full",
+              ? "h-8 w-12 rounded-l-full rounded-r-lg gap-0.5"
+              : "h-8 w-8 rounded-md",
             props.customClass
           )}
         >

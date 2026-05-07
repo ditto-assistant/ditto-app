@@ -82,17 +82,6 @@
   margin: 0 -2px;
 }
 
-.widescreen-resize-handle::after {
-  content: "";
-  position: absolute;
-  top: 71px; /* Aligns with the border-bottom of TopBar and Sidebar Header */
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: var(--border);
-  z-index: 5;
-}
-
 .widescreen-resize-handle:hover,
 .widescreen-resize-handle-active {
   width: 8px;
@@ -306,11 +295,11 @@
 /* Ensure TopBar adapts to rounded container */
 .widescreen-chat-content .top-bar {
   border-radius: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0;
   position: relative;
   z-index: 1;
-  padding-top: 16px;
-  padding-bottom: 16px;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .widescreen-chat-container:has(.widescreen-sidebar-collapsed)
