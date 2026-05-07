@@ -61,6 +61,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { activeThreadId } = useThreads()
   const liveMode = useLiveMode()
   let pendingMessageScrollRun = 0
+  let pendingResponseScrollRun = 0
 
   // Whether the user wants to see the home screen (intent signal).
   // Starts true, dismissed on message send or thread switch.
@@ -187,6 +188,43 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     requestAnimationFrame(run)
   }
 
+  function scrollPendingResponseIntoView(
+    pendingId: string,
+    behavior: ScrollBehavior = "auto"
+  ) {
+    const runId = ++pendingResponseScrollRun
+
+    requestAnimationFrame(() => {
+      if (runId !== pendingResponseScrollRun) return
+      const scrollContainer = document.querySelector(
+        ".messages-scroll-view"
+      ) as HTMLElement | null
+      const messagePair = scrollContainer?.querySelector(
+        `[data-message-id="${pendingId}"]`
+      ) as HTMLElement | null
+
+      if (!scrollContainer || !messagePair) return
+
+      const containerRect = scrollContainer.getBoundingClientRect()
+      const pairRect = messagePair.getBoundingClientRect()
+      const pairIsCurrentContext =
+        pairRect.top < containerRect.bottom &&
+        pairRect.bottom > containerRect.top
+
+      if (!pairIsCurrentContext) return
+
+      const bottomPadding = 32
+      const overflowBelow =
+        pairRect.bottom - containerRect.bottom + bottomPadding
+      if (overflowBelow <= 0) return
+
+      scrollContainer.scrollTo({
+        top: scrollContainer.scrollTop + overflowBelow,
+        behavior,
+      })
+    })
+  }
+
   // ChatGPT-style slide-up scroll when new message starts streaming
   createEffect(
     on(
@@ -199,6 +237,35 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           setShowHome(false)
           scrollPendingMessageIntoView(pendingId, "smooth")
         }
+      }
+    )
+  )
+
+  createEffect(
+    on(
+      () => {
+        const streaming = streamingAssistant()
+        if (!streaming) return null
+        const lastPart = streaming.output[streaming.output.length - 1]
+        return {
+          pendingId: streaming.pendingMessageId,
+          outputCount: streaming.output.length,
+          lastContentLength:
+            typeof lastPart?.content === "string" ? lastPart.content.length : 0,
+        }
+      },
+      (streaming, previous) => {
+        if (!streaming) return
+        if (
+          previous &&
+          streaming.pendingId === previous.pendingId &&
+          streaming.outputCount === previous.outputCount &&
+          streaming.lastContentLength === previous.lastContentLength
+        ) {
+          return
+        }
+
+        scrollPendingResponseIntoView(streaming.pendingId)
       }
     )
   )
