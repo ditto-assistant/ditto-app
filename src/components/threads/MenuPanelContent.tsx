@@ -2,8 +2,6 @@ import {
   ArrowLeft,
   Brain,
   Briefcase,
-  Keyboard,
-  LogOut,
   LucideIcon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -25,7 +23,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
@@ -37,11 +34,8 @@ import {
   setSettingsSurfaceTab,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
-import { ModalId, useModal } from "@/hooks/useModal"
 import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
-import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
-import { useUser } from "@/hooks/useUser"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -70,12 +64,8 @@ const { modKey } = getPlatformInfo()
  * the mobile ThreadDrawer and the desktop left sidebar.
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
-  const modal = useModal()
-  const { user, signOut } = useAuth()
-  const userQuery = useUser()
   const { streamingAssistant } = useConversationHistory()
   const { setSidebarOpen } = createMemoryNetwork({ optional: true })
-  const { setLeftSidebarOpen } = useSettingsSidebar()
   const { setActiveThreadId } = useThreads()
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchAnchorRef, setQuickSearchAnchorRef] = createSignal<
@@ -86,25 +76,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const isSurfaceSwitchDisabled = (surface: ReturnType<typeof mainSurface>) =>
     navigationLocked() && mainSurface() !== surface
   const streamLockReason = "Wait for the current response to finish"
-
-  const focusMenuTrigger = () => {
-    document
-      .querySelector<HTMLElement>("[data-modal-return-focus-default='true']")
-      ?.focus()
-  }
-
-  // Prefer backend firstName/lastName (editable in Settings) over Firebase
-  // displayName, which doesn't update when the user edits their name or
-  // when their linked Google account profile name changes.
-  const displayName = createMemo(() => {
-    if (!userQuery.isLoading) {
-      const firstName = userQuery.data?.firstName
-      const lastName = userQuery.data?.lastName
-      if (firstName && lastName) return `${firstName} ${lastName}`
-      if (firstName) return firstName
-    }
-    return user()?.displayName || "User"
-  })
 
   const handleSettings = () => {
     if (isSurfaceSwitchDisabled("settings")) return
@@ -118,23 +89,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     track("settings", { action: "close", context: "sidebar_footer" })
     requestMainAgent()
     if (!props.persistent) props.onClose()
-  }
-
-  const handleKeyboardShortcuts = () => {
-    track("keyboard_shortcuts", { action: "view", entry: "drawer" })
-    focusMenuTrigger()
-    modal.createOpenHandler(ModalId.keyboardShortcuts)()
-    if (!props.persistent) props.onClose()
-  }
-
-  const handleLogout = () => {
-    const hasSeenTOS = localStorage.getItem("hasSeenTOS")
-    localStorage.clear()
-    if (hasSeenTOS) {
-      localStorage.setItem("hasSeenTOS", hasSeenTOS)
-    }
-    signOut()
-    setLeftSidebarOpen(false)
   }
 
   const openQuickSearch = () => {
@@ -267,7 +221,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         </Switch>
       </div>
 
-      {/* Footer: Profile + Settings + Logout */}
+      {/* Footer: single navigation action, no user identity details. */}
       <div
         class={cn(
           "border-t border-border shrink-0",
@@ -281,49 +235,19 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
           )}
         >
           <Show
-            when={user()?.photoURL}
-            fallback={
-              <div
-                class={cn(
-                  "rounded-full bg-muted flex items-center justify-center shrink-0",
-                  props.compact ? "h-10 w-10" : "h-8 w-8"
-                )}
-              >
-                <span class="text-xs font-medium text-muted-foreground">
-                  {displayName().charAt(0).toUpperCase()}
-                </span>
-              </div>
-            }
-          >
-            <img
-              src={user()!.photoURL!}
-              alt=""
-              class={cn(
-                "rounded-full shrink-0",
-                props.compact ? "h-10 w-10" : "h-8 w-8"
-              )}
-            />
-          </Show>
-          <Show when={!props.compact}>
-            <div class="flex-1 min-w-0">
-              <div class="text-sm font-medium truncate">{displayName()}</div>
-              <div class="text-xs text-muted-foreground truncate">
-                {user()?.email}
-              </div>
-            </div>
-          </Show>
-          <Show
             when={mainSurface() === "settings"}
             fallback={
               <Button
                 variant="ghost"
-                size="icon"
+                size={props.compact ? "icon" : "default"}
                 onClick={handleSettings}
                 class={cn(
                   "shrink-0 text-muted-foreground hover:text-foreground",
                   isSurfaceSwitchDisabled("settings") &&
                     "opacity-45 hover:text-muted-foreground",
-                  props.compact ? "h-10 w-10 rounded-md" : "h-8 w-8"
+                  props.compact
+                    ? "h-10 w-10 rounded-md"
+                    : "h-10 w-full justify-start rounded-md px-3"
                 )}
                 aria-label="Settings"
                 disabled={isSurfaceSwitchDisabled("settings")}
@@ -334,47 +258,31 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                 }
               >
                 <Settings class="h-4 w-4" />
+                <Show when={!props.compact}>
+                  <span>Settings</span>
+                </Show>
               </Button>
             }
           >
             <Button
               variant="ghost"
-              size="icon"
+              size={props.compact ? "icon" : "default"}
               onClick={handleBackFromSettings}
               class={cn(
                 "shrink-0 text-muted-foreground hover:text-foreground",
-                props.compact ? "h-10 w-10 rounded-md" : "h-8 w-8"
+                props.compact
+                  ? "h-10 w-10 rounded-md"
+                  : "h-10 w-full justify-start rounded-md px-3"
               )}
               aria-label="Back to main agent"
               title="Back to main agent"
             >
               <ArrowLeft class="h-4 w-4" />
+              <Show when={!props.compact}>
+                <span>Back</span>
+              </Show>
             </Button>
           </Show>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleKeyboardShortcuts}
-            class={cn(
-              "shrink-0 text-muted-foreground hover:text-foreground",
-              props.compact ? "h-10 w-10 rounded-md" : "h-8 w-8"
-            )}
-            aria-label="Keyboard shortcuts"
-          >
-            <Keyboard class="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleLogout}
-            class={cn(
-              "shrink-0 text-muted-foreground hover:text-destructive",
-              props.compact ? "h-10 w-10 rounded-md" : "h-8 w-8"
-            )}
-            aria-label="Log out"
-          >
-            <LogOut class="h-4 w-4" />
-          </Button>
         </div>
       </div>
 
