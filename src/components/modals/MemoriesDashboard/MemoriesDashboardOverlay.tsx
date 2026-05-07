@@ -34,7 +34,7 @@ export default function MemoriesDashboardOverlay() {
     })
   )
 
-  // Consume requested dashboard view (e.g. from WelcomeDashboard stat cards on mobile)
+  // Consume requested dashboard view (e.g. from NewChat stat cards on mobile)
   createEffect(() => {
     const modalState = modal.getModalState(ModalId.memories)
     if (modalState) {

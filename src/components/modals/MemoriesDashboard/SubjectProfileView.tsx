@@ -6,7 +6,6 @@ import {
   Clock,
   Hash,
   Loader2,
-  Network,
   Pen,
   Target,
   X,
@@ -272,18 +271,6 @@ const SubjectProfileView: Component<SubjectProfileViewProps> = (props) => {
             <h2 class="text-lg font-semibold text-foreground flex-1 truncate">
               {currentName()}
             </h2>
-            <Show when={props.onSubjectGraph}>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => props.onSubjectGraph?.(props.subject)}
-                class="h-7 w-7 p-0 opacity-60 hover:opacity-100"
-                aria-label="Show graph"
-                title="Show graph"
-              >
-                <Network class="h-4 w-4" />
-              </Button>
-            </Show>
             <Button
               variant="ghost"
               size="sm"

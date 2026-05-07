@@ -6,7 +6,6 @@ import {
   EllipsisVertical,
   Flag,
   Loader2,
-  Network,
   ThumbsDown,
   ThumbsUp,
   Trash,
@@ -291,22 +290,6 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               </Show>
               <span>{isBookmarked() ? "Remove bookmark" : "Bookmark"}</span>
             </DropdownMenuItem>
-
-            {/* Memories */}
-            <Show when={!props.hideActions.memories}>
-              <DropdownMenuItem
-                class="gap-2"
-                disabled={props.isOptimistic}
-                onSelect={() => {
-                  triggerLightHaptic()
-                  track("memory_graph", { action: "view", entry: "inline" })
-                  props.onShowMemories()
-                }}
-              >
-                <Network class="h-4 w-4" />
-                <span>Show memories</span>
-              </DropdownMenuItem>
-            </Show>
 
             <Show when={!props.hideActions.delete}>
               <DropdownMenuSeparator />

@@ -1,4 +1,4 @@
-import { Clock, MessageCircle, Network, User } from "lucide-solid"
+import { Clock, MessageCircle, User } from "lucide-solid"
 import { Component, For, Show } from "solid-js"
 import { ComprehensivePairDetails } from "@/api/kg"
 import { Memory } from "@/api/memories"
@@ -89,19 +89,6 @@ const MemoryListItem: Component<MemoryListItemProps> = (props) => {
               </span>
             </Show>
           </div>
-        </Show>
-        <Show when={props.onGraphClick}>
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
-              props.onGraphClick?.(props.memory)
-            }}
-            class="ml-auto inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors p-0.5 rounded"
-            aria-label="Show memory graph"
-            title="Show graph"
-          >
-            <Network class="h-3 w-3" />
-          </button>
         </Show>
       </div>
     </button>

@@ -48,7 +48,7 @@ function formatRelativeTime(dateString: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
-const WelcomeDashboard: Component = () => {
+const NewChat: Component = () => {
   const { user } = useAuth()
   const userQuery = useUser()
   const modal = useModal()
@@ -87,13 +87,13 @@ const WelcomeDashboard: Component = () => {
   })
 
   const handleAgentClick = (sessionId: string) => {
-    track("welcome_dashboard", { action: "agent_select" })
+    track("new_chat", { action: "agent_select" })
     setSelectedAgentId(sessionId)
   }
 
   const handleOpenSelectedAgent = () => {
     const agentId = selectedAgentId()
-    track("welcome_dashboard", {
+    track("new_chat", {
       action: "open_agent_thread",
       agent: agentId ?? "main",
     })
@@ -151,7 +151,7 @@ const WelcomeDashboard: Component = () => {
                 <DropdownMenuContent class="w-64">
                   <DropdownMenuItem
                     onClick={() => {
-                      track("welcome_dashboard", {
+                      track("new_chat", {
                         action: "agent_select",
                         agent: "main",
                       })
@@ -184,7 +184,7 @@ const WelcomeDashboard: Component = () => {
                   </For>
                   <DropdownMenuItem
                     onClick={() => {
-                      track("welcome_dashboard", { action: "new_agent" })
+                      track("new_chat", { action: "new_agent" })
                       setEditingSession(null)
                       modal.createOpenHandler(ModalId.newThread)()
                     }}
@@ -222,4 +222,4 @@ const WelcomeDashboard: Component = () => {
   )
 }
 
-export default WelcomeDashboard
+export default NewChat
