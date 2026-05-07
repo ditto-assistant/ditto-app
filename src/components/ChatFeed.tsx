@@ -13,7 +13,14 @@ import {
   Switch,
 } from "solid-js"
 import "./ChatFeed.css"
-import { Brain, Briefcase, ChevronUp, FolderOpen, Loader2 } from "lucide-solid"
+import {
+  Brain,
+  Briefcase,
+  ChevronUp,
+  FolderOpen,
+  Loader2,
+  Settings,
+} from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
@@ -21,7 +28,9 @@ import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
 import MemoriesDashboardContent, {
   type DashboardView,
 } from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
+import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import { LazyShow } from "@/lib/LazyShow"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -190,6 +199,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const showDashboard = createMemo(() => mainSurface() === "dashboard")
   const showFiles = createMemo(() => mainSurface() === "files")
+  const showSettings = createMemo(() => mainSurface() === "settings")
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -265,6 +275,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             sessions={sessions()}
             onSelectWorkspace={(threadId) => setActiveThreadId(threadId)}
           />
+        </Match>
+
+        <Match when={showSettings()}>
+          <SettingsSurface />
         </Match>
 
         <Match when={true}>
@@ -453,6 +467,43 @@ const WorkspaceButton: Component<{
     <FolderOpen class="h-3.5 w-3.5 shrink-0" />
     <span class="truncate">{props.label}</span>
   </button>
+)
+
+const SettingsSurface: Component = () => (
+  <section
+    class="main-surface-shell"
+    aria-label="Settings"
+    data-main-surface="settings"
+  >
+    <div class="main-surface-header">
+      <div class="flex items-center gap-3 min-w-0">
+        <Settings class="h-5 w-5 text-primary" />
+        <div class="min-w-0">
+          <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Settings
+          </p>
+          <h1 class="truncate font-serif text-xl font-bold text-foreground">
+            Account controls
+          </h1>
+        </div>
+      </div>
+    </div>
+    <div class="main-surface-body">
+      <LazyShow
+        load={() =>
+          import("@/components/modals/Settings").then((mod) => ({
+            default: mod.SettingsSurfaceContent,
+          }))
+        }
+        cacheKey="settings-surface"
+        fallback={<SettingsSkeleton />}
+      >
+        {(SettingsSurfaceContent) => (
+          <SettingsSurfaceContent showDesktopSidebar={false} />
+        )}
+      </LazyShow>
+    </div>
+  </section>
 )
 
 // ----------------------------------------------------------------------------

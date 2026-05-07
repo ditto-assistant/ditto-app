@@ -1,0 +1,74 @@
+import {
+  Crown,
+  FlaskConical,
+  KeyRound,
+  LayoutGrid,
+  MemoryStick,
+  Skull,
+  SlidersHorizontal,
+  UserCheck,
+  Volume2,
+} from "lucide-solid"
+import { JSX } from "solid-js"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { isDevAPIBaseSelectionEnabled } from "@/lib/apiBase"
+
+export interface SettingsNavItem {
+  id: SettingsSurfaceTab
+  label: string
+  icon: JSX.Element
+  customClass?: "danger"
+}
+
+export const settingsNavItems = (): SettingsNavItem[] => [
+  {
+    id: "general",
+    label: "Account",
+    icon: <Crown size={16} />,
+  },
+  {
+    id: "apps",
+    label: "Apps",
+    icon: <LayoutGrid size={16} />,
+  },
+  {
+    id: "models",
+    label: "Models",
+    icon: <SlidersHorizontal size={16} />,
+  },
+  {
+    id: "memory",
+    label: "Memory",
+    icon: <MemoryStick size={16} />,
+  },
+  {
+    id: "voice",
+    label: "Voice",
+    icon: <Volume2 size={16} />,
+  },
+  {
+    id: "personality",
+    label: "Personality",
+    icon: <UserCheck size={16} />,
+  },
+  {
+    id: "mcp",
+    label: "MCP",
+    icon: <KeyRound size={16} />,
+  },
+  ...(isDevAPIBaseSelectionEnabled()
+    ? [
+        {
+          id: "dev" as const,
+          label: "Dev",
+          icon: <FlaskConical size={16} />,
+        },
+      ]
+    : []),
+  {
+    id: "danger",
+    label: "Danger Zone",
+    icon: <Skull size={16} />,
+    customClass: "danger",
+  },
+]

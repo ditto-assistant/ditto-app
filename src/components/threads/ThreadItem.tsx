@@ -10,6 +10,7 @@ interface ThreadItemProps {
   /** Visual variant; "external" swaps the default Bot icon for a Plug2 glyph. Defaults to "chat". */
   variant?: "chat" | "external"
   compact?: boolean
+  disabled?: boolean
   onSwitch: () => void
   onEdit: () => void
   onDelete: () => void
@@ -39,13 +40,22 @@ export function ThreadItem(props: ThreadItemProps) {
         props.compact
           ? "m-auto h-10 w-10 justify-center px-0 py-0"
           : "gap-2 px-3 py-2.5",
-        props.isActive && "bg-muted ring-1 ring-border"
+        props.isActive && "bg-muted ring-1 ring-border",
+        props.disabled &&
+          "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
       )}
-      onClick={props.onSwitch}
+      onClick={() => {
+        if (props.disabled) return
+        props.onSwitch()
+      }}
       role="button"
-      tabIndex={0}
-      onKeyDown={(e) => e.key === "Enter" && props.onSwitch()}
+      tabIndex={props.disabled ? -1 : 0}
+      onKeyDown={(e) => {
+        if (props.disabled) return
+        if (e.key === "Enter") props.onSwitch()
+      }}
       aria-current={props.isActive ? "true" : undefined}
+      aria-disabled={props.disabled ? "true" : undefined}
       aria-label={props.session.title || "Untitled Agent"}
     >
       <Show
@@ -89,8 +99,10 @@ export function ThreadItem(props: ThreadItemProps) {
             variant="ghost"
             size="icon"
             class="h-6 w-6"
+            disabled={props.disabled}
             onClick={(e) => {
               e.stopPropagation()
+              if (props.disabled) return
               props.onEdit()
             }}
             aria-label="Edit agent"
@@ -102,8 +114,10 @@ export function ThreadItem(props: ThreadItemProps) {
           variant="ghost"
           size="icon"
           class="h-6 w-6 text-destructive hover:text-destructive"
+          disabled={props.disabled}
           onClick={(e) => {
             e.stopPropagation()
+            if (props.disabled) return
             props.onDelete()
           }}
           aria-label="Delete agent"

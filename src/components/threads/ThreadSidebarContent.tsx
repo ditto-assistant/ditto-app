@@ -5,6 +5,7 @@ import { Session } from "@/api/sessions"
 import { ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { requestMainAgent, setMainSurface } from "@/hooks/useHomeScreen"
@@ -31,8 +32,12 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isFetching,
     deleteThread,
   } = useThreads()
+  const { streamingAssistant } = useConversationHistory()
   const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
+  const navigationLocked = createMemo(() => !!streamingAssistant())
+  const isSwitchDisabled = (sessionId: string | null) =>
+    navigationLocked() && activeThreadId() !== sessionId
 
   const filteredSessions = createMemo(() => {
     const filter = props.searchFilter?.toLowerCase().trim()
@@ -56,6 +61,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   const handleNewThread = () => {
+    if (navigationLocked()) return
     track("threads", { action: "open_create", entry: "sidebar" })
     setEditingSession(null)
     focusMenuTrigger()
@@ -64,6 +70,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   const handleSwitch = (sessionId: string | null) => {
+    if (isSwitchDisabled(sessionId)) return
     track("threads", {
       action: "switch",
       context: sessionId ? "named" : "main",
@@ -79,6 +86,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   const handleEdit = (session: Session) => {
+    if (isSwitchDisabled(session.id)) return
     track("threads", { action: "open_edit", entry: "sidebar" })
     setEditingSession(session)
     focusMenuTrigger()
@@ -86,6 +94,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   const handleDelete = (session: Session) => {
+    if (isSwitchDisabled(session.id)) return
     props.onClose?.()
     showConfirmationDialog({
       title: "Delete Agent",
@@ -118,7 +127,13 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             size="icon"
             class="h-6 w-6"
             onClick={handleNewThread}
+            disabled={navigationLocked()}
             aria-label="New agent"
+            title={
+              navigationLocked()
+                ? "Wait for the current response to finish"
+                : "New agent"
+            }
           >
             <Plus class="h-4 w-4" />
           </Button>
@@ -141,13 +156,16 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               props.compact
                 ? "mx-auto h-10 w-10 justify-center px-0 py-0"
                 : "mx-1 gap-2 px-3 py-2.5",
-              activeThreadId() === null && "bg-muted ring-1 ring-border"
+              activeThreadId() === null && "bg-muted ring-1 ring-border",
+              isSwitchDisabled(null) &&
+                "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
             )}
             onClick={() => handleSwitch(null)}
             role="button"
-            tabIndex={0}
+            tabIndex={isSwitchDisabled(null) ? -1 : 0}
             onKeyDown={(e) => e.key === "Enter" && handleSwitch(null)}
             aria-current={activeThreadId() === null ? "true" : undefined}
+            aria-disabled={isSwitchDisabled(null) ? "true" : undefined}
             aria-label="Main Agent"
           >
             <Home
@@ -221,6 +239,12 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               size="sm"
               class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
               onClick={handleNewThread}
+              disabled={navigationLocked()}
+              title={
+                navigationLocked()
+                  ? "Wait for the current response to finish"
+                  : "New Agent"
+              }
             >
               <Plus class="h-3.5 w-3.5 mr-1.5" />
               New Agent
@@ -253,6 +277,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 session={session}
                 isActive={activeThreadId() === session.id}
                 compact={props.compact}
+                disabled={isSwitchDisabled(session.id)}
                 onSwitch={() => handleSwitch(session.id)}
                 onEdit={() => handleEdit(session)}
                 onDelete={() => handleDelete(session)}
@@ -293,6 +318,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                   isActive={activeThreadId() === session.id}
                   variant="external"
                   compact={props.compact}
+                  disabled={isSwitchDisabled(session.id)}
                   onSwitch={() => handleSwitch(session.id)}
                   onEdit={() => handleEdit(session)}
                   onDelete={() => handleDelete(session)}
