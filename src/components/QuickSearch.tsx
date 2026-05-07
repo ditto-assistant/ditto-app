@@ -318,28 +318,29 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   return (
     <Show when={props.isOpen}>
-      {/* Backdrop */}
       <div
-        class="fixed inset-0 z-50 bg-foreground/10 backdrop-blur-[1px]"
-        onClick={props.onClose}
-        aria-hidden="true"
-      />
-
-      {/* Search panel — always centered */}
-      <div
-        ref={(drawer) => {
-          panelRef = drawer
+        ref={(dialog) => {
+          panelRef = dialog
         }}
         data-modal-root="true"
-        data-modal-z-index="50"
-        class="fixed z-50 top-16 left-1/2 -translate-x-1/2 w-[min(480px,calc(100%-1.5rem))]"
+        data-modal-z-index="130"
+        class="fixed inset-0"
+        style={{ "z-index": 130 }}
         role="dialog"
         aria-label="Quick search"
         aria-modal="true"
       >
+        {/* Backdrop */}
+        <div
+          class="absolute inset-0 bg-foreground/10 backdrop-blur-[1px]"
+          onClick={props.onClose}
+          aria-hidden="true"
+        />
+
+        {/* Search panel — always centered */}
         <div
           class={cn(
-            "rounded-2xl border shadow-2xl overflow-hidden",
+            "absolute top-16 left-1/2 w-[min(480px,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl border shadow-2xl overflow-hidden",
             "border-border/60 dark:border-border/40",
             "bg-background/95 dark:bg-background/95",
             "backdrop-blur-xl",

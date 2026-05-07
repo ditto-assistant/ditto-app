@@ -135,6 +135,10 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     track("search", { action: "view", entry: "sidebar" })
     setQuickSearchAnchorRef(quickSearchButtonRef)
     setQuickSearchOpen(true)
+  }
+
+  const closeQuickSearch = () => {
+    setQuickSearchOpen(false)
     if (!props.persistent) props.onClose()
   }
 
@@ -349,10 +353,10 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         </div>
       </div>
 
-      <Portal>
+      <Portal mount={document.getElementById("modal-root") ?? document.body}>
         <QuickSearch
           isOpen={quickSearchOpen()}
-          onClose={() => setQuickSearchOpen(false)}
+          onClose={closeQuickSearch}
           anchorRef={quickSearchAnchorRef()}
         />
       </Portal>

@@ -275,8 +275,8 @@ const TopBar: Component = () => {
         </TopBarButtonGroup>
       </nav>
 
-      {/* Quick Search Modal — Portal to body so it's not clipped by header */}
-      <Portal>
+      {/* Quick Search Modal — Portal to modal root so it is not clipped by header */}
+      <Portal mount={document.getElementById("modal-root") ?? document.body}>
         <QuickSearch
           isOpen={searchOpen()}
           onClose={() => setSearchOpen(false)}
