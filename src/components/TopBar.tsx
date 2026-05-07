@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Briefcase,
   ChevronLeft,
   ChevronRight,
   LucideIcon,
@@ -15,7 +16,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { isHomeVisible, requestHome } from "@/hooks/useHomeScreen"
+import {
+  isHomeVisible,
+  mainSurface,
+  requestMainAgent,
+  requestNewChat,
+} from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
@@ -45,6 +51,7 @@ const TopBar: Component = () => {
 
   const handleBackToMain = () => {
     track("threads", { action: "switch", context: "main", entry: "topbar" })
+    requestMainAgent()
     setActiveThreadId(null)
   }
 
@@ -89,9 +96,10 @@ const TopBar: Component = () => {
   createHotkey(
     "Alt+N",
     () => {
-      track("threads", { action: "open_create", entry: "keyboard_shortcut" })
+      track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
       setEditingSession(null)
-      modal.createOpenHandler(ModalIdEnum.newThread)()
+      setActiveThreadId(null)
+      requestNewChat()
     },
     { ignoreInputs: false }
   )
@@ -134,32 +142,30 @@ const TopBar: Component = () => {
         {/* Center - Brand / agent indicator */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
           <Show
-            when={activeSession()}
+            when={mainSurface() === "chat" && activeSession()}
             fallback={
               <Show
                 when={isHomeVisible() && !activeThreadId()}
                 fallback={
-                  <div class="relative inline-flex items-center">
-                    {/* Back to home — absolute, anchored to the badge */}
-                    <button
-                      onClick={() => requestHome()}
-                      class="absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full hover:bg-muted transition-colors"
-                      aria-label="Back to home"
-                      title="Home"
-                    >
-                      <ArrowLeft class="h-3.5 w-3.5 text-primary" />
-                    </button>
-                    <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-card border border-border shadow-sm shadow-paper">
-                      <img
-                        src="/assets/originals/paperditto.svg"
-                        alt="Ditto logo"
-                        class="h-5 w-5"
-                      />
+                  <Show
+                    when={mainSurface() === "chat"}
+                    fallback={<span class="hidden" />}
+                  >
+                    <div class="relative inline-flex items-center">
+                      {/* Back to home — absolute, anchored to the badge */}
+                      <button
+                        onClick={() => requestNewChat()}
+                        class="absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full hover:bg-muted transition-colors"
+                        aria-label="New chat"
+                        title="New chat"
+                      >
+                        <ArrowLeft class="h-3.5 w-3.5 text-primary" />
+                      </button>
                       <span class="text-sm font-medium text-foreground">
                         Main Agent
                       </span>
                     </div>
-                  </div>
+                  </Show>
                 }
               >
                 {/* Empty center when home screen is showing (no agent title) */}
@@ -186,13 +192,8 @@ const TopBar: Component = () => {
                 </TooltipContent>
               </Tooltip>
               {/* Agent badge */}
-              <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-construction-blue-light border border-construction-blue/30 shadow-sm shadow-paper">
-                <img
-                  src="/assets/originals/paperditto.svg"
-                  alt=""
-                  class="h-5 w-5"
-                />
-                <span class="text-sm font-bold text-construction-blue truncate max-w-[120px] sm:max-w-[200px]">
+              <div class="min-w-0 px-1">
+                <span class="block text-sm font-semibold text-foreground truncate max-w-[120px] sm:max-w-[200px]">
                   {activeThreadName()}
                 </span>
               </div>
@@ -215,9 +216,22 @@ const TopBar: Component = () => {
           </Show>
         </div>
 
-        {/* Right - desktop tools live in the persistent sidebar; mobile uses the drawer. */}
+        {/* Right - desktop files previewer lives as a secondary opener. */}
         <TopBarButtonGroup>
-          <span aria-hidden="true" class="h-10 w-10" />
+          <Show
+            when={isWidescreen()}
+            fallback={<span aria-hidden="true" class="h-10 w-10" />}
+          >
+            <TopBarIconButton
+              icon={Briefcase}
+              tooltip="Open files preview"
+              ariaLabel="Open files preview"
+              modalId={ModalIdEnum.artifacts}
+              initialTabId="artifacts"
+              iconClass="h-[18px] w-[18px] text-muted-foreground group-hover:text-foreground transition-colors"
+              customClass="rounded-md shadow-none"
+            />
+          </Show>
         </TopBarButtonGroup>
       </nav>
 

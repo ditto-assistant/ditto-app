@@ -226,7 +226,7 @@ const modalRegistry: ModalRegistry = {
         fallback={
           <Modal
             id={ModalId.artifacts}
-            title="Artifacts"
+            title="Files"
             icon={<Briefcase class="h-5 w-5 text-primary" />}
             initialSize={{ width: 1120, height: 760 }}
             fullScreen={true}

@@ -6,11 +6,9 @@ import {
   LucideIcon,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   Search,
   Settings,
-  Share2,
-  UserCheck,
+  SquarePen,
   X,
 } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
@@ -24,11 +22,13 @@ import {
 } from "@/components/ui/tooltip"
 import { useAuth } from "@/hooks/useAuth"
 import {
-  setRequestedDashboardView,
-  setRequestedSidebarTab,
+  requestDashboard,
+  requestFiles,
+  requestNewChat,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
+import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
@@ -59,6 +59,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const { user, signOut } = useAuth()
   const userQuery = useUser()
   const { setLeftSidebarOpen } = useSettingsSidebar()
+  const { setActiveThreadId } = useThreads()
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchAnchorRef, setQuickSearchAnchorRef] = createSignal<
     HTMLElement | undefined
@@ -115,44 +116,30 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
-  const openNewAgent = () => {
-    track("threads", { action: "open_create", entry: "sidebar_nav" })
-    modal.createOpenHandler(ModalId.newThread)()
+  const openNewChat = () => {
+    track("threads", { action: "new_chat", entry: "sidebar_nav" })
+    setActiveThreadId(null)
+    requestNewChat()
     if (!props.persistent) props.onClose()
   }
 
   const openArtifacts = () => {
     track("artifacts", { action: "view", entry: "sidebar_nav" })
-    modal.createOpenHandler(ModalId.artifacts, "artifacts")()
+    requestFiles()
     if (!props.persistent) props.onClose()
   }
 
   const openDashboard = () => {
-    track("memory_graph", { action: "view", entry: "sidebar_nav" })
-    setRequestedDashboardView("home")
-    modal.createOpenHandler(ModalId.memories)()
-    if (!props.persistent) props.onClose()
-  }
-
-  const openGraph = () => {
-    track("memory_graph", { action: "view", entry: "sidebar_nav_graph" })
-    setRequestedSidebarTab("graph")
-    setRequestedDashboardView("top-graph")
-    modal.createOpenHandler(ModalId.memories)()
-    if (!props.persistent) props.onClose()
-  }
-
-  const openPersonality = () => {
-    track("personality_dashboard", { action: "view", entry: "sidebar_nav" })
-    modal.createOpenHandler(ModalId.personalityAssessments)()
+    track("dashboard", { action: "view", entry: "sidebar_nav" })
+    requestDashboard()
     if (!props.persistent) props.onClose()
   }
 
   const primaryActions = (): SidebarAction[] => [
     {
-      label: "New agent",
-      icon: Plus,
-      onClick: openNewAgent,
+      label: "New chat",
+      icon: SquarePen,
+      onClick: openNewChat,
     },
     {
       label: "Dashboard",
@@ -160,19 +147,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openDashboard,
     },
     {
-      label: "Knowledge graph",
-      icon: Share2,
-      onClick: openGraph,
-    },
-    {
       label: "Files",
       icon: Briefcase,
       onClick: openArtifacts,
-    },
-    {
-      label: "Personality",
-      icon: UserCheck,
-      onClick: openPersonality,
     },
     {
       label: "Settings",
@@ -203,7 +180,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
           class={cn(
             "w-full border-b border-border/50 shrink-0",
             props.compact
-              ? "grid h-12 place-items-center"
+              ? "grid h-[var(--header-height)] place-items-center"
               : "flex h-11 items-center justify-end px-2"
           )}
         >

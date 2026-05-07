@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useThreads } from "@/hooks/useThreads"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { requestMainAgent, setMainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -68,6 +69,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       context: sessionId ? "named" : "main",
       entry: "sidebar",
     })
+    if (sessionId) {
+      setMainSurface("chat")
+    } else {
+      requestMainAgent()
+    }
     setActiveThreadId(sessionId)
     if (!props.persistent) props.onClose?.()
   }

@@ -1,22 +1,18 @@
-import { createSignal } from "solid-js"
+import { createMemo, createSignal } from "solid-js"
+
+export type MainSurface = "new-chat" | "chat" | "dashboard" | "files"
+
+const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
+const isHomeVisible = createMemo(() => mainSurface() === "new-chat")
+
+const requestNewChat = () => setMainSurface("new-chat")
+const requestMainAgent = () => setMainSurface("chat")
+const requestDashboard = () => setMainSurface("dashboard")
+const requestFiles = () => setMainSurface("files")
+const requestHome = requestNewChat
 
 /**
- * isHomeVisible: read by TopBar to show branded header vs thread label.
- * Set by ChatFeed based on whether the welcome dashboard is actually rendering.
- *
- * homeRequestCount: incremented by requestHome(), watched by ChatFeed to
- * set wantsHome(true). Using a counter avoids the boolean toggle problem
- * where setting true→false in the same effect prevents re-triggering.
- */
-const [isHomeVisible, setHomeVisible] = createSignal(false)
-const [homeRequestCount, setHomeRequestCount] = createSignal(0)
-
-function requestHome() {
-  setHomeRequestCount((c) => c + 1)
-}
-
-/**
- * requestedDashboardView: set by WelcomeDashboard/QuickSearch to tell
+ * requestedDashboardView: set by NewChat/QuickSearch to tell
  * DesktopLayout/MemoriesOverlay what view to open.
  * Accepts either a string type (e.g. "home", "subjects") or a full
  * DashboardView object (e.g. { type: "subject-graph", subject }).
@@ -27,21 +23,15 @@ const [requestedDashboardView, setRequestedDashboardView] = createSignal<
   string | Record<string, any> | null
 >(null)
 
-/**
- * requestedSidebarTab: set by QuickSearch graph button to tell
- * DesktopLayout to switch to the "graph" tab instead of "dashboard".
- */
-const [requestedSidebarTab, setRequestedSidebarTab] = createSignal<
-  string | null
->(null)
-
 export {
   isHomeVisible,
-  setHomeVisible,
-  homeRequestCount,
+  mainSurface,
+  requestDashboard,
+  requestFiles,
   requestHome,
+  requestMainAgent,
+  requestNewChat,
+  setMainSurface,
   requestedDashboardView,
   setRequestedDashboardView,
-  requestedSidebarTab,
-  setRequestedSidebarTab,
 }

@@ -1,12 +1,4 @@
-import {
-  Bot,
-  Hash,
-  Loader2,
-  MessageSquare,
-  Network,
-  Search,
-  X,
-} from "lucide-solid"
+import { Bot, Hash, Loader2, MessageSquare, Search, X } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -19,14 +11,10 @@ import {
 } from "solid-js"
 import { createHotkeys } from "@tanstack/solid-hotkeys"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
-import { setRequestedDashboardView } from "@/hooks/useHomeScreen"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
-import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -69,9 +57,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput } = useComposeContext()
   const { viewSubject } = useSubjectViewer()
-  const { showMemoryNetwork } = useMemoryNetwork()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
-  const modal = useModal()
 
   const [inputValue, setInputValue] = createSignal("")
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | null>(null)
@@ -246,19 +232,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     props.onClose()
     setActiveThreadId(thread.id)
     focusMainInput()
-  }
-
-  const handleShowGraph = (subject: Subject) => {
-    track("quick_search", { action: "show_graph", context: "subject" })
-    props.onClose()
-    setRequestedDashboardView({ type: "subject-graph", subject })
-    modal.createOpenHandler(ModalId.memories)()
-  }
-
-  const handleShowMemoryGraph = (memory: Memory) => {
-    track("quick_search", { action: "show_graph", context: "memory" })
-    props.onClose()
-    showMemoryNetwork(memory)
   }
 
   const hasResults = () => navigationResults().length > 0
@@ -518,52 +491,40 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       const selected = () => isSelectedResult(resultKey)
 
                       return (
-                        <div class="flex items-center gap-1 min-w-0">
-                          <button
-                            id={resultKey}
-                            data-quick-search-result="true"
-                            data-selected={selected() ? "true" : undefined}
-                            onClick={() => handleSubjectClick(subject)}
-                            onMouseEnter={() => selectResultByKey(resultKey)}
+                        <button
+                          id={resultKey}
+                          data-quick-search-result="true"
+                          data-selected={selected() ? "true" : undefined}
+                          onClick={() => handleSubjectClick(subject)}
+                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          class={cn(
+                            "flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-2",
+                            "w-full cursor-pointer border border-transparent text-left transition-all group",
+                            selected()
+                              ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
+                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                          )}
+                        >
+                          <Hash class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 shrink-0" />
+                          <span
                             class={cn(
-                              "flex-1 min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
-                              "transition-all text-left group cursor-pointer border border-transparent",
+                              "text-sm truncate group-hover:text-[var(--construction-blue-text)]",
                               selected()
-                                ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
-                                : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                                ? "text-[var(--construction-blue-text)] font-semibold"
+                                : "text-foreground"
                             )}
                           >
-                            <Hash class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 shrink-0" />
-                            <span
-                              class={cn(
-                                "text-sm truncate group-hover:text-[var(--construction-blue-text)]",
-                                selected()
-                                  ? "text-[var(--construction-blue-text)] font-semibold"
-                                  : "text-foreground"
-                              )}
+                            {subject.subjectText}
+                          </span>
+                          <Show when={subject.pairCount}>
+                            <Badge
+                              variant="outline"
+                              class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
                             >
-                              {subject.subjectText}
-                            </span>
-                            <Show when={subject.pairCount}>
-                              <Badge
-                                variant="outline"
-                                class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
-                              >
-                                {subject.pairCount}
-                              </Badge>
-                            </Show>
-                          </button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            class="h-7 w-7 shrink-0 hover:text-[var(--construction-blue-text)]"
-                            onClick={() => handleShowGraph(subject)}
-                            aria-label={`Show graph for ${subject.subjectText}`}
-                            title="Show graph"
-                          >
-                            <Network class="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
+                              {subject.pairCount}
+                            </Badge>
+                          </Show>
+                        </button>
                       )
                     }}
                   </For>
@@ -585,53 +546,41 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       const { prompt: promptText } = getMemoryText(memory)
                       const prompt = promptText?.substring(0, 100) || "Memory"
                       return (
-                        <div class="flex items-center gap-1 min-w-0">
-                          <button
-                            id={resultKey}
-                            data-quick-search-result="true"
-                            data-selected={selected() ? "true" : undefined}
-                            onClick={() => handleMemoryClick(memory)}
-                            onMouseEnter={() => selectResultByKey(resultKey)}
-                            class={cn(
-                              "flex-1 min-w-0 flex items-start gap-2 px-2.5 py-2 rounded-lg",
-                              "transition-all text-left cursor-pointer border border-transparent",
-                              selected()
-                                ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
-                                : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
-                            )}
-                          >
-                            <MessageSquare class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 mt-0.5 shrink-0" />
-                            <div class="flex-1 min-w-0">
-                              <div
-                                class={cn(
-                                  "text-sm truncate",
-                                  selected()
-                                    ? "text-[var(--construction-blue-text)] font-semibold"
-                                    : "text-foreground"
-                                )}
-                              >
-                                {prompt}
-                              </div>
-                              <Show when={memory.timestamp}>
-                                <div class="text-[10px] text-muted-foreground mt-0.5">
-                                  {formatTimestamp(
-                                    memory.timestamp.toISOString()
-                                  )}
-                                </div>
-                              </Show>
+                        <button
+                          id={resultKey}
+                          data-quick-search-result="true"
+                          data-selected={selected() ? "true" : undefined}
+                          onClick={() => handleMemoryClick(memory)}
+                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          class={cn(
+                            "flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2",
+                            "cursor-pointer border border-transparent text-left transition-all",
+                            selected()
+                              ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
+                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                          )}
+                        >
+                          <MessageSquare class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 mt-0.5 shrink-0" />
+                          <div class="flex-1 min-w-0">
+                            <div
+                              class={cn(
+                                "text-sm truncate",
+                                selected()
+                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                  : "text-foreground"
+                              )}
+                            >
+                              {prompt}
                             </div>
-                          </button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            class="h-7 w-7 shrink-0 hover:text-[var(--construction-blue-text)]"
-                            onClick={() => handleShowMemoryGraph(memory)}
-                            aria-label="Show memory graph"
-                            title="Show graph"
-                          >
-                            <Network class="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
+                            <Show when={memory.timestamp}>
+                              <div class="text-[10px] text-muted-foreground mt-0.5">
+                                {formatTimestamp(
+                                  memory.timestamp.toISOString()
+                                )}
+                              </div>
+                            </Show>
+                          </div>
+                        </button>
                       )
                     }}
                   </For>
@@ -644,8 +593,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           <Show when={hasResults()}>
             <div class="px-4 py-2 border-t border-border/50 bg-muted/30">
               <span class="text-[10px] text-muted-foreground">
-                Click a result to explore, or use the graph icon for network
-                view
+                Click a result to explore
               </span>
             </div>
           </Show>

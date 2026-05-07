@@ -265,6 +265,18 @@
   padding: 40px;
 }
 
+.widescreen-sidebar-view-header {
+  height: var(--header-height);
+  min-height: var(--header-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+
 /* Light theme adjustments - removed, let neural-dashboard-container handle its own styling */
 
 :not(.dark) .widescreen-chat-content {
@@ -362,7 +374,9 @@
 
 /* Add padding to sidebar content area for spacing */
 .widescreen-sidebar-content
-  > div:not(.widescreen-sidebar-header):not(.widescreen-sidebar-loading) {
+  > div:not(.widescreen-sidebar-header):not(
+    .widescreen-sidebar-view-header
+  ):not(.widescreen-sidebar-loading) {
   padding: 0;
   overflow: hidden;
   flex: 1;

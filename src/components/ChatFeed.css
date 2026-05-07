@@ -164,6 +164,60 @@
   z-index: 20;
 }
 
+.main-surface-shell {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--background);
+}
+
+.main-surface-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 72px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 96%, var(--card));
+}
+
+.main-surface-header-files {
+  align-items: flex-start;
+}
+
+.main-surface-workspaces {
+  display: flex;
+  min-width: 0;
+  max-width: min(62vw, 56rem);
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+
+.main-surface-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 767px) {
+  .main-surface-header {
+    min-height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 14px;
+  }
+
+  .main-surface-workspaces {
+    max-width: 100%;
+  }
+}
+
 /* ============================================================
    Onboarding empty state - shown to users with no history
    Fixes #681: Account creation flow - stop the bounce

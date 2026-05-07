@@ -4,7 +4,6 @@ import {
   Hash,
   List,
   MessageSquare,
-  Network,
   Plug2,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
@@ -100,18 +99,6 @@ const MemoryDashboardHome: Component<MemoryDashboardHomeProps> = (props) => {
               >
                 <Plug2 class="h-3 w-3" />
                 External
-              </Button>
-            </Show>
-            <Show when={props.onViewGraph}>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => props.onViewGraph?.()}
-                class="h-6 px-2 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
-                aria-label="View memory network graph"
-              >
-                <Network class="h-3 w-3" />
-                Graph
               </Button>
             </Show>
           </div>

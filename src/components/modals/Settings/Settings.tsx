@@ -5,10 +5,10 @@ import {
   KeyRound,
   LayoutGrid,
   MemoryStick,
-  Server,
   Settings as SettingsIcon,
   Skull,
   SlidersHorizontal,
+  UserCheck,
   Volume2,
 } from "lucide-solid"
 import { toast } from "sonner-solid"
@@ -23,6 +23,7 @@ import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabCont
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
+import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 // Settings Components
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
@@ -108,6 +109,14 @@ export default function Settings() {
     </div>
   )
 
+  const mcpTabContent = (
+    <div class="h-full overflow-auto">
+      <MCPKeysTabContent />
+      <div class="mx-4 border-t" />
+      <MCPServersTabContent />
+    </div>
+  )
+
   // Create the tab content for the danger zone
   const dangerTabContent = (
     <div class="p-4 space-y-6">
@@ -161,16 +170,16 @@ export default function Settings() {
       icon: <Volume2 size={16} />,
     },
     {
-      id: "mcp",
-      label: "MCP Keys",
-      content: <MCPKeysTabContent />,
-      icon: <KeyRound size={16} />,
+      id: "personality",
+      label: "Personality",
+      content: <PersonalitySidebarContent />,
+      icon: <UserCheck size={16} />,
     },
     {
-      id: "mcp-servers",
-      label: "MCP Servers",
-      content: <MCPServersTabContent />,
-      icon: <Server size={16} />,
+      id: "mcp",
+      label: "MCP",
+      content: mcpTabContent,
+      icon: <KeyRound size={16} />,
     },
     ...(isDevAPIBaseSelectionEnabled()
       ? [
@@ -206,6 +215,7 @@ export default function Settings() {
       persistTabKey="settings:lastTab"
       fixedCentered={isWidescreen()}
       initialSize={{ width: 1300, height: 850 }}
+      sidebarTabs={isWidescreen()}
     />
   )
 }
