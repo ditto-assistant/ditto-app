@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
+import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
 import { getPlatformInfo } from "@/lib/platform"
@@ -120,16 +121,27 @@ const Login = () => {
   const [pendingCred, setPendingCred] = createSignal<OAuthCredential | null>(
     null
   )
-  const [searchParams] = useSearchParams<{ redirect?: string }>()
+  const [authReasonShown, setAuthReasonShown] = createSignal(false)
+  const [searchParams] = useSearchParams<{
+    redirect?: string
+    authReason?: string
+  }>()
   // SolidJS router: searchParams is a reactive object, access properties directly
   const redirectTo = (): string => searchParams.redirect ?? "/"
 
   // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
   createEffect(() => {
     const currentUser = user()
-    if (currentUser && currentUser.emailVerified) {
+    if (canAccessAuthenticatedRoutes(currentUser)) {
       navigate(redirectTo())
     }
+  })
+
+  createEffect(() => {
+    if (authReasonShown()) return
+    if (searchParams.authReason !== "email-verification-required") return
+    setAuthReasonShown(true)
+    setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
   })
 
   const handleSignIn = async (e?: Event) => {
